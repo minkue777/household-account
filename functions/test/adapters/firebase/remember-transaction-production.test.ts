@@ -47,13 +47,38 @@ describe("[MER-005] production transaction and remembered rule unit of work", ()
     expect(memory.paths().map((path) => [path, memory.document(path)])).toEqual(before);
   });
 
-  it("reuses an existing exact OR claim without changing its mapping or version", async () => {
+  it.each([true, false])("updates an existing exact OR category and activates it while preserving merchant and memo (active=%s)", async (active) => {
     const { memory, execute } = setup();
-    memory.seed(`households/${householdId}/merchantRules/existing`, { householdId, keyword: "원 가맹점,다른곳", matchType: "exact", mapping: { categoryId: "etc" }, active: false, aggregateVersion: 7 });
-    const before = memory.document(`households/${householdId}/merchantRules/existing`);
-    await execute(payload);
-    expect(memory.document(`households/${householdId}/merchantRules/existing`)).toEqual(before);
+    memory.seed(`households/${householdId}/merchantRules/existing`, { householdId, keyword: "원 가맹점,다른곳", matchType: "exact", mapping: { categoryId: "etc", merchant: "규칙 표시명", memo: "규칙 메모" }, active, aggregateVersion: 7 });
+    const first = await execute(payload);
+    expect(await execute(payload)).toEqual(first);
+    expect(memory.document(`households/${householdId}/merchantRules/existing`)).toMatchObject({
+      keyword: "원 가맹점,다른곳", matchType: "exact", active: true, aggregateVersion: 8,
+      mapping: { categoryId: "food", merchant: "규칙 표시명", memo: "규칙 메모" },
+    });
     expect(memory.documentsInCollection(`households/${householdId}/merchantRules`)).toHaveLength(1);
     expect(memory.document(canonical)).toMatchObject({ categoryId: "food", aggregateVersion: 4 });
+  });
+
+  it("does not change an existing rule when remembering is unchecked or its active category already matches", async () => {
+    for (const rememberForNextTime of [false, true]) {
+      const { memory, execute } = setup();
+      const rule = `households/${householdId}/merchantRules/existing`;
+      memory.seed(rule, { householdId, keyword: "원 가맹점", matchType: "exact", mapping: { categoryId: rememberForNextTime ? "food" : "etc" }, active: true, aggregateVersion: 7 });
+      const before = memory.document(rule);
+      await execute({ ...payload, rememberForNextTime });
+      expect(memory.document(rule)).toEqual(before);
+      expect(memory.document(canonical)).toMatchObject({ categoryId: "food", aggregateVersion: 4 });
+    }
+  });
+
+  it("rolls back an existing rule update together with the expense on commit failure", async () => {
+    const { memory, execute } = setup();
+    memory.seed(`households/${householdId}/merchantRules/existing`, { householdId, keyword: "원 가맹점", matchType: "exact", mapping: { categoryId: "etc" }, active: true, aggregateVersion: 7 });
+    const before = memory.paths().map((path) => [path, memory.document(path)]);
+    const original = memory.runTransaction.bind(memory);
+    vi.spyOn(memory, "runTransaction").mockImplementation((operation) => original(async (transaction) => { await operation(transaction); throw new Error("commit aborted after staging writes"); }));
+    await expect(execute(payload)).rejects.toThrow();
+    expect(memory.paths().map((path) => [path, memory.document(path)])).toEqual(before);
   });
 });

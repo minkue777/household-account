@@ -7,7 +7,7 @@
 
 ## 1. 설계 목적과 추적성
 
-2026-10-05 가맹점 규칙 저장 정비: [변경 계산](../../../../../../functions/src/contexts/payment-capture/configuration/application/merchantRuleMutation.ts)은 현재 상태와 명령을 받아 `{state, value, writes}`를 반환합니다. 생성·수정·삭제·재정렬 및 기존 지출의 규칙 기억하기에 같은 계산을 사용합니다. 계산 내부에는 저장소·transaction·가변 application 상태가 없습니다. 실제 Firestore Adapter 한 곳에서 본문·claim·collection version·receipt·수집 Projection 무효화를 원자 반영합니다. 오류 코드, mapping의 미제공/빈 값, 기존 exact 규칙 재사용, expectedVersion과 멱등 key는 유지합니다. `MER-003/004/005` 검증은 기존 Command·Adapter 검사와 [실제 Firebase 경합/수명 검사](../../../../../../functions/test/integration/firebase/payment-configuration-atomic.integration.test.ts), [mapping 저장 검사](../../../../../../functions/test/integration/firebase/payment-configuration-mapping.integration.test.ts)로 연결합니다.
+2026-10-05 가맹점 규칙 저장 정비: [변경 계산](../../../../../../functions/src/contexts/payment-capture/configuration/application/merchantRuleMutation.ts)은 현재 상태와 명령을 받아 `{state, value, writes}`를 반환합니다. 생성·수정·삭제·재정렬 및 기존 지출의 규칙 기억하기에 같은 계산을 사용합니다. 계산 내부에는 저장소·transaction·가변 application 상태가 없습니다. 실제 Firestore Adapter 한 곳에서 본문·claim·collection version·receipt·수집 Projection 무효화를 원자 반영합니다. 오류 코드, mapping의 미제공/빈 값, 기존 exact 규칙 ID, expectedVersion과 멱등 key는 유지합니다. `MER-003/004/005` 검증은 기존 Command·Adapter 검사와 [실제 Firebase 경합/수명 검사](../../../../../../functions/test/integration/firebase/payment-configuration-atomic.integration.test.ts), [mapping 저장 검사](../../../../../../functions/test/integration/firebase/payment-configuration-mapping.integration.test.ts)로 연결합니다.
 
 이 문서는 등록 카드와 가맹점 규칙을 서버 권위 기준정보로 옮기기 위한 구현 계약입니다. 카드 정규화·유일성·정렬과 가맹점 매칭·우선순위·치환은 이 모듈의 Domain Policy 한 곳에서만 결정합니다. Web, Android, Shortcut, Payment Intake는 공개 Query 결과와 공용 fixture를 소비하며 같은 규칙을 다시 구현하지 않습니다.
 
@@ -173,7 +173,7 @@ Web 설정 목록에는 수정·삭제 버튼 두 개만 제공합니다. 순서
 2. keyword·match type·mapping을 정규화하고 exact의 priority 입력을 거부하며 non-exact의 양의 정수 priority를 필수 검증합니다.
 3. category 치환이 있으면 Category Catalog의 `GetCategoryReference`를 transaction 밖에서 확인합니다.
 4. Unit of Work에서 exact token claim 또는 non-exact priority claim과 규칙 문서를 함께 생성·교체·삭제합니다. OR exact rule은 모든 token claim을 확보해야만 생성됩니다.
-5. `remember` 선택은 입력만으로 거래를 만들지 않고 Ledger에서 조회한 기존 거래 ID·expected version·Actor 가구를 검증합니다. 지출 category 갱신과 `CreateMerchantRule`의 exact claim·규칙 생성 또는 기존 규칙 재사용을 조정 UoW에서 원자 확정합니다. 수입에는 이 명령을 노출하지 않고, 권한·stale version·중간 실패는 거래와 규칙을 모두 원상 유지합니다.
+5. `remember` 선택은 입력만으로 거래를 만들지 않고 Ledger에서 조회한 기존 거래 ID·expected version·Actor 가구를 검증합니다. 지출 category 갱신과 exact claim·규칙 생성 또는 기존 exact의 category 갱신·활성화를 조정 UoW에서 원자 확정합니다. 기존 exact는 `UpdateMerchantRule` 계산을 사용해 ID·OR 키워드·가맹점명/메모 치환을 보존하고 version을 증가시키며 수집 Projection을 무효화합니다. 이미 활성·동일 category이면 규칙 쓰기는 생략합니다. 기억 미선택은 규칙을 바꾸지 않습니다. 수입에는 이 명령을 노출하지 않고, 권한·stale version·중간 실패는 거래와 규칙을 모두 원상 유지합니다.
 6. 성공 후 별도 비동기 Event는 필요하지 않습니다. 즉시 소비자는 다음 Resolve에서 새 규칙을 봅니다.
 7. `ReorderMerchantRules`는 요청 match type이 non-exact인지와 입력 ruleIds가 해당 유형의 활성·비활성 전체 현재 집합과 정확히 같은지 확인하고, 요청 순서대로 겹치지 않는 priority를 한 UoW에서 재번호합니다. 집합·version 불일치나 write 한도 초과는 write 0건입니다.
 
@@ -279,7 +279,7 @@ android/core/contracts/                                   # 생성 Kotlin DTO; �
 | [MER-002](requirements.md#가맹점-규칙) | Domain, Contract | MerchantRuleSelectionPolicy | 낮은 priority exact와 높은 priority contains, 네 type 동시 일치, 겹치는 contains, snapshot 순서 교환 | 좁은 type 우선, 선택 non-exact type의 최고 priority 하나, 저장소 순서 무관 | `T-MER-001`, `T-MER-005` |
 | [MER-003](requirements.md#가맹점-규칙) | Domain, Contract | 세 필드 독립 mapping | 필드 누락, 빈 memo, merchant/category 치환 | preserve/replace가 명시적으로 구분 | `T-MER-001`, `T-MER-003` |
 | [MER-004](requirements.md#가맹점-규칙) | Emulator, Repository, UI | exact token·non-exact priority claim, ReorderMerchantRules | OR exact token 겹침, 같은 type/priority 동시 생성·수정, 완전 집합 재정렬, 중간 실패 | 충돌 loser write 0건, 고유 priority 전체 commit 또는 rollback | `T-MER-004`, `T-MER-005` |
-| [MER-005](requirements.md#가맹점-규칙) | Application, E2E | 기존 거래 편집 후 기억 흐름 | 지출·수입, Actor·expected version, remember on/off, 규칙 중복·commit 실패 | 존재 지출+remember만 거래·rule/claim을 원자 갱신, 중복은 기존 규칙 재사용, 나머지는 무변경 | `T-MER-006` |
+| [MER-005](requirements.md#가맹점-규칙) | Application, E2E | 기존 거래 편집 후 기억 흐름 | 지출·수입, Actor·expected version, remember on/off, 활성·비활성 exact/OR, 재전송·commit 실패 | 존재 지출+remember만 거래·rule/claim을 원자 갱신, 기존 exact의 category 갱신·활성화와 다른 mapping 보존, 후속 수집 반영, 실패는 무변경 | `T-MER-006` |
 | [MER-006](requirements.md#가맹점-규칙) | Migration·Production Contract | 이관 검증과 canonical 설정 조회 | `exactMatch/category`, active=false, current mapping, 빈 keyword·잘못된 category/priority·regex 값 | 유효 문서는 현재 모델과 같은 mapping이며 malformed는 이관 거부; 보존 원본은 현재 설정을 덮지 않음 | `T-MER-002` |
 | [MER-007](requirements.md#가맹점-규칙) | Application, Repository, Contract | RemapMerchantRuleCategoryReferences | 활성·비활성 규칙, 이미 변경된 규칙, page 실패·재시도 | category만 default로 수렴하고 다른 mapping·조건은 불변 | `T-CAT-004` |
 

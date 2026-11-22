@@ -67,7 +67,7 @@ test('[T-CARD-003][CARD-003] 실제 카드 길게 끌기 순서는 재진입에�
   await expect(paymentCommand(request, actor, 'payment-configuration.reorder-cards.v1', { cardIds: [left.cardId], expectedCollectionVersion: meta.collectionVersions[`${actor.householdId}:${actor.memberId}`] })).rejects.toThrow('INCOMPLETE_CARD_SET');
 });
 
-test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 사용자 카테고리와 쉼표 규칙을 적용하고 기억하기는 기존 exact를 보존하며 새 가맹점의 exact를 만든다', async ({ page, request }) => {
+test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 기억하기는 기존 exact 카테고리를 갱신하고 가맹점·메모를 보존하며 새 가맹점의 exact를 만든다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const category = await addCategoryThroughUi(page, request, '간식/디저트/커피');
   const categoryId = textField(category, 'categoryId')!;
@@ -90,12 +90,27 @@ test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 사용자 카테고리와 
   await edit.getByText('이 가맹점 기억하기', { exact: true }).click();
   await edit.getByRole('button', { name: '저장', exact: true }).click();
   await expect.poll(async () => (await records(request, `households/${actor.householdId}/ledgerTransactions`)).find(row => row.id === captured.transactionResult.transactionId)?.categoryId).toBe('food');
-  // MER-005: 이미 존재하는 exact는 사용자가 만든 mapping을 덮어쓰지 않고 재사용합니다.
+  // 저장 전에 수집 Projection을 읽었어도 다음 알림은 수정한 규칙으로 분류해야 합니다.
   const next = await submitRaw(request, actor, rawNotification({ merchant: 'CAFE', amount: 15000 }));
-  expect(next.transactionResult.quickEditSnapshot).toMatchObject({ categoryId, merchant: '우리 카페', memo: '원두' });
+  expect(next.transactionResult.quickEditSnapshot).toMatchObject({ categoryId: 'food', merchant: '우리 카페', memo: '원두' });
   const savedRules = await records(request, `households/${actor.householdId}/merchantRules`);
   expect(savedRules).toHaveLength(1);
   expect(savedRules[0].keyword.toLowerCase()).toContain('cafe');
+  expect(savedRules[0]).toMatchObject({ aggregateVersion: 2, active: true, mapping: { categoryId: 'food', merchant: '우리 카페', memo: '원두' } });
+
+  await page.goto('/settings');
+  await page.getByRole('button', { name: /^가맹점 규칙/ }).click();
+  const ruleRow = page.getByRole('button', { name: 'cafe, 커피점 규칙 수정' }).locator('../..');
+  await expect(ruleRow).toContainText('식비');
+
+  const uncheckedEdit = await openExpenseEdit(page, next.transactionResult.transactionId);
+  await uncheckedEdit.getByRole('button', { name: '생활', exact: true }).click();
+  await expect(uncheckedEdit.getByRole('checkbox')).not.toBeChecked();
+  await uncheckedEdit.getByRole('button', { name: '저장', exact: true }).click();
+  await expect.poll(async () => (await records(request, `households/${actor.householdId}/ledgerTransactions`)).find(row => row.id === next.transactionResult.transactionId)?.categoryId).toBe('living');
+  expect(await records(request, `households/${actor.householdId}/merchantRules`)).toEqual(savedRules);
+  const otherToken = await submitRaw(request, actor, rawNotification({ merchant: '커피점', amount: 16000 }));
+  expect(otherToken.transactionResult.quickEditSnapshot).toMatchObject({ categoryId: 'food', merchant: '우리 카페', memo: '원두' });
 
   const fresh = await submitRaw(request, actor, rawNotification({ merchant: '새 기억 가맹점', amount: 16000 }));
   expect(fresh.transactionResult.quickEditSnapshot.categoryId).toBe('etc');
