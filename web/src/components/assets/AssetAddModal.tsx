@@ -19,6 +19,7 @@ import {
   AssetMemoField,
   AssetTypeGrid,
   LoanRepaymentFields,
+  PhysicalGoldFields,
   SavingsRecurringFields,
 } from './AssetFormFields';
 import StockSearchForm, { StockSearchState } from './StockSearchForm';
@@ -27,6 +28,7 @@ import { HOUSEHOLD_OWNER_OPTION } from '@/lib/assets/memberOptions';
 import { calculateHoldingValue } from '@/lib/assets/holdingValuation';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
 import { useAppDialog } from '@/contexts/AppDialogContext';
+import { getGoldPricePerDon, type GoldPriceData } from '@/lib/utils/useGoldHolding';
 
 interface AssetAddModalProps {
   isOpen: boolean;
@@ -118,6 +120,10 @@ function AssetAddForm({
   const [subType, setSubType] = useState(() => ASSET_TYPE_CONFIG[defaultType].subTypes[0] || '');
   const [ownerKey, setOwnerKey] = useState(() => resolveInitialOwnerKey(defaultOwnerKey, ownerOptions));
   const [balance, setBalance] = useState('');
+  const [goldQuantity, setGoldQuantity] = useState('');
+  const [goldPrice, setGoldPrice] = useState<GoldPriceData | null>(null);
+  const [isLoadingGoldPrice, setIsLoadingGoldPrice] = useState(false);
+  const [goldPriceRequest, setGoldPriceRequest] = useState(0);
   const [recurringContributionAmount, setRecurringContributionAmount] = useState('');
   const [recurringContributionDay, setRecurringContributionDay] = useState('');
   const [loanInterestRate, setLoanInterestRate] = useState('');
@@ -138,6 +144,12 @@ function AssetAddForm({
   const [pendingCryptoHoldings, setPendingCryptoHoldings] = useState<PendingCryptoHolding[]>([]);
 
   const isGoldEtf = type === 'gold' && isGoldEtfSubType(subType);
+  const isPhysicalGold = type === 'gold' && !isGoldEtf;
+  const goldAmount = Number(goldQuantity);
+  const goldValue = goldPrice ? Math.round(getGoldPricePerDon(goldPrice) * goldAmount) : 0;
+  const canSubmitGold = Number.isFinite(goldAmount) && goldAmount > 0
+    && goldPrice !== null && !isLoadingGoldPrice
+    && Number.isSafeInteger(goldValue) && goldValue > 0;
   const isStockLikeAsset = type === 'stock' || isGoldEtf;
   const isSavingsInstallment = type === 'savings' && subType === '적금';
   const isLoanAsset = type === 'loan';
@@ -159,8 +171,31 @@ function AssetAddForm({
   const resetCryptoForm = () => { cryptoSearch.reset(); setCoinQuantity(''); setCoinAvgPrice(''); };
 
   useEffect(() => {
+    let cancelled = false;
+    setGoldPrice(null);
+    setIsLoadingGoldPrice(isPhysicalGold);
+    if (isPhysicalGold) {
+      void portfolioQueries.getPhysicalGoldQuote().then((quote) => {
+        if (cancelled || !Number.isFinite(quote.priceInWon) || quote.priceInWon <= 0) return;
+        setGoldPrice({
+          pricePerDon: quote.priceInWon,
+          buyPricePerDon: quote.priceInWon,
+          sellPricePerDon: quote.priceInWon,
+          timestamp: quote.observedAt,
+        });
+      }).catch((error) => {
+        console.error('금 시세 조회 오류:', error);
+      }).finally(() => {
+        if (!cancelled) setIsLoadingGoldPrice(false);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [isPhysicalGold, goldPriceRequest]);
+
+  useEffect(() => {
     setName('');
     setBalance('');
+    setGoldQuantity('');
     setRecurringContributionAmount('');
     setRecurringContributionDay('');
     setLoanInterestRate('');
@@ -240,7 +275,7 @@ function AssetAddForm({
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || !name.trim()) {
+    if (isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)) {
       return;
     }
 
@@ -257,7 +292,9 @@ function AssetAddForm({
         subType: subType || undefined,
         owner: selectedOwner?.label ?? HOUSEHOLD_OWNER_OPTION,
         ownerRef: selectedOwner?.ownerRef ?? { kind: 'household' },
-        currentBalance: isStockLikeAsset || type === 'crypto' ? 0 : parseInt(balance, 10) || 0,
+        currentBalance: isPhysicalGold ? goldValue
+          : isStockLikeAsset || type === 'crypto' ? 0 : parseInt(balance, 10) || 0,
+        ...(isPhysicalGold ? { quantity: goldAmount } : {}),
         recurringContributionAmount: isSavingsInstallment
           ? parseInt(recurringContributionAmount, 10) || 0
           : 0,
@@ -478,7 +515,26 @@ function AssetAddForm({
             />
           </div>
 
-          {!isStockLikeAsset && type !== 'crypto' && (
+          {isPhysicalGold && (
+            <>
+              <PhysicalGoldFields
+                quantityValue={goldQuantity}
+                onQuantityChange={(value) => setGoldQuantity(sanitizeDecimalInput(value))}
+                goldPrice={goldPrice}
+                isLoadingPrice={isLoadingGoldPrice}
+                onRefreshPrice={() => setGoldPriceRequest((request) => request + 1)}
+              />
+              <div>
+                <p className="text-sm font-medium text-slate-700">평가 금액</p>
+                <p className="mt-1 font-semibold text-slate-800" aria-label="평가 금액">
+                  {canSubmitGold ? `${goldValue.toLocaleString()}원` : '—'}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">보유량 × 현재 금 시세로 계산합니다.</p>
+              </div>
+            </>
+          )}
+
+          {!isStockLikeAsset && type !== 'crypto' && !isPhysicalGold && (
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700">현재 금액</label>
               <div className="relative">
@@ -643,7 +699,7 @@ function AssetAddForm({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={isSubmitting || !name.trim()}
+            disabled={isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)}
             className="flex-1 rounded-lg bg-blue-500 px-4 py-2 text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {isSubmitting ? '추가 중..' : '추가'}

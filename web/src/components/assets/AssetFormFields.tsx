@@ -306,6 +306,7 @@ export function PhysicalGoldFields({
         <button
           type="button"
           onClick={onRefreshPrice}
+          disabled={isLoadingPrice}
           className="rounded-lg px-2 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
         >
           {isLoadingPrice ? '불러오는 중...' : '새로고침'}
@@ -320,7 +321,9 @@ export function PhysicalGoldFields({
           </p>
         </div>
       ) : (
-        <p className="text-sm text-amber-700">현재 시세를 아직 불러오지 못했습니다.</p>
+        <p className="text-sm text-amber-700">
+          {isLoadingPrice ? '현재 시세를 불러오는 중입니다.' : '현재 시세를 불러오지 못했습니다. 새로고침해 주세요.'}
+        </p>
       )}
 
       <div>
@@ -329,6 +332,7 @@ export function PhysicalGoldFields({
           <input
             type="text"
             inputMode="decimal"
+            aria-label="보유량 (돈)"
             value={quantityValue}
             onChange={(e) => onQuantityChange(e.target.value)}
             placeholder="0"
@@ -336,6 +340,7 @@ export function PhysicalGoldFields({
           />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">돈</span>
         </div>
+        <p className="mt-1 text-xs text-slate-500">1돈 = 3.75g · 소수점 입력 가능</p>
       </div>
     </div>
   );
