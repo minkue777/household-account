@@ -46,10 +46,9 @@ function cancellationProcessor(intakeResult: ShortcutHttpPaymentIntakeResult) {
     },
     receipts: {
       async claim() {
-        return { kind: "claimed" } as const;
+        return { kind: "claimed", leaseToken: "test-lease" } as const;
       },
-      async complete() {},
-      async abandon() {},
+      async finish() { return true; },
       async waitForCompletion() {
         throw new Error("unexpected receipt wait");
       },

@@ -28,6 +28,7 @@ describe('Android 에뮬레이터 검증의 변경 범위', () => {
     'web/src/lib/bridges/androidBridge.ts',
     'web/src/lib/authService.ts',
     'web/src/lib/firebase.ts',
+    'web/src/platform/read-model/initialHomeRead.ts',
     'web/e2e/native-quick-edit.spec.ts',
     'web/playwright.native.config.ts',
     'tools/e2e/native-firebase.mjs',

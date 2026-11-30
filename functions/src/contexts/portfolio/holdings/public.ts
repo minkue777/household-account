@@ -1,5 +1,6 @@
 export {
   calculateAccountValuationPolicy as calculateAccountValuation,
+  calculatePositionAmountsPolicy as calculatePositionAmounts,
   type AccountValuation,
   type ValuationPosition,
 } from "./domain/policies/accountValuation";

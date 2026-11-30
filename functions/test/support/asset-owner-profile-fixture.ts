@@ -134,59 +134,20 @@ class FixtureAssetOwnerProfileIds implements AssetOwnerProfileIdPort {
   }
 }
 
-class FixtureAssetOwnerProfileDriver
-  implements AssetOwnerProfileFixtureSubject
-{
-  constructor(
-    private readonly application: AssetOwnerProfileInputPort,
-    private readonly store: FixtureAssetOwnerProfileStore,
-  ) {}
-
-  createAssetOwnerProfile(...args: Parameters<AssetOwnerProfileInputPort["createAssetOwnerProfile"]>) {
-    return this.application.createAssetOwnerProfile(...args);
-  }
-
-  renameAssetOwnerProfile(...args: Parameters<AssetOwnerProfileInputPort["renameAssetOwnerProfile"]>) {
-    return this.application.renameAssetOwnerProfile(...args);
-  }
-
-  archiveAssetOwnerProfile(...args: Parameters<AssetOwnerProfileInputPort["archiveAssetOwnerProfile"]>) {
-    return this.application.archiveAssetOwnerProfile(...args);
-  }
-
-  listAssetOwnerProfiles(...args: Parameters<AssetOwnerProfileInputPort["listAssetOwnerProfiles"]>) {
-    return this.application.listAssetOwnerProfiles(...args);
-  }
-
-
-
-  async snapshot(): Promise<AssetOwnerProfileSnapshot> {
-    const state = await this.store.read();
-    return {
-      profiles: state.profiles.map((profile) => ({ ...profile })),
-      memberships: state.memberships.map((membership) => ({ ...membership })),
-    };
-  }
-
-  async publishedEvents(): Promise<readonly AssetOwnerProfileEvent[]> {
-    const state = await this.store.read();
-    return state.events.map((event) => ({
-      ...event,
-      payload: { ...event.payload },
-    }));
-  }
-}
-
 export function createAssetOwnerProfileFixtureSubject(
   fixture: AssetOwnerProfileFixture,
 ): AssetOwnerProfileFixtureSubject {
   const store = new FixtureAssetOwnerProfileStore(fixture);
   const dependencies = { store, ids: new FixtureAssetOwnerProfileIds() };
-  const application: AssetOwnerProfileInputPort = {
+  return {
     createAssetOwnerProfile: (...args) => createAssetOwnerProfile(dependencies, ...args),
     renameAssetOwnerProfile: (...args) => renameAssetOwnerProfile(store, ...args),
     archiveAssetOwnerProfile: (...args) => archiveAssetOwnerProfile(store, ...args),
     listAssetOwnerProfiles: (...args) => listAssetOwnerProfiles(store, ...args),
+    async snapshot() {
+      const { profiles, memberships } = await store.read();
+      return { profiles, memberships };
+    },
+    async publishedEvents() { return (await store.read()).events; },
   };
-  return new FixtureAssetOwnerProfileDriver(application, store);
 }

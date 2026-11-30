@@ -19,10 +19,11 @@ export type SafeUrlValidation =
 export function validateProviderUrl(
   policy: ProviderNetworkPolicy,
   rawUrl: string,
+  baseUrl?: string,
 ): SafeUrlValidation {
   let url: URL;
   try {
-    url = new URL(rawUrl);
+    url = new URL(rawUrl, baseUrl);
   } catch {
     return {
       kind: "blocked",

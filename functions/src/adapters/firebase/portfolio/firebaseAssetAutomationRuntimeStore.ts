@@ -320,31 +320,6 @@ export class FirebaseAssetAutomationRuntimeStore
       };
     }
     const planReference = this.database.doc(input.plan.documentPath);
-    if (!validLocalDate(input.plan.nextDueDate)) {
-      try {
-        await this.database.runTransaction(async (transaction) => {
-          const snapshot = await transaction.get(planReference);
-          if (snapshot.exists) {
-            transaction.update(planReference, {
-              status: "needs-attention",
-              attentionCode: "INVALID_TARGET_MONTH",
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          }
-        });
-      } catch {
-        return {
-          kind: "retryable-failure",
-          targetId: executionTargetId(input.plan),
-          code: "AUTOMATION_UOW_COMMIT_FAILED",
-        };
-      }
-      return {
-        kind: "needs-attention",
-        targetId: executionTargetId(input.plan),
-        code: "INVALID_TARGET_MONTH",
-      };
-    }
     const household = planReference.parent.parent!;
     const targetMonth = input.plan.nextDueDate.slice(0, 7);
 
@@ -358,7 +333,11 @@ export class FirebaseAssetAutomationRuntimeStore
           });
           return { kind: "needs-attention", targetId, code };
         };
-        const planSnapshot = await transaction.get(planReference);
+        const [householdSnapshot, planSnapshot] = await transaction.getAll(household, planReference);
+        const householdData = householdSnapshot.data();
+        if (!householdData || (householdData.lifecycleState ?? "active") !== "active" || householdData.deletedAt != null) {
+          return { kind: "skipped", targetId: executionTargetId(input.plan), code: "HOUSEHOLD_NOT_ACTIVE" } as const;
+        }
         if (!planSnapshot.exists) {
           return {
             kind: "skipped",
@@ -367,6 +346,12 @@ export class FirebaseAssetAutomationRuntimeStore
           } as const;
         }
         const planData = planSnapshot.data()!;
+        if (!validLocalDate(input.plan.nextDueDate)) {
+          if (planData.nextDueDate !== input.plan.nextDueDate) {
+            return { kind: "skipped", targetId: executionTargetId(input.plan), code: "PLAN_NOT_DUE" } as const;
+          }
+          return markNeedsAttention("INVALID_TARGET_MONTH", executionTargetId(input.plan));
+        }
         const assetId = text(planData, "assetId");
         const parsedOperation = operation(planData.operation);
         if (assetId === undefined || parsedOperation === undefined) {

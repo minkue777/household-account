@@ -45,8 +45,9 @@ function Invoke-Gcloud([string[]]$Arguments) {
 
 foreach ($metric in $metrics) {
     if ($Apply) {
-        $existing = & gcloud logging metrics describe $metric.Name --project $ProjectId --format="value(name)" 2>$null
-        $verb = if ($LASTEXITCODE -eq 0 -and $existing) { "update" } else { "create" }
+        $existing = Invoke-Gcloud @("logging", "metrics", "list", "--project", $ProjectId,
+            "--filter", "name='$($metric.Name)'", "--format", "value(name)")
+        $verb = if ($existing) { "update" } else { "create" }
     } else {
         $verb = "create-or-update"
     }
@@ -139,13 +140,14 @@ foreach ($policy in $policies) {
     if (-not $Apply) {
         Write-Host "gcloud monitoring policies create-or-update --project $ProjectId --display-name '$($policy.Name)' --policy-from-file $path"
     } else {
-        $existingPolicy = & gcloud monitoring policies list --project $ProjectId --filter="displayName='$($policy.Name)'" --format="value(name)" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $existingPolicy) {
-        Invoke-Gcloud @(
-            "monitoring", "policies", "update", $existingPolicy,
-            "--project", $ProjectId,
-            "--policy-from-file", $path
-        )
+        $existingPolicy = Invoke-Gcloud @("monitoring", "policies", "list", "--project", $ProjectId,
+            "--filter", "displayName='$($policy.Name)'", "--format", "value(name)")
+        if ($existingPolicy) {
+            Invoke-Gcloud @(
+                "monitoring", "policies", "update", $existingPolicy,
+                "--project", $ProjectId,
+                "--policy-from-file", $path
+            )
         } else {
             Invoke-Gcloud @(
                 "monitoring", "policies", "create",

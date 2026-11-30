@@ -302,9 +302,9 @@ implements AdminFunctionLatencyReaderPort {
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-      let response: LoggingFetchResponse;
+      let body: LoggingEntriesResponse | undefined;
       try {
-        response = await this.fetcher(
+        const response = await this.fetcher(
           "https://logging.googleapis.com/v2/entries:list",
           {
             method: "POST",
@@ -328,13 +328,13 @@ implements AdminFunctionLatencyReaderPort {
             signal: controller.signal,
           },
         );
+        if (!response.ok) {
+          throw new Error(`Cloud Logging entries:list failed: HTTP ${response.status}`);
+        }
+        body = record(await response.json()) as LoggingEntriesResponse | undefined;
       } finally {
         clearTimeout(timeout);
       }
-      if (!response.ok) {
-        throw new Error(`Cloud Logging entries:list failed: HTTP ${response.status}`);
-      }
-      const body = record(await response.json()) as LoggingEntriesResponse | undefined;
       const entries = Array.isArray(body?.entries)
         ? body.entries as LoggingEntry[]
         : [];

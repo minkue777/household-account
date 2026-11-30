@@ -1,6 +1,7 @@
 import type * as firestore from "firebase-admin/firestore";
 
 import { safeIntegerAmount } from "../../../../operations/migration/public";
+import { calculatePositionAmounts } from "../../../../contexts/portfolio/holdings/public";
 import {
   candidateDraft,
   createdAndUpdated,
@@ -149,9 +150,12 @@ export async function collectPortfolioPositionRuntimeMigration(
       0,
       numberValue(data, 0, "averagePriceInWon", "avgPrice"),
     );
-    const currentPrice = Math.max(0, numberValue(data, 0, "currentPrice"));
+    const rawPrice = data.currentPrice;
+    const currentPrice = typeof rawPrice === "number" && Number.isFinite(rawPrice) && rawPrice >= 0
+      ? rawPrice : undefined;
+    const priceScale = Math.max(1, numberValue(data, 1, "priceScale"));
     const amountInWon = safeIntegerAmount(
-      Math.round(quantity * (currentPrice || averagePriceInWon)),
+      Math.round(calculatePositionAmounts({ quantity, averagePrice: averagePriceInWon, currentPrice, priceScale }).evaluatedAmount),
     );
     const timestamps = createdAndUpdated(data, input.plannedAt);
     const currency = text(data, "currency") === "USD" ? "USD" : "KRW";
@@ -187,12 +191,12 @@ export async function collectPortfolioPositionRuntimeMigration(
             code,
             name,
             currency,
-            priceScale: Math.max(1, numberValue(data, 1, "priceScale")),
+            priceScale,
           },
           quantity,
           averagePriceInWon,
-          priceScale: Math.max(1, numberValue(data, 1, "priceScale")),
-          ...(currentPrice > 0
+          priceScale,
+          ...(currentPrice !== undefined
             ? {
                 lastQuote: {
                   priceInWon: currentPrice,

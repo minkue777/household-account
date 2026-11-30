@@ -13,6 +13,7 @@ const executionHash = createHash("sha256").update(executionKey, "utf8").digest("
 
 function fixture() {
   const memory = new InMemoryFirestore();
+  memory.seed(householdPath, { lifecycleState: "active" });
   memory.seed(planPath, {
     planId: "plan-1", householdId: "house-1", assetId: "asset-1", operation: "loan-repayment",
     status: "active", nextDueDate: "2026-03-18", currentRevision: 1, aggregateVersion: 1,

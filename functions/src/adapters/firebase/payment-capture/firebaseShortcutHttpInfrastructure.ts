@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
@@ -218,9 +218,10 @@ export class FirebaseShortcutHttpReceiptAdapter
     readonly householdId?: string;
   }): Promise<ShortcutHttpReceiptClaimResult> {
     const reference = this.reference(input.receiptKey);
-    const now = Date.now();
+    const leaseToken = randomUUID();
     return this.database.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
+      const now = Date.now();
       const data = snapshot.data();
       if (data !== undefined) {
         if (typeof data.householdId === "string" && input.householdId !== undefined && data.householdId !== input.householdId) return { kind: "payload-mismatch" } as const;
@@ -248,46 +249,33 @@ export class FirebaseShortcutHttpReceiptAdapter
         payloadHash: input.payloadHash,
         receivedAt,
         status: "processing",
+        leaseToken,
         leaseExpiresAt: new Date(now + RECEIPT_LEASE_MS).toISOString(),
         expiresAt: new Date(now + RECEIPT_RETENTION_MS),
         schemaVersion: 1,
         updatedAt: FieldValue.serverTimestamp(),
         createdAt: data?.createdAt ?? FieldValue.serverTimestamp(),
       });
-      return { kind: "claimed", receivedAt } as const;
+      return { kind: "claimed", leaseToken, receivedAt } as const;
     });
   }
 
-  async complete(input: {
-    readonly receiptKey: string;
-    readonly result: ShortcutHttpRequestProcessingResult;
-  }): Promise<void> {
-    await this.reference(input.receiptKey).set(
-      {
-        status: "completed",
-        result: input.result,
-        leaseExpiresAt: null,
-        completedAt: new Date().toISOString(),
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-  }
-
-  async abandon(input: {
-    readonly receiptKey: string;
-    readonly result?: ShortcutHttpRequestProcessingResult;
-  }): Promise<void> {
+  async finish(input: Parameters<ShortcutHttpReceiptPort["finish"]>[0]): Promise<boolean> {
     const reference = this.reference(input.receiptKey);
-    if (
-      input.result !== undefined &&
-      input.result.kind === "error" &&
-      !input.result.retryable
-    ) {
-      await this.complete({ receiptKey: input.receiptKey, result: input.result });
-      return;
-    }
-    await reference.set({ status: "retryable", leaseExpiresAt: new Date(0).toISOString(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return this.database.runTransaction(async transaction => {
+      const data = (await transaction.get(reference)).data();
+      if (data?.status !== "processing" || data.leaseToken !== input.leaseToken) return false;
+      const result = input.result;
+      transaction.update(reference, {
+        ...(result === undefined || (result.kind === "error" && result.retryable)
+          ? { status: "retryable" }
+          : { status: "completed", result, completedAt: new Date().toISOString() }),
+        leaseExpiresAt: null,
+        leaseToken: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
   }
 
   async waitForCompletion(

@@ -50,6 +50,68 @@ async function state() {
   };
 }
 
+type RecordObservation = ReturnType<typeof createLocalCurrencyBalanceApplication>["record"];
+
+async function recordTogether(requests: BalanceObservation[], record: RecordObservation) {
+  const settled = await Promise.allSettled(requests.map(request => record(request)));
+  return settled.map(outcome => {
+    if (outcome.status === "rejected") throw outcome.reason;
+    return outcome.value;
+  });
+}
+
+async function forceFirstCommitRace(requests: BalanceObservation[], record: RecordObservation) {
+  const runTransaction = database.runTransaction.bind(database);
+  const attempts: number[] = [];
+  const firstResults: unknown[] = [];
+  const sdkLog: string[] = [];
+  let release!: () => void;
+  const bothPrepared = new Promise<void>(resolve => { release = resolve; });
+  let finishFirstRequest!: () => void;
+  const firstRequestFinished = new Promise<void>(resolve => { finishFirstRequest = resolve; });
+  setLogFunction(message => {
+    if (/error|retrying|rolling back/i.test(message)) sdkLog.push(message.split("\n")[0]);
+  });
+  const observed = vi.spyOn(database, "runTransaction").mockImplementation(operation => {
+    const index = attempts.push(0) - 1;
+    return runTransaction(async transaction => {
+      const firstAttempt = ++attempts[index] === 1;
+      // 실제 최초 두 commit은 경합시킵니다. 이후 SDK의 재시도는 읽기 잠금을 잡기 전에 순서를 정합니다.
+      if (!firstAttempt && index === 1) await firstRequestFinished;
+      const result = await operation(transaction).catch(error => {
+        // 실패한 첫 시도는 상대방의 준비 장벽을 풀고 SDK에 원래 오류를 전달합니다.
+        if (firstAttempt) release();
+        throw error;
+      });
+      if (firstAttempt) {
+        // 두 최초 선택을 같은 초기 상태에서 준비하고 실제 SDK의 commit 충돌·재시도를 검증합니다.
+        firstResults.push(result);
+        if (firstResults.length === requests.length) release();
+        await bothPrepared;
+      }
+      return result;
+    }).finally(() => { if (index === 0) finishFirstRequest(); });
+  });
+
+  try {
+    const results = await recordTogether(requests, request => record(request).finally(release));
+    expect(firstResults).toEqual([
+      expect.objectContaining({ kind: "success", status: "created" }),
+      expect.objectContaining({ kind: "success", status: "created" }),
+    ]);
+    expect(attempts).toHaveLength(2);
+    expect(attempts.some(count => count > 1)).toBe(true);
+    return results;
+  } catch (error) {
+    console.error({ attempts, firstResults, sdkLog });
+    throw error;
+  } finally {
+    release();
+    observed.mockRestore();
+    setLogFunction(null);
+  }
+}
+
 describeWithFirestoreEmulator("Firebase Local Currency balance transactions", () => {
   beforeAll(() => {
     app = initializeApp({ projectId: PROJECT_ID }, `local-currency-balance-${Date.now()}`);
@@ -67,55 +129,17 @@ describeWithFirestoreEmulator("Firebase Local Currency balance transactions", ()
     if (app !== undefined) await deleteApp(app);
   });
 
-  it("[HOME-002][BAL-002][BAL-005] concurrent first types select once and replay/stale preserve the committed selection and balances", async () => {
+  it.each(["SDK scheduling", "forced first commit race"])("[HOME-002][BAL-002][BAL-005] concurrent first types select once and preserve balances on replay and stale input (%s)", async mode => {
     const application = createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(database), { now: () => NOW });
     const requests = [
       observation(),
       observation({ observationId: "first-daejeon", localCurrencyType: "daejeon", balanceInWon: 20 }),
     ];
 
-    const runTransaction = database.runTransaction.bind(database);
-    const attempts: number[] = [];
-    const firstResults: unknown[] = [];
-    const sdkLog: string[] = [];
-    let release!: () => void;
-    const bothPrepared = new Promise<void>(resolve => { release = resolve; });
-    setLogFunction(message => sdkLog.push(message));
-    const observed = vi.spyOn(database, "runTransaction").mockImplementation(operation => {
-      const index = attempts.push(0) - 1;
-      return runTransaction(async transaction => {
-        const firstAttempt = ++attempts[index] === 1;
-        const result = await operation(transaction);
-        if (firstAttempt) {
-          // 두 최초 선택을 같은 초기 상태에서 준비하고 실제 SDK의 commit 충돌·재시도를 검증합니다.
-          firstResults.push(result);
-          if (firstResults.length === requests.length) release();
-          await bothPrepared;
-        }
-        return result;
-      });
-    });
-    let results: Awaited<ReturnType<typeof application.record>>[];
-    try {
-      const settled = await Promise.allSettled(requests.map(request => application.record(request).finally(release)));
-      results = settled.map(result => {
-        if (result.status === "rejected") throw result.reason;
-        return result.value;
-      });
-      expect(firstResults).toEqual([
-        expect.objectContaining({ kind: "success", status: "created" }),
-        expect.objectContaining({ kind: "success", status: "created" }),
-      ]);
-      expect(attempts).toHaveLength(2);
-      expect(attempts.some(count => count > 1)).toBe(true);
-    } catch (error) {
-      console.error({ attempts, firstResults, sdkLog });
-      throw error;
-    } finally {
-      release();
-      observed.mockRestore();
-      setLogFunction(null);
-    }
+    const record = (request: BalanceObservation) => application.record(request);
+    const results = mode === "SDK scheduling"
+      ? await recordTogether(requests, record)
+      : await forceFirstCommitRace(requests, record);
 
     expect(results).toEqual([
       expect.objectContaining({ kind: "success", status: "created" }),

@@ -117,4 +117,14 @@ describe("runtime reconciliation 보존 업무 사실 비교", () => {
       ).status,
     ).toBe("MATCH");
   });
+
+  it("이관된 펀드에서 명시적 0원 시세나 1,000좌 단위가 사라지면 불일치로 보고한다", () => {
+    const fund = { assetId: "fund-account", quantity: 2500, priceScale: 1000 };
+    const legacy = [normalizers.position("fund", { ...fund, currentPrice: 0 })];
+    const canonical = { ...fund, lastQuote: { priceInWon: 0 } };
+    expect(comparison("position", legacy, [normalizers.position("fund", canonical)]).status).toBe("MATCH");
+    for (const incorrect of [fund, { ...canonical, priceScale: 1 }]) {
+      expect(comparison("position", legacy, [normalizers.position("fund", incorrect)]).status).toBe("MISMATCH");
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   GoogleCloudInteractiveLatencyReader,
@@ -7,6 +7,25 @@ import {
 } from "../../src/adapters/google-cloud/admin/googleCloudInteractiveLatencyReader";
 
 describe("Google Cloud interactive latency reader", () => {
+  it("헤더 수신 후 본문이 지연되어도 페이지 제한 시간에 중단한다", async () => {
+    vi.useFakeTimers();
+    try {
+      const reader = new GoogleCloudInteractiveLatencyReader("test-project", {
+        async getAccessToken() { return { access_token: "test-token" }; },
+      }, async (_url, { signal }) => ({
+        ok: true, status: 200,
+        json: () => new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+      }), 4_000);
+      const rejected = expect(reader.read({ generatedAt: "2026-12-01T00:00:00Z", windowHours: 24 }))
+        .rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(4_000);
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each([
     { initialVisibility: "visible", hiddenMs: 4_131, hiddenCount: 1 },
     { initialVisibility: "hidden", hiddenMs: 0, hiddenCount: 0 },

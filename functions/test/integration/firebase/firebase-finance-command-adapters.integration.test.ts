@@ -167,6 +167,25 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
     return { run, record, read, canonical };
   }
 
+  it("긴 명령의 공통 접두사가 같아도 두 거래를 보존하며 구형 거래의 재전송은 중복 생성하지 않는다", async () => {
+    const { record, canonical } = await tagFixture();
+    const prefix = "x".repeat(60);
+    const originalCommand = prefix + "-legacy";
+    const oldId = "ledger-" + Buffer.from(prefix, "utf8").toString("base64url");
+    await canonical.doc(oldId).set({ householdId: HOUSEHOLD_ID, amountInWon: 12_000 });
+    // 최초 요청의 receipt가 만료된 구형 데이터입니다.
+    await expect(record(originalCommand)).rejects.toMatchObject({ code: "LEGACY_TRANSACTION_ID_IN_USE" });
+    await database.collection("outboxEvents").doc("old-creation").set({
+      householdId: HOUSEHOLD_ID, aggregateId: oldId, eventType: "TransactionRecorded", causationId: originalCommand,
+    });
+    const first = await record(prefix + "-one");
+    const second = await record(prefix + "-two");
+    expect(first.transactionId).not.toBe(second.transactionId);
+    expect(await record(prefix + "-two")).toEqual(second);
+    await expect(record(originalCommand)).rejects.toMatchObject({ code: "LEGACY_TRANSACTION_ID_IN_USE" });
+    expect((await canonical.get()).docs.map(doc => doc.id).sort()).toEqual([oldId, first.transactionId, second.transactionId].sort());
+  });
+
   it.each(["update", "split"] as const)("[T-LED-002] 같은 version의 Update/Split 경합은 %s가 먼저 저장하면 나머지 쓰기를 전부 거절한다", async (winner) => {
     const { run, record, read, canonical } = await tagFixture();
     const original = await record("race-source", ["여행"]);

@@ -318,6 +318,18 @@ describe("Ledger 기본 Command·Query 공개 계약", () => {
     },
   );
 
+  it.each(["2026-00-01", "2026-13-01", "2026-05-00", "2026-02-29"])(
+    "존재하지 않는 날짜 %s의 지출 등록과 수정은 저장 없이 거절한다",
+    async accountingDate => {
+      const original = transaction("tx-1");
+      const subject = createSubject({ now: "2026-07-20T12:34:56+09:00", activeCategoryIds: ["food"], transactions: [original] });
+      const error = { kind: "validation-error", code: "ACCOUNTING_DATE_INVALID" };
+      expect(await subject.recordManualExpense({ actor, commandId: "create", merchant: "가게", amountInWon: 10, categoryId: "food", accountingDate })).toEqual(error);
+      expect(await subject.update({ actor, commandId: "edit", expectedVersion: 1, transactionId: "tx-1", patch: { accountingDate } })).toEqual(error);
+      expect(subject.state().transactions).toEqual([original]);
+    },
+  );
+
   it("[T-LED-008][LED-005][SYS-007] delete 저장 실패는 성공으로 표시하거나 거래를 제거하지 않는다", async () => {
     const original = transaction("tx-1");
     const subject = createSubject({

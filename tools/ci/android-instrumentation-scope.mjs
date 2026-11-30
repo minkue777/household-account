@@ -9,6 +9,7 @@ const ANDROID_INTEGRATION_FILES = new Set([
   'web/src/lib/bridges/androidBridge.ts',
   'web/src/lib/authService.ts',
   'web/src/lib/firebase.ts',
+  'web/src/platform/read-model/initialHomeRead.ts',
   'web/e2e/native-quick-edit.spec.ts',
   'web/playwright.native.config.ts',
 ]);

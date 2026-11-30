@@ -135,7 +135,8 @@ export const normalizers = {
       name: text(data, "instrumentName", "stockName", "coinName"),
       quantity: number(data, "quantity"),
       averagePriceInWon: number(data, "averagePriceInWon", "avgPrice"),
-      currentPrice: number(data, "currentPrice") || number(lastQuote, "priceInWon"),
+      currentPrice: data.currentPrice ?? lastQuote.priceInWon ?? null,
+      priceScale: Math.max(1, number(data, "priceScale")),
     };
   },
 };
@@ -208,7 +209,12 @@ export async function main() {
   }
 
   initializeApp({ credential: applicationDefault(), projectId });
-  const database = getFirestore();
+  const report = await reconcileHousehold(getFirestore(), projectId, householdId);
+  console.log(JSON.stringify(report, null, 2));
+  if (report.status !== "MATCH") process.exitCode = 2;
+}
+
+export async function reconcileHousehold(database, projectId, householdId) {
   const household = database.collection("households").doc(householdId);
 
   const [
@@ -244,7 +250,7 @@ export async function main() {
     comparison("recurring", legacyRecurring, canonicalRecurring),
     comparison("positions", [...legacyStocks, ...legacyCrypto], positions),
   ];
-  const report = {
+  return {
     mode: "READ_ONLY_RECONCILIATION",
     scope: "LEGACY_TO_INITIAL_CANONICAL",
     comparisonMode: "PRESERVED_BUSINESS_FACTS",
@@ -252,12 +258,12 @@ export async function main() {
       "ledger.creatorMemberId",
       "asset.ownerRef",
       "asset.subType",
-    "category.defaultCategoryId",
-    "recurring.creatorMemberId",
-    "recurring.firstApplicableMonth",
-    "position.market",
-    "position.syntheticInstrumentCode",
-  ],
+      "category.defaultCategoryId",
+      "recurring.creatorMemberId",
+      "recurring.firstApplicableMonth",
+      "position.market",
+      "position.syntheticInstrumentCode",
+    ],
     projectId,
     householdIdHash: sha256(householdId).slice(0, 20),
     checkedAt: new Date().toISOString(),
@@ -266,8 +272,6 @@ export async function main() {
       : "MISMATCH",
     comparisons,
   };
-  console.log(JSON.stringify(report, null, 2));
-  if (report.status !== "MATCH") process.exitCode = 2;
 }
 
 if (

@@ -154,6 +154,11 @@ export function prepareCategoryArchive(input: {
   if (input.catalog.defaultCategoryId === target.categoryId) {
     return { kind: "conflict", code: "CATEGORY_IS_DEFAULT" };
   }
+  if (input.catalog.archiveProcesses.some(
+    process => process.state === "pending" && process.destinationCategoryId === target.categoryId,
+  )) {
+    return { kind: "conflict", code: "CATEGORY_IS_ARCHIVE_DESTINATION" };
+  }
   if (target.state !== "active") {
     return { kind: "conflict", code: "CATEGORY_NOT_USABLE" };
   }

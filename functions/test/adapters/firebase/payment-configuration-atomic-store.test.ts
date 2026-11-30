@@ -1,5 +1,6 @@
 import type * as firestore from "firebase-admin/firestore";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createMerchantRuleCategoryArchiveApplication } from "../../../src/contexts/payment-capture/configuration/public";
 
 import { FirebasePaymentConfigurationAtomicStore } from "../../../src/adapters/firebase/payment-configuration/firebasePaymentConfigurationAtomicStore";
 import { createPaymentConfigurationRuntimeApplication } from "../../../src/contexts/payment-capture/configuration/application/paymentConfigurationRuntimeApplication";
@@ -21,6 +22,22 @@ function command(
 }
 
 describe("Firebase payment configuration atomic adapter", () => {
+  it("보관 중 저장 실패 뒤 동일 요청은 규칙을 한 번만 이전한다", async () => {
+    const db = new InMemoryFirestore();
+    const path = "households/h/merchantRules/r";
+    db.seed(path, { householdId: "h", keyword: "가게", matchType: "contains", active: true,
+      priority: 1, mapping: { categoryId: "a" }, aggregateVersion: 1 });
+    const archive = createMerchantRuleCategoryArchiveApplication(new FirebasePaymentConfigurationAtomicStore(db as unknown as firestore.Firestore));
+    const input = { householdId: "h", processId: "archive", sourceCategoryId: "a", destinationCategoryId: "b", occurredAt: "2026-12-01T00:00:00Z" };
+    vi.spyOn(db, "runTransaction").mockRejectedValueOnce(new Error("storage unavailable"));
+    expect(await archive.remap(input)).toEqual({ kind: "retryable-failure", code: "MERCHANT_REMAP_COMMIT_FAILED" });
+    expect(db.document(path)).toMatchObject({ aggregateVersion: 1, mapping: { categoryId: "a" } });
+    expect(db.paths("commandReceipts/")).toHaveLength(0);
+    expect(await archive.remap(input)).toEqual({ kind: "success" });
+    expect(await archive.remap(input)).toEqual({ kind: "success" });
+    expect(db.document(path)).toMatchObject({ aggregateVersion: 2, mapping: { categoryId: "b" } });
+    expect(db.paths("commandReceipts/")).toHaveLength(1);
+  });
   it("현재 Web payload를 canonical에만 쓰고 rule claim·version·멱등성을 보장한다", async () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {

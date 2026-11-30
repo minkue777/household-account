@@ -244,6 +244,26 @@ describe("Category Catalog 공개 계약", () => {
     ).toBe("archived");
   });
 
+  it("보관 도중 기본값을 바꿔도 이전 중인 규칙의 목적지는 마지막 페이지까지 활성 상태로 남는다", async () => {
+    const subject = createSubject({ state: {
+      categories: [category("a"), category("b"), category("c")],
+      defaultCategoryId: "b", merchantRuleCategoryIds: ["a"],
+    } });
+    const archive = (categoryId: string) => subject.archiveCategory({
+      categoryId, expectedVersion: 1, commandKey: "archive-" + categoryId,
+    });
+    const first = await archive("a");
+    if (first.kind !== "accepted") throw new Error("A 보관 요청 실패");
+    expect((await subject.setDefault({ commandKey: "default-c", categoryId: "c" })).kind).toBe("success");
+    expect(await archive("b")).toEqual({ kind: "conflict", code: "CATEGORY_IS_ARCHIVE_DESTINATION" });
+    expect((await subject.completeArchive(first.processId)).kind).toBe("success");
+    expect(subject.state().merchantRuleCategoryIds).toEqual(["b"]);
+    const second = await archive("b");
+    if (second.kind !== "accepted") throw new Error("B 보관 요청 실패");
+    expect((await subject.completeArchive(second.processId)).kind).toBe("success");
+    expect(subject.state().merchantRuleCategoryIds).toEqual(["c"]);
+  });
+
   it("[T-CAT-004][CAT-003] archived 카테고리는 새 기본값으로 다시 선택할 수 없다", async () => {
     const subject = createSubject({
       state: { categories: [category("old", { state: "archived" })] },

@@ -3,7 +3,7 @@ import { validateExpenseTags } from "../../contexts/household-finance/ledger/dom
 
 import type * as firestore from "firebase-admin/firestore";
 
-import { FirebaseLedgerCommandRepository } from "../../adapters/firebase/ledger/firebaseLedgerCommandRepository";
+import { FirebaseLedgerCommandRepository, manualLedgerTransactionId } from "../../adapters/firebase/ledger/firebaseLedgerCommandRepository";
 import { readUsableCategoryIds } from "../../adapters/firebase/categories/firebaseCategoryReferenceReader";
 import { createFirebaseRememberMerchantRuleParticipant } from "../../adapters/firebase/payment-configuration/firebaseRememberMerchantRuleParticipant";
 import { FirebaseMonthlySplitLifecycleStore } from "../../adapters/firebase/ledger/firebaseMonthlySplitLifecycleStore";
@@ -226,10 +226,7 @@ function commandsFor(
         : categories?.has(categoryId) ?? false,
     },
     clock: { now: () => context.requestedAt },
-    idGenerator: {
-      next: (commandId) =>
-        `ledger-${Buffer.from(commandId, "utf8").toString("base64url").slice(0, 80)}`,
-    },
+    idGenerator: { next: manualLedgerTransactionId },
   });
 }
 

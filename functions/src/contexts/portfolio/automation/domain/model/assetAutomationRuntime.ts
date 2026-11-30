@@ -36,6 +36,7 @@ export type AssetAutomationTargetResult =
       readonly kind: "skipped";
       readonly targetId: string;
       readonly code:
+        | "HOUSEHOLD_NOT_ACTIVE"
         | "ASSET_NOT_ACTIVE"
         | "PLAN_NOT_DUE"
         | "PLAN_NOT_RUNNABLE"

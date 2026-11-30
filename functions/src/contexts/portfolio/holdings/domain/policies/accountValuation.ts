@@ -34,7 +34,7 @@ function assertFiniteNonNegative(value: number, field: string): void {
 }
 
 export function calculatePositionAmountsPolicy(
-  position: ValuationPosition,
+  position: Pick<ValuationPosition, "quantity" | "averagePrice" | "currentPrice" | "priceScale">,
 ): PositionAmounts {
   assertFiniteNonNegative(position.quantity, "quantity");
   assertFiniteNonNegative(position.averagePrice, "averagePrice");

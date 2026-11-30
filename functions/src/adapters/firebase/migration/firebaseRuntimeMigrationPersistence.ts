@@ -1,5 +1,6 @@
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
+import { calculatePositionAmounts } from "../../../contexts/portfolio/holdings/public";
 
 import {
   runtimeMigrationCandidateDecisionHash,
@@ -585,6 +586,7 @@ export class FirebaseRuntimeMigrationPersistence
       return candidate === undefined ? [] : [candidate];
     });
     const matched: RuntimeMigrationCandidate[] = [];
+    let amountInWon = 0;
     for (let index = 0; index < candidates.length; index += 100) {
       const page = candidates.slice(index, index + 100);
       const targets = await this.database.getAll(
@@ -592,17 +594,21 @@ export class FirebaseRuntimeMigrationPersistence
       );
       for (const [targetIndex, target] of targets.entries()) {
         const candidate = page[targetIndex];
-        if (matchesExpected(target.data(), candidate.targetData)) {
+        const data = target.data();
+        if (data && matchesExpected(data, candidate.targetData)) {
           matched.push(candidate);
+          amountInWon += candidate.logicalCollection === "position"
+            ? Math.round(calculatePositionAmounts({
+                quantity: data.quantity, averagePrice: data.averagePriceInWon,
+                currentPrice: data.lastQuote?.priceInWon, priceScale: data.priceScale ?? 1,
+              }).evaluatedAmount)
+            : candidate.amountInWon;
         }
       }
     }
     const actual = {
       count: matched.length,
-      amountInWon: matched.reduce(
-        (sum, candidate) => sum + candidate.amountInWon,
-        0,
-      ),
+      amountInWon,
       decisionHash: runtimeMigrationHash(
         matched.map(({ decisionHash }) => decisionHash),
       ),

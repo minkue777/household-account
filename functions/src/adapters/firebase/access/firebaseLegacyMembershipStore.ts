@@ -46,6 +46,11 @@ interface LoadedLegacyState {
   readonly memberAggregateVersion: number;
 }
 
+function isActiveForLegacyLink(data: FirebaseFirestore.DocumentData | undefined): boolean {
+  return (data?.lifecycleState === undefined || data.lifecycleState === "active") &&
+    (data?.status === undefined || data.status === "active");
+}
+
 function legacyEmbeddedMember(
   householdId: string,
   household: FirebaseFirestore.DocumentData | undefined,
@@ -58,6 +63,7 @@ function legacyEmbeddedMember(
   });
   if (typeof raw !== "object" || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
+  if (!isActiveForLegacyLink(value)) return undefined;
   const displayName = typeof value.name === "string" ? value.name.trim() : "";
   if (displayName === "") return undefined;
   const linkedPrincipalUid =
@@ -149,10 +155,12 @@ export class FirebaseLegacyMembershipStore implements LegacyMembershipStorePort 
       .collection("householdMembershipViews")
       .where("lifecycleState", "==", "active")
       .limit(2);
-    const [householdSnapshot, memberSnapshot, ownerProfileSnapshot, claimSnapshot, views] =
+    const membershipReference = householdReference.collection("memberships").doc(this.input.principalUid);
+    const [householdSnapshot, memberSnapshot, membershipSnapshot, ownerProfileSnapshot, claimSnapshot, views] =
       await Promise.all([
         transaction.get(householdReference),
         transaction.get(memberReference),
+        transaction.get(membershipReference),
         transaction.get(ownerProfileReference),
         transaction.get(claimReference),
         transaction.get(userViewsQuery),
@@ -199,8 +207,9 @@ export class FirebaseLegacyMembershipStore implements LegacyMembershipStorePort 
                 },
               ]
             : [],
-        members:
-          targetMember !== undefined && memberNameMatches ? [targetMember] : [],
+        members: targetMember !== undefined && memberNameMatches &&
+          isActiveForLegacyLink(memberSnapshot.data()) && isActiveForLegacyLink(membershipSnapshot.data())
+          ? [targetMember] : [],
         memberships,
         memberOwnerProfiles: ownerProfileSnapshot.exists
           ? [
@@ -270,7 +279,7 @@ export class FirebaseLegacyMembershipStore implements LegacyMembershipStorePort 
           membership.principalUid === this.input.principalUid,
       );
 
-      if (linkedMember !== undefined && linkedMembership !== undefined) {
+      if (mutation.state.auditEvents.length > 0 && linkedMember !== undefined && linkedMembership !== undefined) {
         const householdReference = this.database
           .collection("households")
           .doc(linkedMember.householdId);

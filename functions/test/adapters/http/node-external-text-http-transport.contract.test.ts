@@ -14,6 +14,18 @@ describe("Node external text HTTP transport 계약", () => {
     vi.unstubAllGlobals();
   });
 
+  it("Content-Length가 상한을 넘으면 미수신 본문을 취소한다", async () => {
+    const cancel = vi.fn();
+    const transport = new NodeExternalTextHttpTransport(async () => new Response(
+      new ReadableStream<Uint8Array>({ cancel }), { headers: { "Content-Length": "4096" } },
+    ));
+    expect(await transport.execute({
+      url: "https://kind.krx.co.kr/path", method: "GET", headers: {},
+      timeoutMs: 1_000, maxResponseBytes: 1_024,
+    })).toEqual({ kind: "response-too-large", bodyBytes: 4096 });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("opt-in 요청에서 복수 Set-Cookie를 합치지 않고 보존한다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => responseWithCookies()));
 

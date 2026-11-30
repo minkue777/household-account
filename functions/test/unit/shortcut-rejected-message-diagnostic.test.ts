@@ -72,13 +72,12 @@ function createRejectedMessageSubject(options: {
     },
     receipts: {
       async claim() {
-        return { kind: "claimed" };
+        return { kind: "claimed", leaseToken: "test-lease" };
       },
-      async complete(input) {
-        completed.push(input);
-      },
-      async abandon(input) {
-        abandoned.push(input.receiptKey);
+      async finish({ receiptKey, result }) {
+        if (result === undefined || (result.kind === "error" && result.retryable)) abandoned.push(receiptKey);
+        else completed.push({ receiptKey, result });
+        return true;
       },
       async waitForCompletion() {
         throw new Error("unexpected receipt wait");

@@ -434,7 +434,9 @@ class DefaultAssetLifecycleWorkflowDriver
       return { kind: "conflict", code: "PURGE_FIXTURE_PAGE_MISMATCH" };
     }
     if (replayPage === undefined) {
-      this.purgePageReceipts.set(pageReceiptKey, { ...page });
+      if (page.outcome !== "retryable-failure" || page.cursorAfter !== page.cursorBefore) {
+        this.purgePageReceipts.set(pageReceiptKey, { ...page });
+      }
       this.participantCalls.push(command.participant);
     }
     const pageOutcome =

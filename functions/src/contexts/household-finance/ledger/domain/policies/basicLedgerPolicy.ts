@@ -21,12 +21,8 @@ export function validateRequiredText(
 }
 
 export function validateAccountingDate(value: string): LedgerValidationResult {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (match === null) {
-    return { kind: "validation-error", code: "ACCOUNTING_DATE_INVALID" };
-  }
   const parsed = new Date(`${value}T00:00:00.000Z`);
-  return parsed.toISOString().slice(0, 10) === value
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
     ? { kind: "valid" }
     : { kind: "validation-error", code: "ACCOUNTING_DATE_INVALID" };
 }

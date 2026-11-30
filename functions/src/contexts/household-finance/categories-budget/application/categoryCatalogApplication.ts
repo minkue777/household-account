@@ -254,6 +254,11 @@ class DefaultCategoryCatalogApplication implements CategoryCatalogInputPort {
       return { kind: "conflict", code: "ARCHIVE_PROCESS_NOT_FOUND" };
     }
     if (process.state === "pending") {
+      if (!before.categories.some(category =>
+        category.categoryId === process.destinationCategoryId && category.state === "active"
+      )) {
+        return { kind: "conflict", code: "ARCHIVE_DESTINATION_NOT_ACTIVE" };
+      }
       const request = {
         processId,
         sourceCategoryId: process.categoryId,

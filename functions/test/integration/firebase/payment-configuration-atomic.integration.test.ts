@@ -52,6 +52,9 @@ describeWithEmulator("[MER-004] 실제 규칙 저장의 원자성·경합·재�
       categoryId: "default", merchant: "가맹점 보존", memo: "메모 보존",
     } });
     expect(await archive.remap(input)).toEqual({ kind: "success" });
+    expect(await archive.remap({ ...input, destinationCategoryId: "another" })).toEqual({
+      kind: "retryable-failure", code: "MERCHANT_REMAP_COMMIT_FAILED",
+    });
     expect((await rules.get()).docs.map(doc => doc.data())).toEqual(saved);
     expect((await database.collection("commandReceipts/payment-configuration/receipts").where("householdId", "==", householdId).get()).size).toBe(2);
   });

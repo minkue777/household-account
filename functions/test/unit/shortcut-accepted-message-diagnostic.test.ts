@@ -57,10 +57,9 @@ describe("Shortcut parser 성공 원문 진단", () => {
       },
       receipts: {
         async claim() {
-          return { kind: "claimed" } as const;
+          return { kind: "claimed", leaseToken: "test-lease" } as const;
         },
-        async complete() {},
-        async abandon() {},
+        async finish() { return true; },
         async waitForCompletion() {
           throw new Error("unexpected receipt wait");
         },
@@ -145,10 +144,9 @@ describe("Shortcut parser 성공 원문 진단", () => {
       },
       receipts: {
         async claim() {
-          return { kind: "claimed" } as const;
+          return { kind: "claimed", leaseToken: "test-lease" } as const;
         },
-        async complete() {},
-        async abandon() {},
+        async finish() { return true; },
         async waitForCompletion() {
           throw new Error("unexpected receipt wait");
         },

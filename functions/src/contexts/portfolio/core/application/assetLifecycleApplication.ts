@@ -491,17 +491,20 @@ class DefaultAssetLifecycleApplication implements AssetLifecycleInputPort {
         resultingVersion: asset.aggregateVersion,
       };
       if (command.pageOutcome.kind === "retryable-failure") {
+        const result: AssetLifecycleCommandResult = {
+          kind: "retryable-failure",
+          code: command.pageOutcome.code,
+          checkpoint: command.pageOutcome.checkpoint,
+        };
+        if (command.pageOutcome.checkpoint === currentProgress.checkpoint) {
+          return { kind: "return", result };
+        }
         const nextProcess = this.nextProcess(
           process,
           command.participant,
           "in-progress",
           command.pageOutcome.checkpoint,
         );
-        const result: AssetLifecycleCommandResult = {
-          kind: "retryable-failure",
-          code: command.pageOutcome.code,
-          checkpoint: command.pageOutcome.checkpoint,
-        };
         return commitDecision({
           current: record,
           next: { ...record, purgeProcess: nextProcess },

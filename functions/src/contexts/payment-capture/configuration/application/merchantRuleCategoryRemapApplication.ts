@@ -14,10 +14,10 @@ export function remapMerchantRulePage<T extends RemappableMerchantRule>(rules: r
     && rule.mapping.categoryId === input.archivedCategoryId && (input.cursor === null || rule.ruleId > input.cursor))
     .sort((left, right) => left.ruleId.localeCompare(right.ruleId));
   const page = candidates.slice(0, Math.max(0, input.limit));
-  const ids = new Set(page.map(rule => rule.ruleId));
+  const selected = new Set(page);
   const completed = candidates.length <= page.length;
   return {
-    rules: rules.map(rule => ids.has(rule.ruleId)
+    rules: rules.map(rule => selected.has(rule)
       ? { ...rule, mapping: { ...rule.mapping, categoryId: input.defaultCategoryId }, version: rule.version + 1 } : rule),
     changedTypes: new Set(page.map(rule => rule.matchType)),
     result: {

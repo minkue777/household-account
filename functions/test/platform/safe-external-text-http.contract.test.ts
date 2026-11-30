@@ -64,18 +64,19 @@ describe("SafeExternalTextHttp 계약", () => {
     });
   });
 
-  it("[T-EXT-003][EXT-003] 허용 목록 밖 redirect는 실제 다음 요청 없이 차단한다", async () => {
+  it.each(["https://unlisted.example/path", "https://["])("[T-EXT-003][EXT-003] 허용되지 않는 redirect %s는 다음 요청 없이 거부한다", async location => {
     const result = await subject([
       {
         kind: "response",
         status: 302,
         body: "",
         bodyBytes: 0,
-        location: "https://evil.example/steal",
+        location,
       },
     ]).execute({
       provider: "KIND",
       operation: "dividend-disclosure",
+      stage: "search",
       url: "https://kind.krx.co.kr/path",
     });
     expect(result).toEqual({
@@ -83,7 +84,16 @@ describe("SafeExternalTextHttp 계약", () => {
       code: "PROVIDER_HOST_NOT_ALLOWED",
       attempts: 1,
       httpStatus: 302,
+      stage: "search",
     });
+  });
+
+  it("허용된 상대 redirect는 현재 위치를 기준으로 조회한다", async () => {
+    await expect(subject([
+      { kind: "response", status: 302, location: "../detail", body: "", bodyBytes: 0 },
+      { kind: "response", status: 200, body: "ok", bodyBytes: 2 },
+    ]).execute({ provider: "KIND", operation: "dividend-disclosure", url: "https://kind.krx.co.kr/search/list" }))
+      .resolves.toMatchObject({ kind: "success", finalUrl: "https://kind.krx.co.kr/detail" });
   });
 
   it("transport가 감지한 최대 응답 크기 초과를 계약 실패로 분류한다", async () => {

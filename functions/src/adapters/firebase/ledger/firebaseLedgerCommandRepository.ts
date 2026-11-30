@@ -32,6 +32,13 @@ function receiptId(householdId: string, commandId: string): string {
     .digest("hex");
 }
 
+export function manualLedgerTransactionId(commandId: string): string {
+  const encoded = Buffer.from(commandId, "utf8").toString("base64url");
+  // 구형 80자리 ID는 정확히 60바이트인 명령과 더 긴 명령의 접두사를 구별할 수 없습니다.
+  if (encoded.length < 80) return `ledger-${encoded}`;
+  return `ledger.v2-${createHash("sha256").update(commandId).digest("hex")}`;
+}
+
 function terminalExpiry(occurredAt: string) {
   return firestoreTtlAfter(occurredAt);
 }
@@ -198,6 +205,22 @@ export class FirebaseLedgerCommandRepository
             kind: "success",
             ...(replayedResult === undefined ? {} : { replayedResult }),
           } as const;
+        }
+
+        if (input.event.type === "TransactionRecorded.v1" && input.transaction.transactionId.startsWith("ledger.v2-")) {
+          const oldId = `ledger-${Buffer.from(input.commandId, "utf8").toString("base64url").slice(0, 80)}`;
+          const legacy = await unitOfWork.get(canonicalTransactionReference.parent.doc(oldId));
+          if (legacy.exists) {
+            // 구형 거래 ID에는 명령 전체가 없습니다. 최초 등록 이벤트가 다른 명령임을 증명할 때만 추가합니다.
+            const origin = await unitOfWork.get(this.database.collection("outboxEvents")
+              .where("householdId", "==", this.householdId)
+              .where("aggregateId", "==", oldId)
+              .where("eventType", "==", "TransactionRecorded").limit(1));
+            const previous = origin.docs[0]?.data().causationId;
+            if (typeof previous !== "string" || previous.length === 0 || previous === input.commandId) {
+              return { kind: "success", replayedResult: { kind: "conflict", code: "LEGACY_TRANSACTION_ID_IN_USE" } } as const;
+            }
+          }
         }
 
         const current =

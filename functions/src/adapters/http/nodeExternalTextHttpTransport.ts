@@ -32,6 +32,7 @@ async function readBoundedBody(
   };
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxResponseBytes) {
+    await response.body?.cancel();
     return { kind: "response-too-large", bodyBytes: declared };
   }
   if (response.body === null) {

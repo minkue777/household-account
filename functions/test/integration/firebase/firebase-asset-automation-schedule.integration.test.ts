@@ -30,6 +30,7 @@ async function clearEmulator(): Promise<void> {
 }
 
 async function seed(input: {
+  readonly householdId?: string;
   readonly operation?: "savings-contribution" | "loan-repayment";
   readonly nextDueDate?: string;
   readonly balance?: number;
@@ -37,10 +38,10 @@ async function seed(input: {
 }) {
   const operation = input.operation ?? "savings-contribution";
   const planId = `${ASSET_ID}_${operation}`;
-  const household = database.collection("households").doc(HOUSEHOLD_ID);
+  const household = database.collection("households").doc(input.householdId ?? HOUSEHOLD_ID);
   const asset = {
     assetId: ASSET_ID,
-    householdId: HOUSEHOLD_ID,
+    householdId: household.id,
     name: "자동화 자산",
     type: operation === "loan-repayment" ? "loan" : "savings",
     subType: operation === "loan-repayment" ? "credit" : "installment",
@@ -61,7 +62,7 @@ async function seed(input: {
     household.collection("assets").doc(ASSET_ID).set(asset),
     household.collection("assetAutomationPlans").doc(planId).set({
       planId,
-      householdId: HOUSEHOLD_ID,
+      householdId: household.id,
       assetId: ASSET_ID,
       operation,
       kind: operation === "loan-repayment" ? "loan-repayment" : "savings-deposit",
@@ -86,7 +87,7 @@ async function seed(input: {
       .set({
         revisionId: `${planId}_1`,
         planId,
-        householdId: HOUSEHOLD_ID,
+        householdId: household.id,
         assetId: ASSET_ID,
         operation,
         revision: 1,
@@ -115,6 +116,44 @@ describeWithFirestoreEmulator("Firebase asset automation scheduled runtime", () 
 
   afterAll(async () => {
     if (app !== undefined) await deleteApp(app);
+  });
+
+  it("삭제 중에는 월별 계획을 보존하고 다음 가구를 처리하며 복원 뒤 밀린 월을 한 번씩 반영한다", async () => {
+    const { household } = await seed({ householdId: "a-paused" });
+    const { household: alsoPaused } = await seed({ householdId: "b-paused" });
+    const { household: active } = await seed({ householdId: "c-active", operation: "loan-repayment" });
+    const store = new FirebaseAssetAutomationRuntimeStore(database);
+    const run = createAssetAutomationScheduledApplication({ store });
+    const input = { occurrenceId: "paused", asOfDate: "2026-02-19", processedAt: "2026-02-19T00:00:00Z", limit: 10 };
+    const { plans: [queued] } = await store.listDuePlans({ asOfDate: input.asOfDate, limit: 1 });
+    await Promise.all([household, alsoPaused].map(reference => reference.update({ lifecycleState: "deleted" })));
+    expect(await store.applyNextDue({ ...input, plan: queued })).toMatchObject({ kind: "skipped", code: "HOUSEHOLD_NOT_ACTIVE" });
+    const first = await run.processPage(input);
+    expect(first.results).toMatchObject([{ kind: "skipped", code: "HOUSEHOLD_NOT_ACTIVE" }]);
+    const second = await run.processPage({ ...input, cursor: first.nextCursor });
+    expect(second.results).toMatchObject([{ kind: "skipped", code: "HOUSEHOLD_NOT_ACTIVE" }]);
+    const third = await run.processPage({ ...input, cursor: second.nextCursor });
+    expect(third.results.map(result => result.kind)).toEqual(["applied", "applied"]);
+    expect((await active.collection("assetAutomationExecutions").get()).size).toBe(2);
+    expect((await household.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_000_000);
+    expect((await household.collection("assetAutomationPlans").doc(PLAN_ID).get()).get("nextDueDate")).toBe("2026-01-18");
+    expect((await household.collection("assetAutomationExecutionReceipts").get()).empty).toBe(true);
+    expect((await household.collection("assetAutomationExecutions").get()).empty).toBe(true);
+
+    // 복원과 이미 큐에 있던 1월 작업은 순서가 정해져 있지 않습니다.
+    await Promise.all([
+      household.update({ lifecycleState: "active" }),
+      store.applyNextDue({ ...input, plan: queued }),
+    ]);
+    for (const due of ["2026-01-18", "2026-02-18"]) {
+      const command = { ...input, occurrenceId: "restored", plan: { ...queued, nextDueDate: due } };
+      const recovered = await store.applyNextDue(command);
+      expect(["applied", "already-processed"]).toContain(recovered.kind);
+      expect(await store.applyNextDue(command)).toMatchObject({ kind: "already-processed", targetMonth: due.slice(0, 7) });
+    }
+    expect((await household.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_200_000);
+    expect((await household.collection("assetAutomationExecutionReceipts").get()).size).toBe(2);
+    expect((await household.collection("assetAutomationExecutions").get()).size).toBe(2);
   });
 
   it("여러 누락 월을 oldest-first로 적용하고 Asset·Plan·claim·receipt·Outbox·legacy projection을 함께 commit한다", async () => {

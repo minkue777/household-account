@@ -1,7 +1,9 @@
 import type * as firestore from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
 import { FirebaseMemberRenameStore } from "../../../src/adapters/firebase/access/firebaseMemberRenameStore";
-import { principalClaimId } from "../../../src/adapters/firebase/access/firebaseAccessPersistence";
+import { FirebaseLegacyMembershipStore } from "../../../src/adapters/firebase/access/firebaseLegacyMembershipStore";
+import { createLegacyMembershipApplication } from "../../../src/contexts/access/legacy-membership/application/legacyMembershipApplication";
+import { memberOwnerProfileId, principalClaimId } from "../../../src/adapters/firebase/access/firebaseAccessPersistence";
 import { createAdminMemberAccessHandlers } from "../../../src/bootstrap/admin/handlers/adminMemberAccessHandlers";
 import { createAdminAccessRouter, type AdminAccessOperation } from "../../../src/bootstrap/admin/adminAccess";
 import { verifiedSystemAdministrator } from "../../../src/bootstrap/verifiedSystemAdministrator";
@@ -58,6 +60,20 @@ describe("관리자 Member/Membership 독립 버전", () => {
     expect(memory.document(`principalMembershipClaims/${principalClaimId(principalUid)}`)).toBeUndefined();
     expect(memory.document(`users/${principalUid}/householdMembershipViews/${householdId}`)).toBeUndefined();
     expect(await execute("list-household-members", { householdId }, "list-removed")).toMatchObject({ kind: "success", data: { members: [{ lifecycleState: "removed", aggregateVersion: 3 }] } });
+
+    const legacy = createLegacyMembershipApplication({
+      store: new FirebaseLegacyMembershipStore(database, {
+        principalUid, householdKey: householdId, memberId, requestedAt,
+        idempotencyKey: "ordinary-link", commandId: "ordinary-link", payloadFingerprint: "ordinary-link",
+      }),
+      profileIds: { profileIdForMember: memberOwnerProfileId },
+    });
+    expect(await legacy.claimLegacySession({
+      principalUid, candidate: { householdKey: householdId, currentMemberId: memberId },
+      userConfirmed: true, idempotencyKey: "ordinary-link",
+    })).toEqual({ kind: "first-visit-required" });
+    expect(memory.document(`households/${householdId}/memberships/${principalUid}`)).toMatchObject({ lifecycleState: "removed", aggregateVersion: 3 });
+    expect(memory.document(`principalMembershipClaims/${principalClaimId(principalUid)}`)).toBeUndefined();
 
     expect(await execute("restore-household-member", { householdId, memberId, expectedVersion: 2 }, "stale-restore")).toMatchObject({ kind: "error", code: "VERSION_MISMATCH" });
     const restored = await execute("restore-household-member", { householdId, memberId, expectedVersion: 3 }, "restore");

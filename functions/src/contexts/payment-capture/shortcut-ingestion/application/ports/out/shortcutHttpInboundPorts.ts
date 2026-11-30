@@ -59,7 +59,7 @@ export interface ShortcutHttpPaymentIntakePort {
 }
 
 export type ShortcutHttpReceiptClaimResult =
-  | { readonly kind: "claimed"; readonly receivedAt?: string }
+  | { readonly kind: "claimed"; readonly leaseToken: string; readonly receivedAt?: string }
   | {
       readonly kind: "completed";
       readonly result: ShortcutHttpRequestProcessingResult;
@@ -74,14 +74,11 @@ export interface ShortcutHttpReceiptPort {
     readonly receivedAt?: string;
     readonly householdId?: string;
   }): Promise<ShortcutHttpReceiptClaimResult>;
-  complete(input: {
+  finish(input: {
     readonly receiptKey: string;
-    readonly result: ShortcutHttpRequestProcessingResult;
-  }): Promise<void>;
-  abandon(input: {
-    readonly receiptKey: string;
+    readonly leaseToken: string;
     readonly result?: ShortcutHttpRequestProcessingResult;
-  }): Promise<void>;
+  }): Promise<boolean>;
   waitForCompletion(
     receiptKey: string,
   ): Promise<ShortcutHttpRequestProcessingResult>;

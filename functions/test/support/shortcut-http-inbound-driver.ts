@@ -148,12 +148,14 @@ class FixtureShortcutHttpHashPort implements ShortcutHttpHashPort {
 
 interface ReceiptEntry {
   readonly payloadHash: string;
+  readonly leaseToken: string;
   status: "processing" | "completed";
   result?: ShortcutHttpRequestProcessingResult;
 }
 
 class InMemoryShortcutHttpReceiptPort implements ShortcutHttpReceiptPort {
   private readonly entries = new Map<string, ReceiptEntry>();
+  private nextLease = 0;
   private readonly waiters = new Map<
     string,
     Array<(result: ShortcutHttpRequestProcessingResult) => void>
@@ -172,32 +174,26 @@ class InMemoryShortcutHttpReceiptPort implements ShortcutHttpReceiptPort {
         ? { kind: "completed", result: existing.result }
         : { kind: "in-progress" };
     }
+    const leaseToken = String(++this.nextLease);
     this.entries.set(input.receiptKey, {
+      leaseToken,
       payloadHash: input.payloadHash,
       status: "processing",
     });
-    return { kind: "claimed" };
+    return { kind: "claimed", leaseToken };
   }
 
-  async complete(input: {
-    receiptKey: string;
-    result: ShortcutHttpRequestProcessingResult;
-  }): Promise<void> {
-    const entry = this.entries.get(input.receiptKey);
-    if (entry === undefined) return;
-    entry.status = "completed";
-    entry.result = input.result;
-    this.resolveWaiters(input.receiptKey, input.result);
-  }
-
-  async abandon(input: {
-    receiptKey: string;
-    result?: ShortcutHttpRequestProcessingResult;
-  }): Promise<void> {
-    this.entries.delete(input.receiptKey);
-    if (input.result !== undefined) {
-      this.resolveWaiters(input.receiptKey, input.result);
+  async finish({ receiptKey, leaseToken, result }: Parameters<ShortcutHttpReceiptPort["finish"]>[0]) {
+    const entry = this.entries.get(receiptKey);
+    if (entry?.status !== "processing" || entry.leaseToken !== leaseToken) return false;
+    if (result === undefined || (result.kind === "error" && result.retryable)) {
+      this.entries.delete(receiptKey);
+    } else {
+      entry.status = "completed";
+      entry.result = result;
     }
+    if (result !== undefined) this.resolveWaiters(receiptKey, result);
+    return true;
   }
 
   waitForCompletion(

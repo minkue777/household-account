@@ -22,6 +22,26 @@ function setup() {
 }
 
 describe("[IOS-004][IOS-005] actual Shortcut parser and durable receipt replay", () => {
+  it("만료된 요청은 뒤늦게 종료되어도 새 요청의 처리와 완료 결과를 바꾸지 않는다", async () => {
+    const store = new FirebaseShortcutHttpReceiptAdapter(new InMemoryFirestore() as unknown as Firestore);
+    const input = { receiptKey: "late-worker", payloadHash: "message" };
+    const result = { kind: "error" as const, code: "CARD_COMPANY_REQUIRED" as const, retryable: false };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await store.claim(input);
+      vi.setSystemTime(Date.now() + 31_000);
+      const second = await store.claim(input);
+      if (first.kind !== "claimed" || second.kind !== "claimed") throw new Error("expected both leases");
+      const stale = { receiptKey: input.receiptKey, leaseToken: first.leaseToken };
+      expect(await store.finish(stale)).toBe(false);
+      expect(await store.claim(input)).toEqual({ kind: "in-progress" });
+      expect(await store.finish({ receiptKey: input.receiptKey, leaseToken: second.leaseToken, result })).toBe(true);
+      expect(await store.finish({ ...stale, result: { kind: "error", code: "RATE_LIMITED", retryable: true } })).toBe(false);
+      expect(await store.claim(input)).toEqual({ kind: "completed", result });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("retryable attempt preserves first receivedAt and parsed input across a later retry and returns the identical stored result", async () => {
     const subject = setup();
     expect(await subject.application.process(subject.request)).toMatchObject({ kind: "error", retryable: true });

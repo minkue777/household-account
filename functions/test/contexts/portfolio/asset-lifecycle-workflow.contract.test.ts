@@ -273,6 +273,25 @@ describe("Portfolio 자산 전체 lifecycle Workflow 계약", () => {
     expect(subject.recordedEvents()).toEqual([]);
   });
 
+  it("진행 없이 실패한 페이지는 같은 checkpoint에서 재시도할 수 있다", async () => {
+    const subject = createSubject({ state: state("deleted"), purgePages: [
+      { participant: "holdings", cursorAfter: "first", outcome: "page-processed" },
+      { participant: "holdings", cursorBefore: "first", cursorAfter: "first", outcome: "retryable-failure" },
+      { participant: "holdings", cursorBefore: "first", cursorAfter: "last", outcome: "participant-completed" },
+    ] });
+    const request = { actor: operator, commandId: "purge", idempotencyKey: "purge", assetId: "asset-1",
+      expectedVersion: 4, confirmationRef: "confirmed" };
+    expect((await subject.requestPermanentPurge(request)).kind).toBe("purge-requested");
+    const page = { actor: purgeWorker, assetId: request.assetId, processId: "asset-purge:purge",
+      commandId: "page", idempotencyKey: "page", participant: "holdings" as const, limit: 50 };
+    expect((await subject.continuePermanentPurge(page)).kind).toBe("purge-page-processed");
+    const next = { ...page, cursor: "first" };
+    expect((await subject.continuePermanentPurge(next)).kind).toBe("retryable-failure");
+    expect(await subject.continuePermanentPurge(next)).toMatchObject({
+      kind: "purge-page-processed", process: { participants: { holdings: { status: "completed", checkpoint: "last" } } },
+    });
+  });
+
   it("[T-AST-002][AST-006/DEC-017] 영구 purge는 요청자와 worker를 분리하고 participant checkpoint부터 재개하며 배당 이력은 호출하지 않는다", async () => {
     const initial = state("deleted");
     const subject = createSubject({

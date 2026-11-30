@@ -97,13 +97,12 @@ export function createSafeExternalTextHttpApplication(dependencies: {
               ...diagnostics(request.stage, result.status),
             };
           }
-          const resolved = new URL(result.location, currentUrl).href;
           redirectHops += 1;
-          const validated = validateProviderUrl(providerPolicy, resolved);
+          const validated = validateProviderUrl(providerPolicy, result.location, currentUrl);
           if (
             validated.kind === "blocked" ||
             redirectHops > providerPolicy.maxRedirectHops ||
-            visited.has(resolved)
+            visited.has(validated.canonicalUrl)
           ) {
             return {
               kind: "security-policy-violation",

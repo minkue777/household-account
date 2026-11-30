@@ -90,6 +90,11 @@ export function createShortcutHttpRequestProcessorApplication(
       if (claim.kind === "completed") return claim.result;
       if (claim.kind === "in-progress") return dependencies.receipts.waitForCompletion(receiptKey);
       const receivedAt = claim.receivedAt ?? input.requestedAt;
+      const lease = { receiptKey, leaseToken: claim.leaseToken };
+      async function finish(result: ShortcutHttpRequestProcessingResult) {
+        const saved = await dependencies.receipts.finish({ ...lease, result });
+        return saved ? result : dependencies.receipts.waitForCompletion(receiptKey);
+      }
 
       try {
         const parsed = dependencies.parser.parse({
@@ -99,11 +104,11 @@ export function createShortcutHttpRequestProcessorApplication(
         });
         if (parsed.kind === "Rejected") {
           const result = processingError(parsed.code);
-          await Promise.all([
-            dependencies.receipts.complete({ receiptKey, result }),
+          const [response] = await Promise.all([
+            finish(result),
             retainMessage({ kind: "rejected", code: parsed.code }),
           ]);
-          return result;
+          return response;
         }
 
         const [intake] = await Promise.all([
@@ -123,8 +128,7 @@ export function createShortcutHttpRequestProcessorApplication(
             "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE",
             true,
           );
-          await dependencies.receipts.abandon({ receiptKey, result });
-          return result;
+          return await finish(result);
         }
         if (intake.kind === "rejected") {
           result = processingError(intake.code);
@@ -178,10 +182,10 @@ export function createShortcutHttpRequestProcessorApplication(
             notification,
           };
         }
-        await dependencies.receipts.complete({ receiptKey, result });
-        return result;
+        return await finish(result);
       } catch (error) {
-        await dependencies.receipts.abandon({ receiptKey });
+        const released = await dependencies.receipts.finish(lease);
+        if (!released) return dependencies.receipts.waitForCompletion(receiptKey);
         throw error;
       }
     },

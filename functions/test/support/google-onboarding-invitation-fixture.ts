@@ -179,64 +179,6 @@ class FixtureHouseholdInitializer implements HouseholdInitializationPort {
   }
 }
 
-class FixtureGoogleOnboardingDriver implements GoogleOnboardingFixtureSubject {
-  constructor(
-    private readonly application: GoogleOnboardingInputPort,
-    private readonly store: FixtureGoogleOnboardingStore,
-    private readonly clock: FixtureGoogleOnboardingClock,
-  ) {}
-
-  setCurrentTime(instant: string): void {
-    this.clock.setCurrentTime(instant);
-  }
-
-  createHouseholdWithSelf(...args: Parameters<GoogleOnboardingInputPort["createHouseholdWithSelf"]>) {
-    return this.application.createHouseholdWithSelf(...args);
-  }
-
-  createInvitationCode(...args: Parameters<GoogleOnboardingInputPort["createInvitationCode"]>) {
-    return this.application.createInvitationCode(...args);
-  }
-
-  joinHouseholdAsSelf(...args: Parameters<GoogleOnboardingInputPort["joinHouseholdAsSelf"]>) {
-    return this.application.joinHouseholdAsSelf(...args);
-  }
-
-  async snapshot(): Promise<OnboardingSnapshot> {
-    const state = await this.store.read();
-    return {
-      households: state.households.map(({ householdId, lifecycleState }) => ({
-        householdId,
-        lifecycleState,
-      })),
-      members: state.members.map((member) => ({ ...member })),
-      memberships: state.memberships.map((membership) => ({
-        ...membership,
-        capabilities: [...membership.capabilities],
-      })),
-      principalClaims: state.principalClaims.map((claim) => ({ ...claim })),
-      initializations: state.initializations.map((initialization) => ({
-        ...initialization,
-      })),
-      invitations: state.invitations.map(
-        ({ householdId, expiresAt, status, usedByUid }) => ({
-          householdId,
-          expiresAt,
-          status,
-          ...(usedByUid === undefined ? {} : { usedByUid }),
-        }),
-      ),
-    };
-  }
-
-  async publishedEvents(): Promise<readonly PublicAccessEvent[]> {
-    return (await this.store.read()).events.map((event) => ({
-      ...event,
-      payload: { ...event.payload },
-    }));
-  }
-}
-
 export function createGoogleOnboardingFixtureSubject(
   fixture: GoogleOnboardingFixture = {},
 ): GoogleOnboardingFixtureSubject {
@@ -248,10 +190,32 @@ export function createGoogleOnboardingFixtureSubject(
     invitations: new FixtureInvitationSecurity(),
     initializer: new FixtureHouseholdInitializer(fixture.initializationOutcome ?? "completed"),
   };
-  const application: GoogleOnboardingInputPort = {
+  return {
     createHouseholdWithSelf: (...args) => createHouseholdWithSelf(dependencies, ...args),
     createInvitationCode: (...args) => createInvitationCode(dependencies, ...args),
     joinHouseholdAsSelf: (...args) => joinHouseholdAsSelf(dependencies, ...args),
+    setCurrentTime: instant => clock.setCurrentTime(instant),
+    async snapshot() {
+      const state = await store.read();
+      return {
+        households: state.households.map(({ householdId, lifecycleState }) => ({
+          householdId,
+          lifecycleState,
+        })),
+        members: state.members,
+        memberships: state.memberships,
+        principalClaims: state.principalClaims,
+        initializations: state.initializations,
+        invitations: state.invitations.map(
+          ({ householdId, expiresAt, status, usedByUid }) => ({
+            householdId,
+            expiresAt,
+            status,
+            ...(usedByUid === undefined ? {} : { usedByUid }),
+          }),
+        ),
+      };
+    },
+    async publishedEvents() { return (await store.read()).events; },
   };
-  return new FixtureGoogleOnboardingDriver(application, store, clock);
 }
