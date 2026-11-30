@@ -1,1 +1,2 @@
 *.md whitespace=-blank-at-eol,-blank-at-eof
+docs/requirements/catalog-summary.md text eol=lf
