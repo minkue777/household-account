@@ -255,7 +255,7 @@ ContractFailure(code)
 
 ### 4.4 예상 배당 Policy
 
-`asOf < recordDate`인 announced Event에 현재 Holdings 공개 Query의 수량과 perShareAmount를 곱합니다. 같은 종목·안정 공시 ID의 Event가 이미 fixed/paid이면 예상에서 제외합니다. 예상액은 Canonical Event나 Annual Projection에 저장하지 않는 Read Model입니다.
+`asOf <= recordDate`인 announced Event에 현재 Holdings 공개 Query의 수량과 perShareAmount를 곱합니다. 기준일 당일 19:00 확정 처리 전 표시 공백을 만들지 않으며, 기준일이 지난 미확정 이벤트를 현재 수량으로 소급 추정하지 않습니다. 같은 종목·안정 공시 ID의 Event가 이미 fixed/paid이면 예상에서 제외합니다. 예상액은 Canonical Event나 Annual Projection에 저장하지 않는 Read Model입니다.
 
 ## 5. Application Use Case 상세
 
@@ -462,7 +462,7 @@ Domain은 Firebase, node-fetch, HTML parser와 Holdings Entity를 import하지 �
 | 요구사항 ID | 테스트 수준 | 테스트 대상 | 핵심 fixture/경계값 | 관찰 결과 | Canonical 테스트 ID |
 |---|---|---|---|---|---|
 | DIV-001 | Domain Unit, Repository Conformance, E2E | Annual policy·GetAnnualDividend | 10개월 legacy 배열, NaN/문자값, 12개월 fixed/paid Event | 12개로 정규화, 비정상 legacy 값 0+stale, Event·월 합계 일치 | T-DIV-004 |
-| DIV-002 | Domain Unit, Application | UpcomingDividendPolicy | announced 기준일 전, current quantity, 같은 code/payment/perShare fixed Event | 예상액 계산; 확정 중복 제외; Holdings 실패를 빈 결과로 축약하지 않음 | T-DIV-005 |
+| DIV-002 | Domain Unit, Application | UpcomingDividendPolicy | announced 기준일 전·당일·지난 상태, current quantity, 같은 code/payment/perShare fixed Event | 예상액 계산; 확정 중복 제외; Holdings 실패를 빈 결과로 축약하지 않음 | T-DIV-005 |
 | DIV-003 | Domain Unit, Emulator | 상태 전이·안정 공시 ID·UoW | 기준일/지급일 전후, quantity 소수, 동일 공시 2회, 날짜·금액 정정, 역전 전이 | announced→fixed→paid만 허용, round 총액, 정정에도 문서 하나, 역전 Conflict | T-DIV-006 |
 | DIV-004 | Emulator Integration, Architecture | Annual Projector·Rules·직접 write 금지 | 같은 Event 정정·fixed→paid, 미지급 취소, 중복·역순, 무인증 save route, stale 기존 map | 단일 Writer, 정정 교체·취소 제거, 중복 합산 없음, 월/event checksum 일치, 직접 overwrite 거부 | T-DIV-007 |
 | DIV-005 | Domain Unit, Contract, Application | PositionHistoryQueryPort·RecoveryPolicy | exact, 기준일 10일과 9일·11일 동률, 8일·11일, 한쪽만 존재, page 경계, NoData/retryable | exact 우선, 동률은 9일, 최소 날짜 차이 선택, 후보 없음·실패는 0 아님, 선택 뒤 수량 고정 | T-DIV-001 |

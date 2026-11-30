@@ -111,7 +111,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           return false;
         }
 
-        if (!event.recordDate || event.recordDate <= today) {
+        if (!event.recordDate || event.recordDate < today) {
           return false;
         }
 

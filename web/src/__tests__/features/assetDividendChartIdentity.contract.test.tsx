@@ -2,10 +2,10 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
 import { getAllStockHoldings, getDividendEventsByYear, getDividendSnapshot } from '@/lib/assetService';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
-import { getSeoulCalendarParts } from '@/lib/utils/date';
+import { getSeoulCalendarParts, getTodayLocalDate } from '@/lib/utils/date';
 
 jest.mock('@/lib/assetService', () => ({ getAllStockHoldings: jest.fn(), getDividendEventsByYear: jest.fn(), getDividendSnapshot: jest.fn() }));
-jest.mock('@/lib/utils/date', () => ({ getSeoulCalendarParts: jest.fn(() => ({ year: 2026, month: 9, day: 6 })), getTodayLocalDate: () => '2026-09-06' }));
+jest.mock('@/lib/utils/date', () => ({ getSeoulCalendarParts: jest.fn(() => ({ year: 2026, month: 9, day: 6 })), getTodayLocalDate: jest.fn(() => '2026-09-06') }));
 const mockDividendOptions = jest.fn();
 jest.mock('react-chartjs-2', () => ({ Bar: ({ data, options }: { data: unknown; options: unknown }) => {
   mockDividendOptions(options);
@@ -15,11 +15,12 @@ jest.mock('react-chartjs-2', () => ({ Bar: ({ data, options }: { data: unknown; 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getSeoulCalendarParts).mockReturnValue({ year: 2026, month: 9, day: 6 });
+  jest.mocked(getTodayLocalDate).mockReturnValue('2026-09-06');
   setClientSessionScope({ principalUid: 'uid', memberId: 'member', householdId: 'house', sessionGeneration: 1 });
 });
 afterEach(clearClientSessionScope);
 
-test('[DIV-004] excludes the confirmed event identity and record-date-today estimates while retaining a distinct disclosure with identical payment facts', async () => {
+test('[DIV-002][DIV-004] 기준일 당일 예상은 유지하고 확정된 동일 이벤트·기준일이 지난 예상만 제외한다', async () => {
   jest.mocked(getAllStockHoldings).mockResolvedValue([{ stockCode: 'ETF', holdingType: 'stock', quantity: 2 }] as never);
   jest.mocked(getDividendSnapshot).mockResolvedValue({ monthlyData: Array(12).fill(0), events: { confirmed: { stockCode: 'ETF', stockName: 'ETF', paymentDate: '2026-09-20', perShareAmount: 100, quantity: 2, totalAmount: 200 } } } as never);
   const event = { stockCode: 'ETF', stockName: 'ETF', status: 'announced', recordDate: '2026-09-10', paymentDate: '2026-09-20', perShareAmount: 100, totalAmount: null };
@@ -27,11 +28,12 @@ test('[DIV-004] excludes the confirmed event identity and record-date-today esti
     { ...event, eventId: 'confirmed' },
     { ...event, eventId: 'different-disclosure' },
     { ...event, eventId: 'today', recordDate: '2026-09-06', perShareAmount: 900 },
+    { ...event, eventId: 'past', recordDate: '2026-09-05', perShareAmount: 9000 },
   ] as never);
   const { rerender } = render(<AssetDividendChart />);
   await waitFor(() => {
     const data = JSON.parse(screen.getByTestId('dividend-chart').textContent!);
-    expect(data.datasets[1].data[8]).toBe(200);
+    expect(data.datasets[1].data[8]).toBe(2000);
   });
   expect(getDividendEventsByYear).toHaveBeenCalledWith(2026);
   expect(mockDividendOptions.mock.calls.at(-1)![0].animation).toEqual({ duration: 150 });
@@ -88,10 +90,40 @@ test('[DIV-001][DIV-002] keeps canonical monthly totals and adds only eligible r
   ] as never);
 
   render(<AssetDividendChart />);
-  await screen.findByText('890원');
+  await screen.findByText('941원');
   const chart = JSON.parse(screen.getByTestId('dividend-chart').textContent!);
   expect(chart.datasets[0].data).toEqual(monthlyData);
-  expect(chart.datasets[1].data).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 51, 59, 0, 0]);
+  expect(chart.datasets[1].data).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 102, 59, 0, 0]);
+});
+
+test('[T-DIV-005][DIV-002] 월말 기준일에도 다음 달 예상 막대·상세를 표시하고 확정 수량으로 중복 없이 교체한다', async () => {
+  jest.mocked(getSeoulCalendarParts).mockReturnValue({ year: 2026, month: 11, day: 30 });
+  jest.mocked(getTodayLocalDate).mockReturnValue('2026-11-30');
+  jest.mocked(getAllStockHoldings).mockResolvedValue([{ stockCode: 'ETF', holdingType: 'stock', quantity: 100 }] as never);
+  jest.mocked(getDividendSnapshot).mockResolvedValue(null);
+  jest.mocked(getDividendEventsByYear).mockResolvedValue([{
+    eventId: 'month-end', stockCode: 'ETF', stockName: '월말 ETF', status: 'announced',
+    recordDate: '2026-11-30', paymentDate: '2026-12-02', perShareAmount: 120, totalAmount: null,
+  }] as never);
+  const { rerender } = render(<AssetDividendChart />);
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('dividend-chart').textContent!).datasets[1].data[11]).toBe(12_000));
+  act(() => mockDividendOptions.mock.calls.at(-1)![0].onClick({}, [{ index: 11 }]));
+  expect(screen.getByText('12월 배당금')).toBeInTheDocument();
+  expect(screen.getByText('예상 배당금')).toBeInTheDocument();
+  expect(screen.getByText('100주')).toBeInTheDocument();
+
+  // 두 조회의 시점이 달라 announced가 남아 있어도 확정 이벤트 ID가 우선합니다.
+  const monthlyData = Array(12).fill(0);
+  monthlyData[11] = 9_600;
+  jest.mocked(getDividendSnapshot).mockResolvedValue({ monthlyData, events: {
+    'month-end': { stockCode: 'ETF', stockName: '월말 ETF', paymentDate: '2026-12-02', perShareAmount: 120, quantity: 80, totalAmount: 9_600 },
+  } });
+  rerender(<AssetDividendChart revision={1} />);
+  await waitFor(() => expect(screen.queryByText('예상 배당금')).not.toBeInTheDocument());
+  expect(screen.getByText('80주')).toBeInTheDocument();
+  const chart = JSON.parse(screen.getByTestId('dividend-chart').textContent!);
+  expect(chart.datasets[0].data[11]).toBe(9_600);
+  expect(chart.datasets[1].data[11]).toBe(0);
 });
 
 test('[DIV-001][DIV-002] filters combined month details and sorts by payment date, confirmed status and stock name', async () => {

@@ -56,29 +56,65 @@ test('[T-MARKET-003][T-GOLD-002][T-JOB-AST-001][T-JOB-AST-002][T-EXT-004][MARKET
   await expect(page.getByText(/^1,084,000\s*원$/)).toBeVisible();
 });
 
-test('[T-DIV-002][JOB-DIV-002][DIV-001][DIV-002][DIV-006] 실제 KIND 공시 수집은 활성 국내 ETF를 처리하고 미국 종목을 배당 대상으로 섞지 않는다', async ({ page, request }) => {
+test('[T-DIV-002][T-DIV-005][JOB-DIV-002][DIV-001][DIV-002][DIV-006] 실제 KIND 공시의 기준일 당일 예상은 확정까지 유지하며 미국 종목은 제외한다', async ({ page, request }) => {
   const scope = await createHouseholdThroughUi(page);
   for (const target of [{ code: '069500', name: 'E2E 국내 ETF', market: 'KRX', instrumentType: 'etf' }, { code: 'SPY', name: '미국 ETF', market: 'US', instrumentType: 'etf' }]) {
     const asset = await executeHouseholdCommand<{ assetId: string }>(request, { ...scope, command: 'portfolio.create-asset.v1', payload: { asset: { name: target.name, type: 'stock', owner: '가구', ownerRef: { kind: 'household' }, currentBalance: 0, currency: 'KRW', order: 1, isActive: true } } });
     await executeHouseholdCommand(request, { ...scope, command: 'portfolio.add-position.v1', payload: { assetId: asset.assetId, positionKind: 'stock', expectedAssetVersion: 1, position: { assetId: asset.assetId, stockCode: target.code, stockName: target.name, market: target.market, instrumentType: target.instrumentType, holdingType: 'stock', quantity: 2, avgPrice: 1_000, currentPrice: 1_000 } } });
   }
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const row = (name: string, number: string) => `<tr><td class="txc">${today}</td><td><a onclick="etfisusummary_open('A')" title="${name}">${name}</a></td><td><a onclick="openDisclsViewer('${number}','')" title="ETF이익금분배신고(분배금안내)">공시</a></td></tr>`;
+  const row = (name: string, number: string) => `<tr><td class="txc">${yesterday}</td><td><a onclick="etfisusummary_open('A')" title="${name}">${name}</a></td><td><a onclick="openDisclsViewer('${number}','')" title="ETF이익금분배신고(분배금안내)">공시</a></td></tr>`;
   const http: ProviderHttpFixture[] = [
     { urlIncludes: 'disclosurebystocktype.do', body: `<em>2</em><table>${row('E2E 국내 ETF', '20260911000001')}${row('미국 ETF', '20260911000002')}</table>` },
     { urlIncludes: 'method=search&acptno=20260911000001', body: "<select><option value='DOC-E2E-KRX|Y'>문서</option></select>" },
     { urlIncludes: 'method=searchContents', body: "setPath('','https://kind.krx.co.kr/external/68659.htm')" },
     { urlIncludes: '/external/68659.htm', body: `<table><tr><td><span>069500</span></td><td><span>E2E 국내 ETF</span></td><td><span>${today}</span></td><td><span>${tomorrow}</span></td><td><span>120원</span></td></tr></table>` },
   ];
-  const urls = await runScheduled('dividendHourly', `${today}T10:00:00+09:00`, http);
+  const urls = await runScheduled('dividendHourly', `${yesterday}T19:00:00+09:00`, http);
   expect(urls.filter(url => url.includes('disclosurebystocktype.do'))).toHaveLength(1);
   expect(urls.some(url => url.includes('20260911000002'))).toBe(false);
-  const events = await documents(request, 'dividend_events');
-  expect(events, JSON.stringify({ urls, observations: await documents(request, 'operations/runtime/providerObservations') })).toHaveLength(1);
-  expect(events[0]).toMatchObject({ stockCode: '069500', status: 'fixed', eligibleQuantity: 2, totalAmount: 240, sourceDisclosureId: 'DOC-E2E-KRX' });
+  const announced = await documents(request, 'dividend_events');
+  expect(announced, JSON.stringify({ urls, observations: await documents(request, 'operations/runtime/providerObservations') })).toHaveLength(1);
+  expect(announced[0]).toMatchObject({ stockCode: '069500', status: 'announced', recordDate: today, paymentDate: tomorrow, sourceDisclosureId: 'DOC-E2E-KRX' });
+  expect(announced[0]).not.toHaveProperty('totalAmount');
   await page.goto('/assets/stats');
   const card = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: '배당금 현황', exact: true }) }).last();
   if (tomorrow.slice(0, 4) !== today.slice(0, 4)) await card.locator('button').nth(1).click();
   await expect(card.getByText('240원', { exact: true })).toBeVisible();
+  const canvas = card.locator('canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  let barPosition: { x: number; y: number } | null = null;
+  await expect.poll(async () => {
+    barPosition = await canvas.evaluate(element => {
+      const canvas = element as HTMLCanvasElement;
+      const y = Math.floor(canvas.height / 2);
+      const pixels = canvas.getContext('2d')!.getImageData(0, y, canvas.width, 1).data;
+      const xs = Array.from({ length: canvas.width }, (_, x) => x)
+        .filter(x => pixels[x * 4] < 80 && pixels[x * 4 + 1] > 100 && pixels[x * 4 + 2] > 70 && pixels[x * 4 + 3] > 30);
+      if (xs.length === 0) return null;
+      const bounds = canvas.getBoundingClientRect();
+      return { x: (xs[0] + xs.at(-1)!) / 2 * bounds.width / canvas.width, y: y * bounds.height / canvas.height };
+    });
+    return barPosition !== null;
+  }).toBe(true);
+  await canvas.click({ position: barPosition! });
+  const detail = page.locator('div.fixed.inset-0').filter({ has: page.getByRole('heading', { name: `${Number(tomorrow.slice(5, 7))}월 배당금`, exact: true }) }).last();
+  await expect(detail.getByText('예상 배당금', { exact: true })).toBeVisible();
+  await expect(detail.getByText('2주', { exact: true })).toBeVisible();
+  expect(await documents(request, 'dividend_events')).toEqual(announced);
+
+  await runScheduled('dividendHourly', `${today}T19:00:00+09:00`, http);
+  const events = await documents(request, 'dividend_events');
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ id: announced[0].id, stockCode: '069500', status: 'fixed', eligibleQuantity: 2, totalAmount: 240 });
+  await page.reload();
+  if (tomorrow.slice(0, 4) !== today.slice(0, 4)) await card.locator('button').nth(1).click();
+  await expect(card.getByText('240원', { exact: true })).toBeVisible();
+  await canvas.scrollIntoViewIfNeeded();
+  await canvas.click({ position: barPosition! });
+  await expect(detail.getByText('2주', { exact: true })).toBeVisible();
+  await expect(detail.getByText('배당금', { exact: true })).toBeVisible();
+  await expect(detail.getByText('예상 배당금', { exact: true })).toHaveCount(0);
 });
