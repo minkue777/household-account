@@ -1,3 +1,4 @@
+import { setClientSessionScope, clearClientSessionScope } from '@/composition/clientSessionScope';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AssetAddModal from '@/components/assets/AssetAddModal';
@@ -49,8 +50,8 @@ test('[HOLD-001] A→B 역순 시세 응답과 명의 목록 재조회가 B 종�
   fireEvent.click(screen.getByText('수량 입력'));
   fireEvent.click(screen.getByText('초안에 종목 추가'));
   fireEvent.click(screen.getByRole('button', { name: '추가' }));
-  await waitFor(() => expect(addStockHolding).toHaveBeenCalledWith(expect.objectContaining({ assetId: 'account', stockCode: 'B', quantity: 3, currentPrice: 200 })));
-  expect(addAsset).toHaveBeenCalledWith(expect.objectContaining({ name: '지운 주식', ownerRef: owners[0].ownerRef }));
+  await waitFor(() => expect(addStockHolding).toHaveBeenCalledWith(expect.objectContaining({ assetId: 'account', stockCode: 'B', quantity: 3, currentPrice: 200 }), expect.any(Object)));
+  expect(addAsset).toHaveBeenCalledWith(expect.objectContaining({ name: '지운 주식', ownerRef: owners[0].ownerRef }), expect.any(String), undefined);
 });
 
 test('[AST-001] 편집 중 삭제된 명의를 가구 명의로 바꿔 저장하지 않는다', async () => {
@@ -74,4 +75,80 @@ test('[HOLD-001] 닫은 편집의 시세 응답은 다시 연 창으로 돌아�
   rerender(<AssetAddModal {...props} />);
   await act(async () => pending.resolve(quote({ code: 'A', name: '주식 A', market: 'KRX' }, 100)));
   expect(screen.getByTestId('quote')).toHaveTextContent(':없음');
+});
+
+test('여러 종목의 저장을 순차 확인하고 실패 후 같은 계좌의 남은 종목만 재시도한다', async () => {
+  const onClose = jest.fn();
+  const first = deferred<string>();
+  jest.mocked(addStockHolding)
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error('connection lost'))
+    .mockResolvedValueOnce('position-b');
+  render(<AssetAddModal isOpen onClose={onClose} defaultType="stock" ownerOptions={owners} />);
+  fireEvent.change(screen.getByPlaceholderText('예: 주식계좌, ISA, 연금저축'), { target: { value: '계좌' } });
+  for (const code of ['A', 'B']) {
+    fireEvent.click(screen.getByText(code + ' 선택'));
+    fireEvent.click(screen.getByText('수량 입력'));
+    fireEvent.click(screen.getByText('초안에 종목 추가'));
+  }
+  fireEvent.click(screen.getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(addStockHolding).toHaveBeenCalledTimes(1));
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => first.resolve('position-a'));
+  expect(await screen.findByRole('button', { name: '남은 항목 저장' })).toBeEnabled();
+  expect(screen.queryByText('주식 A')).not.toBeInTheDocument();
+  expect(screen.getByText('주식 B')).toBeVisible();
+  const calls = jest.mocked(addStockHolding).mock.calls;
+  fireEvent.click(screen.getByRole('button', { name: '남은 항목 저장' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(addAsset).toHaveBeenCalledTimes(1);
+  expect(calls.map(([row]) => row.stockCode)).toEqual(['A', 'B', 'B']);
+  expect(calls[1][1]).toBe(calls[2][1]);
+});
+
+test('계좌 생성 응답이 유실되면 최초 요청과 같은 계좌 ID·입력으로 확인한 뒤 종목을 이어 저장한다', async () => {
+  const onClose = jest.fn();
+  jest.mocked(addAsset).mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce('account');
+  render(<AssetAddModal isOpen onClose={onClose} defaultType="stock" ownerOptions={owners} />);
+  fireEvent.change(screen.getByPlaceholderText('예: 주식계좌, ISA, 연금저축'), { target: { value: '계좌' } });
+  fireEvent.click(screen.getByText('A 선택'));
+  fireEvent.click(screen.getByText('수량 입력'));
+  fireEvent.click(screen.getByText('초안에 종목 추가'));
+  fireEvent.click(screen.getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(mockShowAlert).toHaveBeenCalled());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(addStockHolding).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  const [first, retry] = jest.mocked(addAsset).mock.calls;
+  expect(first[1]).toEqual(expect.any(String));
+  expect(retry).toEqual(first);
+  expect(addStockHolding).toHaveBeenCalledTimes(1);
+});
+
+
+test.each([true, false])('계좌 생성 중 가구가 바뀌면 옛 응답이 새 가구의 종목·알림을 만들지 않는다 (성공 %s)', async success => {
+  const pending = deferred<string>();
+  const onClose = jest.fn();
+  jest.mocked(addAsset).mockReturnValueOnce(success ? pending.promise : pending.promise.then(() => { throw new Error('old session'); }));
+  setClientSessionScope({ householdId: 'before', memberId: 'old', principalUid: 'uid', sessionGeneration: 1 });
+  try {
+    const form = <AssetAddModal isOpen onClose={onClose} defaultType="stock" ownerOptions={owners} />;
+    const { rerender } = render(form);
+    fireEvent.change(screen.getByPlaceholderText('예: 주식계좌, ISA, 연금저축'), { target: { value: '이전 계좌' } });
+    fireEvent.click(screen.getByText('A 선택'));
+    fireEvent.click(screen.getByText('수량 입력'));
+    fireEvent.click(screen.getByText('초안에 종목 추가'));
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    setClientSessionScope({ householdId: 'after', memberId: 'new', principalUid: 'uid', sessionGeneration: 2 });
+    await act(async () => pending.resolve('old-account'));
+    expect(addStockHolding).not.toHaveBeenCalled();
+    expect(mockShowAlert).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(<AssetAddModal isOpen onClose={onClose} defaultType="stock" ownerOptions={owners} />);
+    expect(screen.getByPlaceholderText('예: 주식계좌, ISA, 연금저축')).toHaveValue('');
+    expect(screen.queryByText('주식 A')).not.toBeInTheDocument();
+  } finally {
+    clearClientSessionScope();
+  }
 });

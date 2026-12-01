@@ -668,7 +668,7 @@ function CardSettingsForm({
                       <label className="mb-2 block text-sm text-slate-600">
                         {getCardLabelTitle(selectedTab)}
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div data-pwa-draft-value={selectedLabel} className="grid grid-cols-3 gap-2">
                         {tabLabelOptions.map((label) => (
                           <button
                             key={label}

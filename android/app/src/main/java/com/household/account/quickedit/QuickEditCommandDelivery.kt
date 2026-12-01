@@ -83,7 +83,7 @@ object QuickEditCommandDelivery {
         if (enqueueResult !is QuickEditCommandEnqueueResult.Accepted) return enqueueResult
 
         withContext(Dispatchers.IO) {
-            runCatching { outbox(applicationContext).acceptUpdateFeedback(expectedScope, envelope.commandId) }
+            runCatching { outbox(applicationContext).acceptUpdateFeedback(expectedScope) }
         }
         deliveryScope.launch { flush(applicationContext) }
         return QuickEditCommandEnqueueResult.Accepted

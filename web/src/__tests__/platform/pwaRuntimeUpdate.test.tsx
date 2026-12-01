@@ -1,8 +1,18 @@
+import { useState } from 'react';
+import CategorySelector from '@/components/common/CategorySelector';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PwaRuntimeUpdate } from '@/platform/pwa/PwaRuntimeUpdate';
 
 const mockConfirm = jest.fn(async () => false);
 const mockReload = jest.fn();
+jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({
+  activeCategories: [{ key: 'food', label: '식비', color: '#aaa' }, { key: 'living', label: '생활', color: '#bbb' }],
+  isLoading: false,
+}) }));
+function DraftCategory() {
+  const [category, setCategory] = useState('food');
+  return <CategorySelector value={category} onChange={setCategory} />;
+}
 function mockCreateWorker(version = 'build-2') {
   return Object.assign(new EventTarget(), {
     state: 'installed' as ServiceWorkerState,
@@ -149,6 +159,25 @@ describe('실제 PWA 업데이트 React composition', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '적용' })); });
     expect(mockReload).toHaveBeenCalledTimes(1);
     expect(activationMessages()).toHaveLength(1);
+  });
+
+  it.each([true, false])('교체 대기에 카테고리 버튼만 누른 초안을 보호하고 원래 선택은 구분한다 (되돌림 %s)', async reverted => {
+    render(<><PwaRuntimeUpdate /><DraftCategory /></>);
+    await screen.findByText('갱신');
+    await clickUpdate();
+    fireEvent.click(screen.getByRole('button', { name: '생활' }));
+    if (reverted) fireEvent.click(screen.getByRole('button', { name: '식비' }));
+    complete();
+    if (reverted) {
+      expect(mockReload).toHaveBeenCalledTimes(1);
+    } else {
+      expect(mockReload).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: '생활' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: '적용' }));
+      await act(async () => {});
+      expect(mockConfirm).toHaveBeenCalledTimes(1);
+      expect(mockReload).not.toHaveBeenCalled();
+    }
   });
 
   it('적용 확인 도중 다른 worker로 바뀌면 앞선 승인을 새 controller에 넘기지 않는다', async () => {

@@ -1,5 +1,6 @@
 package com.household.account.quickedit
 
+import com.household.account.ledger.LedgerTransactionQueryResult
 import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.paymentcapture.CaptureQuickEditSnapshot
 import kotlinx.coroutines.test.runTest
@@ -23,6 +24,20 @@ class QuickEditPendingQueueTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `스냅샷 없는 이전 거래의 조회 실패는 worker 재시도로 이어지고 같은 head를 표시한다`() = runTest {
+        val queue = QuickEditPendingQueue(MemoryStore())
+        queue.enqueue(scope, "transaction-old")
+        val first = recoverQuickEditHead(queue, scope, { LedgerTransactionQueryResult.RetryableFailure("TIMEOUT") },
+            { _, _ -> error("조회를 완료하기 전에는 표시할 수 없습니다") })
+        assertEquals(QuickEditRecovery.RETRY, first)
+        val shown = mutableListOf<String>()
+        val next = recoverQuickEditHead(queue, scope, { id ->
+            LedgerTransactionQueryResult.Success(snapshot(id).toLedgerSnapshot())
+        }, { value, _ -> shown.add(value.transactionId) })
+        assertEquals(QuickEditRecovery.IDLE, next)
+        assertEquals(listOf("transaction-old"), shown)
+    }
 
     @Test fun `이전 세대의 늦은 FIFO 작업은 새 세대 항목을 삭제하거나 재삽입하지 못한다`() = runTest {
         val store = MemoryStore()

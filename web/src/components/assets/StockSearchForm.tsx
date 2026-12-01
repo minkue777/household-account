@@ -1,5 +1,6 @@
 'use client';
 
+import { formatNumericDraft } from '@/lib/utils/decimalInput';
 import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import type { StockPriceInfo, StockSearchResult } from '@/types/asset';
@@ -57,17 +58,6 @@ function getDisplayCode(stock: Pick<StockSearchResult, 'code' | 'market'>) {
   }
 
   return stock.code;
-}
-
-function formatNumericInput(value: string, maximumFractionDigits = 4) {
-  if (!value) {
-    return '';
-  }
-
-  const parsed = Number(value);
-  return Number.isFinite(parsed)
-    ? parsed.toLocaleString('ko-KR', { maximumFractionDigits })
-    : value;
 }
 
 function formatUsdPrice(price?: number) {
@@ -212,7 +202,7 @@ export default function StockSearchForm({
               <input
                 type="text"
                 inputMode={isFund ? 'decimal' : 'numeric'}
-                value={formatNumericInput(quantity, isFund ? 4 : 0)}
+                value={formatNumericDraft(quantity)}
                 onChange={(e) => setQuantityInput(e.target.value)}
                 placeholder="0"
                 className={`w-full rounded-lg border border-slate-300 bg-white px-4 py-2 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
@@ -227,7 +217,7 @@ export default function StockSearchForm({
                 <input
                   type="text"
                   inputMode={isFund ? 'decimal' : 'numeric'}
-                  value={formatNumericInput(avgPrice, isFund ? 4 : 0)}
+                  value={formatNumericDraft(avgPrice)}
                   onChange={(e) => setAvgPriceInput(e.target.value)}
                   placeholder="0"
                   className={`w-full rounded-lg border border-slate-300 bg-white px-4 py-2 pr-8 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
@@ -239,7 +229,7 @@ export default function StockSearchForm({
             <button
               type="button"
               onClick={onAdd}
-              disabled={!selectedStock || !quantity || isAddingHolding}
+              disabled={!selectedStock || !quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice)) || isAddingHolding}
               className={`w-full rounded-lg py-2.5 font-medium text-white transition-colors disabled:bg-slate-300 ${themeStyle.button}`}
             >
               {isAddingHolding ? '추가 중...' : addButtonLabel}

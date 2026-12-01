@@ -39,7 +39,7 @@ export default function CategorySelector({
 
   if (size === 'sm') {
     return (
-      <div className="flex flex-wrap gap-2">
+      <div data-pwa-draft-value={value} className="flex flex-wrap gap-2">
         {activeCategories.map((cat) => (
           <button
             key={cat.key}
@@ -64,7 +64,7 @@ export default function CategorySelector({
   }
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div data-pwa-draft-value={value} className="flex flex-wrap gap-2">
       {activeCategories.map((cat) => (
         <button
           key={cat.key}

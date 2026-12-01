@@ -6,11 +6,11 @@ import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridg
 import { scheduleAfterWebFirstLedgerPaint } from '@/platform/performance/webStartupPerformance';
 import { ensurePwaServiceWorker, reloadPwaWindow } from './browserServiceWorker';
 
-type Editable = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLElement;
+type Editable = HTMLElement;
 function valueOf(element: Editable): string {
   if (element instanceof HTMLInputElement) return `${element.value}\u0000${element.checked}`;
   if (element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement) return element.value;
-  return element.textContent ?? '';
+  return element.dataset.pwaDraftValue ?? element.textContent ?? '';
 }
 function editable(target: EventTarget | null): target is Editable {
   return target instanceof HTMLInputElement || target instanceof HTMLSelectElement
@@ -30,8 +30,16 @@ export function PwaRuntimeUpdate() {
   const mounted = useRef(false);
   const reloaded = useRef(false);
 
-  const currentInputs = () => new Map(Array.from(dirty.current.keys())
-    .filter(element => element.isConnected).map(element => [element, valueOf(element)]));
+  const currentInputs = () => {
+    const inputs = new Map<Editable, string>();
+    dirty.current.forEach((initial, element) => {
+      if (!element.isConnected) dirty.current.delete(element);
+      else if (element.dataset.pwaDraftValue === undefined || valueOf(element) !== initial) {
+        inputs.set(element, valueOf(element));
+      }
+    });
+    return inputs;
+  };
   const failedActivation = () => {
     requested.current?.dispose();
     requested.current = undefined;
@@ -68,6 +76,11 @@ export function PwaRuntimeUpdate() {
       // A programmatically dispatched change without focus is conservatively dirty.
       if (original === undefined || original !== valueOf(event.target)) dirty.current.set(event.target, original ?? '');
       else dirty.current.delete(event.target);
+    };
+    // Button groups expose their actual draft value. Capture its baseline before React handles the click.
+    const rememberSelection = (event: Event) => {
+      const group = event.target instanceof Element && event.target.closest<HTMLElement>('[data-pwa-draft-value]');
+      if (group && !dirty.current.has(group)) dirty.current.set(group, valueOf(group));
     };
     const discoverWaiting = () => {
       const worker = registration.current?.waiting;
@@ -121,6 +134,7 @@ export function PwaRuntimeUpdate() {
       check();
     }, { delayAfterPaintMs: isAndroidHostAvailable() ? 2000 : 10000, idleTimeoutMs: 10000 });
     // Observe from mount, including edits before the delayed worker check.
+    document.addEventListener('click', rememberSelection, true);
     document.addEventListener('focusin', remember, true);
     document.addEventListener('beforeinput', remember, true);
     document.addEventListener('input', changed, true);
@@ -137,6 +151,7 @@ export function PwaRuntimeUpdate() {
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);
       navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
+      document.removeEventListener('click', rememberSelection, true);
       document.removeEventListener('focusin', remember, true);
       document.removeEventListener('beforeinput', remember, true);
       document.removeEventListener('input', changed, true);

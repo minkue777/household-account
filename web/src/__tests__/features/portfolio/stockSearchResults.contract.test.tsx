@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import userEvent from '@testing-library/user-event';
+import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import StockSearchForm, { type StockSearchState } from '@/components/assets/StockSearchForm';
 import type { StockSearchResult } from '@/types/asset';
@@ -44,4 +47,27 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
     expect(after.scrollTop).toBe(0);
     expect(within(after).getAllByRole('button', { name: /^검색 ETF/ })).toHaveLength(30);
   });
+});
+
+
+test('펀드 검색 후 좌수와 기준가를 입력하는 동안 소수점과 마지막 0을 보존한다', async () => {
+  const onAdd = jest.fn();
+  function Form() {
+    const [quantity, setQuantity] = useState('');
+    const [avgPrice, setAvgPrice] = useState('');
+    return <StockSearchForm state={state({
+      selectedStock: { market: 'KOFIA_FUND', instrumentType: 'fund', code: 'FUND:K1', name: '펀드' },
+      quantity, setQuantityInput: raw => setQuantity(sanitizeDecimalInput(raw)),
+      avgPrice, setAvgPriceInput: raw => setAvgPrice(sanitizeDecimalInput(raw)),
+    })} onAdd={() => onAdd(Number(quantity), Number(avgPrice))} />;
+  }
+  const user = userEvent.setup();
+  render(<Form />);
+  const [quantity, price] = screen.getAllByPlaceholderText('0');
+  await user.type(quantity, '1.20');
+  expect(quantity).toHaveValue('1.20');
+  await user.type(price, '1234.05');
+  expect(price).toHaveValue('1,234.05');
+  await user.click(screen.getByRole('button', { name: '종목 추가' }));
+  expect(onAdd).toHaveBeenCalledWith(1.2, 1234.05);
 });

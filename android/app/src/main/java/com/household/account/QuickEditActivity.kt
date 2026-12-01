@@ -2,12 +2,8 @@ package com.household.account
 
 import android.app.AlertDialog
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
@@ -37,7 +33,9 @@ import com.household.account.quickedit.buildQuickEditUpdatePatch
 import com.household.account.quickedit.QuickEditDraft
 import com.household.account.quickedit.readQuickEditSnapshot
 import com.household.account.ledger.LedgerTransactionSnapshot
-import com.household.account.quickedit.normalizeQuickEditTags
+import com.household.account.quickedit.quickEditOperationId
+import com.household.account.quickedit.showQuickEditCategories
+import com.household.account.quickedit.showQuickEditSplitDialog
 import com.household.account.quickedit.validateQuickEditTags
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +43,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
-import java.util.UUID
 import java.util.Locale
 
 /**
@@ -71,6 +68,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         const val EXTRA_HOUSEHOLD_ID = "quick_edit_household_id"
         const val EXTRA_MEMBER_ID = "quick_edit_member_id"
         const val EXTRA_SESSION_GENERATION = "quick_edit_session_generation"
+        private const val STATE_SELECTED_CATEGORY = "selected_category"
         private const val STATE_SELECTED_TAGS = "selected_tags"
     }
 
@@ -87,7 +85,6 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     // 현재 선택된 값들
     private var selectedCategoryKey: String = ""
     private var categories: List<CategoryData> = emptyList()
-    private val categoryViews = mutableMapOf<String, View>()
     private var selectedTags: List<String> = emptyList()
 
     // UI 요소
@@ -123,7 +120,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         QuickEditCoordinator.presentations.created(editingScope, original.transactionId, this)
 
         // 서버가 확정한 카테고리 ID는 대소문자를 포함해 그대로 보존합니다.
-        selectedCategoryKey = original.categoryId
+        selectedCategoryKey = savedInstanceState?.getString(STATE_SELECTED_CATEGORY) ?: original.categoryId
 
         initViews()
         setupUI()
@@ -150,6 +147,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SELECTED_CATEGORY, selectedCategoryKey)
         outState.putStringArrayList(STATE_SELECTED_TAGS, ArrayList(selectedTags))
         super.onSaveInstanceState(outState)
     }
@@ -257,91 +255,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     private fun setupCategoryButtons() {
-        categoryContainer.removeAllViews()
-        categoryViews.clear()
-
-        categories.forEach { category ->
-            val button = createCategoryButton(category)
-            categoryViews[category.key] = button
-            categoryContainer.addView(button)
-
-            button.setOnClickListener {
-                selectCategory(category.key)
-            }
-        }
-
-        updateCategorySelection()
-    }
-
-    private fun createCategoryButton(category: CategoryData): LinearLayout {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(24, 16, 24, 16)
-
-            val params = FlexboxLayout.LayoutParams(
-                FlexboxLayout.LayoutParams.WRAP_CONTENT,
-                FlexboxLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 0, 12, 12)
-            }
-            layoutParams = params
-        }
-
-        // 색상 원
-        val colorCircle = View(this).apply {
-            val size = (24 * resources.displayMetrics.density).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                bottomMargin = (4 * resources.displayMetrics.density).toInt()
-            }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(category.color))
-            }
-        }
-
-        // 라벨
-        val label = TextView(this).apply {
-            text = category.label.take(2)
-            textSize = 12f
-            setTextColor(Color.parseColor("#475569"))
-            gravity = Gravity.CENTER
-        }
-
-        container.addView(colorCircle)
-        container.addView(label)
-
-        return container
-    }
-
-    private fun selectCategory(categoryKey: String) {
-        selectedCategoryKey = categoryKey
-        updateCategorySelection()
-    }
-
-    private fun updateCategorySelection() {
-        categoryViews.forEach { (key, view) ->
-            val isSelected = key == selectedCategoryKey
-            view.isSelected = isSelected
-
-            val background = GradientDrawable().apply {
-                cornerRadius = 12 * resources.displayMetrics.density
-                if (isSelected) {
-                    setColor(Color.parseColor("#EFF6FF"))
-                    setStroke(
-                        (2 * resources.displayMetrics.density).toInt(),
-                        Color.parseColor("#3B82F6")
-                    )
-                } else {
-                    setColor(Color.TRANSPARENT)
-                    setStroke(
-                        (1 * resources.displayMetrics.density).toInt(),
-                        Color.parseColor("#E2E8F0")
-                    )
-                }
-            }
-            view.background = background
-        }
+        categoryContainer.showQuickEditCategories(categories, selectedCategoryKey) { selectedCategoryKey = it }
     }
 
     private fun setupButtons() {
@@ -534,144 +448,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
             tags = readTagDraft() ?: return
         )
 
-        val dialog = AlertDialog.Builder(this, R.style.Theme_QuickEdit)
-            .create()
-
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_split_expense, null)
-        dialog.setView(view)
-
-        // 분할 항목 데이터
-        data class SplitItem(
-            var merchant: String,
-            var amount: Int,
-            var category: String,
-            var memo: String
-        )
-
-        val splits = mutableListOf(
-            SplitItem(draft.merchant, draft.amountInWon / 2, draft.categoryId, ""),
-            SplitItem(draft.merchant, draft.amountInWon - draft.amountInWon / 2, draft.categoryId, "")
-        )
-
-        val splitItemsContainer = view.findViewById<LinearLayout>(R.id.splitItemsContainer)
-        val tvSplitInfo = view.findViewById<TextView>(R.id.tvSplitInfo)
-
-        tvSplitInfo.text = "${draft.merchant} ${NumberFormat.getNumberInstance(Locale.KOREA).format(draft.amountInWon)}원을 여러 항목으로 나눕니다"
-
-        // 각 항목의 EditText 참조 저장 (자동 금액 조정용)
-        val amountEditTexts = mutableListOf<EditText>()
-        var isAutoAdjusting = false  // 재귀 호출 방지 플래그
-
-        fun renderSplitItems() {
-            splitItemsContainer.removeAllViews()
-            amountEditTexts.clear()
-
-            splits.forEachIndexed { index, split ->
-                val itemView = LayoutInflater.from(this).inflate(R.layout.item_split_expense, splitItemsContainer, false)
-
-                itemView.findViewById<TextView>(R.id.tvItemNumber).text = "항목 ${index + 1}"
-
-                val etMerchant = itemView.findViewById<EditText>(R.id.etMerchant)
-                val etAmount = itemView.findViewById<EditText>(R.id.etAmount)
-                val etMemo = itemView.findViewById<EditText>(R.id.etMemo)
-                val btnRemove = itemView.findViewById<ImageButton>(R.id.btnRemove)
-                val categoryContainer = itemView.findViewById<FlexboxLayout>(R.id.categoryContainer)
-
-                etMerchant.setText(split.merchant)
-                etAmount.setText(split.amount.toString())
-                etMemo.setText(split.memo)
-
-                amountEditTexts.add(etAmount)
-
-                // 삭제 버튼 (3개 이상일 때만 표시)
-                btnRemove.visibility = if (splits.size > 2) View.VISIBLE else View.GONE
-                btnRemove.setOnClickListener {
-                    splits.removeAt(index)
-                    renderSplitItems()
-                }
-
-                // 카테고리 버튼들
-                categories.forEach { category ->
-                    val catButton = createSmallCategoryButton(category, split.category == category.key)
-                    catButton.setOnClickListener {
-                        split.category = category.key
-                        renderSplitItems()
-                    }
-                    categoryContainer.addView(catButton)
-                }
-
-                // 텍스트 변경 리스너
-                etMerchant.addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) {
-                        split.merchant = s.toString()
-                    }
-                })
-
-                etAmount.addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) {
-                        if (isAutoAdjusting) return
-
-                        val newAmount = s.toString().toIntOrNull() ?: 0
-                        split.amount = newAmount
-
-                        // 2개 항목일 때만 다른 쪽 자동 조정
-                        if (splits.size == 2) {
-                            val otherIndex = if (index == 0) 1 else 0
-                            val otherAmount = maxOf(0, draft.amountInWon - newAmount)
-                            splits[otherIndex].amount = otherAmount
-
-                            // 다른 EditText 업데이트
-                            if (amountEditTexts.size == 2) {
-                                isAutoAdjusting = true
-                                amountEditTexts[otherIndex].setText(otherAmount.toString())
-                                isAutoAdjusting = false
-                            }
-                        }
-                    }
-                })
-
-                etMemo.addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) {
-                        split.memo = s.toString()
-                    }
-                })
-
-                splitItemsContainer.addView(itemView)
-            }
-        }
-
-        // 항목 추가 버튼
-        view.findViewById<Button>(R.id.btnAddSplit).setOnClickListener {
-            val totalUsed = splits.sumOf { it.amount }
-            val remaining = maxOf(0, draft.amountInWon - totalUsed)
-            splits.add(SplitItem(draft.merchant, remaining, draft.categoryId, ""))
-            renderSplitItems()
-        }
-
-        // 취소 버튼
-        view.findViewById<Button>(R.id.btnCancelSplit).setOnClickListener {
-            dialog.dismiss()
-        }
-
-        // 나누기 확인 버튼
-        view.findViewById<Button>(R.id.btnConfirmSplit).setOnClickListener {
-            val total = splits.sumOf { it.amount }
-            if (total != draft.amountInWon) {
-                Toast.makeText(this, "분할 금액의 합이 원래 금액과 일치하지 않습니다", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (splits.any { it.amount <= 0 }) {
-                Toast.makeText(this, "모든 분할 항목의 금액은 0보다 커야 합니다", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            // 분할 실행
+        showQuickEditSplitDialog(draft, categories) { items, dismiss ->
             submitCommand(
                 kind = HouseholdCommandKind.SPLIT,
                 payload = mapOf(
@@ -679,38 +456,19 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
                     "expectedVersion" to original.aggregateVersion,
                     "operation" to mapOf(
                         "kind" to "items",
-                        // 분할 버튼을 누른 시점의 미저장 form을 immutable baseDraft로 보냅니다.
                         "baseDraft" to buildMap<String, Any?> {
                             put("merchant", draft.merchant)
                             put("amountInWon", draft.amountInWon)
                             put("categoryId", draft.categoryId)
                             put("memo", draft.memo)
-                            // 기존 태그는 서버에서 상속하고 미저장 변경만 명시합니다.
                             if (draft.tags != original.tags) put("tags", draft.tags)
                         },
-                        "items" to splits.map { split ->
-                            mapOf(
-                                "merchant" to split.merchant.trim(),
-                                "amountInWon" to split.amount,
-                                "categoryId" to split.category,
-                                "memo" to split.memo.trim()
-                            )
-                        }
+                        "items" to items
                     )
                 ),
-                onAccepted = dialog::dismiss
+                onAccepted = dismiss
             )
         }
-
-        renderSplitItems()
-
-        dialog.show()
-
-        // 다이얼로그 크기 설정
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            (resources.displayMetrics.heightPixels * 0.85).toInt()
-        )
     }
 
     private fun submitCommand(
@@ -729,16 +487,11 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
                 return@launch
             }
 
-            val stablePayload = payload.toString()
-            val operationId = UUID.nameUUIDFromBytes(
-                "${original.transactionId}|${original.aggregateVersion}|${kind.wireName}|$stablePayload"
-                    .toByteArray(Charsets.UTF_8)
-            ).toString()
             val envelope = HouseholdCommandEnvelopeV1.create(
                 householdId = householdId,
                 command = kind,
                 payload = payload,
-                operationId = operationId
+                operationId = quickEditOperationId(kind, payload)
             )
 
             when (val result =
@@ -780,62 +533,5 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         activityScope.launch {
             completeCurrentQuickEdit()
         }
-    }
-
-    private fun createSmallCategoryButton(category: CategoryData, isSelected: Boolean): LinearLayout {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 8, 16, 8)
-
-            val params = FlexboxLayout.LayoutParams(
-                FlexboxLayout.LayoutParams.WRAP_CONTENT,
-                FlexboxLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 0, 8, 8)
-            }
-            layoutParams = params
-
-            background = GradientDrawable().apply {
-                cornerRadius = 8 * resources.displayMetrics.density
-                if (isSelected) {
-                    setColor(Color.parseColor("#EFF6FF"))
-                    setStroke(
-                        (2 * resources.displayMetrics.density).toInt(),
-                        Color.parseColor("#3B82F6")
-                    )
-                } else {
-                    setColor(Color.TRANSPARENT)
-                    setStroke(
-                        (1 * resources.displayMetrics.density).toInt(),
-                        Color.parseColor("#E2E8F0")
-                    )
-                }
-            }
-        }
-
-        // 색상 원
-        val colorCircle = View(this).apply {
-            val size = (12 * resources.displayMetrics.density).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                marginEnd = (6 * resources.displayMetrics.density).toInt()
-            }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(category.color))
-            }
-        }
-
-        // 라벨
-        val label = TextView(this).apply {
-            text = category.label
-            textSize = 12f
-            setTextColor(Color.parseColor("#475569"))
-        }
-
-        container.addView(colorCircle)
-        container.addView(label)
-
-        return container
     }
 }

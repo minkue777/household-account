@@ -172,14 +172,16 @@ class RawNotificationObservationIdTest {
             samsungMessage("198,000", "13:23")
         )
 
-        val firstId = RawNotificationObservationId.forKakaoCandidate("com.kakao.talk", first)
+        fun kakaoId(packageName: String, candidate: RawNotificationCandidate) =
+            RawNotificationObservationId.createKakaoEnvelope(packageName, candidate).observationId
+        val firstId = kakaoId("com.kakao.talk", first)
         assertNotEquals(
             firstId,
-            RawNotificationObservationId.forKakaoCandidate("com.kakao.talk", differentBody)
+            kakaoId("com.kakao.talk", differentBody)
         )
         assertNotEquals(
             firstId,
-            RawNotificationObservationId.forKakaoCandidate(
+            kakaoId(
                 "com.kakao.talk",
                 differentMessageTime
             )

@@ -11,6 +11,8 @@ export const SIGNED_IN_MEMBERSHIP_STORAGE_KEY = 'household-account.signed-in-mem
 const STORAGE_KEY = SIGNED_IN_MEMBERSHIP_STORAGE_KEY;
 const CHANGED_EVENT = 'household-account:membership-cache-changed';
 
+let storageInvalidated = false;
+
 interface StoredMembership {
   version: 1 | 2 | 3 | 4 | 5;
   principalUid: string;
@@ -138,7 +140,7 @@ function decode(value: unknown): StoredMembership | undefined {
 }
 
 function readStoredMembership(): StoredMembership | undefined {
-  if (typeof window === 'undefined') return undefined;
+  if (typeof window === 'undefined' || storageInvalidated) return undefined;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     return raw ? decode(JSON.parse(raw)) : undefined;
@@ -183,12 +185,23 @@ export function writeSignedInMembershipCache(
     principalUid,
     resolution,
   };
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    storageInvalidated = false;
+  } catch {
+    clearSignedInMembershipCache();
+    return;
+  }
   window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
 export function clearSignedInMembershipCache(): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.removeItem(STORAGE_KEY);
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    storageInvalidated = false;
+  } catch {
+    storageInvalidated = true;
+  }
   window.dispatchEvent(new Event(CHANGED_EVENT));
 }

@@ -30,30 +30,54 @@ class CallableCaptureSubmissionClient(
             is CaptureEnvelopeV1 -> LEGACY_ENVELOPE_FUNCTION_NAME
         }
         val response = gateway.call(functionName, envelope.toMap())
-        val result = response.objectValue("result") ?: response
-        val transaction = result.objectValue("transactionResult")?.toReceipt(transactionBranch = true)
-        val balance = result.objectValue("balanceResult")?.toReceipt(transactionBranch = false)
-
+        if ("contractVersion" in response && response["contractVersion"] != "capture-submission-response.v1") {
+            throw CaptureSubmissionContractException("CAPTURE_RESPONSE_VERSION_INVALID")
+        }
+        val result = if ("result" in response) response.objectValue("result")
+            ?: throw CaptureSubmissionContractException("CAPTURE_RESPONSE_INVALID")
+        else response
+        if ("observationId" in result && result["observationId"] != envelope.observationId) {
+            throw CaptureSubmissionContractException("CAPTURE_OBSERVATION_ID_MISMATCH")
+        }
+        val transaction = result.branch("transactionResult", transactionBranch = true)
+        val balance = result.branch("balanceResult", transactionBranch = false)
+        val retryable = transaction?.retryable == true || balance?.retryable == true
+        val completion = when (result["completion"]) {
+            "partial-retryable" -> "partial-retryable"
+            "terminal" -> when {
+                retryable -> null
+                transaction != null || balance != null -> "terminal"
+                envelope is RawNotificationEnvelopeV1 && result["observationId"] == envelope.observationId -> "terminal"
+                else -> null
+            }
+            null -> when {
+                retryable -> "partial-retryable"
+                transaction != null || balance != null -> "terminal"
+                else -> null
+            }
+            else -> null
+        } ?: throw CaptureSubmissionContractException("CAPTURE_COMPLETION_INVALID")
         return CaptureSubmissionReceipt(
-            completion = result["completion"]?.toString() ?: inferCompletion(transaction, balance),
+            completion = completion,
             transaction = transaction,
             balance = balance
         )
     }
 
-    private fun inferCompletion(
-        transaction: CaptureBranchReceipt?,
-        balance: CaptureBranchReceipt?
-    ): String = if (transaction?.retryable == true || balance?.retryable == true) {
-        "partial-retryable"
-    } else {
-        "terminal"
+    private fun Map<String, Any?>.branch(key: String, transactionBranch: Boolean): CaptureBranchReceipt? {
+        if (!containsKey(key)) return null
+        val branch = objectValue(key) ?: throw CaptureSubmissionContractException("CAPTURE_BRANCH_INVALID")
+        return branch.toReceipt(transactionBranch)
     }
 
     private fun Map<String, Any?>.toReceipt(transactionBranch: Boolean): CaptureBranchReceipt {
-        val kind = this["kind"]?.toString().orEmpty()
-        val retryable = kind == "retryableFailure" || kind == "retryable-failure" ||
-            kind == "RetryableFailure"
+        val kind = this["kind"] as? String ?: throw CaptureSubmissionContractException("CAPTURE_BRANCH_INVALID")
+        val retryable = when (kind.lowercase()) {
+            "retryablefailure", "retryable-failure" -> true
+            "rejected" -> false
+            in (if (transactionBranch) TRANSACTION_KINDS else BALANCE_KINDS) -> false
+            else -> throw CaptureSubmissionContractException("CAPTURE_BRANCH_INVALID")
+        }
         val resourceId = when {
             !transactionBranch -> this["balanceId"]?.toString()
             kind.equals("duplicate", ignoreCase = true) -> this["existingTransactionId"]?.toString()
@@ -135,6 +159,8 @@ class CallableCaptureSubmissionClient(
     }
 
     companion object {
+        private val TRANSACTION_KINDS = setOf("created", "duplicate", "cancelled", "needsconfirmation", "notfound")
+        private val BALANCE_KINDS = setOf("recorded")
         const val RAW_NOTIFICATION_FUNCTION_NAME = "submitAndroidRawNotification"
         const val LEGACY_ENVELOPE_FUNCTION_NAME = "submitCaptureEnvelope"
     }

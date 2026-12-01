@@ -37,6 +37,9 @@ test('[DIV-002][DIV-004] 기준일 당일 예상은 유지하고 확정된 동�
   });
   expect(getDividendEventsByYear).toHaveBeenCalledWith(2026);
   expect(mockDividendOptions.mock.calls.at(-1)![0].animation).toEqual({ duration: 150 });
+  const scale = mockDividendOptions.mock.calls.at(-1)![0].scales.y;
+  expect(scale.title.text).toBe('(만원)');
+  expect([0, 5000, 10000, 15000].map(value => scale.ticks.callback(value))).toEqual([0, 0.5, 1, 1.5]);
   const renders = mockDividendOptions.mock.calls.length;
   rerender(<AssetDividendChart />);
   expect(mockDividendOptions).toHaveBeenCalledTimes(renders);

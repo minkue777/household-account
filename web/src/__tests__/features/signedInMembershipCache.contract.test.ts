@@ -42,6 +42,20 @@ describe('로그인 Membership cache 계약', () => {
     window.localStorage.clear();
   });
 
+  it('저장과 삭제가 동시에 막혀도 폐기한 가구 힌트는 다음 복원에 재사용하지 않는다', () => {
+    writeSignedInMembershipCache('uid-1', resolutionWithHousehold);
+    const remove = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked'); });
+    try {
+      clearSignedInMembershipCache();
+      expect(readSignedInMembershipCache('uid-1')).toBeUndefined();
+    } finally {
+      remove.mockRestore();
+      clearSignedInMembershipCache();
+    }
+    writeSignedInMembershipCache('uid-2', resolutionWithHousehold);
+    expect(readSignedInMembershipCache('uid-2')).toEqual(resolutionWithHousehold);
+  });
+
   it('구형 가구 metadata의 누락 version은 0으로 읽고 사용자 선택을 추정하지 않는다', () => {
     const { categoryCatalogVersion: _category, homeSummaryConfigVersion: _home, selectedLocalCurrencyType: _selection,
       ...legacyHousehold } = resolutionWithHousehold.household!;

@@ -261,11 +261,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
         },
         ticks: {
           callback(value: string | number) {
-            const numericValue = typeof value === 'number' ? value : Number(value);
-            if (Math.abs(numericValue) >= 10000) {
-              return (numericValue / 10000).toFixed(0);
-            }
-            return numericValue;
+            return Number(value) / 10000;
           },
         },
       },

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createHouseholdThroughUi, resetTestAccount } from './emulator';
-import { addAssetUi, modal } from './portfolio-helpers';
+import { addAssetUi, documents, modal } from './portfolio-helpers';
 import { createInstrumentCatalogSourceFixture, newlyListedEtfs } from '../../functions/test/support/instrument-catalog-source-fixture';
 import type { StockCatalogInstrument } from '../src/features/portfolio/instrument-catalog/domain/stockInstrumentCatalog';
 
@@ -25,7 +25,7 @@ async function loadProviderCatalog(): Promise<StockCatalogInstrument[]> {
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
-test('[MARKET-001][MARKET-003][MARKET-005] 실제 Storage SDK·gzip·checksum·IndexedDB 경계를 거친 국내/미국 종목을 로컬 검색한다', async ({ page }) => {
+test('[MARKET-001][MARKET-003][MARKET-005] 실제 Storage SDK·gzip·checksum·IndexedDB 경계를 거친 국내/미국 종목을 로컬 검색한다', async ({ page, request }) => {
   // Raw provider responses go through the production server adapter first.
   const items = await loadProviderCatalog();
   const body = gzipSync(Buffer.from(JSON.stringify({ schemaVersion: 1, asOfDate: '2026-09-01', catalogVersion: 'e2e-v1', itemCount: items.length, items })));
@@ -48,7 +48,7 @@ test('[MARKET-001][MARKET-003][MARKET-005] 실제 Storage SDK·gzip·checksum·I
       await route.fulfill({ status: 200, json: { name: objectName, bucket: 'e2e-catalog', generation: '1001', size: String(body.length), contentType: 'application/gzip', type: 'file' }, headers: { 'access-control-allow-origin': '*' } });
     }
   });
-  await createHouseholdThroughUi(page);
+  const scope = await createHouseholdThroughUi(page);
   expect(storageReads).toBe(0);
   await page.goto('/assets');
   await expect(page.getByText('등록된 자산이 없습니다.', { exact: true })).toBeVisible();
@@ -102,4 +102,34 @@ test('[MARKET-001][MARKET-003][MARKET-005] 실제 Storage SDK·gzip·checksum·I
   await page.locator('[data-asset-id]').filter({ hasText: '검색계좌' }).click();
   await detail.getByPlaceholder('종목명 입력').fill('삼전');
   await expect(detail.getByRole('button', { name: /삼성전자/ })).toBeVisible();
+
+  await detail.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByRole('button', { name: '추가', exact: true }).click();
+  const add = modal(page, '자산 추가');
+  await add.getByRole('button', { name: '주식', exact: true }).click();
+  await add.locator('input').first().fill('두 종목 계좌');
+  await page.route('**/executeHouseholdQuery', async route => {
+    const body = route.request().postDataJSON()?.data;
+    if (body?.query !== 'portfolio.get-instrument-quote.v1') return route.continue();
+    await route.fulfill({ json: { result: {
+      contractVersion: 'household-query-response.v1', queryId: body.queryId,
+      result: { kind: 'succeeded', value: {
+        instrument: body.payload, priceInWon: 12_000,
+        observedAt: new Date().toISOString(), provider: 'e2e-stock-quote',
+      } },
+    } } });
+  });
+  for (const name of ['삼성전자', 'E2E 지수 ETF 499']) {
+    await add.getByPlaceholder('종목명 입력').fill(name);
+    await add.getByRole('region', { name: '종목 검색 결과' }).getByRole('button', { name: new RegExp(name) }).first().click();
+    await add.getByPlaceholder('0', { exact: true }).first().fill('2');
+    await add.getByRole('button', { name: '종목 추가', exact: true }).click();
+  }
+  await add.getByRole('button', { name: '추가', exact: true }).click();
+  await expect(add).toHaveCount(0);
+  const accounts = await documents(request, `households/${scope.householdId}/assets`);
+  const account = accounts.find(row => row.name === '두 종목 계좌');
+  expect(account?.aggregateVersion).toBe(3);
+  const positions = await documents(request, `households/${scope.householdId}/assets/${account!.id}/positions`);
+  expect(positions.map(row => row.instrumentName).sort()).toEqual(['삼성전자', 'E2E 지수 ETF 499'].sort());
 });

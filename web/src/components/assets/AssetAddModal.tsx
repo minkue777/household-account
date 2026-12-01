@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
+import { useEffect, useRef, useState } from 'react';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { createHouseholdCommandId, HouseholdCommandError } from '@/platform/functions-api/householdCommandClient';
 import { useInstrumentSearch } from '@/lib/utils/useInstrumentSearch';
 import { getSeoulCalendarParts } from '@/lib/utils/date';
 import {
@@ -11,7 +14,7 @@ import {
   LoanRepaymentMethod,
   isGoldEtfSubType,
 } from '@/types/asset';
-import { addAsset, addCryptoHolding, addStockHolding } from '@/lib/assetService';
+import { addAsset, addCryptoHolding, addStockHolding, type PositionCreateAttempt } from '@/lib/assetService';
 import ModalOverlay from '@/components/common/ModalOverlay';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
 import { X, Trash2 } from 'lucide-react';
@@ -75,17 +78,6 @@ function sanitizeNumericInput(rawValue: string) {
   return rawValue.replace(/[^0-9]/g, '');
 }
 
-function sanitizeDecimalInput(rawValue: string) {
-  const cleaned = rawValue.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-
-  if (firstDot === -1) {
-    return cleaned;
-  }
-
-  return `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
-}
-
 function getCurrentYearMonth() {
   const now = getSeoulCalendarParts();
   return `${now.year}-${String(now.month).padStart(2, '0')}`;
@@ -104,7 +96,9 @@ function resolveInitialOwnerKey(defaultOwnerKey: string | undefined, ownerOption
 }
 
 export default function AssetAddModal(props: AssetAddModalProps) {
-  return props.isOpen ? <AssetAddForm key={props.defaultType + ":" + props.defaultOwnerKey} {...props} /> : null;
+  const session = getClientSessionScope();
+  const key = JSON.stringify([session?.householdId, session?.principalUid, session?.memberId, session?.sessionGeneration, props.defaultType, props.defaultOwnerKey]);
+  return props.isOpen ? <AssetAddForm key={key} {...props} /> : null;
 }
 
 function AssetAddForm({
@@ -115,6 +109,8 @@ function AssetAddForm({
   ownerOptions,
 }: AssetAddModalProps) {
   const { showAlert } = useAppDialog();
+  const [draftSession] = useState(getClientSessionScope);
+  const sameSession = () => getClientSessionScope() === draftSession;
   const [name, setName] = useState('');
   const [type, setType] = useState<AssetType>(defaultType);
   const [subType, setSubType] = useState(() => ASSET_TYPE_CONFIG[defaultType].subTypes[0] || '');
@@ -132,15 +128,21 @@ function AssetAddForm({
   const [loanPaymentDay, setLoanPaymentDay] = useState('');
   const [memo, setMemo] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [accountRequest, setAccountRequest] = useState<{ id: string; input: AssetInput }>();
+  const [createdAssetId, setCreatedAssetId] = useState<string>();
+  const nextPositionAttempt = useRef<PositionCreateAttempt>({});
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const [quantity, setQuantity] = useState('');
   const [avgPrice, setAvgPrice] = useState('');
-  const [isAddingHolding, setIsAddingHolding] = useState(false);
   const [pendingHoldings, setPendingHoldings] = useState<PendingStockHolding[]>([]);
 
   const [coinQuantity, setCoinQuantity] = useState('');
   const [coinAvgPrice, setCoinAvgPrice] = useState('');
-  const [isAddingCoinHolding, setIsAddingCoinHolding] = useState(false);
   const [pendingCryptoHoldings, setPendingCryptoHoldings] = useState<PendingCryptoHolding[]>([]);
 
   const isGoldEtf = type === 'gold' && isGoldEtfSubType(subType);
@@ -151,6 +153,7 @@ function AssetAddForm({
     && goldPrice !== null && !isLoadingGoldPrice
     && Number.isSafeInteger(goldValue) && goldValue > 0;
   const isStockLikeAsset = type === 'stock' || isGoldEtf;
+  const remainingPositions = isStockLikeAsset ? pendingHoldings : type === 'crypto' ? pendingCryptoHoldings : [];
   const isSavingsInstallment = type === 'savings' && subType === '적금';
   const isLoanAsset = type === 'loan';
   const isScheduledLoan =
@@ -215,76 +218,69 @@ function AssetAddForm({
     }
   }, [subType, type]);
 
-  const handleAddPendingHolding = async () => {
-    if (!selectedStock || !quantity || isAddingHolding) {
+  const handleAddPendingHolding = () => {
+    if (!selectedStock || !quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice))) {
       return;
     }
 
-    setIsAddingHolding(true);
-    try {
-      setPendingHoldings((prev) => [
-        ...prev,
-        {
-          stockCode: selectedStock.code,
-          stockName: selectedStock.name,
-          market: selectedStock.market,
-          quantity: Number(quantity),
-          avgPrice: avgPrice ? Number(avgPrice) : undefined,
-          currentPrice: currentPrice ?? undefined,
-          instrumentType:
-            currentPriceInfo?.instrumentType || selectedStock.instrumentType || 'stock',
-          priceScale: currentPriceInfo?.priceScale || selectedStock.priceScale || 1,
-          quoteAsOf: currentPriceInfo?.quoteAsOf,
-        },
-      ]);
-      resetStockForm();
-    } finally {
-      setIsAddingHolding(false);
-    }
+    setPendingHoldings((prev) => [
+      ...prev,
+      {
+        stockCode: selectedStock.code,
+        stockName: selectedStock.name,
+        market: selectedStock.market,
+        quantity: Number(quantity),
+        avgPrice: avgPrice ? Number(avgPrice) : undefined,
+        currentPrice: currentPrice ?? undefined,
+        instrumentType:
+          currentPriceInfo?.instrumentType || selectedStock.instrumentType || 'stock',
+        priceScale: currentPriceInfo?.priceScale || selectedStock.priceScale || 1,
+        quoteAsOf: currentPriceInfo?.quoteAsOf,
+      },
+    ]);
+    resetStockForm();
   };
 
-  const handleAddPendingCryptoHolding = async () => {
-    if (!selectedCoin || !coinQuantity || isAddingCoinHolding) {
+  const handleAddPendingCryptoHolding = () => {
+    if (!selectedCoin || !coinQuantity || !Number.isFinite(Number(coinQuantity))) {
       return;
     }
 
-    setIsAddingCoinHolding(true);
-    try {
-      setPendingCryptoHoldings((prev) => [
-        ...prev,
-        {
-          marketCode: selectedCoin.code,
-          coinName: selectedCoin.name,
-          quantity: parseFloat(coinQuantity),
-          avgPrice: coinAvgPrice ? parseInt(coinAvgPrice, 10) : undefined,
-          currentPrice: coinCurrentPrice ?? undefined,
-        },
-      ]);
-      resetCryptoForm();
-    } finally {
-      setIsAddingCoinHolding(false);
-    }
+    setPendingCryptoHoldings((prev) => [
+      ...prev,
+      {
+        marketCode: selectedCoin.code,
+        coinName: selectedCoin.name,
+        quantity: parseFloat(coinQuantity),
+        avgPrice: coinAvgPrice ? parseInt(coinAvgPrice, 10) : undefined,
+        currentPrice: coinCurrentPrice ?? undefined,
+      },
+    ]);
+    resetCryptoForm();
   };
 
   const handleRemovePendingHolding = (index: number) => {
+    if (index === 0) nextPositionAttempt.current = {};
     setPendingHoldings((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleRemovePendingCryptoHolding = (index: number) => {
+    if (index === 0) nextPositionAttempt.current = {};
     setPendingCryptoHoldings((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)) {
+    if (!sameSession() || isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)) {
       return;
     }
 
     const selectedOwner = ownerOptions.find(option => option.key === ownerKey);
-    if (!selectedOwner) {
+    if (!createdAssetId && !accountRequest && !selectedOwner) {
       await showAlert('선택한 명의를 사용할 수 없습니다. 명의를 다시 선택해 주세요.');
       return;
     }
     setIsSubmitting(true);
+    let assetId = createdAssetId;
     try {
       const input: AssetInput = {
         name: name.trim(),
@@ -327,57 +323,40 @@ function AssetAddForm({
         order: Date.now(),
       };
 
-      const pendingAsset = addAsset(input);
-      onClose();
-      const assetId = await pendingAsset;
-
-      let positionResults: PromiseSettledResult<string>[] = [];
-      if (isStockLikeAsset && pendingHoldings.length > 0) {
-        positionResults = await Promise.allSettled(
-          pendingHoldings.map((holding) =>
-            addStockHolding({
-              assetId,
-              stockCode: holding.stockCode,
-              stockName: holding.stockName,
-              market: holding.market,
-              quantity: holding.quantity,
-              avgPrice: holding.avgPrice,
-              currentPrice: holding.currentPrice,
-              instrumentType: holding.instrumentType,
-              priceScale: holding.priceScale,
-              quoteAsOf: holding.quoteAsOf,
-            })
-          )
-        );
+      if (!remainingPositions.length) {
+        const pending = assetId ? undefined : addAsset(input);
+        onClose();
+        await pending;
+        return;
       }
 
-      if (type === 'crypto' && pendingCryptoHoldings.length > 0) {
-        positionResults = await Promise.allSettled(
-          pendingCryptoHoldings.map((holding) =>
-            addCryptoHolding({
-              assetId,
-              marketCode: holding.marketCode,
-              coinName: holding.coinName,
-              quantity: holding.quantity,
-              avgPrice: holding.avgPrice,
-              currentPrice: holding.currentPrice,
-            })
-          )
-        );
+      if (!assetId) {
+        const request = accountRequest ?? { id: createHouseholdCommandId('portfolio-create'), input };
+        setAccountRequest(request);
+        assetId = await addAsset(request.input, request.id, draftSession);
       }
-
-      const failedPositionCount = positionResults.filter(
-        (result) => result.status === 'rejected'
-      ).length;
-      if (failedPositionCount > 0) {
-        await showAlert(
-          `자산은 추가됐지만 보유 항목 ${failedPositionCount}개를 추가하지 못했습니다. `
-          + '같은 자산을 다시 만들지 말고, 추가된 자산을 열어 누락된 항목만 등록해 주세요.'
-        );
+      if (!mounted.current || !sameSession()) return;
+      setCreatedAssetId(assetId);
+      // Each success confirms the parent version used to create the next position.
+      for (const holding of remainingPositions) {
+        if (!mounted.current || !sameSession()) return;
+        if ('stockCode' in holding) {
+          await addStockHolding({ ...holding, assetId }, nextPositionAttempt.current);
+          setPendingHoldings(rows => rows.filter(row => row !== holding));
+        } else {
+          await addCryptoHolding({ ...holding, assetId }, nextPositionAttempt.current);
+          setPendingCryptoHoldings(rows => rows.filter(row => row !== holding));
+        }
+        nextPositionAttempt.current = {};
       }
+      if (mounted.current && sameSession()) onClose();
     } catch (error) {
+      if (!sameSession() || (!mounted.current && remainingPositions.length)) return;
+      if (!assetId && error instanceof HouseholdCommandError && !error.retryable) setAccountRequest(undefined);
       console.error('자산 추가 오류:', error);
-      void showAlert('자산 추가에 실패했습니다. 다시 시도해 주세요.');
+      await showAlert(assetId
+        ? '계좌는 저장됐습니다. 남은 보유 항목을 다시 저장해 주세요.'
+        : '자산 추가에 실패했습니다. 다시 시도해 주세요.');
     } finally {
       setIsSubmitting(false);
     }
@@ -411,7 +390,7 @@ function AssetAddForm({
     currentPrice,
     currentPriceInfo,
     isLoadingPrice: stockSearch.loadingQuote,
-    isAddingHolding,
+    isAddingHolding: false,
   };
 
   const cryptoSearchState: CryptoSearchState = {
@@ -427,7 +406,7 @@ function AssetAddForm({
     setAvgPriceInput: (value) => setCoinAvgPrice(sanitizeNumericInput(value)),
     currentPrice: coinCurrentPrice,
     isLoadingPrice: cryptoSearch.loadingQuote,
-    isAddingHolding: isAddingCoinHolding,
+    isAddingHolding: false,
   };
 
   const pendingStockTotal = pendingHoldings.reduce((sum, holding) => {
@@ -443,11 +422,12 @@ function AssetAddForm({
   const stockPendingTitleClass = isGoldEtf ? 'text-amber-800' : 'text-slate-700';
 
   return (
-    <ModalOverlay onClose={onClose}>
+    <ModalOverlay onClose={isSubmitting ? undefined : onClose}>
       <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
         <div className="flex shrink-0 items-center justify-between px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
           <h2 className="text-xl font-bold text-slate-800">자산 추가</h2>
           <button
+            disabled={isSubmitting}
             onClick={onClose}
             className="rounded-lg p-2 transition-colors hover:bg-slate-100"
           >
@@ -456,7 +436,8 @@ function AssetAddForm({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6">
-          <div className="space-y-4">
+          <fieldset disabled={isSubmitting || (Boolean(accountRequest) && !createdAssetId)} className="space-y-4">
+          <fieldset disabled={Boolean(createdAssetId)} className="space-y-4">
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">유형</label>
             <AssetTypeGrid value={type} onChange={setType} />
@@ -465,7 +446,7 @@ function AssetAddForm({
           {ASSET_TYPE_CONFIG[type].subTypes.length > 0 && (
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-700">세부 유형</label>
-              <div className="flex flex-wrap gap-2">
+              <div data-pwa-draft-value={subType} className="flex flex-wrap gap-2">
                 {ASSET_TYPE_CONFIG[type].subTypes.map((option) => (
                   <button
                     key={option}
@@ -486,7 +467,7 @@ function AssetAddForm({
 
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">소유자</label>
-            <div className="flex flex-wrap gap-2">
+            <div data-pwa-draft-value={ownerKey} className="flex flex-wrap gap-2">
               {ownerOptions.map((ownerOption) => (
                 <button
                   key={ownerOption.key}
@@ -572,18 +553,18 @@ function AssetAddForm({
             />
           )}
 
+          </fieldset>
+
           {isStockLikeAsset && (
             <>
-              <StockSearchForm
+              {!createdAssetId && <StockSearchForm
                 theme={isGoldEtf ? 'amber' : 'blue'}
                 searchLabel={isGoldEtf ? 'ETF 검색' : '종목 검색'}
                 searchPlaceholder={isGoldEtf ? 'ETF명 입력' : '종목명 입력'}
                 addButtonLabel={isGoldEtf ? 'ETF 추가' : '종목 추가'}
                 state={stockSearchState}
-                onAdd={() => {
-                  void handleAddPendingHolding();
-                }}
-              />
+                onAdd={handleAddPendingHolding}
+              />}
 
               {pendingHoldings.length > 0 && (
                 <div className={stockPendingWrapperClass}>
@@ -619,6 +600,7 @@ function AssetAddForm({
                         </div>
                         <button
                           type="button"
+                          aria-label={holding.stockName + ' 제외'}
                           onClick={() => handleRemovePendingHolding(index)}
                           className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
                         >
@@ -634,12 +616,10 @@ function AssetAddForm({
 
           {type === 'crypto' && (
             <>
-              <CryptoSearchForm
+              {!createdAssetId && <CryptoSearchForm
                 state={cryptoSearchState}
-                onAdd={() => {
-                  void handleAddPendingCryptoHolding();
-                }}
-              />
+                onAdd={handleAddPendingCryptoHolding}
+              />}
 
               {pendingCryptoHoldings.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-orange-100 bg-orange-50/70 p-3">
@@ -673,6 +653,7 @@ function AssetAddForm({
                         </div>
                         <button
                           type="button"
+                          aria-label={holding.coinName + ' 제외'}
                           onClick={() => handleRemovePendingCryptoHolding(index)}
                           className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
                         >
@@ -686,12 +667,13 @@ function AssetAddForm({
             </>
           )}
 
-          <AssetMemoField value={memo} onChange={setMemo} />
-          </div>
+          {!createdAssetId && <AssetMemoField value={memo} onChange={setMemo} />}
+          </fieldset>
         </div>
 
         <div className="flex shrink-0 gap-3 border-t border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
           <button
+            disabled={isSubmitting}
             onClick={onClose}
             className="flex-1 rounded-lg border border-slate-300 px-4 py-2 text-slate-600 transition-colors hover:bg-slate-50"
           >
@@ -702,7 +684,7 @@ function AssetAddForm({
             disabled={isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)}
             className="flex-1 rounded-lg bg-blue-500 px-4 py-2 text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {isSubmitting ? '추가 중..' : '추가'}
+            {isSubmitting ? '추가 중..' : createdAssetId ? (remainingPositions.length ? '남은 항목 저장' : '완료') : '추가'}
           </button>
         </div>
       </div>

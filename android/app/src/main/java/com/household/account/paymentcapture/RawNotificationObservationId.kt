@@ -19,11 +19,6 @@ object RawNotificationObservationId {
     )
     private val hexDigits = "0123456789abcdef".toCharArray()
 
-    fun forKakaoCandidate(
-        packageName: String,
-        candidate: RawNotificationCandidate
-    ): String = observationId(packageName, canonicalize(candidate))
-
     fun createKakaoEnvelope(
         packageName: String,
         candidate: RawNotificationCandidate

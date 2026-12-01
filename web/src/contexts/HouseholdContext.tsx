@@ -699,7 +699,6 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         'ANDROID_AUTH_BOOTSTRAP_TIMEOUT'
       )).then((session) => {
         if (disposed || !androidBootstrapPending) return;
-        androidBootstrapPending = false;
         markWebAuthCompleted(true);
         const resolvedMembership = session?.signedInUserResolution;
         if (session?.user && resolvedMembership?.kind === 'membership-found') {
@@ -717,6 +716,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           resolvedMembership === undefined ? undefined : 'authoritative-prefetch',
           false
         );
+        androidBootstrapPending = false;
       }).catch((error) => {
         if (disposed || !androidBootstrapPending) return;
         markWebAuthCompleted(false);

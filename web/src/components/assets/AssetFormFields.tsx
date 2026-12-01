@@ -25,7 +25,7 @@ export function AssetTypeGrid({
   disabled = false,
 }: AssetTypeGridProps) {
   return (
-    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2">
+    <div data-pwa-draft-value={value} className="grid grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2">
       {(Object.keys(ASSET_TYPE_CONFIG) as AssetType[]).map((type) => {
         const config = ASSET_TYPE_CONFIG[type];
         const isSelected = value === type;

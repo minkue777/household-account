@@ -37,6 +37,8 @@ object AndroidCaptureDelivery {
     suspend fun enqueueBatchAndFlush(
         context: Context,
         envelopes: List<CaptureDeliveryEnvelope>,
+        recentKeys: Map<String, String>,
+        onJournaled: (CaptureDeliveryEnvelope) -> Unit,
         onFailure: (CaptureDeliveryFailure) -> Unit = {}
     ): CaptureFlushOutcome? {
         if (envelopes.isEmpty()) return null
@@ -59,9 +61,11 @@ object AndroidCaptureDelivery {
                 scope = scope,
                 envelopes = envelopes,
                 client = submissionClient(),
+                recentKeys = recentKeys,
                 afterJournalPersisted = { persisted ->
                     stage = CaptureDeliveryFailureStage.QUEUE_READ
                     persisted.forEach { envelope ->
+                        onJournaled(envelope)
                         AndroidCaptureLatencyTelemetry.mark(
                             observationId = envelope.observationId,
                             stage = CaptureLatencyStage.JOURNAL_PERSISTED

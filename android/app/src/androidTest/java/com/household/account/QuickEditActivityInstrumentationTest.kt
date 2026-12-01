@@ -26,6 +26,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import org.hamcrest.Matcher
 import com.google.firebase.auth.FirebaseAuth
+import com.household.account.quickedit.showQuickEditCategories
 import com.household.account.data.CategoryData
 import com.household.account.quickedit.AndroidKeystoreQuickEditCommandOutboxStore
 import com.household.account.quickedit.AndroidKeystoreQuickEditQueueStore
@@ -212,7 +213,15 @@ class QuickEditActivityInstrumentationTest {
             }
             editSplitRows { rows ->
                 assertEquals(2, rows.childCount)
-                rows.amount(0).setText("7500")
+                val editing = rows.amount(0)
+                editing.requestFocus()
+                editing.setText("7500")
+                editing.setSelection(2)
+                val categories = rows.getChildAt(0).findViewById<FlexboxLayout>(R.id.categoryContainer)
+                categories.getChildAt(0).performClick()
+                assertSame(editing, rows.amount(0))
+                assertEquals(2, editing.selectionStart)
+                assertTrue(categories.getChildAt(0).isSelected)
                 assertEquals("4500", rows.amount(1).text.toString())
             }
             onView(withId(R.id.btnAddSplit)).inRoot(isDialog()).perform(click())
@@ -293,25 +302,20 @@ class QuickEditActivityInstrumentationTest {
         val categoryId = "category-aBcD_123"
         launchQuickEdit(categoryId).use { scenario ->
             scenario.onActivity { activity ->
-                // 조회 결과만 주입하고 Intent 해석, 버튼 생성·선택, 저장은 실제 Activity로 검증합니다.
+                // 운영 화면이 쓰는 카테고리 선택 뷰에 대소문자만 다른 실제 카탈로그를 공급합니다.
+                val categories = FlexboxLayout(activity)
                 val catalog = listOf(
                     CategoryData(key = "category-abcd_123", label = "다른 카테고리"),
                     CategoryData(key = categoryId, label = "간식/디저트/커피")
                 )
-                QuickEditActivity::class.java.getDeclaredField("categories").apply {
-                    isAccessible = true
-                    set(activity, catalog)
-                }
-                QuickEditActivity::class.java.getDeclaredMethod("setupCategoryButtons").apply {
-                    isAccessible = true
-                    invoke(activity)
-                }
-
-                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
-                assertEquals(2, categories.childCount)
+                var selected: String? = null
+                categories.showQuickEditCategories(catalog, categoryId) { selected = it }
                 assertFalse(categories.getChildAt(0).isSelected)
                 assertTrue(categories.getChildAt(1).isSelected)
                 assertTrue(categories.getChildAt(1).descendantTexts().contains("간식"))
+                categories.getChildAt(0).performClick()
+                assertEquals("category-abcd_123", selected)
+                assertFalse(categories.getChildAt(1).isSelected)
                 activity.findViewById<EditText>(R.id.etMemo).setText("메모 추가")
                 activity.findViewById<Button>(R.id.btnSave).performClick()
             }
@@ -333,6 +337,30 @@ class QuickEditActivityInstrumentationTest {
             HouseholdPreferences.replaceAuthenticatedSession(context, "instrumentation-house", "instrumentation-member", "테스터")
         }
         AndroidKeystoreQuickEditCommandOutboxStore(context).clear()
+    }
+
+    @Test
+    fun recreatedQuickEditSavesBothTheSelectedCategoryAndMemo() {
+        prepareLocalCommandSession()
+        launchQuickEdit("food").use { scenario ->
+            scenario.onActivity { activity ->
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                (0 until categories.childCount).map(categories::getChildAt).single {
+                    "생활" in it.descendantTexts()
+                }.performClick()
+                activity.findViewById<EditText>(R.id.etMemo).setText("다시 연 메모")
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                val selected = (0 until categories.childCount).map(categories::getChildAt).single { it.isSelected }
+                assertTrue("생활" in selected.descendantTexts())
+                activity.findViewById<Button>(R.id.btnSave).performClick()
+            }
+            val store = AndroidKeystoreQuickEditCommandOutboxStore(context)
+            waitUntil("카테고리와 메모 저장") { store.load().isNotEmpty() }
+            assertEquals(mapOf("categoryId" to "living", "memo" to "다시 연 메모"), store.load().single().envelope.payload["patch"])
+        }
     }
 
     @Test

@@ -17,7 +17,6 @@ import com.household.account.paymentcapture.RawNotificationGroupSummaryPolicy
 import com.household.account.paymentcapture.RawNotificationObservationId
 import com.household.account.paymentcapture.RawNotificationSnapshot
 import com.household.account.paymentcapture.RegisteredNotificationSource
-import com.household.account.paymentcapture.StructuredNotificationMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,9 +62,6 @@ class CardNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notificationDebugLogRepository = NotificationDebugLogRepository()
-
-    private val recentNotifications = mutableMapOf<String, Long>()
-    private val duplicateWindowMs = 30_000L
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
@@ -117,7 +113,7 @@ class CardNotificationListenerService : NotificationListenerService() {
                 }
                 return
             }
-            val now = System.currentTimeMillis()
+            val recentKeys = mutableMapOf<String, String>()
             val deliveries = candidates.mapNotNull { candidate ->
                 if (
                     !RawNotificationForwardingPolicy.shouldForward(
@@ -127,43 +123,39 @@ class CardNotificationListenerService : NotificationListenerService() {
                     )
                 ) return@mapNotNull null
 
-                val notificationKey = if (
-                    source == RegisteredNotificationSource.KAKAO_TALK_FINANCIAL
-                ) {
-                    RawNotificationObservationId.forKakaoCandidate(packageName, candidate)
-                } else {
-                    "${packageName}_${candidate.fullText.hashCode()}"
-                }
-                if (
-                    rememberRecentKey(
-                        recentNotifications,
-                        notificationKey,
-                        now,
-                        duplicateWindowMs
-                    )
-                ) return@mapNotNull null
-
                 val envelope = createRawEnvelope(packageName, source, candidate)
-                AndroidCaptureLatencyTelemetry.mark(
-                    observationId = envelope.observationId,
-                    stage = CaptureLatencyStage.NOTIFICATION_RECEIVED,
-                    atElapsedRealtimeMillis = receivedAtElapsedRealtime
-                )
+                recentKeys[envelope.observationId] = if (source == RegisteredNotificationSource.KAKAO_TALK_FINANCIAL) {
+                    envelope.observationId
+                } else {
+                    java.util.UUID.nameUUIDFromBytes("$packageName\n${candidate.fullText}".toByteArray(Charsets.UTF_8)).toString()
+                }
                 candidate to envelope
             }
             if (deliveries.isEmpty()) return
 
             serviceScope.launch {
+                val journaled = mutableSetOf<String>()
                 val failures = mutableMapOf<String, CaptureDeliveryFailure>()
                 AndroidCaptureDelivery.enqueueBatchAndFlush(
                     applicationContext,
                     deliveries.map { (_, envelope) -> envelope },
+                    recentKeys = recentKeys,
+                    onJournaled = { envelope ->
+                        journaled += envelope.observationId
+                        AndroidCaptureLatencyTelemetry.mark(
+                            observationId = envelope.observationId,
+                            stage = CaptureLatencyStage.NOTIFICATION_RECEIVED,
+                            atElapsedRealtimeMillis = receivedAtElapsedRealtime
+                        )
+                    },
                     onFailure = { failures[it.observationId] = it }
                 )
                 deliveries.forEach { (candidate, envelope) ->
                     // 임시 parser 진단은 QuickEdit 표시가 끝난 뒤 보내 네트워크와
                     // App Check token을 결제 저장의 빠른 경로와 경쟁시키지 않습니다.
-                    saveRawNotificationLogIfNeeded(packageName, candidate, failures[envelope.observationId])
+                    if (envelope.observationId in journaled || envelope.observationId in failures) {
+                        saveRawNotificationLogIfNeeded(packageName, candidate, failures[envelope.observationId])
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -294,22 +286,5 @@ class CardNotificationListenerService : NotificationListenerService() {
         ) return null
         return source?.name
             ?: debugOnlyNotificationPackages[packageName]
-    }
-
-    private fun rememberRecentKey(
-        recentMap: MutableMap<String, Long>,
-        key: String,
-        now: Long,
-        windowMs: Long
-    ): Boolean {
-        synchronized(recentMap) {
-            recentMap.entries.removeIf { now - it.value > windowMs }
-            if (recentMap.containsKey(key)) {
-                return true
-            }
-            recentMap[key] = now
-        }
-
-        return false
     }
 }

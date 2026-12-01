@@ -597,6 +597,25 @@ describe('Android 가계부 server-first 복원 계약', () => {
     )).toBeInTheDocument();
   });
 
+  it('선택적 저장 공간이 가득 차도 native 인증 결과로 가구를 연다', async () => {
+    androidHostAvailable = true;
+    mockOnAuthChange.mockImplementation(listener => { listener(null); return jest.fn(); });
+    mockRestoreAndroidHostAuth.mockResolvedValue({ user: { uid: 'uid-1' } as User, signedInUserResolution: cachedResolution });
+    const actualCache = jest.requireActual<typeof import('@/features/access-household/application/signedInMembershipCache')>(
+      '@/features/access-household/application/signedInMembershipCache'
+    );
+    mockWriteSignedInMembershipCache.mockImplementation(actualCache.writeSignedInMembershipCache);
+    const write = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError'); });
+    try {
+      render(<HouseholdProvider><Probe /></HouseholdProvider>);
+      expect(await screen.findByText('ready:저장된 가계부:member:member-1:verified')).toBeVisible();
+      expect(write).toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+      mockWriteSignedInMembershipCache.mockReset();
+    }
+  });
+
   it('Native가 Membership을 함께 반환해도 별도 Membership 왕복만 생략하고 가구 서버 read는 기다린다', async () => {
     androidHostAvailable = true;
     let resolveHousehold!: (value: ReturnType<typeof household>) => void;

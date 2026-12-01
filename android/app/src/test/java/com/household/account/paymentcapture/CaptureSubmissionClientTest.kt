@@ -7,6 +7,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureSubmissionClientTest {
+    @Test fun `원문 큐는 알 수 없는 응답을 보존하고 구형 branch 또는 명시적 완료만 접수한다`() = runTest {
+        val scope = CaptureSessionScope("house", "member", 1)
+        val raw = rawEnvelope()
+        val store = object : CaptureQueueStore {
+            var saved = emptyList<QueuedCapture>()
+            override fun load() = saved
+            override fun replace(entries: List<QueuedCapture>) { saved = entries }
+            override fun clear() { saved = emptyList() }
+        }
+        val queue = CaptureDeliveryQueue(store)
+        for (response in listOf(
+            emptyMap(), mapOf("completion" to "unknown"), mapOf("completion" to "terminal"),
+            mapOf("observationId" to "other", "completion" to "terminal"),
+            mapOf("contractVersion" to "unknown", "result" to mapOf("observationId" to raw.observationId, "completion" to "terminal")),
+            mapOf("observationId" to "other", "transactionResult" to mapOf("kind" to "duplicate")),
+            mapOf("result" to mapOf("transactionResult" to mapOf("kind" to "unknown"))),
+            mapOf("completion" to "terminal", "balanceResult" to "wrong"),
+            mapOf("completion" to "terminal", "transactionResult" to mapOf("kind" to "retryableFailure"))
+        )) {
+            queue.enqueueAll(scope, listOf(raw))
+            val failures = mutableListOf<CaptureDeliveryFailure>()
+            assertEquals(1, queue.flush(scope, CallableCaptureSubmissionClient(gateway(response)), onFailure = failures::add).retainedCount)
+            assertEquals("RECEIPT_INVALID", failures.single().code)
+        }
+        for (response in listOf(
+            mapOf("completion" to "terminal", "observationId" to raw.observationId),
+            mapOf("transactionResult" to mapOf("kind" to "duplicate")),
+            mapOf("balanceResult" to mapOf("kind" to "recorded"))
+        )) {
+            queue.enqueueAll(scope, listOf(raw))
+            assertEquals(0, queue.flush(scope, CallableCaptureSubmissionClient(gateway(response))).retainedCount)
+        }
+        queue.enqueueAll(scope, listOf(raw))
+        val retry = mapOf("balanceResult" to mapOf("kind" to "retryable-failure"))
+        assertEquals(1, queue.flush(scope, CallableCaptureSubmissionClient(gateway(retry))).retainedCount)
+    }
+
     @Test
     fun `snapshot 태그는 그대로 전달하고 구버전 누락과 손상 fallback을 구분한다`() = runTest {
         suspend fun snapshot(tags: Map<String, Any?>): CaptureQuickEditSnapshot? {
@@ -40,7 +77,12 @@ class CaptureSubmissionClientTest {
                 payload: Map<String, Any?>
             ): Map<String, Any?> {
                 functions += functionName
-                return mapOf("result" to mapOf("completion" to "terminal"))
+                val result = if (functionName == "submitAndroidRawNotification") {
+                    mapOf("completion" to "terminal", "observationId" to payload["observationId"])
+                } else {
+                    mapOf("transactionResult" to mapOf("kind" to "rejected", "code" to "SOURCE_INVALID"))
+                }
+                return mapOf("result" to result)
             }
         }
         val client = CallableCaptureSubmissionClient(gateway)

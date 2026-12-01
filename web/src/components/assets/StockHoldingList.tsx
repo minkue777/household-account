@@ -1,5 +1,6 @@
 'use client';
 
+import { formatNumericDraft, sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -53,22 +54,6 @@ interface HoldingEditorCardProps {
   onClose: () => void;
   onDelete: () => void;
   onSave: () => void;
-}
-
-function sanitizeDecimalInput(rawValue: string) {
-  const cleaned = rawValue.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-  return firstDot < 0
-    ? cleaned
-    : `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
-}
-
-function formatEditableNumber(value: string, maximumFractionDigits: number) {
-  if (!value) return '';
-  const parsed = Number(value);
-  return Number.isFinite(parsed)
-    ? parsed.toLocaleString('ko-KR', { maximumFractionDigits })
-    : value;
 }
 
 function getHoldingType(holding: StockHolding) {
@@ -283,7 +268,7 @@ function HoldingEditorCard({
                   id={quantityInputId}
                   type="text"
                   inputMode="decimal"
-                  value={formatEditableNumber(editQuantity, 4)}
+                  value={formatNumericDraft(editQuantity)}
                   onChange={(event) =>
                     onChangeQuantity(sanitizeDecimalInput(event.target.value))
                   }
@@ -307,7 +292,7 @@ function HoldingEditorCard({
                   id={avgPriceInputId}
                   type="text"
                   inputMode="decimal"
-                  value={formatEditableNumber(editAvgPrice, 4)}
+                  value={formatNumericDraft(editAvgPrice)}
                   onChange={(event) =>
                     onChangeAvgPrice(sanitizeDecimalInput(event.target.value))
                   }
@@ -352,7 +337,7 @@ function HoldingEditorCard({
         <button
           type="button"
           onClick={onSave}
-          disabled={!editName.trim() || !editQuantity || isSubmitting}
+          disabled={!editName.trim() || !editQuantity || !Number.isFinite(Number(editQuantity)) || !Number.isFinite(Number(editAvgPrice)) || isSubmitting}
           className="flex-1 rounded-lg bg-blue-500 px-3 py-2 text-sm text-white hover:bg-blue-600 disabled:bg-slate-300"
         >
           {isSubmitting ? '저장 중...' : '저장'}
@@ -439,7 +424,7 @@ export default function StockHoldingList({
   };
 
   const handleSaveHolding = async () => {
-    if (!editingHolding || isSubmitting || !editName.trim() || !editQuantity) {
+    if (!editingHolding || isSubmitting || !editName.trim() || !editQuantity || !Number.isFinite(Number(editQuantity)) || !Number.isFinite(Number(editAvgPrice))) {
       return;
     }
 

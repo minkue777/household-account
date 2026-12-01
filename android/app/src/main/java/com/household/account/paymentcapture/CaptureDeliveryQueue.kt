@@ -124,10 +124,13 @@ class CaptureDeliveryQueue(
     private val deliveryMutex = Mutex()
     private val purgedScopes = mutableSetOf<CaptureSessionScope>()
 
+    private val recentNotifications = mutableMapOf<Pair<CaptureSessionScope, String>, Long>()
+
     /** 모든 후보를 한 번의 암호화 store 교체로 기록한 뒤에만 원격 제출을 허용합니다. */
     internal suspend fun enqueueAll(
         scope: CaptureSessionScope,
-        envelopes: List<CaptureDeliveryEnvelope>
+        envelopes: List<CaptureDeliveryEnvelope>,
+        recentKeys: Map<String, String> = emptyMap()
     ): CaptureBatchEnqueueResult = mutex.withLock {
         if (!scope.isUsable || scope in purgedScopes || envelopes.isEmpty()) {
             return@withLock CaptureBatchEnqueueResult.Rejected
@@ -156,17 +159,24 @@ class CaptureDeliveryQueue(
             }
             uniqueNewEnvelopes[observationId] = envelope
         }
-        val persistedEnvelopes = uniqueNewEnvelopes.values.toList()
+        val queuedAtEpochMillis = nowEpochMillis()
+        recentNotifications.entries.removeIf { queuedAtEpochMillis - it.value > DUPLICATE_WINDOW_MILLIS }
+        val acceptedKeys = mutableSetOf<Pair<CaptureSessionScope, String>>()
+        val persistedEnvelopes = uniqueNewEnvelopes.values.filter { envelope ->
+            val key = recentKeys[envelope.observationId] ?: return@filter true
+            val scopedKey = scope to key
+            scopedKey !in recentNotifications && acceptedKeys.add(scopedKey)
+        }
         if (persistedEnvelopes.isEmpty()) {
             return@withLock CaptureBatchEnqueueResult.Accepted(emptyList())
         }
 
-        val queuedAtEpochMillis = nowEpochMillis()
         store.replace(
             entries + persistedEnvelopes.map { envelope ->
                 QueuedCapture(scope, envelope, queuedAtEpochMillis)
             }
         )
+        acceptedKeys.forEach { recentNotifications[it] = queuedAtEpochMillis }
         CaptureBatchEnqueueResult.Accepted(persistedEnvelopes)
     }
 
@@ -177,13 +187,11 @@ class CaptureDeliveryQueue(
         onFailure: (CaptureDeliveryFailure) -> Unit = {}
     ): CaptureFlushOutcome = deliveryMutex.withLock {
         val pending = mutex.withLock {
-            if (!currentScope.isUsable || currentScope in purgedScopes) emptyList()
-            else {
-                val stored = store.load()
-                val active = stored.filter { it.scope == currentScope && !isExpired(it) }
-                if (active.size != stored.size) store.replace(active)
-                active
-            }
+            val canDeliver = currentScope.isUsable && currentScope !in purgedScopes
+            val stored = store.load()
+            val retained = stored.filter { !isExpired(it) && (!canDeliver || it.scope == currentScope) }
+            if (retained.size != stored.size) store.replace(retained)
+            if (canDeliver) retained else emptyList()
         }
         val followUps = mutableListOf<CaptureDeliveryFollowUp>()
         for (entry in pending) {
@@ -229,6 +237,7 @@ class CaptureDeliveryQueue(
     suspend fun purgeForSessionTransition(previousScope: CaptureSessionScope? = null) = mutex.withLock {
         val scopes = store.load().map { it.scope }
         store.clear()
+        recentNotifications.clear()
         purgedScopes.addAll(scopes)
         previousScope?.let(purgedScopes::add)
     }
@@ -243,6 +252,7 @@ class CaptureDeliveryQueue(
         nowEpochMillis() - entry.queuedAtEpochMillis > MAX_RETENTION_MILLIS
 
     companion object {
+        private const val DUPLICATE_WINDOW_MILLIS = 30_000L
         const val MAX_RETENTION_MILLIS = 72L * 60L * 60L * 1_000L
     }
 }

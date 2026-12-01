@@ -469,6 +469,7 @@ export default function AssetsPage() {
 
         {showAddModal && (
           <AssetAddModal
+            key={household?.id}
             isOpen={true}
             onClose={() => setShowAddModal(false)}
             defaultType={addModalType}

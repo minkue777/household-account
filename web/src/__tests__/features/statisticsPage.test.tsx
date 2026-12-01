@@ -46,6 +46,7 @@ async function confirmMutation() {
   notifyExpenseStatisticsMutation(getClientSessionScope(), mockHousehold.householdKey);
 }
 beforeEach(() => {
+  jest.useFakeTimers({ now: new Date('2026-11-15T03:00:00Z') });
   jest.clearAllMocks();
   read.mockReset();
   setClientSessionScope({ principalUid: 'uid', memberId: 'member', householdId: 'house-1', sessionGeneration: 1 });
@@ -328,7 +329,7 @@ it('does not freeze the previous household catalog while switching through old, 
 });
 
 it('STAT-001 actual period selector uses Seoul month bounds and incomplete custom input falls back to one year', async () => {
-  jest.useFakeTimers().setSystemTime(new Date('2026-08-31T15:00:00Z'));
+  jest.setSystemTime(new Date('2026-08-31T15:00:00Z'));
   render(<StatsPage />);
   await screen.findByText('데이터 없음');
   expect(read.mock.calls.at(-1)?.slice(0, 2)).toEqual(['2025-10-01', '2026-09-30']);
@@ -367,7 +368,7 @@ it('discards previous household response and rejects a reversed period before re
 });
 
 it('commits cached period totals immediately, without a loading frame or another source request', async () => {
-  jest.useFakeTimers().setSystemTime(new Date('2026-09-07T12:00:00Z'));
+  jest.setSystemTime(new Date('2026-09-07T12:00:00Z'));
   mockCategories = [category('food', 500)];
   read.mockResolvedValue([{ ...row, id: 'winter', date: '2026-02-01', amount: 100 }, { ...row, amount: 20 }]);
   const frames: string[] = [];

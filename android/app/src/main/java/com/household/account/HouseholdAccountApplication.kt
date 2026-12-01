@@ -4,7 +4,7 @@ import android.app.Application
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.household.account.quickedit.QuickEditCommandDelivery
-import com.household.account.startup.ApplicationStartupTasks
+import com.household.account.startup.scheduleApplicationStartupTasks
 import com.household.account.util.FidEndpointManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +19,7 @@ class HouseholdAccountApplication : Application() {
         FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
             PlayIntegrityAppCheckProviderFactory.getInstance()
         )
-        ApplicationStartupTasks(
+        scheduleApplicationStartupTasks(
             scope = startupScope,
             quickEditRecoveryDelayMillis = QUICK_EDIT_RECOVERY_DELAY_MILLIS,
             enforceFcmDeliveryGate = {
@@ -28,7 +28,7 @@ class HouseholdAccountApplication : Application() {
             resumeQuickEditOutbox = {
                 QuickEditCommandDelivery.resumePending(applicationContext)
             }
-        ).schedule()
+        )
     }
 
     private companion object {

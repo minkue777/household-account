@@ -6,11 +6,12 @@ internal suspend fun enqueueAndSubmitCaptureBatch(
     scope: CaptureSessionScope,
     envelopes: List<CaptureDeliveryEnvelope>,
     client: CaptureSubmissionClient,
+    recentKeys: Map<String, String> = emptyMap(),
     afterJournalPersisted: (List<CaptureDeliveryEnvelope>) -> Unit = {},
     beforeCommitFollowUps: suspend (List<CaptureDeliveryFollowUp>) -> Unit = {},
     onFailure: (CaptureDeliveryFailure) -> Unit = {}
 ): CaptureFlushOutcome? {
-    val persistedEnvelopes = when (val result = queue.enqueueAll(scope, envelopes)) {
+    val persistedEnvelopes = when (val result = queue.enqueueAll(scope, envelopes, recentKeys)) {
         is CaptureBatchEnqueueResult.Accepted -> result.persistedEnvelopes
         is CaptureBatchEnqueueResult.PayloadConflict -> {
             throw CaptureIdempotencyPayloadMismatchException(result.observationId)

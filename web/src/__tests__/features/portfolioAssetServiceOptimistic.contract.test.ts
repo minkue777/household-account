@@ -8,6 +8,7 @@ import {
   addAsset,
   addStockHolding,
   deleteStockHolding,
+  type PositionCreateAttempt,
   refreshAllMarketValues,
   updateAsset,
   updateAssetOrders,
@@ -446,6 +447,28 @@ describe('portfolio asset service optimistic contract', () => {
       aggregateVersion: 1,
     });
     await holdingPending;
+  });
+
+  test('전송 응답이 유실돼도 이미 구독된 종목을 같은 ID와 원래 부모 버전으로 다시 확인한다', async () => {
+    const input = { assetId: 'asset-1', stockCode: '005930', stockName: '삼성전자', market: 'KRX' as const, quantity: 1 };
+    const parent = asset({ type: 'stock', aggregateVersion: 3 });
+    const parents = portfolioOptimisticProjection.subscribe(() => {}, 'house-1');
+    const positions = stockHoldingOptimisticProjection.subscribe(() => {});
+    parents.publish([parent], 'server');
+    const attempt: PositionCreateAttempt = {};
+    let received!: ReturnType<typeof portfolioReplies.addPosition>;
+    mockedCommands.addPosition.mockImplementationOnce(async (...args) => {
+      received = portfolioReplies.addPosition(...args);
+      throw new Error('response lost');
+    }).mockImplementationOnce(async () => received);
+
+    await expect(addStockHolding(input, attempt)).rejects.toThrow('response lost');
+    parents.publish([{ ...parent, aggregateVersion: 4 }], 'server');
+    positions.publish([holding({ ...input, id: received.positionId, aggregateVersion: 1 })], 'server');
+    await expect(addStockHolding(input, attempt)).resolves.toBe(received.positionId);
+    const calls = mockedCommands.addPosition.mock.calls;
+    expect(calls[0][4]).toBe(3);
+    expect(calls[1]).toEqual(calls[0]);
   });
 
   test('보유 항목 수정·삭제도 즉시 반영하고 실패 시 rollback한다', async () => {

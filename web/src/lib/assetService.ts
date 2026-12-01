@@ -1,3 +1,4 @@
+import type { OptimisticEntityProjection } from '@/platform/read-model/optimisticEntityProjection';
 import type { PortfolioCommandConfirmation, PortfolioMutationResult } from '@/platform/functions-api/portfolioCommandResult';
 import {
   collection,
@@ -6,7 +7,6 @@ import {
   where,
   onSnapshot,
   getDocs,
-  QueryDocumentSnapshot,
   DocumentData,
   db,
   timestampToDate,
@@ -21,7 +21,7 @@ import {
   StockHoldingInput,
   isGoldEtfSubType,
 } from '@/types/asset';
-import { requireClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionScope, requireClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { portfolioCommands } from '@/features/portfolio/application/portfolioCommands';
 import {
   cryptoHoldingOptimisticProjection,
@@ -629,10 +629,14 @@ function extractPhysicalGoldQuantity(asset: Pick<Asset, 'quantity' | 'memo'>): n
 /**
  * 자산 추가
  */
-export async function addAsset(input: AssetInput): Promise<string> {
+export async function addAsset(
+  input: AssetInput,
+  commandId = createHouseholdCommandId('portfolio-create'),
+  draftSession?: ClientSessionScope,
+): Promise<string> {
+  if (draftSession && draftSession !== getClientSessionScope()) throw new Error('CLIENT_SESSION_RESET');
   const householdId = getHouseholdId();
   const generation = assetUpdateQueueGeneration;
-  const commandId = createHouseholdCommandId('portfolio-create');
   const assetId = `asset-${householdId}-${commandId}`;
   const now = new Date();
   const optimisticAsset: Asset = {
@@ -643,7 +647,7 @@ export async function addAsset(input: AssetInput): Promise<string> {
     createdAt: now,
     updatedAt: now,
   };
-  const mutationId = portfolioOptimisticProjection.beginCreate(optimisticAsset);
+  const mutationId = portfolioOptimisticProjection.current(assetId) ? undefined : portfolioOptimisticProjection.beginCreate(optimisticAsset);
   try {
     const result = await portfolioCommands.createAsset(
       householdId,
@@ -651,15 +655,14 @@ export async function addAsset(input: AssetInput): Promise<string> {
       commandId
     );
     if (result.assetId !== assetId) throw new Error('ASSET_ID_CONTRACT_MISMATCH');
-    if (generation !== assetUpdateQueueGeneration) return result.assetId;
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
     const canonical = await confirmedAsset(result, optimisticAsset, 0, generation);
-    if (generation === assetUpdateQueueGeneration) {
-      recordConfirmationAssets(result.confirmation, householdId);
-      portfolioOptimisticProjection.commitCreate(mutationId, canonical);
-    }
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
+    recordConfirmationAssets(result.confirmation, householdId);
+    if (mutationId) portfolioOptimisticProjection.commitCreate(mutationId, canonical);
     return result.assetId;
   } catch (error) {
-    portfolioOptimisticProjection.rollback(mutationId);
+    if (mutationId) portfolioOptimisticProjection.rollback(mutationId);
     throw error;
   }
 }
@@ -1159,10 +1162,28 @@ function assetVersionForPositionCommand(assetId: string): number {
   return asset.aggregateVersion;
 }
 
-export async function addStockHolding(input: StockHoldingInput): Promise<string> {
+/** Keep the exact request for a create whose response may have been lost. */
+export interface PositionCreateAttempt {
+  request?: { commandId: string; assetVersion: number; householdId: string; generation: number };
+}
+
+function positionCreateRequest(attempt: PositionCreateAttempt, assetId: string, householdId: string) {
+  const generation = assetUpdateQueueGeneration;
+  if (attempt.request && (attempt.request.householdId !== householdId || attempt.request.generation !== generation)) {
+    throw new Error('CLIENT_SESSION_RESET');
+  }
+  return attempt.request ??= {
+    commandId: createHouseholdCommandId('portfolio-position-create'),
+    assetVersion: assetVersionForPositionCommand(assetId),
+    generation,
+    householdId,
+  };
+}
+
+export async function addStockHolding(input: StockHoldingInput, attempt: PositionCreateAttempt = {}): Promise<string> {
   const householdId = getHouseholdId();
   const generation = assetUpdateQueueGeneration;
-  const commandId = createHouseholdCommandId('portfolio-position-create');
+  const { commandId, assetVersion } = positionCreateRequest(attempt, input.assetId, householdId);
   const positionId = `position-${householdId}-${commandId}`;
   const now = new Date();
   const optimisticHolding: StockHolding = {
@@ -1174,33 +1195,33 @@ export async function addStockHolding(input: StockHoldingInput): Promise<string>
     createdAt: now,
     updatedAt: now,
   };
-  const mutationId = stockHoldingOptimisticProjection.beginCreate(optimisticHolding);
+  const mutationId = stockHoldingOptimisticProjection.current(positionId) ? undefined : stockHoldingOptimisticProjection.beginCreate(optimisticHolding);
   try {
     const result = await portfolioCommands.addPosition(
       householdId,
       'stock',
       input,
       commandId,
-      assetVersionForPositionCommand(input.assetId)
+      assetVersion
     );
     if (result.positionId !== positionId) throw new Error('POSITION_ID_CONTRACT_MISMATCH');
-    if (generation !== assetUpdateQueueGeneration) return result.positionId;
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
     const canonical = await confirmedStock(result, optimisticHolding, 0, generation);
-    if (generation === assetUpdateQueueGeneration) {
-      recordConfirmationAssets(result.confirmation, householdId);
-      stockHoldingOptimisticProjection.commitCreate(mutationId, canonical);
-    }
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
+    recordConfirmationAssets(result.confirmation, householdId);
+    if (mutationId) stockHoldingOptimisticProjection.commitCreate(mutationId, canonical);
     return result.positionId;
   } catch (error) {
-    stockHoldingOptimisticProjection.rollback(mutationId);
+    if (isAssetVersionMismatch(error)) delete attempt.request;
+    if (mutationId) stockHoldingOptimisticProjection.rollback(mutationId);
     throw error;
   }
 }
 
-export async function addCryptoHolding(input: CryptoHoldingInput): Promise<string> {
+export async function addCryptoHolding(input: CryptoHoldingInput, attempt: PositionCreateAttempt = {}): Promise<string> {
   const householdId = getHouseholdId();
   const generation = assetUpdateQueueGeneration;
-  const commandId = createHouseholdCommandId('portfolio-position-create');
+  const { commandId, assetVersion } = positionCreateRequest(attempt, input.assetId, householdId);
   const positionId = `position-${householdId}-${commandId}`;
   const now = new Date();
   const optimisticHolding: CryptoHolding = {
@@ -1211,514 +1232,126 @@ export async function addCryptoHolding(input: CryptoHoldingInput): Promise<strin
     createdAt: now,
     updatedAt: now,
   };
-  const mutationId = cryptoHoldingOptimisticProjection.beginCreate(optimisticHolding);
+  const mutationId = cryptoHoldingOptimisticProjection.current(positionId) ? undefined : cryptoHoldingOptimisticProjection.beginCreate(optimisticHolding);
   try {
     const result = await portfolioCommands.addPosition(
       householdId,
       'crypto',
       input,
       commandId,
-      assetVersionForPositionCommand(input.assetId)
+      assetVersion
     );
     if (result.positionId !== positionId) throw new Error('POSITION_ID_CONTRACT_MISMATCH');
-    if (generation !== assetUpdateQueueGeneration) return result.positionId;
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
     const canonical = await confirmedCrypto(result, optimisticHolding, 0, generation);
-    if (generation === assetUpdateQueueGeneration) {
-      recordConfirmationAssets(result.confirmation, householdId);
-      cryptoHoldingOptimisticProjection.commitCreate(mutationId, canonical);
-    }
+    if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
+    recordConfirmationAssets(result.confirmation, householdId);
+    if (mutationId) cryptoHoldingOptimisticProjection.commitCreate(mutationId, canonical);
     return result.positionId;
   } catch (error) {
-    cryptoHoldingOptimisticProjection.rollback(mutationId);
+    if (isAssetVersionMismatch(error)) delete attempt.request;
+    if (mutationId) cryptoHoldingOptimisticProjection.rollback(mutationId);
     throw error;
   }
 }
 
-/**
- * 주식 보유 종목 수정
- */
-export async function updateStockHolding(
-  id: string,
-  assetId: string,
-  data: Partial<StockHolding>,
-  expectedVersion: number,
-  editBase?: StockHolding
-): Promise<void> {
-  const current = stockHoldingOptimisticProjection.current(id);
-  if (!current) throw new Error('STOCK_POSITION_READ_MODEL_REQUIRED');
-  if (current.assetId !== assetId) throw new Error('ASSET_SCOPE_MISMATCH');
-  const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const previousMutation = stockMutationTails.get(id);
-  const authoritativeState = stockAuthoritativeStates.get(householdId);
-  const capturedStartupBase = capturedStartupEntity(
-    authoritativeState,
-    id,
-    expectedVersion
-  );
-  const mutationBase =
-    editBase?.id === id
-    && editBase.aggregateVersion === expectedVersion
-      ? editBase
-      : capturedStartupBase ?? current;
-  const effectivePatch = intendedPatch(mutationBase, current, data);
-  if (!hasPatchChanges(current, effectivePatch)) return;
-  const mutationId = previousMutation === undefined
-    ? stockHoldingOptimisticProjection.beginUpdate(id, effectivePatch)
-    : stockHoldingOptimisticProjection.beginQueuedUpdate(id, effectivePatch);
-  const pendingUpdate = (async () => {
-    try {
-      if (previousMutation !== undefined) await previousMutation;
-      if (queueGeneration !== assetUpdateQueueGeneration) {
-        throw new Error('CLIENT_SESSION_RESET');
+function positionMutations<T extends StockHolding | CryptoHolding>(
+  kind: 'stock' | 'crypto',
+  projection: OptimisticEntityProjection<T>,
+  states: Map<string, AuthoritativeState<T>>,
+  tails: Map<string, Promise<void>>,
+  readConfirmedHolding: (result: PortfolioMutationResult, base: T, version: number, generation: number) => Promise<T>,
+) {
+  async function save(id: string, assetId: string, expectedVersion: number, editBase?: T, changes?: Partial<T>) {
+    const current = projection.current(id);
+    if (!current) throw new Error(kind === 'stock' ? 'STOCK_POSITION_READ_MODEL_REQUIRED' : 'CRYPTO_POSITION_READ_MODEL_REQUIRED');
+    if (current.assetId !== assetId) throw new Error('ASSET_SCOPE_MISMATCH');
+    const householdId = getHouseholdId();
+    const generation = assetUpdateQueueGeneration;
+    const previous = tails.get(id);
+    const state = states.get(householdId);
+    const startupBase = capturedStartupEntity(state, id, expectedVersion);
+    const base = editBase?.id === id && editBase.aggregateVersion === expectedVersion
+      ? editBase : startupBase ?? current;
+    const patch = changes === undefined ? undefined : intendedPatch(base, current, changes);
+    if (patch && !hasPatchChanges(current, patch)) return;
+
+    let mutationId: string;
+    if (patch) {
+      mutationId = previous ? projection.beginQueuedUpdate(id, patch) : projection.beginUpdate(id, patch);
+    } else {
+      mutationId = previous ? projection.beginQueuedDelete(id) : projection.beginDelete(id);
+    }
+
+    const send = (version: number) => {
+      const assetVersion = assetVersionForPositionCommand(assetId);
+      return patch
+        ? portfolioCommands.updatePosition(householdId, kind, id, assetId, patch, version, assetVersion)
+        : portfolioCommands.deletePosition(householdId, kind, id, assetId, version, assetVersion);
+    };
+    const latestBase = async (confirmedState: AuthoritativeState<T>, afterVersion?: number) => {
+      const fresh = await waitForAuthoritativeEntity(confirmedState, id, generation, afterVersion);
+      if (!(patch ? changedFieldsStillMatch(base, fresh, patch) : sameEntityContent(base, fresh))) {
+        throw new Error('ASSET_VERSION_MISMATCH');
       }
+      return fresh;
+    };
+    const run = async () => {
+      if (previous) await previous;
+      if (generation !== assetUpdateQueueGeneration) throw new Error('CLIENT_SESSION_RESET');
       let commandBase = current;
-      let result: PortfolioMutationResult;
-      let commandExpectedVersion =
-        previousMutation === undefined
-          ? expectedVersion
-          : current.aggregateVersion;
-    if (
-      authoritativeState !== undefined
-      && (
-        previousMutation !== undefined
-        ||
-        capturedStartupBase !== undefined
-        || !authoritativeState.ready
-        || hasNewerAuthoritativeEntity(
-          authoritativeState,
-          id,
-          expectedVersion
-        )
-      )
-    ) {
-      const fresh = await waitForAuthoritativeEntity(
-        authoritativeState,
-        id,
-        queueGeneration
-      );
-      if (!changedFieldsStillMatch(mutationBase, fresh, effectivePatch)) {
-        throw new Error('ASSET_VERSION_MISMATCH');
-      }
-      commandBase = fresh;
-      commandExpectedVersion = fresh.aggregateVersion;
-    }
-    try {
-      result = await portfolioCommands.updatePosition(
-        householdId,
-        'stock',
-        id,
-        assetId,
-        effectivePatch,
-        commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
-    } catch (error) {
-      if (
-        !isPositionVersionMismatch(error)
-        || authoritativeState === undefined
-      ) {
-        throw error;
-      }
-      const fresh = await waitForAuthoritativeEntity(
-        authoritativeState,
-        id,
-        queueGeneration,
-        commandExpectedVersion
-      );
-      if (!changedFieldsStillMatch(mutationBase, fresh, effectivePatch)) {
-        throw new Error('ASSET_VERSION_MISMATCH');
-      }
-      commandBase = fresh;
-      commandExpectedVersion = fresh.aggregateVersion;
-      result = await portfolioCommands.updatePosition(
-        householdId,
-        'stock',
-        id,
-        assetId,
-        effectivePatch,
-        commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
-    }
-      if (queueGeneration !== assetUpdateQueueGeneration) return;
-      const canonical = await confirmedStock(result, commandBase, commandExpectedVersion, queueGeneration);
-      if (queueGeneration === assetUpdateQueueGeneration) {
-        recordConfirmationAssets(result.confirmation, householdId);
-        recordCommandFloor(stockAuthoritativeStates, householdId, canonical);
-        stockHoldingOptimisticProjection.commitUpdate(mutationId, canonical);
-      }
-    } catch (error) {
-      stockHoldingOptimisticProjection.rollback(mutationId);
-      throw error;
-    }
-  })();
-  stockMutationTails.set(id, pendingUpdate);
-  const clearTail = () => {
-    if (stockMutationTails.get(id) === pendingUpdate) {
-      stockMutationTails.delete(id);
-    }
-  };
-  void pendingUpdate.then(clearTail, clearTail);
-  await pendingUpdate;
-}
-
-export async function updateCryptoHolding(
-  id: string,
-  assetId: string,
-  data: Partial<CryptoHolding>,
-  expectedVersion: number,
-  editBase?: CryptoHolding
-): Promise<void> {
-  const current = cryptoHoldingOptimisticProjection.current(id);
-  if (!current) throw new Error('CRYPTO_POSITION_READ_MODEL_REQUIRED');
-  if (current.assetId !== assetId) throw new Error('ASSET_SCOPE_MISMATCH');
-  const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const previousMutation = cryptoMutationTails.get(id);
-  const authoritativeState = cryptoAuthoritativeStates.get(householdId);
-  const capturedStartupBase = capturedStartupEntity(
-    authoritativeState,
-    id,
-    expectedVersion
-  );
-  const mutationBase =
-    editBase?.id === id
-    && editBase.aggregateVersion === expectedVersion
-      ? editBase
-      : capturedStartupBase ?? current;
-  const effectivePatch = intendedPatch(mutationBase, current, data);
-  if (!hasPatchChanges(current, effectivePatch)) return;
-  const mutationId = previousMutation === undefined
-    ? cryptoHoldingOptimisticProjection.beginUpdate(id, effectivePatch)
-    : cryptoHoldingOptimisticProjection.beginQueuedUpdate(id, effectivePatch);
-  const pendingUpdate = (async () => {
-    try {
-      if (previousMutation !== undefined) await previousMutation;
-      if (queueGeneration !== assetUpdateQueueGeneration) {
-        throw new Error('CLIENT_SESSION_RESET');
-      }
-      let commandBase = current;
-      let result: PortfolioMutationResult;
-      let commandExpectedVersion =
-        previousMutation === undefined
-          ? expectedVersion
-          : current.aggregateVersion;
-    if (
-      authoritativeState !== undefined
-      && (
-        previousMutation !== undefined
-        ||
-        capturedStartupBase !== undefined
-        || !authoritativeState.ready
-        || hasNewerAuthoritativeEntity(
-          authoritativeState,
-          id,
-          expectedVersion
-        )
-      )
-    ) {
-      const fresh = await waitForAuthoritativeEntity(
-        authoritativeState,
-        id,
-        queueGeneration
-      );
-      if (!changedFieldsStillMatch(mutationBase, fresh, effectivePatch)) {
-        throw new Error('ASSET_VERSION_MISMATCH');
-      }
-      commandBase = fresh;
-      commandExpectedVersion = fresh.aggregateVersion;
-    }
-    try {
-      result = await portfolioCommands.updatePosition(
-        householdId,
-        'crypto',
-        id,
-        assetId,
-        effectivePatch,
-        commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
-    } catch (error) {
-      if (
-        !isPositionVersionMismatch(error)
-        || authoritativeState === undefined
-      ) {
-        throw error;
-      }
-      const fresh = await waitForAuthoritativeEntity(
-        authoritativeState,
-        id,
-        queueGeneration,
-        commandExpectedVersion
-      );
-      if (!changedFieldsStillMatch(mutationBase, fresh, effectivePatch)) {
-        throw new Error('ASSET_VERSION_MISMATCH');
-      }
-      commandBase = fresh;
-      commandExpectedVersion = fresh.aggregateVersion;
-      result = await portfolioCommands.updatePosition(
-        householdId,
-        'crypto',
-        id,
-        assetId,
-        effectivePatch,
-        commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
-    }
-      if (queueGeneration !== assetUpdateQueueGeneration) return;
-      const canonical = await confirmedCrypto(result, commandBase, commandExpectedVersion, queueGeneration);
-      if (queueGeneration === assetUpdateQueueGeneration) {
-        recordConfirmationAssets(result.confirmation, householdId);
-        recordCommandFloor(cryptoAuthoritativeStates, householdId, canonical);
-        cryptoHoldingOptimisticProjection.commitUpdate(mutationId, canonical);
-      }
-    } catch (error) {
-      cryptoHoldingOptimisticProjection.rollback(mutationId);
-      throw error;
-    }
-  })();
-  cryptoMutationTails.set(id, pendingUpdate);
-  const clearTail = () => {
-    if (cryptoMutationTails.get(id) === pendingUpdate) {
-      cryptoMutationTails.delete(id);
-    }
-  };
-  void pendingUpdate.then(clearTail, clearTail);
-  await pendingUpdate;
-}
-
-/**
- * 주식 보유 종목 삭제
- */
-export async function deleteStockHolding(
-  id: string,
-  assetId: string,
-  expectedVersion: number,
-  editBase?: StockHolding
-): Promise<void> {
-  const current = stockHoldingOptimisticProjection.current(id);
-  if (!current) throw new Error('STOCK_POSITION_READ_MODEL_REQUIRED');
-  if (current.assetId !== assetId) throw new Error('ASSET_SCOPE_MISMATCH');
-  const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const previousMutation = stockMutationTails.get(id);
-  const authoritativeState = stockAuthoritativeStates.get(householdId);
-  const capturedStartupBase = capturedStartupEntity(
-    authoritativeState,
-    id,
-    expectedVersion
-  );
-  const mutationBase =
-    editBase?.id === id
-    && editBase.aggregateVersion === expectedVersion
-      ? editBase
-      : capturedStartupBase ?? current;
-  const mutationId = previousMutation === undefined
-    ? stockHoldingOptimisticProjection.beginDelete(id)
-    : stockHoldingOptimisticProjection.beginQueuedDelete(id);
-  const pendingDelete = (async () => {
-    try {
-      if (previousMutation !== undefined) await previousMutation;
-      if (queueGeneration !== assetUpdateQueueGeneration) {
-        throw new Error('CLIENT_SESSION_RESET');
+      let version = previous ? current.aggregateVersion : expectedVersion;
+      if (state && (previous || startupBase || !state.ready || hasNewerAuthoritativeEntity(state, id, expectedVersion))) {
+        commandBase = await latestBase(state);
+        version = commandBase.aggregateVersion;
       }
       let result: PortfolioMutationResult;
-      let commandExpectedVersion =
-        previousMutation === undefined
-          ? expectedVersion
-          : current.aggregateVersion;
-      if (
-        authoritativeState !== undefined
-        && (
-          previousMutation !== undefined
-          || capturedStartupBase !== undefined
-          || !authoritativeState.ready
-          || hasNewerAuthoritativeEntity(
-            authoritativeState,
-            id,
-            expectedVersion
-          )
-        )
-      ) {
-        const fresh = await waitForAuthoritativeEntity(
-          authoritativeState,
-          id,
-          queueGeneration
-        );
-        if (!sameEntityContent(mutationBase, fresh)) {
-          throw new Error('ASSET_VERSION_MISMATCH');
-        }
-        commandExpectedVersion = fresh.aggregateVersion;
-      }
       try {
-        result = await portfolioCommands.deletePosition(
-          householdId,
-          'stock',
-          id,
-          assetId,
-          commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
+        result = await send(version);
       } catch (error) {
-        if (
-          !isPositionVersionMismatch(error)
-          || authoritativeState === undefined
-        ) {
-          throw error;
-        }
-        const fresh = await waitForAuthoritativeEntity(
-          authoritativeState,
-          id,
-          queueGeneration,
-          commandExpectedVersion
-        );
-        if (!sameEntityContent(mutationBase, fresh)) {
-          throw new Error('ASSET_VERSION_MISMATCH');
-        }
-        commandExpectedVersion = fresh.aggregateVersion;
-        result = await portfolioCommands.deletePosition(
-          householdId,
-          'stock',
-          id,
-          assetId,
-          commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-        );
+        if (!isPositionVersionMismatch(error) || !state) throw error;
+        commandBase = await latestBase(state, version);
+        version = commandBase.aggregateVersion;
+        result = await send(version);
       }
-      if (queueGeneration === assetUpdateQueueGeneration) {
+      if (generation !== assetUpdateQueueGeneration) return;
+      if (patch) {
+        const canonical = await readConfirmedHolding(result, commandBase, version, generation);
+        if (generation !== assetUpdateQueueGeneration) return;
         recordConfirmationAssets(result.confirmation, householdId);
-        stockHoldingOptimisticProjection.commitDelete(mutationId);
+        recordCommandFloor(states, householdId, canonical);
+        projection.commitUpdate(mutationId, canonical);
+      } else {
+        recordConfirmationAssets(result.confirmation, householdId);
+        projection.commitDelete(mutationId);
       }
-    } catch (error) {
-      stockHoldingOptimisticProjection.rollback(mutationId);
+    };
+    const pending = run().catch(error => {
+      projection.rollback(mutationId);
       throw error;
+    });
+    tails.set(id, pending);
+    try {
+      await pending;
+    } finally {
+      if (tails.get(id) === pending) tails.delete(id);
     }
-  })();
-  stockMutationTails.set(id, pendingDelete);
-  const clearTail = () => {
-    if (stockMutationTails.get(id) === pendingDelete) {
-      stockMutationTails.delete(id);
-    }
+  }
+
+  return {
+    update: (id: string, assetId: string, changes: Partial<T>, expectedVersion: number, editBase?: T) =>
+      save(id, assetId, expectedVersion, editBase, changes),
+    remove: (id: string, assetId: string, expectedVersion: number, editBase?: T) =>
+      save(id, assetId, expectedVersion, editBase),
   };
-  void pendingDelete.then(clearTail, clearTail);
-  await pendingDelete;
 }
 
-export async function deleteCryptoHolding(
-  id: string,
-  assetId: string,
-  expectedVersion: number,
-  editBase?: CryptoHolding
-): Promise<void> {
-  const current = cryptoHoldingOptimisticProjection.current(id);
-  if (!current) throw new Error('CRYPTO_POSITION_READ_MODEL_REQUIRED');
-  if (current.assetId !== assetId) throw new Error('ASSET_SCOPE_MISMATCH');
-  const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const previousMutation = cryptoMutationTails.get(id);
-  const authoritativeState = cryptoAuthoritativeStates.get(householdId);
-  const capturedStartupBase = capturedStartupEntity(
-    authoritativeState,
-    id,
-    expectedVersion
-  );
-  const mutationBase =
-    editBase?.id === id
-    && editBase.aggregateVersion === expectedVersion
-      ? editBase
-      : capturedStartupBase ?? current;
-  const mutationId = previousMutation === undefined
-    ? cryptoHoldingOptimisticProjection.beginDelete(id)
-    : cryptoHoldingOptimisticProjection.beginQueuedDelete(id);
-  const pendingDelete = (async () => {
-    try {
-      if (previousMutation !== undefined) await previousMutation;
-      if (queueGeneration !== assetUpdateQueueGeneration) {
-        throw new Error('CLIENT_SESSION_RESET');
-      }
-      let result: PortfolioMutationResult;
-      let commandExpectedVersion =
-        previousMutation === undefined
-          ? expectedVersion
-          : current.aggregateVersion;
-      if (
-        authoritativeState !== undefined
-        && (
-          previousMutation !== undefined
-          || capturedStartupBase !== undefined
-          || !authoritativeState.ready
-          || hasNewerAuthoritativeEntity(
-            authoritativeState,
-            id,
-            expectedVersion
-          )
-        )
-      ) {
-        const fresh = await waitForAuthoritativeEntity(
-          authoritativeState,
-          id,
-          queueGeneration
-        );
-        if (!sameEntityContent(mutationBase, fresh)) {
-          throw new Error('ASSET_VERSION_MISMATCH');
-        }
-        commandExpectedVersion = fresh.aggregateVersion;
-      }
-      try {
-        result = await portfolioCommands.deletePosition(
-          householdId,
-          'crypto',
-          id,
-          assetId,
-          commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-      );
-      } catch (error) {
-        if (
-          !isPositionVersionMismatch(error)
-          || authoritativeState === undefined
-        ) {
-          throw error;
-        }
-        const fresh = await waitForAuthoritativeEntity(
-          authoritativeState,
-          id,
-          queueGeneration,
-          commandExpectedVersion
-        );
-        if (!sameEntityContent(mutationBase, fresh)) {
-          throw new Error('ASSET_VERSION_MISMATCH');
-        }
-        commandExpectedVersion = fresh.aggregateVersion;
-        result = await portfolioCommands.deletePosition(
-          householdId,
-          'crypto',
-          id,
-          assetId,
-          commandExpectedVersion,
-        assetVersionForPositionCommand(assetId)
-        );
-      }
-      if (queueGeneration === assetUpdateQueueGeneration) {
-        recordConfirmationAssets(result.confirmation, householdId);
-        cryptoHoldingOptimisticProjection.commitDelete(mutationId);
-      }
-    } catch (error) {
-      cryptoHoldingOptimisticProjection.rollback(mutationId);
-      throw error;
-    }
-  })();
-  cryptoMutationTails.set(id, pendingDelete);
-  const clearTail = () => {
-    if (cryptoMutationTails.get(id) === pendingDelete) {
-      cryptoMutationTails.delete(id);
-    }
-  };
-  void pendingDelete.then(clearTail, clearTail);
-  await pendingDelete;
-}
+export const { update: updateStockHolding, remove: deleteStockHolding } = positionMutations(
+  'stock', stockHoldingOptimisticProjection, stockAuthoritativeStates, stockMutationTails, confirmedStock
+);
+export const { update: updateCryptoHolding, remove: deleteCryptoHolding } = positionMutations(
+  'crypto', cryptoHoldingOptimisticProjection, cryptoAuthoritativeStates, cryptoMutationTails, confirmedCrypto
+);
 
 /**
  * 현재 가구의 모든 주식 보유 종목 실시간 구독
@@ -1888,122 +1521,8 @@ export function subscribeToHouseholdCryptoHoldings(
   };
 }
 
-// ============================================
-// 배당금 스냅샷 관련 함수
-// ============================================
-
-const DIVIDEND_COLLECTION = 'dividend_snapshots';
-const DIVIDEND_EVENTS_COLLECTION = 'dividend_events';
-
-export interface DividendSnapshotEventRecord {
-  stockCode: string;
-  stockName: string;
-  paymentDate: string;
-  perShareAmount: number;
-  quantity: number;
-  totalAmount: number;
-}
-
-export interface DividendSnapshotData {
-  monthlyData: number[];
-  events: Record<string, DividendSnapshotEventRecord>;
-}
-
-export interface DividendEventRecord {
-  id: string;
-  eventId: string;
-  householdId: string;
-  stockCode: string;
-  stockName: string;
-  recordDate: string;
-  paymentDate: string;
-  paymentYear: number | null;
-  perShareAmount: number;
-  eligibleQuantity: number | null;
-  totalAmount: number | null;
-  status: string;
-}
-
-function createEmptyDividendMonthlyData() {
-  return Array.from({ length: 12 }, () => 0);
-}
-
-function normalizeDividendSnapshotData(data?: DocumentData | null): DividendSnapshotData {
-  const monthlyData = Array.isArray(data?.monthlyData)
-    ? [...data.monthlyData, ...createEmptyDividendMonthlyData()].slice(0, 12).map((value) => {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : 0;
-      })
-    : createEmptyDividendMonthlyData();
-
-  const events = data?.events && typeof data.events === 'object' ? data.events : {};
-
-  return {
-    monthlyData,
-    events,
-  };
-}
-
-function mapDocToDividendEvent(docSnap: QueryDocumentSnapshot<DocumentData>): DividendEventRecord {
-  const data = docSnap.data();
-  const paymentDate = String(data.paymentDate || '');
-
-  return {
-    id: docSnap.id,
-    eventId: typeof data.eventId === 'string' ? data.eventId : `legacy-dividend:${docSnap.id}`,
-    householdId: data.householdId,
-    stockCode: String(data.stockCode || '').trim().toUpperCase(),
-    stockName: data.stockName || data.stockCode || '',
-    recordDate: String(data.recordDate || ''),
-    paymentDate,
-    paymentYear:
-      typeof data.paymentYear === 'number'
-        ? data.paymentYear
-        : Number(paymentDate.slice(0, 4)) || null,
-    perShareAmount: Number(data.perShareAmount || 0),
-    eligibleQuantity: typeof data.eligibleQuantity === 'number' ? data.eligibleQuantity : null,
-    totalAmount: typeof data.totalAmount === 'number' ? data.totalAmount : null,
-    status: String(data.status || ''),
-  };
-}
-
-/**
- * 연도별 배당금 스냅샷 조회
- */
-export async function getDividendSnapshot(year: number): Promise<DividendSnapshotData | null> {
-  const householdId = getHouseholdId();
-  const docId = `${householdId}_${year}`;
-
-  // 없는 flat 문서의 get은 householdId를 확인할 수 없어 Rules가 거절합니다.
-  // 가구 조건을 가진 조회는 실제 0건과 접근/통신 실패를 구분합니다.
-  const snapshot = await getDocs(query(
-    collection(db, DIVIDEND_COLLECTION),
-    where('householdId', '==', householdId)
-  ));
-  const yearlySnapshot = snapshot.docs.find(document => document.id === docId);
-  return yearlySnapshot ? normalizeDividendSnapshotData(yearlySnapshot.data()) : null;
-}
-
-export async function getDividendEventsByYear(year: number): Promise<DividendEventRecord[]> {
-  const householdId = getHouseholdId();
-
-  const q = query(
-    collection(db, DIVIDEND_EVENTS_COLLECTION),
-    where('householdId', '==', householdId)
-  );
-  const snapshot = await getDocs(q);
-
-  return snapshot.docs
-    .map(mapDocToDividendEvent)
-    .filter((event) => event.paymentYear === year)
-    .sort((left, right) => {
-      if (left.paymentDate !== right.paymentDate) {
-        return right.paymentDate.localeCompare(left.paymentDate);
-      }
-
-      return left.stockName.localeCompare(right.stockName, 'ko');
-    });
-}
+export { getDividendSnapshot, getDividendEventsByYear } from '@/platform/reporting/dividendRecords';
+export type { DividendEventRecord, DividendSnapshotData, DividendSnapshotEventRecord } from '@/platform/reporting/dividendRecords';
 
 /**
  * 모든 주식 보유 종목 조회 (배당금 계산용)

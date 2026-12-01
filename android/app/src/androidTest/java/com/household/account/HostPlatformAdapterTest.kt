@@ -9,7 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.household.account.service.NotificationMessageExtractor
 import com.household.account.service.FcmService
-import com.household.account.service.CardNotificationListenerService
+import com.household.account.paymentcapture.CaptureDeliveryQueue
+import kotlinx.coroutines.runBlocking
 import com.household.account.notifications.FcmServiceComponentGate
 import com.household.account.session.AndroidSessionMirrorStore
 import com.household.account.session.SessionMirrorSnapshot
@@ -26,27 +27,31 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HostPlatformAdapterTest {
-    @Test fun actualListenerDedupUsesInclusiveThirtySecondWindowWithoutExtendingIt() {
-        val service = CardNotificationListenerService()
-        val remember = CardNotificationListenerService::class.java.getDeclaredMethod(
-            "rememberRecentKey", MutableMap::class.java, String::class.java,
-            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType
-        ).apply { isAccessible = true }
-        fun duplicate(entries: MutableMap<String, Long>, key: String, now: Long) =
-            remember.invoke(service, entries, key, now, 30_000L) as Boolean
-        for (elapsed in listOf(29_999L, 30_000L, 30_001L)) {
-            val entries = mutableMapOf<String, Long>()
-            assertFalse(duplicate(entries, "package_body", 100_000L))
-            assertEquals("Actual Listener boundary at ${elapsed}ms", elapsed <= 30_000L,
-                duplicate(entries, "package_body", 100_000L + elapsed))
+    @Test fun duplicateWindowStartsOnlyAfterTheEncryptedJournalAcceptsTheNotification() = runBlocking {
+        val store = AndroidKeystoreCaptureQueueStore(ApplicationProvider.getApplicationContext())
+        val scope = CaptureSessionScope("test-house", "test-member", 1)
+        var now = 1_000L
+        var queue = CaptureDeliveryQueue(store) { now }
+        suspend fun deliver(id: String, session: CaptureSessionScope = scope, key: String = "package_body") {
+            val envelope = RawNotificationEnvelopeV1.create("com.kbcard.cxh.appcard", now, "", "payment", "", emptyList(), id)
+            queue.enqueueAll(session, listOf(envelope), mapOf(id to key))
         }
-        val entries = mutableMapOf<String, Long>()
-        assertFalse(duplicate(entries, "package_body", 100_000L))
-        assertTrue(duplicate(entries, "package_body", 129_999L))
-        assertEquals(100_000L, entries["package_body"])
-        assertFalse(duplicate(entries, "package_body", 130_001L))
-        assertFalse(duplicate(entries, "other-package_body", 130_001L))
-        assertFalse(duplicate(mutableMapOf(), "package_body", 130_002L))
+        try {
+            store.clear()
+            deliver("failed-scope", scope.copy(memberId = ""))
+            assertTrue(store.load().isEmpty())
+            deliver("first")
+            for (elapsed in listOf(29_999L, 30_000L, 30_001L)) {
+                now = 1_000L + elapsed
+                deliver("repeat-$elapsed")
+            }
+            deliver("other", key = "different_body")
+            queue = CaptureDeliveryQueue(store) { now }
+            deliver("new-process")
+            assertEquals(listOf("first", "repeat-30001", "other", "new-process"), store.load().map { it.envelope.observationId })
+        } finally {
+            store.clear()
+        }
     }
 
     @Test fun installedBackupPolicyExcludesEveryPrivateStorageDomain() {

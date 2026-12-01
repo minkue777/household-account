@@ -8,19 +8,27 @@ export interface LegacySessionCandidate {
 }
 
 export function captureLegacySessionCandidate(): LegacySessionCandidate | undefined {
-  const legacyHouseholdId = HouseholdStorage.get()?.trim();
-  const legacyMemberId = MemberStorage.getMemberId()?.trim();
-  if (!legacyHouseholdId || !legacyMemberId) return undefined;
+  try {
+    const legacyHouseholdId = HouseholdStorage.get()?.trim();
+    const legacyMemberId = MemberStorage.getMemberId()?.trim();
+    if (!legacyHouseholdId || !legacyMemberId) return undefined;
 
-  const legacyMemberName = MemberStorage.getMemberName()?.trim();
-  return {
-    legacyHouseholdId,
-    legacyMemberId,
-    ...(legacyMemberName ? { legacyMemberName } : {}),
-  };
+    const legacyMemberName = MemberStorage.getMemberName()?.trim();
+    return {
+      legacyHouseholdId,
+      legacyMemberId,
+      ...(legacyMemberName ? { legacyMemberName } : {}),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export function clearLegacySessionCandidate(): void {
-  HouseholdStorage.clear();
-  MemberStorage.remove();
+  try {
+    HouseholdStorage.clear();
+    MemberStorage.remove();
+  } catch {
+    // A blocked local store cannot supply a legacy hint, or prevent an authoritative session.
+  }
 }

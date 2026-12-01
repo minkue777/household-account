@@ -27,6 +27,55 @@ class CaptureDeliveryQueueTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
 
+    @Test fun `scope를 사용할 수 없어도 만료된 원문은 지우고 아직 유효한 항목을 회복 후 보낸다`() = runTest {
+        val store = MemoryStore()
+        var now = 100L
+        val queue = CaptureDeliveryQueue(store) { now }
+        queue.enqueueAll(scope, listOf(rawEnvelope(".expired")))
+        now += CaptureDeliveryQueue.MAX_RETENTION_MILLIS
+        val fresh = rawEnvelope(".fresh")
+        queue.enqueueAll(scope, listOf(fresh))
+        now++
+        val submitted = mutableListOf<String>()
+        val client = object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt {
+                submitted += envelope.observationId
+                return CaptureSubmissionReceipt("terminal", null, null)
+            }
+        }
+        assertEquals(1, queue.flush(scope.copy(memberId = ""), client).retainedCount)
+        assertTrue(submitted.isEmpty())
+        assertEquals(listOf(fresh), store.entries.map { it.envelope })
+        assertEquals(0, queue.flush(scope, client).retainedCount)
+        assertEquals(listOf(fresh.observationId), submitted)
+    }
+
+    @Test fun `저널 쓰기 실패 뒤 같은 결제를 허용하고 쓰기 후 네트워크 실패의 재전달은 한 건만 남긴다`() = runTest {
+        val memory = MemoryStore()
+        var failWrite = true
+        val store = object : CaptureQueueStore by memory {
+            override fun replace(entries: List<QueuedCapture>) {
+                if (failWrite) throw java.io.IOException("unavailable")
+                memory.replace(entries)
+            }
+        }
+        val queue = CaptureDeliveryQueue(store) { 1_000L }
+        val client = object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt =
+                throw java.io.IOException("offline")
+        }
+        suspend fun receive(id: String): CaptureFlushOutcome? {
+            val envelope = rawEnvelope(id)
+            return enqueueAndSubmitCaptureBatch(queue, scope, listOf(envelope), client,
+                recentKeys = mapOf(envelope.observationId to "source-content"))
+        }
+        assertTrue(runCatching { receive(".first") }.exceptionOrNull() is java.io.IOException)
+        failWrite = false
+        assertEquals(1, receive(".redelivery")?.retainedCount)
+        assertEquals(null, receive(".duplicate"))
+        assertEquals(listOf(rawEnvelope(".redelivery")), memory.entries.map { it.envelope })
+    }
+
     @Test fun `전송 실패를 관측하고 다음 알림에서 이전 원문부터 중복 없이 처리한다`() = runTest {
         val store = MemoryStore()
         val queue = CaptureDeliveryQueue(store) { 1_000L }

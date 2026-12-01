@@ -15,13 +15,11 @@ import androidx.work.WorkerParameters
 import androidx.work.await
 import com.household.account.QuickEditActivity
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
-import com.household.account.ledger.LedgerTransactionQueryResult
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.paymentcapture.AndroidCaptureLatencyTelemetry
 import com.household.account.paymentcapture.CaptureDeliveryFollowUp
 import com.household.account.paymentcapture.CaptureLatencyOutcome
 import com.household.account.paymentcapture.CaptureLatencyStage
-import com.household.account.paymentcapture.CaptureQuickEditSnapshot
 import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import com.household.account.util.HouseholdPreferences
@@ -102,7 +100,7 @@ object QuickEditCoordinator {
     }
 
     suspend fun resumePending(context: Context) = withContext(Dispatchers.IO) {
-        presentNext(context)
+        if (recoverPending(context) == QuickEditRecovery.RETRY) scheduleRecovery(context)
     }
 
     suspend fun completeCurrent(context: Context, expectedScope: CaptureSessionScope, transactionId: String) {
@@ -117,7 +115,7 @@ object QuickEditCoordinator {
 
     fun presentNextAsync(context: Context) {
         val applicationContext = context.applicationContext
-        presentationScope.launch { presentNext(applicationContext) }
+        presentationScope.launch { resumePending(applicationContext) }
     }
 
     suspend fun purgeForSessionTransition(context: Context, previousScope: CaptureSessionScope? = currentScope(context)) = presentationMutex.withLock {
@@ -138,11 +136,6 @@ object QuickEditCoordinator {
         processRecovered = true
     }
 
-    private suspend fun presentNext(context: Context) = presentationMutex.withLock {
-        ensureProcessRecovered(context)
-        presentNextLocked(context)
-    }
-
     private suspend fun releaseInactivePresentation(context: Context, scope: CaptureSessionScope) {
         val activeId = queue(context).snapshot().activeTransactionId ?: return
         if (presentations.needsRecovery(scope, activeId)) {
@@ -150,72 +143,15 @@ object QuickEditCoordinator {
         }
     }
 
-    private suspend fun presentNextLocked(context: Context) {
-        val applicationContext = context.applicationContext
-        if (!HouseholdPreferences.isQuickEditOverlayEnabled(applicationContext) ||
-            !Settings.canDrawOverlays(applicationContext)) return
-        val scope = currentScope(applicationContext)
-        if (!scope.isUsable) return
-        releaseInactivePresentation(applicationContext, scope)
-
-        while (true) {
-            val entry = queue(applicationContext).acquireHead(scope) ?: return
-            entry.snapshot?.let { snapshot ->
-                val launched = launchQuickEdit(
-                    context = applicationContext,
-                    expectedScope = scope,
-                    snapshot = snapshot.toLedgerSnapshot(),
-                    observationId = entry.observationId
-                )
-                if (!launched) {
-                    queue(applicationContext).releaseLease(scope, entry.transactionId)
-                    scheduleRecovery(applicationContext)
-                }
-                return
-            }
-            val result = CallableLedgerTransactionQueryClient(
-                FirebaseAuthenticatedCallableGateway()
-            ).get(scope.householdId, entry.transactionId)
-
-            when (result) {
-                is LedgerTransactionQueryResult.Success -> {
-                    val snapshot = result.value
-                    if (
-                        snapshot.lifecycleState != "active" ||
-                        snapshot.transactionType != "expense"
-                    ) {
-                        queue(applicationContext).complete(scope, entry.transactionId)
-                        continue
-                    }
-                    val launched = launchQuickEdit(
-                        context = applicationContext,
-                        expectedScope = scope,
-                        snapshot = snapshot,
-                        observationId = entry.observationId
-                    )
-                    if (!launched) {
-                        queue(applicationContext).releaseLease(scope, entry.transactionId)
-                        scheduleRecovery(applicationContext)
-                    }
-                    return
-                }
-                LedgerTransactionQueryResult.NotFound,
-                LedgerTransactionQueryResult.Forbidden -> {
-                    queue(applicationContext).complete(scope, entry.transactionId)
-                }
-                is LedgerTransactionQueryResult.ContractFailure -> {
-                    // 알 수 없는 서버 계약을 "편집할 수 없는 거래"로 오인해 버리지 않습니다.
-                    // head를 보존해 호환 가능한 앱/서버 배포 뒤 다시 열 수 있게 합니다.
-                    queue(applicationContext).releaseLease(scope, entry.transactionId)
-                    return
-                }
-                is LedgerTransactionQueryResult.RetryableFailure -> {
-                    queue(applicationContext).releaseLease(scope, entry.transactionId)
-                    scheduleRecovery(applicationContext)
-                    return
-                }
-            }
-        }
+    internal suspend fun recoverPending(context: Context): QuickEditRecovery = presentationMutex.withLock {
+        ensureProcessRecovered(context)
+        val scope = currentScope(context)
+        if (!scope.isUsable || !HouseholdPreferences.isQuickEditOverlayEnabled(context) ||
+            !Settings.canDrawOverlays(context)) return@withLock QuickEditRecovery.IDLE
+        releaseInactivePresentation(context, scope)
+        recoverQuickEditHead(queue(context), scope, loadTransaction = { transactionId ->
+            CallableLedgerTransactionQueryClient(FirebaseAuthenticatedCallableGateway()).get(scope.householdId, transactionId)
+        }, launch = { snapshot, observationId -> launchQuickEdit(context, scope, snapshot, observationId) })
     }
 
     private suspend fun launchQuickEdit(
@@ -292,20 +228,6 @@ object QuickEditCoordinator {
         }
     }
 
-    private fun CaptureQuickEditSnapshot.toLedgerSnapshot() = LedgerTransactionSnapshot(
-        transactionId = transactionId,
-        aggregateVersion = aggregateVersion,
-        lifecycleState = "active",
-        transactionType = "expense",
-        amountInWon = amountInWon,
-        accountingDate = accountingDate,
-        localTime = localTime,
-        merchant = merchant,
-        categoryId = categoryId,
-        memo = memo,
-        tags = tags
-    )
-
     private fun scheduleRecovery(context: Context, delayed: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<QuickEditRecoveryWorker>()
             .setInitialDelay(if (delayed) 15L else 0L, TimeUnit.MINUTES)
@@ -332,8 +254,10 @@ class QuickEditRecoveryWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         return runCatching {
-            QuickEditCoordinator.resumePending(applicationContext)
-            Result.success()
+            when (QuickEditCoordinator.recoverPending(applicationContext)) {
+                QuickEditRecovery.RETRY -> Result.retry()
+                QuickEditRecovery.IDLE -> Result.success()
+            }
         }.getOrElse { Result.retry() }
     }
 }

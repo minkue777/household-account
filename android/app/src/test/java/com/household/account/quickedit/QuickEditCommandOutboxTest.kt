@@ -53,6 +53,43 @@ class QuickEditCommandOutboxTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
 
+    @Test fun `쉼표를 포함한 태그 한 개와 개별 태그 두 개의 명령을 각각 한 번 저장한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        fun tagCommand(tags: List<String>, reverseFields: Boolean = false): HouseholdCommandEnvelopeV1 {
+            val fields = listOf("transactionId" to "transaction-1", "expectedVersion" to 1,
+                "patch" to mapOf("tags" to tags))
+            val payload = (if (reverseFields) fields.reversed() else fields).toMap()
+            val kind = HouseholdCommandKind.UPDATE
+            return HouseholdCommandEnvelopeV1.create(scope.householdId, kind, payload, quickEditOperationId(kind, payload))
+        }
+        val combined = tagCommand(listOf("봄, 여름"))
+        val separate = tagCommand(listOf("봄", "여름"))
+        assertTrue(outbox.enqueue(scope, "transaction-1", combined))
+        assertTrue(outbox.enqueue(scope, "transaction-1", separate))
+        assertTrue(outbox.enqueue(scope, "transaction-1", tagCommand(listOf("봄", "여름"), reverseFields = true)))
+        assertEquals(listOf(combined, separate), store.entries.map { it.envelope })
+    }
+
+    @Test fun `앱 업데이트 뒤 기존 태그 요청의 서버 ID는 보존하고 다른 태그 요청은 허용한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        val kind = HouseholdCommandKind.UPDATE
+        fun payload(tags: List<String>) = mapOf("transactionId" to "transaction-1", "expectedVersion" to 1,
+            "patch" to mapOf("tags" to tags))
+        val first = payload(listOf("봄, 여름"))
+        val second = payload(listOf("봄", "여름"))
+        val oldId = java.util.UUID.nameUUIDFromBytes("transaction-1|1|${kind.wireName}|$first".toByteArray()).toString()
+        fun command(body: Map<String, Any>, id: String = quickEditOperationId(kind, body)) =
+            HouseholdCommandEnvelopeV1.create(scope.householdId, kind, body, id)
+        val old = command(first, oldId)
+        val next = command(second)
+        assertTrue(outbox.enqueue(scope, "transaction-1", old))
+        assertTrue(outbox.enqueue(scope, "transaction-1", command(first)))
+        assertTrue(outbox.enqueue(scope, "transaction-1", next))
+        assertEquals(listOf(old, next), store.entries.map { it.envelope })
+    }
+
     @Test
     fun `암호화 commit 뒤 일시 실패를 같은 command id와 idempotency key로 재시도한다`() = runTest {
         val store = MemoryStore()

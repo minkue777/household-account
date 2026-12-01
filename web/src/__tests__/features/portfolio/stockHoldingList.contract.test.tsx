@@ -77,6 +77,25 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     mockedGetDividendProjection.mockReturnValue(new Promise(() => {}));
   });
 
+  test('펀드 좌수와 매입 기준가의 소수점을 편집하고 그대로 저장한다', async () => {
+    const fund = { ...stockHolding(), instrumentType: 'fund' as const, market: 'KOFIA_FUND' as const, stockCode: 'FUND:123', stockName: '테스트펀드' };
+    const user = userEvent.setup();
+    render(<StockHoldingList holdings={[fund]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+    await user.click(screen.getByRole('button', { name: /테스트펀드/ }));
+    const quantity = screen.getByLabelText('보유 좌수');
+    const avg = screen.getByLabelText('매입 기준가');
+    await user.clear(quantity);
+    await user.type(quantity, '1.20');
+    expect(quantity).toHaveValue('1.20');
+    await user.keyboard('{Backspace}');
+    expect(quantity).toHaveValue('1.2');
+    await user.clear(avg);
+    await user.paste('1,200.05');
+    expect(avg).toHaveValue('1,200.05');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(mockedUpdateStockHolding.mock.calls.at(-1)?.[2]).toMatchObject({ quantity: 1.2, avgPrice: 1200.05 });
+  });
+
   test('주식과 코인 목록은 정상 0원 시세의 평가액과 100% 손실을 표시한다', () => {
     const stock = { ...stockHolding(), currentPrice: 0 };
     const { unmount } = render(<StockHoldingList holdings={[stock]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);

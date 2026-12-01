@@ -12,7 +12,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="relative">
+    <div data-pwa-draft-value={value} className="relative">
       <button
         type="button"
         aria-label="카테고리 색상 선택"

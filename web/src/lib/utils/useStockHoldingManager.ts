@@ -1,3 +1,4 @@
+import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Asset,
@@ -14,15 +15,6 @@ import { portfolioQueries } from '@/features/portfolio/application/portfolioQuer
 
 function sanitizeNumericInput(rawValue: string) {
   return rawValue.replace(/[^0-9]/g, '');
-}
-
-function sanitizeDecimalInput(rawValue: string) {
-  const cleaned = rawValue.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-
-  return firstDot < 0
-    ? cleaned
-    : `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
 }
 
 export type ManualHoldingType = 'manual' | 'cash';

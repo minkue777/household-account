@@ -94,6 +94,15 @@ class QuickEditCommandOutbox(
                 existing.deliveryState == QuickEditCommandDeliveryState.PENDING
         }
 
+        // 앱 업데이트 전 접수된 동일 작업은 서버가 받은 기존 ID로 계속 전송합니다.
+        if (entries.isNotEmpty() && envelope.commandId == "android:${quickEditOperationId(envelope.command, envelope.payload)}") {
+            val legacy = HouseholdCommandEnvelopeV1.create(scope.householdId, envelope.command, envelope.payload,
+                legacyQuickEditOperationId(envelope.command, envelope.payload))
+            val pending = entries.firstOrNull { it.scope == scope && it.transactionId == transactionId &&
+                (it.envelope == legacy || it.envelope.isLegacyIdentityOf(legacy)) }
+            if (pending != null) return@withLock pending.deliveryState == QuickEditCommandDeliveryState.PENDING
+        }
+
         store.replace(
             entries + QuickEditCommandOutboxEntry(
                 scope = scope,
