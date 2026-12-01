@@ -28,7 +28,11 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
     const gateway = createCaptureTransactionGatewayApplication({
       ledger: new FirebaseCaptureLedgerPersistence(db),
       configuration: { load: async () => ({ kind: 'available', value: {
-        cards: [{ cardId: 'kb', ownerMemberId: 'member-1', companyLabel: '국민', lastFour: '1234', lifecycleState: 'active' }, { cardId: 'nh', ownerMemberId: 'member-1', companyLabel: '농협', lastFour: '9999', lifecycleState: 'active' }],
+        cards: [
+          { cardId: 'kb', ownerMemberId: 'member-1', companyLabel: '국민', lastFour: '1234', lifecycleState: 'active' },
+          { cardId: 'nh', ownerMemberId: 'member-1', companyLabel: '농협', lastFour: '9999', lifecycleState: 'active' },
+          { cardId: 'ios-kb', ownerMemberId: 'ios-member', companyLabel: '국민', lastFour: '1234', lifecycleState: 'active' },
+        ],
         merchantRules: [], activeCategoryIds: new Set(['etc']), defaultCategoryId: 'etc',
       } }) },
     });
@@ -38,6 +42,21 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
     const application = createCaptureSubmissionApplication({ branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(db), payloads: new Sha256CapturePayloadFingerprint(), transactions: { record: transaction }, balances: { recordBalanceObservation: balance } }) });
     return { application, balance, transaction };
   }
+
+  it('[PUSH-004] 지정 카드 승인은 생성 시점의 아이폰 수신자를 보존하고 같은 결제의 단축어 재수신은 알림을 추가하지 않는다', async () => {
+    const { application } = setup();
+    const preference = db.doc('households/household-1/notificationRecipientPreferences/member-1');
+    await preference.set({ androidCardRecipients: { '국민:1234': 'ios-member' } });
+    const android = paymentCommand({ rootIdempotencyKey: 'forward', originChannel: 'android-notification' });
+    await expect(application.submit(android)).resolves.toMatchObject({ value: { transactionResult: { kind: 'created' } } });
+    await preference.delete();
+    const ios = paymentCommand({ rootIdempotencyKey: 'shortcut', originChannel: 'ios-shortcut' });
+    const duplicate = await application.submit({ ...ios, actor: { ...ios.actor, actingMemberId: 'ios-member' } });
+    expect(duplicate).toMatchObject({ value: { transactionResult: { kind: 'duplicate', followUp: { kind: 'notRequested' } } } });
+    expect(await rows('outboxEvents')).toEqual([expect.objectContaining({ eventType: 'TransactionRecorded',
+      payload: expect.objectContaining({ cardRecipientMemberId: 'ios-member', creatorMemberId: 'member-1' }) })]);
+    expect(await rows('households/household-1/ledgerTransactions')).toHaveLength(1);
+  });
 
   it('[T-IOS-001][IOS-011] 같은 root 동시 제출은 원장·Outbox 한 건이며 다른 payload는 receipt 충돌이다', async () => {
     const { application } = setup();

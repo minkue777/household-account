@@ -148,7 +148,7 @@ v2.0.7부터 Native 시작 화면은 기존 암호화 `SessionMirror`의 선택�
 | 결정 | 상태 | 이 모듈에 미치는 영향 |
 |---|---|---|
 | [DEC-004](../../../governance/decisions.md#dec-004) | 확정 | 최초 진입에는 오버레이 권한이 필요하며, 진입 후 QuickEdit 자동 표시는 별도 설정으로 끌 수 있습니다. |
-| [DEC-013](../../../governance/decisions.md#dec-013) | 확정 | Android 자동 등록은 QuickEdit만 표시하며, QuickEdit의 `알림 보내기`는 별도 명시 요청으로 요청자 외 모든 가구원에게 전달합니다. |
+| [DEC-013](../../../governance/decisions.md#dec-013) | 확정 | 수집 기기는 QuickEdit을 표시하고 서버는 지정 카드의 아이폰 수신자에게 편집 알림을 보냅니다. QuickEdit의 `알림 보내기`는 별도 명시 요청으로 요청자 외 모든 가구원에게 전달합니다. |
 | [DEC-019](../../../governance/decisions.md#dec-019) | 확정 | Android FID callback을 Notifications 등록 Adapter로 전달하고 registration token API를 제거합니다. |
 | [DEC-020](../../../governance/decisions.md#dec-020) | 확정 | 로그인 후 설치 endpoint를 등록하고 로그아웃 때 해당 endpoint를 삭제합니다. Android는 원격 정리 전에 FCM 수신 component를 차단하며 정리 실패가 로그아웃을 막지 않습니다. 멤버별 다중 endpoint fan-out은 Notifications가 소유합니다. |
 | [DEC-021](../../../governance/decisions.md#dec-021) | 확정 | Google UID의 자기 Membership만 사용하고 기존 localStorage key/member는 최초 계정 연결 뒤 폐기합니다. Android 로그인은 WebView OAuth가 아니라 Native Credential Manager Adapter가 담당합니다. |

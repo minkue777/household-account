@@ -278,6 +278,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
           ...facts,
           transactionType: "expense",
           creatorMemberId: event.creatorMemberId,
+          cardRecipientMemberId: event.cardRecipientMemberId,
           originChannel: event.originChannel,
         });
     if (decision.kind === "ContractFailure") {

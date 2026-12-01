@@ -61,6 +61,7 @@ export interface TransactionRecordedNotificationInput {
   transactionType: "expense";
   originChannel: string;
   creatorMemberId?: string;
+  cardRecipientMemberId?: string;
   members: readonly MemberFact[];
   endpoints: readonly EndpointFact[];
 }

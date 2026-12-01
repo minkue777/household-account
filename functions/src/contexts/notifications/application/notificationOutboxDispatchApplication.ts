@@ -47,6 +47,7 @@ export function createNotificationOutboxDispatchApplication(input: {
             eventType: event.eventType as "TransactionRecorded.v1" | "CaptureDuplicateObserved.v1",
             producer: "payment-capture.shortcut-ingestion",
             creatorMemberId: text(event.payload.creatorMemberId),
+            cardRecipientMemberId: event.eventType === "TransactionRecorded.v1" ? text(event.payload.cardRecipientMemberId) : undefined,
             originChannel: text(event.payload.originChannel) ?? "",
           });
       if (accepted.kind === "RetryableFailure") throw new Error(accepted.code);

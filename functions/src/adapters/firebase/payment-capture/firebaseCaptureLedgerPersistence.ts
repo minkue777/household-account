@@ -368,9 +368,15 @@ export class FirebaseCaptureLedgerPersistence
       .collection("ledgerDedupKeys")
       .doc(fingerprint.fingerprintHash);
     const ids = deterministicIds(command.householdId, fingerprint.fingerprintHash);
+    const card = command.branch.cardEvidence;
+    const forwardKey = command.branch.originChannel === "android-notification" &&
+      card?.maskedToken !== undefined && /^\d{4}$/u.test(card.maskedToken)
+      ? `${card.companyLabel}:${card.maskedToken}` : undefined;
+    const preferenceRefs = forwardKey === undefined ? [] :
+      [household.collection("notificationRecipientPreferences").doc(command.branch.creatorMemberId)];
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const [receiptSnapshot, claimSnapshot] = await transaction.getAll(receipt, dedup);
+        const [receiptSnapshot, claimSnapshot, preferences] = await transaction.getAll(receipt, dedup, ...preferenceRefs);
         const replay = terminalResult(receiptSnapshot, payloadFingerprint, command);
         if (replay !== undefined) return replay;
 
@@ -382,7 +388,7 @@ export class FirebaseCaptureLedgerPersistence
               : ids.transactionId;
           const editable = claim.state !== "cancelled";
           const followUp =
-            command.branch.originChannel === "ios-shortcut"
+            command.branch.originChannel === "ios-shortcut" && claim.cardRecipientMemberId !== command.branch.creatorMemberId
               ? {
                   kind: "outboxQueued" as const,
                   eventType: "CaptureDuplicateObserved.v1" as const,
@@ -424,6 +430,11 @@ export class FirebaseCaptureLedgerPersistence
           command.branch.cardEvidence,
           command.branch.resolvedCardEvidence,
         );
+        const recipient: unknown = forwardKey === undefined ? undefined : preferences?.get("androidCardRecipients")?.[forwardKey];
+        const cardRecipientMemberId = typeof recipient === "string" && recipient.length > 0 && recipient !== command.branch.creatorMemberId
+          ? recipient : undefined;
+        const normalPolicy = command.branch.originChannel === "android-notification" ? "android-quick-edit-only" : "creator-notification";
+        const notificationPolicy = cardRecipientMemberId === undefined ? normalPolicy : "android-quick-edit-and-ios-card-recipient";
         const common = {
           ...(command.branch.foreignPayment === undefined ? {} : { foreignPayment: command.branch.foreignPayment }),
           householdId: command.householdId,
@@ -450,12 +461,8 @@ export class FirebaseCaptureLedgerPersistence
           captureId: ids.captureId,
           captureLineageId: ids.captureLineageId,
           aggregateVersion: 1,
-          suppressAutomaticNotification:
-            command.branch.originChannel === "android-notification",
-          notificationPolicy:
-            command.branch.originChannel === "android-notification"
-              ? "android-quick-edit-only"
-              : "creator-notification",
+          suppressAutomaticNotification: notificationPolicy === "android-quick-edit-only",
+          notificationPolicy,
           ...(command.branch.canonicalCardId === undefined
             ? {}
             : { canonicalCardId: command.branch.canonicalCardId }),
@@ -509,6 +516,7 @@ export class FirebaseCaptureLedgerPersistence
           transactionId: ids.transactionId,
           captureLineageId: ids.captureLineageId,
           state: "active",
+          ...(cardRecipientMemberId === undefined ? {} : { cardRecipientMemberId }),
           claimedAt: command.branch.occurredAt,
           schemaVersion: 1,
           createdAt: FieldValue.serverTimestamp(),
@@ -528,6 +536,7 @@ export class FirebaseCaptureLedgerPersistence
             transactionId: ids.transactionId,
             creatorMemberId: command.branch.creatorMemberId,
             originChannel: command.branch.originChannel,
+            ...(cardRecipientMemberId === undefined ? {} : { cardRecipientMemberId }),
             creatorDelivery:
               command.branch.originChannel === "android-notification"
                 ? "none"

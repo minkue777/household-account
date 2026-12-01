@@ -84,7 +84,7 @@ FID = 그 endpoint가 FCM에 사용하는 전달 주소
 3. 한 멤버는 활성 endpoint를 여러 개 가질 수 있고, 각 endpoint는 동시에 한 household/member에만 연결된다.
 4. 같은 FID 재등록은 같은 endpoint의 확인 시각·metadata·registration version을 갱신하며, 새 FID 등록은 별도 endpoint를 추가한다.
 5. 거래 생성 자동 알림과 사용자가 명시한 `알림 보내기` 요청을 서로 다른 수신자 정책으로 처리한다.
-6. Android 자동 등록은 푸시 없이 발생 기기의 QuickEdit만 사용하고, iPhone Shortcut 자동 등록은 생성자 본인의 모든 활성 iPhone PWA endpoint에 편집 푸시를 보낸다.
+6. Android 자동 등록은 발생 기기의 QuickEdit을 사용한다. 카드별 아이폰 수신자가 지정된 승인에는 그 멤버의 활성 iPhone PWA로 지출 편집 푸시도 보낸다. iPhone Shortcut 자동 등록은 생성자 본인의 활성 iPhone PWA에 알린다.
 7. 명시적 `알림 보내기`는 인증된 요청자를 제외한 활성 가구원 중 멤버별 푸시 수신 정책이 허용한 대상의 모든 활성 모바일 endpoint를 대상으로 한다.
 8. 동일 업무 Event·수신자·endpoint 조합은 한 번만 전달한다.
 9. 대상 없음, 전체 성공, 일부 실패, 일반 실패, provider 결과 불명, 영구 FID 실패를 구분하며 자동 재전송하지 않는다.

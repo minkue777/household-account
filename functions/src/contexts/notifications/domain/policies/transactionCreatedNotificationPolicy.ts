@@ -12,7 +12,7 @@ const NON_PUSH_ORIGIN_CHANNELS = new Set([
 export function decideTransactionCreatedRecipients(
   input: Pick<
     TransactionRecordedNotificationInput,
-    "originChannel" | "creatorMemberId"
+    "originChannel" | "creatorMemberId" | "cardRecipientMemberId"
   >,
 ): RecipientPolicyDecision {
   if (input.creatorMemberId === undefined || input.creatorMemberId.length === 0) {
@@ -20,7 +20,15 @@ export function decideTransactionCreatedRecipients(
   }
 
   if (input.originChannel === "android-notification") {
-    return { kind: "NoTarget", reason: "ANDROID_USES_QUICK_EDIT" };
+    if (!input.cardRecipientMemberId || input.cardRecipientMemberId === input.creatorMemberId) {
+      return { kind: "NoTarget", reason: "ANDROID_USES_QUICK_EDIT" };
+    }
+    return {
+      kind: "RecipientMembers",
+      recipientMemberIds: [input.cardRecipientMemberId],
+      endpointPlatform: "ios-pwa",
+      intentType: "expense-created",
+    };
   }
 
   if (input.originChannel === "ios-shortcut") {

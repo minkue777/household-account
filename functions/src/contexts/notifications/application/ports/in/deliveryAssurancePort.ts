@@ -16,6 +16,7 @@ export interface CapturedTransactionNotificationEvent {
   householdId: string;
   transactionId: string;
   creatorMemberId?: string;
+  cardRecipientMemberId?: string;
   originChannel: string;
 }
 

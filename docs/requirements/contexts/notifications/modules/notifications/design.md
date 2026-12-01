@@ -132,7 +132,7 @@ Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `Notif
 
 ### 4.1.1 `NotificationRecipientPreference`
 
-`NotificationRecipientPreference`는 householdId·memberId와 `pushDelivery: enabled|disabled`를 가지는 Notifications 소유 정책입니다. `households/{householdId}/notificationRecipientPreferences/{memberId}`에 저장하며 문서가 없으면 `enabled`로 해석합니다. endpoint 등록·OS 표시 권한·카드 알림 수집과 독립이고 일반 사용자 설정 UI는 두지 않습니다.
+`NotificationRecipientPreference`는 householdId·memberId와 `pushDelivery: enabled|disabled`를 가지는 Notifications 소유 정책입니다. `households/{householdId}/notificationRecipientPreferences/{memberId}`에 저장하며 문서가 없으면 `enabled`로 해석합니다. 수집자 문서의 선택 필드 `androidCardRecipients`는 `카드사:끝네자리`를 같은 가구의 수신 멤버 ID에 연결합니다. 신규 Android 승인 저장 시 원문 카드사와 네 숫자가 정확히 일치할 때만 수신자를 Outbox에 기록합니다. 아이폰 단축어가 같은 지출을 다시 수신하면 최초 승인에 지정된 멤버에게 두 번째 자동 푸시를 만들지 않습니다. endpoint 등록·OS 표시 권한·카드 알림 수집과 독립이고 일반 사용자 설정 UI는 두지 않습니다.
 
 - endpointId는 FID의 keyed hash에서 결정적으로 만들며 FID 하나에 endpoint 문서 하나만 존재합니다. 원문 FID와 hash는 server-only입니다.
 - 한 멤버는 endpoint를 여러 개 가질 수 있지만 한 endpoint는 동시에 한 `(householdId, memberId)`에만 연결됩니다.
@@ -161,7 +161,7 @@ Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `Notif
 
 생성자 기록과 알림 판단을 결합하지 않기 위해 두 Policy를 분리합니다.
 
-- `TransactionCreatedNotificationPolicy` 입력은 `transactionType`, `originChannel`, 필수 `creatorMemberId`입니다. `android-notification` 지출은 `NoTarget(ANDROID_USES_QUICK_EDIT)`, `ios-shortcut` 지출은 `Recipients([creatorMemberId], endpointPlatform=ios-pwa)`를 반환합니다. `web-manual`, `recurring`, `system`은 `NoTarget(AUTO_PUSH_NOT_ALLOWED_FOR_CHANNEL)`이며 알 수 없는 채널은 계약 실패입니다. iPhone Shortcut 자동 알림은 다른 가구원을 포함하지 않습니다.
+- `TransactionCreatedNotificationPolicy`는 Android에서 지정 카드 수신자가 있으면 해당 멤버의 활성 iPhone PWA를 선택하고, 기본값은 `NoTarget(ANDROID_USES_QUICK_EDIT)`입니다. `ios-shortcut`은 생성자 본인의 활성 iPhone PWA를 선택합니다. `web-manual`, `recurring`, `system`은 `NoTarget(AUTO_PUSH_NOT_ALLOWED_FOR_CHANNEL)`이며 알 수 없는 채널은 계약 실패입니다.
 - `HouseholdNotificationRequestPolicy` 입력은 필수 `requesterMemberId`와 현재 활성 household members입니다. requester를 제외한 모든 memberId를 반환하며 대상이 없으면 `NoTarget(NO_OTHER_HOUSEHOLD_MEMBER)`입니다. 거래 creator는 이 제외 기준을 바꾸지 않습니다.
 - DEC-026에 따라 두 Policy는 앱 내부 Subscription이나 알림 유형별 사용자 설정을 조회하지 않습니다. OS 알림 권한은 각 Delivery Adapter가 전체 표시를 허용·차단하는 local capability이며 QuickEdit preference와도 분리합니다.
 - 두 Policy 모두 `creatorMemberId` 누락을 알림 없음으로 해석하지 않습니다. 필수 Event 계약 위반으로 분류해 producer를 교정하며, 이미 저장된 거래의 성공을 되돌리지는 않습니다.

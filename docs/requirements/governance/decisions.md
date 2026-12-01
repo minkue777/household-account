@@ -257,7 +257,7 @@ Android 앱의 최초 권한 화면에서는 알림 접근 권한과 다른 앱 
 결정:
 
 - Android·iPhone Shortcut·Web 등 모든 신규 거래는 검증된 `creatorMemberId`, 업무 출처 `source`, 입력 채널 `originChannel`을 기록한다. 생성자 존재 여부를 알림 전송 여부의 우회 조건으로 사용하지 않는다.
-- Android 자동 등록 지출은 생성자 본인의 Android 기기에서 QuickEdit만 실행한다. 생성자 본인과 다른 가구원 모두에게 자동 푸시를 보내지 않는다.
+- Android 자동 등록 지출은 수집 기기에서 QuickEdit을 연다. 해당 가구·수집자에게 카드별 아이폰 수신자가 지정돼 있고 승인 원문의 카드사·끝 네 자리가 정확히 일치하면 그 멤버의 활성 iPhone PWA에 지출 편집 링크도 보낸다. 같은 승인 재수신은 추가 전송을 만들지 않는다.
 - iPhone Shortcut이 Cloud Function을 통해 등록한 지출은 QuickEdit을 사용할 수 없으므로 생성자 본인이 푸시 수신 가능 상태일 때 iPhone 알림 endpoint에 편집 링크 푸시를 보낸다. 다른 가구원에게는 자동 전송하지 않는다.
 - Web 수동 입력, 정기 거래, import·migration·scheduler 등 그 밖의 origin은 거래 생성만으로 자동 푸시를 만들지 않는다. 타 가구원 전달은 아래의 명시적 `알림 보내기`만 사용한다.
 - 사용자가 지출의 `알림 보내기`를 명시적으로 실행하면 요청자를 제외한 활성 가구원 중 Notifications의 멤버별 수신 정책이 허용한 대상 모두에게 알림을 보낸다. 거래 생성자와 요청자가 달라도 제외 기준은 현재 요청자다.

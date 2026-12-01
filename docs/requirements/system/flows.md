@@ -138,7 +138,7 @@ Android Delivery
 - 거래와 잔액 결과, 거래와 알림 결과를 각각 분리한다.
 - 결제 후보가 거부·실패하거나 없어도 유효한 잔액 branch는 처리하고, 잔액 실패가 결제 branch를 롤백하지 않는다.
 - 원 승인 증거와 capture ID는 사용자가 수정하는 가맹점·금액과 분리해 보존하고 모든 split/merge 파생 거래가 lineage를 유지한다.
-- Android 거래는 creatorMemberId가 있어도 생성자 본인과 다른 가구원 모두에게 자동 푸시를 보내지 않는다.
+- Android 승인에서는 수집자별로 지정한 카드가 일치할 때 해당 멤버의 활성 아이폰에 편집 알림을 보낸다.
 - 타 멤버의 같은 카드사·wildcard 카드는 Android 승인 eligibility에 참여하지 않으며, 본인 카드가 여러 건 일치해도 거래 생성을 거부하지 않는다.
 
 ## 4. Android 취소 알림

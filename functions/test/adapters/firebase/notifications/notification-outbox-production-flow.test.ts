@@ -3,6 +3,7 @@ import type * as firestore from "firebase-admin/firestore";
 import type { Messaging } from "firebase-admin/messaging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryFirestore } from "../../../support/in-memory-firestore";
+import { FirebaseCaptureLedgerPersistence } from "../../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import { FirebaseDeliveryAssuranceStore, FirebaseDeliveryMembershipQuery, FirebaseFidDeliveryProvider } from "../../../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters";
 import { FirebaseNotificationMemberCleanupStore } from "../../../../src/adapters/firebase/notifications/firebaseNotificationMemberCleanupStore";
 import { createFirebaseNotificationHouseholdPurgeApplication } from "../../../../src/adapters/firebase/notifications/firebaseNotificationHouseholdPurgeStore";
@@ -34,6 +35,44 @@ function event(eventType = "TransactionRecorded.v1") {
 }
 
 describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", () => {
+  it.each([
+    ["지정 카드", "국민", "1234", "sender", true],
+    ["다른 번호", "국민", "5678", "sender", false],
+    ["일부만 일치", "국민", "1***", "sender", false],
+    ["번호 없음", "국민", undefined, "sender", false],
+    ["다른 카드사", "삼성", "1234", "sender", false],
+    ["다른 수집자", "국민", "1234", "other", false],
+  ] as const)("[PUSH-004] Android 승인 %s의 아이폰 지출 편집 알림과 중복 수신", async (_case, companyLabel, maskedToken, creatorMemberId, shouldSend) => {
+    const subject = setup();
+    subject.memory.seed("households/house/notificationRecipientPreferences/sender", { androidCardRecipients: { "국민:1234": "member" } });
+    subject.memory.seed("households/house/members/sender", { lifecycleState: "active" });
+    subject.memory.seed("households/house/members/other", { lifecycleState: "active" });
+    for (const [id, memberId, platform] of [["android", "member", "android"], ["other-ios", "other", "ios-pwa"]]) {
+      subject.memory.seed(`notificationEndpoints/${id}`, { ...subject.endpoint, fid: id, memberId, platform });
+    }
+    const persistence = new FirebaseCaptureLedgerPersistence(subject.database);
+    const approval = { householdId: "house", downstreamKey: "approval", branch: {
+      observationId: "observation", originChannel: "android-notification" as const, creatorMemberId, sourceType: "kb-card" as const,
+      parser: { parserId: "kb-card", parserVersion: "1" }, rawPayloadHash: "sha256:approval",
+      occurredAt: now, accountingDate: "2026-09-06", amountInWon: 12000, originalMerchant: "가게", merchant: "가게",
+      categoryId: "etc", memo: "", cardEvidence: { companyLabel, maskedToken },
+    } };
+    const saved = await persistence.recordApproval(approval);
+    if (saved.kind !== "recorded") throw new Error("승인이 등록되어야 합니다.");
+    expect(saved.quickEditSnapshot?.amountInWon).toBe(12000);
+    await persistence.recordApproval({ ...approval, downstreamKey: "duplicate" });
+    const events = subject.memory.documentsInCollection("outboxEvents");
+    expect(events).toHaveLength(1);
+    const raw = events[0].value;
+    const recorded = { ...event(), eventId: String(raw.eventId), payload: raw.payload as Record<string, unknown> };
+    await subject.dispatcher.consume(recorded);
+    await subject.dispatcher.consume(recorded);
+    expect(subject.send).toHaveBeenCalledTimes(shouldSend ? 1 : 0);
+    if (shouldSend) expect(subject.send).toHaveBeenCalledWith(expect.objectContaining({
+      fid: "fid", data: expect.objectContaining({ clickTarget: "expense-edit", expenseId: saved.transactionId }),
+    }));
+  });
+
   it.each(["TransactionRecorded.v1", "CaptureDuplicateObserved.v1"])("%s의 실제 FCM 실패는 성공으로 집계하지 않는다", async (type) => {
     const subject = setup();
     subject.send.mockRejectedValueOnce({ code: "messaging/server-unavailable" });
