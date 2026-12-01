@@ -41,11 +41,13 @@ describe("capture approval atomic batch reads", () => {
       const command = approval(originChannel);
       const first = await persistence.recordApproval(command);
       expect(first).toMatchObject({ kind: "recorded", editable: true, aggregateVersion: 1 });
-      expect(batches).toEqual([[
+      const expectedReads = [
         expect.stringContaining("commandReceipts/payment-capture-ledger/receipts/"),
         expect.stringContaining("/ledgerDedupKeys/"),
-      ]]);
-      expect(memory.transactionReads()).toHaveLength(2);
+        ...(originChannel === "android-notification" ? ["households/house-1/notificationRecipientPreferences/member-1"] : []),
+      ];
+      expect(batches).toEqual([expectedReads]);
+      expect(memory.transactionReads()).toHaveLength(expectedReads.length);
       const firstPaths = memory.paths("");
       expect(firstPaths).toHaveLength(5);
 
@@ -63,10 +65,19 @@ describe("capture approval atomic batch reads", () => {
       expect(memory.paths("households/house-1/captureRecords/")).toHaveLength(1);
       expect(memory.paths("households/house-1/ledgerDedupKeys/")).toHaveLength(1);
       expect(memory.paths("outboxEvents/")).toHaveLength(originChannel === "ios-shortcut" ? 2 : 1);
-      expect(batches).toHaveLength(4);
-      expect(batches.every(paths => paths.length === 2)).toBe(true);
+      expect(batches).toEqual(Array(4).fill(expectedReads));
     },
   );
+
+  it("카드 끝 네 자리가 확인되지 않은 Android 승인은 수신 설정을 조회하지 않는다", async () => {
+    const { batches, persistence } = subject();
+    const cmd = approval("android-notification");
+    const result = await persistence.recordApproval({ ...cmd, branch: {
+      ...cmd.branch, cardEvidence: { companyLabel: "국민", maskedToken: "1***" },
+    } });
+    expect(result.kind).toBe("recorded");
+    expect(batches).toEqual([[expect.stringContaining("/receipts/"), expect.stringContaining("/ledgerDedupKeys/")]]);
+  });
 
   it("replays the original result before a later cancelled dedup state and keeps new duplicate noneditable", async () => {
     const { memory, persistence } = subject();
