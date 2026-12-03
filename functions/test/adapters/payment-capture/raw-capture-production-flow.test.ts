@@ -40,6 +40,20 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
 }
 
 describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () => {
+  it.each([
+    "<테스트은행>123-**-456 경기지역화폐　출금30,000 잔액812,340원",
+    "[테스트은행]\n입금 30,000원\n온통대전\n잔액812,340원",
+    "경기지역화폐 출금30,000 잔액812,340원",
+    "경기지역화폐\n출금 30,000원\n잔액812,340원",
+    "[테스트은행]\n받는 분 경기지역화폐\n이체 30,000원\n잔액812,340원",
+  ])("[ING-007][T-ING-BAL-001] 은행 입출금 문자의 거래 상대가 지역화폐여도 잔액과 지출을 쓰지 않는다 (%s)", async text => {
+    const subject = setup();
+    const result = await subject.submit({ title: "테스트은행", text: "[Web발신]\n" + text, postedAt: "2026-09-06T09:10:00+09:00" });
+    expect(result).toEqual({ kind: "success", value: { observationId: "observation.flow", completion: "terminal" } });
+    expect(subject.balance).not.toHaveBeenCalled();
+    expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(0);
+  });
+
   const yen = (amount = 16_248, cancel = false) => ({ postedAt: cancel ? '2026-10-31T10:34:38+09:00' : '2026-10-30T10:34:38+09:00',
     title: '토스뱅크', text: `${amount.toLocaleString('en-US')} JPY 결제${cancel ? ' 취소' : ''}\n토스뱅크 체크카드 | Ralph Lauren\n잔액 92,752 JPY` });
 

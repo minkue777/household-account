@@ -88,12 +88,28 @@ function parseNhBill(
   });
 }
 
+function smsLocalCurrencyParser(context: ProviderParserContext): ProviderParserDefinition | undefined {
+  // 거래 상대가 발신명처럼 한 줄에 표시되더라도 입출금 금액은 은행 계좌의 거래입니다.
+  if (/(?:입금|출금)\s*[:：]?\s*\d/u.test(context.body)) return undefined;
+  const lines = bodyLines(context.body);
+  const firstBodyLine = lines.find(line => line !== context.title && line !== "[Web발신]");
+  // 일부 경기 문자는 발신명 대신 마지막 줄에 지갑 이름과 총 보유 잔액을 붙입니다.
+  const walletLine = lines.find(line => /\s총\s*보유\s*잔액\s*[\d,]+원$/u.test(line));
+  for (const line of [context.title, firstBodyLine, walletLine]) {
+    if (!line) continue;
+    const header = line.replace(/^\[Web발신\]\s*/u, "").replace(/^\[([^\]]+)\]/u, "$1 ").trim();
+    const [label, ...detail] = header.split(/\s+/u);
+    if (detail.length > 0 && !/^(?:결제|승인|사용|충전|(?:총\s*)?(?:보유\s*)?잔액|(?:1Q\s*|농협\s*)?체크카드)/u.test(detail.join(" "))) continue;
+    const service = label.split("_")[0];
+    if (service === "여민전" || service === "세종지역화폐") return undefined;
+    if (["대전사랑카드", "온통대전", "대전지역화폐"].includes(service)) return daejeonLocalCurrencyProviderParser;
+    if (/^[가-힣]*지역화폐$/u.test(service)) return gyeonggiLocalCurrencyProviderParser;
+  }
+  return undefined;
+}
+
 function parseSms(context: ProviderParserContext): AndroidProviderParseResult {
-  // 전용 앱과 달리 공용 SMS는 서비스명이 지역을 구분합니다. 경기의 시군별 명칭도 보존합니다.
-  const localCurrencyParser = /여민전|세종지역화폐/u.test(context.body) ? undefined
-    : /대전사랑카드|온통대전|대전지역화폐/u.test(context.body) ? daejeonLocalCurrencyProviderParser
-    : /지역화폐/u.test(context.body) ? gyeonggiLocalCurrencyProviderParser
-    : undefined;
+  const localCurrencyParser = smsLocalCurrencyParser(context);
   for (const candidate of smsCandidates(context.body)) {
     const candidateContext = { ...context, body: candidate };
     for (const parser of SMS_PAYMENT_PARSERS) {
