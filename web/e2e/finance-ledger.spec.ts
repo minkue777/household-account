@@ -115,7 +115,7 @@ for (const outcome of ['성공', '버전 충돌'] as const) {
     const dialog = await openExpenseEdit(page, id);
     await dialog.getByPlaceholder('메모를 입력하세요').fill('삭제 전 작성한 초안');
     const monthlyTotal = page.locator('.balance-card-glass').filter({ hasText: /월 지출/ });
-    await expect(monthlyTotal).toContainText('7,300');
+    await expect(monthlyTotal.getByText('7,300원', { exact: true })).toBeVisible();
     const endpoint = '**/executeHouseholdCommand';
     const isTargetDelete = (browserRequest: Request): boolean => {
       if (browserRequest.method() !== 'POST'
@@ -143,7 +143,7 @@ for (const outcome of ['성공', '버전 충돌'] as const) {
       await expect.poll(() => heldPayload).toMatchObject({ transactionId: id, expectedVersion: integerField(before, 'aggregateVersion') });
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByTestId('expense-item')).toHaveCount(0);
-      await expect(monthlyTotal.locator('div.font-bold')).toHaveText('0');
+      await expect(monthlyTotal.getByText('0원', { exact: true })).toBeVisible();
       expect((await findExpense(request, id))?.fields).toEqual(before.fields);
       if (outcome === '버전 충돌') {
         // 다른 클라이언트의 실제 수정으로 삭제의 expectedVersion을 낡게 만듭니다.
@@ -173,12 +173,12 @@ for (const outcome of ['성공', '버전 충돌'] as const) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.reload();
       await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
-      await expect(monthlyTotal.locator('div.font-bold')).toHaveText('0');
+      await expect(monthlyTotal.getByText('0원', { exact: true })).toBeVisible();
     } else {
       const alert = page.getByRole('dialog', { name: '지출 삭제 실패', exact: true });
       await expect(alert).toBeVisible();
       await expect(dialog).toHaveCount(0);
-      await expect(monthlyTotal).toContainText('7,300');
+      await expect(monthlyTotal.getByText('7,300원', { exact: true })).toBeVisible();
       const row = page.getByTestId('expense-item').filter({ hasText: '즉시 삭제 거래' });
       await expect(row).toContainText('서버에서 먼저 수정한 메모');
       await expect(row).toContainText('#여행');
@@ -303,7 +303,8 @@ test('[T-LED-001][LED-001][HH-005] 같은 월의 지출·수입·설정 이동�
   });
   await page.locator('a[href="/income"]').click();
   await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
-  await expect(page.locator('.balance-card-glass').filter({ hasText: /월 수입/ })).toContainText('0');
+  const monthlyIncome = page.locator('.balance-card-glass').filter({ hasText: /월 수입/ });
+  await expect(monthlyIncome.getByText('0원', { exact: true })).toBeVisible();
   await page.locator('a[href="/"]').click();
   await expect(page.locator('.balance-card-glass').filter({ hasText: /월 지출/ })).toContainText('5,000');
   await page.locator('a[href="/settings"]').click();

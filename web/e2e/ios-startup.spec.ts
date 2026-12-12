@@ -524,8 +524,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const budget = restarted.locator('.balance-card-glass').filter({ hasText: '월 잔여 예산' });
         const balance = restarted.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
         await expect(calendar).toHaveAttribute('aria-busy', 'false');
-        await expect(budget).toContainText('87,700');
-        await expect(balance).toContainText('36,890');
+        await expect(budget.getByText('87,700원', { exact: true })).toBeVisible();
+        await expect(balance.getByText('36,890원', { exact: true })).toBeVisible();
         await expect(restarted.getByTestId(`calendar-day-${seoulDate(0, 1)}`)).toContainText('12,300');
         await expect(restarted.getByText('가계부를 불러오는 중입니다.', { exact: true })).toHaveCount(0);
         await expect.poll(() => restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
@@ -536,7 +536,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await writeFirestoreFixture(request, balancePath, {
           localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '0' },
         });
-        await expect(balance.getByText('0', { exact: true })).toBeVisible();
+        await expect(balance.getByText('0원', { exact: true })).toBeVisible();
         expect(await originalCalendar!.evaluate(node => node.isConnected)).toBe(true);
         const marks = await restarted.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark')
           .filter(entry => entry.name.startsWith('household-account:startup:')).map(entry => [entry.name, entry.startTime])));
