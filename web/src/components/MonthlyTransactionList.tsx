@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Category, Expense, TransactionType } from '@/types/expense';
-import { useCategoryContext } from '@/contexts/CategoryContext';
+import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
 import ExpenseTags from './expense/ExpenseTags';
 
@@ -39,7 +39,6 @@ interface MonthlyTransactionListProps {
 export default function MonthlyTransactionList({
   months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType,
 }: MonthlyTransactionListProps) {
-  const { getCategoryColor, getCategoryLabel } = useCategoryContext();
   const type = searchType ?? 'expense';
   const visibleExpenses = useMemo(() => {
     const group = months.find(group => group.month === expandedMonth);
@@ -77,13 +76,9 @@ export default function MonthlyTransactionList({
                     onClick={() => onExpenseClick(expense)}
                     className="flex w-full items-center gap-2.5 px-2 py-3 text-left text-sm transition-colors [@media(hover:hover)]:hover:bg-slate-50"
                   >
-                    {searchType && (
-                      <span
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium text-white"
-                        style={{ backgroundColor: type === 'income' ? '#10B981' : getCategoryColor(expense.category) }}
-                      >
-                        {type === 'income' ? '수입' : getCategoryLabel(expense.category).slice(0, 2)}
-                      </span>
+                    {searchType === 'expense' && <ExpenseCategoryBadge category={expense.category} />}
+                    {searchType === 'income' && (
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500 text-xs font-medium text-white">수입</span>
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-800">{getLedgerPrimaryText(expense, type)}</span>

@@ -5,7 +5,7 @@ import { useCategoryContext } from '@/contexts/CategoryContext';
 import { CategoryDocument } from '@/lib/categoryService';
 import ColorPicker from '@/components/common/ColorPicker';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { COLOR_PALETTE } from '@/lib/categoryService';
+import { CATEGORY_COLOR_OPTIONS, categoryAccent } from '@/features/category-budget/categoryPalette';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
@@ -14,6 +14,7 @@ import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 
 type CategoryMutation = 'add' | 'edit' | 'delete' | 'default' | 'reorder';
+const initialColor = CATEGORY_COLOR_OPTIONS[0].value;
 
 export default function CategorySettings() {
   const { household } = useHousehold();
@@ -45,7 +46,7 @@ function CategorySettingsEditor() {
 
   // 새 카테고리 폼 상태
   const [newLabel, setNewLabel] = useState('');
-  const [newColor, setNewColor] = useState(COLOR_PALETTE[0]);
+  const [newColor, setNewColor] = useState(initialColor);
   const [newBudget, setNewBudget] = useState('');
 
   // 편집 폼 상태
@@ -96,7 +97,7 @@ function CategorySettingsEditor() {
 
     // 폼 초기화
     setNewLabel('');
-    setNewColor(COLOR_PALETTE[0]);
+    setNewColor(initialColor);
     setNewBudget('');
     setShowAddForm(false);
   };
@@ -276,7 +277,7 @@ function CategorySettingsEditor() {
                           }
                         }}
                         className="w-10 h-10 shrink-0 touch-none select-none cursor-grab active:cursor-grabbing rounded-full flex items-center justify-center text-white text-sm font-medium disabled:opacity-50"
-                        style={{ backgroundColor: category.color }}
+                        style={{ backgroundColor: categoryAccent(category.color) }}
                       >
                         {category.label.slice(0, 2)}
                       </button>
@@ -380,7 +381,7 @@ function CategorySettingsEditor() {
                       if (mutationInFlightRef.current) return;
                       setShowAddForm(false);
                       setNewLabel('');
-                      setNewColor(COLOR_PALETTE[0]);
+                      setNewColor(initialColor);
                       setNewBudget('');
                     }}
                     disabled={isMutating}

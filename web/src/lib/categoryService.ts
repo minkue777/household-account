@@ -142,25 +142,3 @@ export async function readCategoryCatalogFromServer(householdId: string): Promis
   const snapshot = await server.getDocFromServer(server.doc(server.db, 'households', householdId, 'categoryCatalog', 'current'));
   return readCategoryCatalog(snapshot.data(), householdId);
 }
-
-// 사용 중인 기존 색을 보존하고, 미사용 유사색만 교체한 16색 팔레트입니다.
-export const CATEGORY_COLOR_OPTIONS = [
-  { value: '#4ADE80', label: '초록' },
-  { value: '#F472B6', label: '분홍' },
-  { value: '#60A5FA', label: '하늘' },
-  { value: '#FBBF24', label: '황금색' },
-  { value: '#9CA3AF', label: '회색' },
-  { value: '#A78BFA', label: '보라' },
-  { value: '#2563EB', label: '파랑' },
-  { value: '#2DD4BF', label: '청록' },
-  { value: '#F87171', label: '빨강' },
-  { value: '#818CF8', label: '연남색' },
-  { value: '#34D399', label: '민트' },
-  { value: '#DC2626', label: '진빨강' },
-  { value: '#FDBA74', label: '살구' },
-  { value: '#BEF264', label: '연두' },
-  { value: '#67E8F9', label: '밝은 청록' },
-  { value: '#CBAA91', label: '베이지' },
-];
-
-export const COLOR_PALETTE = CATEGORY_COLOR_OPTIONS.map(({ value }) => value);

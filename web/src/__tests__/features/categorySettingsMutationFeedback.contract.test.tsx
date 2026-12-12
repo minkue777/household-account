@@ -19,15 +19,6 @@ jest.mock('@/contexts/HouseholdContext', () => ({
   useHousehold: jest.fn(),
 }));
 
-jest.mock('@/lib/categoryService', () => ({
-  COLOR_PALETTE: ['#4ADE80', '#F472B6'],
-}));
-
-jest.mock('@/components/common/ColorPicker', () => ({
-  __esModule: true,
-  default: () => <div data-testid="color-picker" />,
-}));
-
 const mockedUseAppDialog = jest.mocked(useAppDialog);
 const mockedUseCategoryContext = jest.mocked(useCategoryContext);
 const mockedUseHousehold = jest.mocked(useHousehold);
@@ -108,6 +99,28 @@ describe('CategorySettings mutation feedback contract', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  test('기존 연남색을 남색으로 표시하고 이름만 수정하면 저장된 색을 유지한다', async () => {
+    const travel = category({ label: '여행', color: '#818CF8' });
+    const updateCategory = jest.fn().mockResolvedValue(8);
+    mockedUseCategoryContext.mockReturnValue({
+      ...mockedUseCategoryContext(),
+      categories: [travel], activeCategories: [travel], updateCategory,
+    });
+    render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    const handle = screen.getByRole('button', { name: '여행 순서 이동' });
+    const accent = getComputedStyle(handle).backgroundColor;
+    expect(accent).toBe('rgb(72, 83, 166)');
+    fireEvent.click(screen.getByRole('button', { name: '여행 수정' }));
+    fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
+    const selected = screen.getByRole('button', { name: '남색', pressed: true });
+    expect(getComputedStyle(selected).backgroundColor).toBe(accent);
+    fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
+    fireEvent.change(screen.getByDisplayValue('여행'), { target: { value: '여행비' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
+    expect(updateCategory).toHaveBeenCalledWith(travel.id, { label: '여행비', color: '#818CF8', budget: null }, 1);
   });
 
   test('추가 명령 중에는 추가 버튼을 비활성화하고 중복 제출을 막으며 실패를 안내한다', async () => {

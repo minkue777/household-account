@@ -236,7 +236,7 @@ export default function RecurringExpenseSettings() {
                       >
                         <div
                           className="w-6 h-6 rounded-full mb-1"
-                          style={{ backgroundColor: cat.color }}
+                          style={{ backgroundColor: getCategoryColor(cat.key) }}
                         />
                         <span className="text-xs text-slate-700">{cat.label.slice(0, 3)}</span>
                       </button>

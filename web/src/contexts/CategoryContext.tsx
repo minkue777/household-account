@@ -12,6 +12,7 @@ import React, {
 import type { CategoryDocument } from '@/types/category';
 import type { CategoryCatalogReadModel } from '@/lib/categoryService';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
 interface CategoryContextType {
   categories: CategoryDocument[];
@@ -128,7 +129,7 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
   const getCategoryColor = useCallback(
     (key: string): string => {
       const category = categories.find((c) => c.key === key);
-      return category?.color ?? UNKNOWN_CATEGORY.color;
+      return categoryAccent(category?.color ?? UNKNOWN_CATEGORY.color);
     },
     [categories]
   );

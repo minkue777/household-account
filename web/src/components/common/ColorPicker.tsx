@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CATEGORY_COLOR_OPTIONS } from '@/lib/categoryService';
+import { CATEGORY_COLOR_OPTIONS, categoryAccent } from '@/features/category-budget/categoryPalette';
 
 interface ColorPickerProps {
   value: string;
@@ -19,7 +19,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="w-10 h-10 rounded-lg border-2 border-slate-200 hover:border-slate-300 transition-colors flex items-center justify-center"
-        style={{ backgroundColor: value }}
+        style={{ backgroundColor: categoryAccent(value) }}
       >
         <svg
           className="w-4 h-4 text-white drop-shadow-md"
@@ -46,7 +46,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
           {/* 색상 팔레트 */}
           <div className="absolute top-full left-0 mt-2 p-4 bg-white rounded-xl shadow-lg border border-slate-200 z-20 w-60">
             <div className="grid grid-cols-4 gap-2">
-              {CATEGORY_COLOR_OPTIONS.map(({ value: color, label }) => (
+              {CATEGORY_COLOR_OPTIONS.map(({ value: color, label, accent }) => (
                 <button
                   key={color}
                   type="button"
@@ -60,7 +60,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
                   className={`w-11 h-11 rounded-lg flex-shrink-0 transition-transform hover:scale-110 ${
                     value === color ? 'ring-2 ring-blue-500 ring-offset-2' : ''
                   }`}
-                  style={{ backgroundColor: color }}
+                  style={{ backgroundColor: accent ?? color }}
                 />
               ))}
             </div>

@@ -18,6 +18,7 @@ import { Line } from 'react-chartjs-2';
 import { Expense } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useChartMotion } from '@/components/common/useChartMotion';
+import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
 ChartJS.register(
   CategoryScale,
@@ -63,7 +64,7 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
     const result = [
       { key: 'all', label: '전체', color: '#3B82F6' },
       ...activeCategories,
-    ].map(({ key, label, color }) => ({ key, label, color, data: months.map(() => 0) }));
+    ].map(({ key, label, color }) => ({ key, label, color: categoryAccent(color), data: months.map(() => 0) }));
     const monthIndices = new Map(months.map((month, index) => [month, index]));
     const categorySeries = new Map(result.slice(1).map(item => [item.key, item]));
 

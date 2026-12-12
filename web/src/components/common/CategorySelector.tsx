@@ -1,6 +1,7 @@
 'use client';
 
 import { useCategoryContext } from '@/contexts/CategoryContext';
+import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
 interface CategorySelectorProps {
   value: string;
@@ -54,7 +55,7 @@ export default function CategorySelector({
           >
             <div
               className="w-3 h-3 rounded-full"
-              style={{ backgroundColor: cat.color }}
+              style={{ backgroundColor: categoryAccent(cat.color) }}
             />
             <span className="text-slate-700">{cat.label}</span>
           </button>
@@ -79,7 +80,7 @@ export default function CategorySelector({
         >
           <div
             className="w-6 h-6 rounded-full mb-1"
-            style={{ backgroundColor: cat.color }}
+            style={{ backgroundColor: categoryAccent(cat.color) }}
           />
           <span className="text-xs text-slate-700">
             {cat.label.slice(0, 2)}

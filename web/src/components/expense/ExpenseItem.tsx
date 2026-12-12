@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Expense, TransactionType } from '@/types/expense';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
-import { useCategoryContext } from '@/contexts/CategoryContext';
+import ExpenseCategoryBadge from './ExpenseCategoryBadge';
 import ExpenseTags from './ExpenseTags';
 import { useLongPressDrag } from '@/platform/interaction/longPressGesture';
 
@@ -49,14 +49,10 @@ export default function ExpenseItem({
   registerItemRef,
   transactionType,
 }: ExpenseItemProps) {
-  const { getCategoryLabel, getCategoryColor } = useCategoryContext();
-
   const [isDragOver, setIsDragOver] = useState(false);
   const isDragging = draggingExpenseId === expense.id;
   const isDropTarget = dragOverExpenseId === expense.id && draggingExpenseId !== expense.id;
 
-  const expenseColor = getCategoryColor(expense.category);
-  const expenseLabel = getCategoryLabel(expense.category);
   const isIncome = transactionType === 'income';
   const primaryText = getLedgerPrimaryText(expense, transactionType);
   const secondaryText = getLedgerSecondaryText(expense, transactionType);
@@ -151,14 +147,11 @@ export default function ExpenseItem({
         }`}
       >
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <div
-            className={`grid shrink-0 place-items-center rounded-full text-xs font-semibold text-white ${
-              isIncome ? 'h-10 w-10' : 'h-[37px] w-[37px]'
-            }`}
-            style={{ backgroundColor: isIncome ? '#10B981' : expenseColor }}
-          >
-            {isIncome ? '수입' : expenseLabel.slice(0, 2)}
-          </div>
+          {isIncome ? (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-500 text-xs font-semibold text-white">수입</span>
+          ) : (
+            <ExpenseCategoryBadge category={expense.category} />
+          )}
           <div className="min-w-0 flex-1">
             <div className={`truncate text-slate-800 ${isIncome ? 'font-medium' : 'text-[15px] font-semibold'}`}>
               {primaryText}

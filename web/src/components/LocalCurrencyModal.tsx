@@ -3,7 +3,7 @@
 import { CreditCard, X } from 'lucide-react';
 import Portal from '@/components/common/Portal';
 import { Expense } from '@/types/expense';
-import { useCategoryContext } from '@/contexts/CategoryContext';
+import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
 
 interface LocalCurrencyModalProps {
   expenses: Expense[];
@@ -18,8 +18,6 @@ export default function LocalCurrencyModal({
   onClose,
   onExpenseClick,
 }: LocalCurrencyModalProps) {
-  const { getCategoryLabel, getCategoryColor } = useCategoryContext();
-
   return (
     <Portal>
       <div
@@ -65,12 +63,7 @@ export default function LocalCurrencyModal({
                     className="flex cursor-pointer items-center gap-3 rounded-xl bg-slate-50 p-3 transition-colors hover:bg-slate-100"
                     onClick={() => onExpenseClick(expense)}
                   >
-                    <div
-                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-xs font-medium text-white"
-                      style={{ backgroundColor: getCategoryColor(expense.category) }}
-                    >
-                      {getCategoryLabel(expense.category).slice(0, 2)}
-                    </div>
+                    <ExpenseCategoryBadge category={expense.category} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium text-slate-800">
                         {expense.merchant}

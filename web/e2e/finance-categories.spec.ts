@@ -183,7 +183,14 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await expect(categoryDot).toBeVisible();
   const color = await categoryDot.evaluate(dot => getComputedStyle(dot).backgroundColor);
   expect(color).not.toBe('rgba(0, 0, 0, 0)');
-  await expect(page.getByTestId('expense-item').getByText('식재', { exact: true })).toHaveCSS('background-color', color);
+  const badge = page.getByTestId('expense-item').getByRole('img', { name: '식재료', exact: true });
+  await expect(badge).toHaveText('식재');
+  await expect(badge).not.toHaveCSS('background-color', color);
+  const stripe = badge.getByTestId('category-color');
+  await expect(stripe).toBeVisible();
+  await expect(stripe).toHaveCSS('background-color', color);
+  await expect(stripe).toHaveCSS('width', '3px');
+  await expectInsideViewport(badge);
   await expect(groceries).toContainText('12,000원');
   await groceries.click();
   await expect(details.getByText(`${month}월 · 2건`, { exact: true })).toBeVisible();
