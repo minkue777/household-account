@@ -2,6 +2,7 @@
 
 import { Asset, ASSET_TYPE_CONFIG, isGoldEtfSubType } from '@/types/asset';
 import { formatLoanMetaParts, getAssetSignedBalance } from '@/lib/assets/assetMath';
+import { formatSignedWon, formatWon, profitColor } from './assetDisplay';
 import { ASSET_TYPE_ICON_COMPONENTS } from './assetIcons';
 
 interface AssetCardProps {
@@ -28,7 +29,7 @@ export default function AssetCard({ asset, onClick }: AssetCardProps) {
   const profitLoss = isHoldingManaged && investmentBase > 0 ? asset.currentBalance - investmentBase : 0;
   const profitLossRate = isHoldingManaged && investmentBase > 0 ? (profitLoss / investmentBase) * 100 : 0;
   const showProfitLoss = isHoldingManaged && investmentBase > 0;
-  const isProfit = profitLoss >= 0;
+  const isProfit = profitLoss > 0;
   const goldQuantityLabel =
     asset.type === 'gold' && !isGoldEtfSubType(asset.subType)
       ? typeof asset.quantity === 'number' && Number.isFinite(asset.quantity) && asset.quantity > 0
@@ -82,14 +83,14 @@ export default function AssetCard({ asset, onClick }: AssetCardProps) {
       {/* 금액 & 수익률 (주식만) */}
       <div className="shrink-0 text-right">
         <p className="whitespace-nowrap font-semibold text-[#192635]">
-          {signedBalance.toLocaleString()}
+          {formatWon(signedBalance)}
           <span className="ml-0.5 text-xs font-medium text-slate-500">원</span>
         </p>
         {showProfitLoss && (
-          <p className={`mt-0.5 max-w-[min(43vw,180px)] text-xs font-medium [overflow-wrap:anywhere] ml-auto ${isProfit ? 'text-red-500' : 'text-blue-500'}`}>
+          <p className={`mt-0.5 max-w-[min(43vw,180px)] text-[13px] font-semibold [overflow-wrap:anywhere] ml-auto ${profitColor(profitLoss)}`}>
             {isProfit ? '+' : ''}{profitLossRate.toFixed(2)}%
             <span className="ml-1 inline-block max-w-full">
-              ({isProfit ? '+' : ''}{profitLoss.toLocaleString()})
+              ({formatSignedWon(profitLoss)})
             </span>
           </p>
         )}

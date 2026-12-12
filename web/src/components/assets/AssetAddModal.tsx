@@ -25,6 +25,7 @@ import {
   PhysicalGoldFields,
   SavingsRecurringFields,
 } from './AssetFormFields';
+import { formatStockPrice, formatWon } from './assetDisplay';
 import StockSearchForm, { StockSearchState } from './StockSearchForm';
 import CryptoSearchForm, { CryptoSearchState } from './CryptoSearchForm';
 import { HOUSEHOLD_OWNER_OPTION } from '@/lib/assets/memberOptions';
@@ -530,7 +531,7 @@ function AssetAddForm({
                       추가할 {isGoldEtf ? 'ETF' : '종목'}
                     </p>
                     <p className="text-xs text-slate-500">
-                      예상 평가금액 {pendingStockTotal.toLocaleString()}원
+                      예상 평가금액 {formatWon(pendingStockTotal)}원
                     </p>
                   </div>
                   {pendingHoldings.map((holding, index) => {
@@ -550,9 +551,9 @@ function AssetAddForm({
                             {holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}
                             {isFund ? '좌' : '주'}
                             {holding.avgPrice
-                              ? ` · ${isFund ? '매입 기준가' : '평단'} ${holding.avgPrice.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}원`
+                              ? ` · ${isFund ? '매입 기준가' : '평단'} ${formatStockPrice(holding.avgPrice, holding.market)}원`
                               : ''}
-                            {holdingValue > 0 ? ` · ${holdingValue.toLocaleString()}원` : ''}
+                            {holdingValue > 0 ? ` · ${formatWon(holdingValue)}원` : ''}
                           </p>
                         </div>
                         <button

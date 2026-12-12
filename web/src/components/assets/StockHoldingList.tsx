@@ -2,7 +2,7 @@
 
 import { formatNumericDraft, sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { ChevronRight, ChevronUp, RefreshCw, Trash2 } from 'lucide-react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { deleteStockHolding, updateStockHolding } from '@/lib/assetService';
 import {
@@ -13,6 +13,7 @@ import {
 import { StockHolding } from '@/types/asset';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
 import { useAppDialog } from '@/contexts/AppDialogContext';
+import { formatSignedWon, formatStockPrice, formatWon, profitColor } from './assetDisplay';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
 
 interface DividendInfo {
@@ -79,17 +80,6 @@ function supportsDividendInfo(holding: StockHolding) {
     holding.market !== 'US' && /^[A-Z0-9]+$/i.test(holding.stockCode.trim());
 }
 
-function formatCompactAmount(value: number) {
-  const absoluteValue = Math.abs(Math.trunc(value));
-  const sign = value < 0 ? '-' : '';
-
-  if (absoluteValue >= 10000) {
-    return `${sign}${Math.floor(absoluteValue / 10000)}만`;
-  }
-
-  return `${sign}${absoluteValue.toLocaleString()}원`;
-}
-
 function getDividendSummary(dividendInfo?: DividendInfo | null) {
   if (!dividendInfo) {
     return null;
@@ -126,74 +116,67 @@ function HoldingSummaryCard({
 }: HoldingSummaryCardProps) {
   const holdingType = getHoldingType(holding);
   const isFund = isFundHolding(holding);
-  const hasAvgPrice = (holding.avgPrice || 0) > 0;
-  const hasCurrentPrice = holding.currentPrice != null;
-  const holdingProfitLoss =
-    hasAvgPrice && hasCurrentPrice
-      ? calculateHoldingProfitLoss(holding)
-      : 0;
-  const holdingProfitRate =
-    hasAvgPrice && hasCurrentPrice && (holding.avgPrice || 0) > 0
-      ? (((holding.currentPrice || 0) - (holding.avgPrice || 0)) / (holding.avgPrice || 0)) * 100
-      : 0;
-  const showHoldingProfit = hasAvgPrice && hasCurrentPrice;
-  const isHoldingProfit = holdingProfitLoss >= 0;
+  const { avgPrice, currentPrice } = holding;
+  const holdingProfitLoss = calculateHoldingProfitLoss(holding);
+  const holdingProfitRate = avgPrice != null && avgPrice > 0 && currentPrice != null
+    ? ((currentPrice - avgPrice) / avgPrice) * 100
+    : null;
   const dividendSummary = getDividendSummary(dividendInfo);
   const dividendYieldLabel =
     typeof dividendInfo?.dividendYield === 'number'
       ? `배당수익률 ${dividendInfo.dividendYield.toFixed(2)}%`
       : null;
-  const valueLabel = formatCompactAmount(calculateHoldingValue(holding));
-  const profitAmountLabel = formatCompactAmount(holdingProfitLoss);
+  const quantityLabel = isFund
+    ? `좌수 ${holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}좌`
+    : `수량 ${holding.quantity.toLocaleString('ko-KR')}주`;
 
   return (
     <button
       type="button"
+      aria-expanded="false"
       onClick={() => onOpen(holding)}
-      className="w-full rounded-xl bg-slate-50 p-3 text-left transition-colors hover:bg-slate-100"
+      className="block w-full py-3.5 text-left tabular-nums active:bg-emerald-50/60 [@media(hover:hover)]:hover:bg-emerald-50/40"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-slate-800">{holding.stockName}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {holdingType === 'stock'
-              ? isFund
-                ? `좌수 ${holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}좌${holding.avgPrice ? ` · 매입 기준가 ${holding.avgPrice.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}원` : ''}`
-                : `수량 ${holding.quantity.toLocaleString()}주${holding.avgPrice ? ` · 평단 ${holding.avgPrice.toLocaleString()}원` : ''}`
-              : getHoldingTypeLabel(holding)}
-          </p>
-        </div>
-
-        <div className="flex-shrink-0 text-right">
-          <p className="font-semibold text-slate-800">{valueLabel}</p>
-          {showHoldingProfit ? (
-            <p className={`text-xs ${isHoldingProfit ? 'text-red-500' : 'text-blue-500'}`}>
-              {isHoldingProfit ? '+' : ''}
-              {holdingProfitRate.toFixed(2)}%
-              <span className="ml-1">
-                ({isHoldingProfit ? '+' : ''}
-                {profitAmountLabel})
-              </span>
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      {holdingType === 'stock' && isLoadingDividend ? (
-        <div className="mt-2 border-t border-slate-200 pt-2">
-          <p className="text-xs text-slate-400">배당 정보를 불러오는 중입니다.</p>
-        </div>
+      <span className="flex items-start justify-between gap-2">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1 text-[15px] font-semibold leading-5 text-[#192635]">
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">{holding.stockName}</span>
+            <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          </span>
+          <span className="mt-1 block break-keep text-[13px] leading-[19px] text-slate-600 [overflow-wrap:anywhere]">
+            {holdingType !== 'stock' ? getHoldingTypeLabel(holding) : (
+              <>
+                {quantityLabel}
+                {!!avgPrice && (
+                  <span className="ml-1 inline-block">· {isFund ? '매입 기준가' : '평단'} {formatStockPrice(avgPrice, holding.market)}원</span>
+                )}
+              </>
+            )}
+          </span>
+        </span>
+        <span className="max-w-[48%] text-right [overflow-wrap:anywhere]">
+          <span className="block text-[16px] font-semibold leading-5 text-[#192635]">{formatWon(calculateHoldingValue(holding))}원</span>
+          {holdingProfitRate != null && (
+            <span className={`mt-1 flex flex-wrap justify-end gap-x-1 text-[13px] font-semibold leading-[19px] ${profitColor(holdingProfitLoss)}`}>
+              <span>{holdingProfitRate > 0 ? '+' : ''}{holdingProfitRate.toFixed(2)}%</span>
+              <span className="font-medium">({formatSignedWon(holdingProfitLoss)}원)</span>
+            </span>
+          )}
+        </span>
+      </span>
+      {isLoadingDividend ? (
+        <span className="mt-1 block text-xs text-slate-500">배당 정보를 불러오는 중입니다.</span>
       ) : dividendInfo === null ? (
-        <p className="mt-2 text-xs text-slate-500">배당 정보를 불러오지 못했습니다.</p>
-      ) : holdingType === 'stock' && (dividendSummary || dividendYieldLabel) ? (
-        <div className="mt-2 border-t border-slate-200 pt-2">
-          {dividendSummary ? <p className="text-xs text-slate-500">{dividendSummary}</p> : null}
-          {dividendYieldLabel ? <p className="mt-1 text-xs text-slate-400">{dividendYieldLabel}</p> : null}
-          {dividendInfo?.paymentDate && !dividendInfo.isEstimated ? (
-            <p className="mt-0.5 text-xs text-slate-400">최근 지급일: {dividendInfo.paymentDate}</p>
-          ) : null}
-        </div>
-      ) : null}
+        <span className="mt-1 block text-xs text-slate-600">배당 정보를 불러오지 못했습니다.</span>
+      ) : (dividendSummary || dividendYieldLabel) && (
+        <span className="mt-2 flex flex-wrap justify-between gap-x-2 gap-y-0.5 border-l-2 border-emerald-200 pl-2 text-xs leading-[17px] text-slate-600">
+          {dividendSummary && <span>{dividendSummary}</span>}
+          {dividendYieldLabel && <span className="font-medium text-emerald-800">{dividendYieldLabel}</span>}
+          {dividendInfo?.paymentDate && !dividendInfo.isEstimated && (
+            <span className="w-full">최근 지급일: {dividendInfo.paymentDate}</span>
+          )}
+        </span>
+      )}
     </button>
   );
 }
@@ -217,28 +200,36 @@ function HoldingEditorCard({
   const quantityInputId = `stock-holding-quantity-${holding.id}`;
   const avgPriceInputId = `stock-holding-average-price-${holding.id}`;
   const amountInputId = `stock-holding-amount-${holding.id}`;
-  const topRightLabel =
-    holdingType === 'stock'
-      ? holding.currentPrice != null
-        ? `${isFund ? '기준가 ' : ''}${holding.currentPrice.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}원`
-        : `${calculateHoldingValue(holding).toLocaleString()}원`
-      : `${calculateHoldingValue(holding).toLocaleString()}원`;
+  const quote = holdingType === 'stock' ? holding.currentPrice : null;
+  const labelStyle = 'mb-1 block text-[13px] font-medium text-slate-600';
+  const inputStyle = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-base font-medium text-slate-900 outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700';
 
   return (
-    <div onClick={onClose} className="space-y-3 rounded-xl bg-blue-50 p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate font-medium text-slate-800">{holding.stockName}</p>
-          <p className="text-xs text-slate-500">
+    <div className="py-3 tabular-nums">
+      <button
+        type="button"
+        aria-expanded="true"
+        onClick={onClose}
+        className="flex min-h-11 w-full items-center gap-2 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block break-keep text-[15px] font-bold leading-5 text-emerald-900 [overflow-wrap:anywhere]">{holding.stockName}</span>
+          <span className="text-xs text-slate-600 [overflow-wrap:anywhere]">
             {holdingType === 'stock' ? holding.stockCode : getHoldingTypeLabel(holding)}
-          </p>
-        </div>
-        <p className="flex-shrink-0 text-sm font-semibold text-blue-600">{topRightLabel}</p>
-      </div>
+          </span>
+        </span>
+        <span className="max-w-[48%] text-right [overflow-wrap:anywhere]">
+          <span className="block text-xs text-slate-600">{quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}</span>
+          <span className="text-base font-semibold text-slate-900">
+            {quote != null ? formatStockPrice(quote, holding.market) : formatWon(calculateHoldingValue(holding))}원
+          </span>
+        </span>
+        <ChevronUp aria-hidden className="h-4 w-4 shrink-0 text-emerald-800" />
+      </button>
 
-      <div className="space-y-3" onClick={(event) => event.stopPropagation()}>
+      <div className="mt-3 space-y-3">
         <div>
-          <label htmlFor={nameInputId} className="mb-1 block text-xs text-slate-500">
+          <label htmlFor={nameInputId} className={labelStyle}>
             종목명
           </label>
           <input
@@ -246,16 +237,16 @@ function HoldingEditorCard({
             type="text"
             value={editName}
             onChange={(event) => onChangeName(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            className={inputStyle}
           />
         </div>
 
         {holdingType === 'stock' ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label
                 htmlFor={quantityInputId}
-                className="mb-1 block text-xs text-slate-500"
+                className={labelStyle}
               >
                 {isFund ? '보유 좌수' : '수량'}
               </label>
@@ -268,19 +259,19 @@ function HoldingEditorCard({
                   onChange={(event) =>
                     onChangeQuantity(sanitizeDecimalInput(event.target.value))
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={inputStyle}
                 />
               ) : (
                 <FormattedIntegerInput
                   id={quantityInputId}
                   value={editQuantity}
                   onValueChange={onChangeQuantity}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={inputStyle}
                 />
               )}
             </div>
             <div>
-              <label htmlFor={avgPriceInputId} className="mb-1 block text-xs text-slate-500">
+              <label htmlFor={avgPriceInputId} className={labelStyle}>
                 {isFund ? '매입 기준가' : '평단'}
               </label>
               {isFund ? (
@@ -293,22 +284,22 @@ function HoldingEditorCard({
                     onChangeAvgPrice(sanitizeDecimalInput(event.target.value))
                   }
                   placeholder="0"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={inputStyle}
                 />
               ) : (
                 <FormattedIntegerInput
                   id={avgPriceInputId}
-                  value={editAvgPrice}
+                  value={editAvgPrice.includes('.') ? formatWon(Number(editAvgPrice)) : editAvgPrice}
                   onValueChange={onChangeAvgPrice}
                   placeholder="0"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={inputStyle}
                 />
               )}
             </div>
           </div>
         ) : (
           <div>
-            <label htmlFor={amountInputId} className="mb-1 block text-xs text-slate-500">
+            <label htmlFor={amountInputId} className={labelStyle}>
               금액
             </label>
             <FormattedIntegerInput
@@ -316,25 +307,26 @@ function HoldingEditorCard({
               value={editQuantity}
               onValueChange={onChangeQuantity}
               placeholder="0"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className={inputStyle}
             />
           </div>
         )}
       </div>
 
-      <div className="flex gap-2" onClick={(event) => event.stopPropagation()}>
+      <div className="mt-4 flex items-center gap-2">
         <button
           type="button"
           onClick={onDelete}
-          className="flex-1 rounded-lg border border-red-300 px-3 py-2 text-sm text-red-500 hover:bg-red-50"
+          className="mr-auto flex h-11 items-center gap-1 px-1 text-sm font-medium text-rose-700"
         >
-          삭제
+          <Trash2 aria-hidden className="h-4 w-4" />삭제
         </button>
+        <button type="button" onClick={onClose} className="h-11 rounded-xl px-3 text-sm font-semibold text-slate-600">취소</button>
         <button
           type="button"
           onClick={onSave}
           disabled={!editName.trim() || !editQuantity || !Number.isFinite(Number(editQuantity)) || !Number.isFinite(Number(editAvgPrice)) || isSubmitting}
-          className="flex-1 rounded-lg bg-blue-500 px-3 py-2 text-sm text-white hover:bg-blue-600 disabled:bg-slate-300"
+          className="h-11 min-w-[32%] rounded-xl bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900 disabled:bg-slate-300"
         >
           {isSubmitting ? '저장 중...' : '저장'}
         </button>
@@ -508,15 +500,15 @@ export default function StockHoldingList({
 
   return (
     <>
-      <div className="mb-3 flex items-center justify-between">
-        <h4 className="text-sm font-medium text-slate-500">보유 항목</h4>
+      <div className="flex min-h-11 items-center justify-between border-b border-slate-200">
+        <h4 className="text-[15px] font-semibold text-slate-800">보유 항목</h4>
         {hasRefreshableHolding ? (
           <button
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-600 disabled:opacity-50"
+            className="flex min-h-11 items-center gap-1 text-[13px] font-semibold text-emerald-800 hover:text-emerald-950 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             {isRefreshing ? '갱신 중...' : '시세 갱신'}
           </button>
         ) : null}
@@ -527,7 +519,7 @@ export default function StockHoldingList({
       ) : orderedHoldings.length === 0 ? (
         <div className="py-8 text-center text-slate-400">보유 항목이 없습니다.</div>
       ) : (
-        <div className="space-y-2">{orderedHoldings.map(renderHoldingItem)}</div>
+        <div className="divide-y divide-slate-200">{orderedHoldings.map(renderHoldingItem)}</div>
       )}
 
       <ConfirmDialog

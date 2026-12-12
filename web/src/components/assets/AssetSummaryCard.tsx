@@ -1,5 +1,6 @@
 'use client';
 
+import { formatWon } from './assetDisplay';
 import {
   useEffect,
   useMemo,
@@ -210,7 +211,7 @@ export default function AssetSummaryCard({
       ),
       top: Math.max(desiredTop - 16, 56),
       title: ASSET_TYPE_CONFIG[item.type].label,
-      value: `${item.balance.toLocaleString()}원 (${item.percentage.toFixed(1)}%)`,
+      value: `${formatWon(item.balance)}원 (${item.percentage.toFixed(1)}%)`,
       color: ASSET_CHART_COLORS[item.type],
     });
   };
@@ -255,12 +256,12 @@ export default function AssetSummaryCard({
     <div className="winter-holly winter-summary">
       <div className="pb-2">
         <p className="winter-summary-label"><WalletMinimal aria-hidden />현재 총자산</p>
-        <p data-testid="asset-total" className="winter-total">{totalBalance.toLocaleString()}<span>원</span></p>
+        <p data-testid="asset-total" className="winter-total">{formatWon(totalBalance)}<span>원</span></p>
         <p className="mt-0.5 text-[13px] text-slate-500">({formatKoreanUnit(totalBalance)}원)</p>
         {visibleDailyChange !== 0 && (
           <p className={`mt-1.5 text-sm font-semibold tabular-nums ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>
             {isPositive ? '+' : ''}
-            {changeRate.toFixed(2)}% ({Math.abs(visibleDailyChange).toLocaleString()}원)
+            {changeRate.toFixed(2)}% ({formatWon(Math.abs(visibleDailyChange))}원)
           </p>
         )}
       </div>

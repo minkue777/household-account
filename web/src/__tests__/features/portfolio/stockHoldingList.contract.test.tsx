@@ -77,6 +77,24 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     mockedGetDividendProjection.mockReturnValue(new Promise(() => {}));
   });
 
+  test('미국 주식 수량만 바꾸면 화면에서 원 단위로 보인 소수 평단은 원본 그대로 저장한다', async () => {
+    const stock = { ...stockHolding(), market: 'US' as const, stockCode: 'MSFT', stockName: '미국 종목',
+      avgPrice: 12345.6789, currentPrice: 10000 };
+    const user = userEvent.setup();
+    render(<StockHoldingList holdings={[stock]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+    const row = screen.getByRole('button', { name: /미국 종목/, expanded: false });
+    expect(row).toHaveTextContent('평단 12,346원');
+    expect(row).toHaveTextContent('-19.00%');
+    expect(row).toHaveTextContent('(-23,457원)');
+    await user.click(row);
+    expect(screen.getByLabelText('평단')).toHaveValue('12,346');
+    const quantity = screen.getByLabelText('수량');
+    await user.clear(quantity);
+    await user.type(quantity, '11');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(mockedUpdateStockHolding.mock.calls.at(-1)?.[2]).toMatchObject({ quantity: 11, avgPrice: 12345.6789 });
+  });
+
   test('펀드 좌수와 매입 기준가의 소수점을 편집하고 그대로 저장한다', async () => {
     const fund = { ...stockHolding(), instrumentType: 'fund' as const, market: 'KOFIA_FUND' as const, stockCode: 'FUND:123', stockName: '테스트펀드' };
     const user = userEvent.setup();
@@ -245,7 +263,9 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     // 시세 snapshot/배열 순서와 편집 상태 변경은 같은 종목을 재조회하지 않습니다.
     rerender(<StockHoldingList {...props} holdings={[...holdings].reverse().map(h => ({ ...h, currentPrice: 90_000 }))} />);
     await act(async () => { await user.click(screen.getAllByRole('button', { name: /삼성전자/ })[0]); });
-    await act(async () => { await user.click(screen.getByText('삼성전자', { selector: '.bg-blue-50 p' })); });
+    expect(screen.getByLabelText('종목명')).toHaveValue('삼성전자');
+    await user.click(screen.getByRole('button', { name: /삼성전자/, expanded: true }));
+    expect(screen.queryByLabelText('종목명')).not.toBeInTheDocument();
     expect(mockedGetDividendProjection).toHaveBeenCalledTimes(1);
     expect(screen.getAllByText('최근 지급 360원 · 연 4회')).toHaveLength(2);
   });

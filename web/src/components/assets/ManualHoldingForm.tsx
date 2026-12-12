@@ -20,7 +20,7 @@ export default function ManualHoldingForm({
   onAdd,
 }: ManualHoldingFormProps) {
   return (
-    <div className="border-b border-emerald-100 bg-emerald-50 p-4">
+    <div className="border-b border-slate-200 bg-white px-4 py-3">
       <div className="space-y-3">
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">항목명</label>

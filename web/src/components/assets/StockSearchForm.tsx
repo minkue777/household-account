@@ -1,7 +1,8 @@
 'use client';
 
 import { formatNumericDraft } from '@/lib/utils/decimalInput';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
+import { formatStockPrice } from './assetDisplay';
 import { useState } from 'react';
 import type { StockPriceInfo, StockSearchResult } from '@/types/asset';
 
@@ -33,7 +34,7 @@ interface StockSearchFormProps {
 
 const THEME_STYLES = {
   emerald: {
-    wrapper: 'border-b border-emerald-100 bg-emerald-50',
+    wrapper: 'border-b border-slate-200 bg-white',
     loader: 'text-emerald-700',
     selectedCard: 'border-emerald-100',
     focus: 'focus:ring-emerald-600',
@@ -85,7 +86,7 @@ function StockSearchResults({ results, onSelect }: {
     <div
       role="region"
       aria-label="종목 검색 결과"
-      className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
+      className="mt-1 max-h-48 w-full overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white"
       onScroll={(event) => {
         const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
         if (scrollHeight - scrollTop - clientHeight <= 64) showMore();
@@ -148,19 +149,20 @@ export default function StockSearchForm({
   const usdPriceLabel = formatUsdPrice(priceInfo?.sourcePrice);
 
   return (
-    <div className={`${themeStyle.wrapper} p-4`}>
+    <div className={`${themeStyle.wrapper} px-4 py-3`}>
       <div className="space-y-3">
         <div className="relative">
-          <label className="mb-1 block text-sm font-medium text-slate-700">{searchLabel}</label>
+          <Search aria-hidden className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
           <input
             type="text"
+            aria-label={searchLabel}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={searchPlaceholder}
-            className={`w-full rounded-lg border border-slate-300 bg-white px-4 py-2 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
+            className={`h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base placeholder:text-slate-500 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
           />
           {isSearching && (
-            <Loader2 className={`absolute right-3 top-9 h-4 w-4 animate-spin ${themeStyle.loader}`} />
+            <Loader2 className={`absolute right-3 top-3.5 h-4 w-4 animate-spin ${themeStyle.loader}`} />
           )}
 
           {searchResults.length > 0 && !selectedStock && (
@@ -178,17 +180,17 @@ export default function StockSearchForm({
                 </div>
                 {isLoadingPrice ? (
                   <Loader2 className={`h-4 w-4 animate-spin ${themeStyle.loader}`} />
-                ) : currentPrice ? (
-                  <div className="text-right">
-                    <p className="font-semibold text-red-500">
+                ) : currentPrice != null ? (
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="font-semibold text-slate-900">
                       {isFund ? '기준가 ' : ''}
-                      {currentPrice.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}원
+                      {formatStockPrice(currentPrice, selectedStock.market)}원
                     </p>
                     {isFund && priceInfo?.quoteAsOf ? (
-                      <p className="text-xs text-slate-400">{priceInfo.quoteAsOf} 기준</p>
+                      <p className="text-xs text-slate-600">{priceInfo.quoteAsOf} 기준</p>
                     ) : null}
                     {usdPriceLabel && (
-                      <p className="text-xs text-slate-400">{usdPriceLabel}</p>
+                      <p className="text-xs text-slate-600">{usdPriceLabel}</p>
                     )}
                   </div>
                 ) : null}

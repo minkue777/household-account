@@ -45,12 +45,12 @@ test('실제 서비스 → snapshot hook → 상세 화면에서 SDK 실패와 �
   act(() => stockListener[3](new Error('unavailable')));
   expect(screen.getByRole('alert')).toHaveTextContent('보유 내역을 불러오지 못했습니다.');
   expect(screen.queryByText(/보유 항목이 없습니다/)).not.toBeInTheDocument();
-  expect(screen.getByText(/평가금액 확인 불가/)).toBeInTheDocument();
+  expect(screen.getByLabelText('평가금액')).toHaveTextContent(/^확인 불가$/);
   fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
   act(() => mockOnSnapshot.mock.calls[2][2]({ docs: [], metadata: { fromCache: false } }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByText('보유 항목이 없습니다.')).toBeInTheDocument();
-  expect(screen.getByText(/평가금액 0원/)).toBeInTheDocument();
+  expect(screen.getByLabelText('평가금액')).toHaveTextContent(/^0원$/);
   view.unmount();
   expect(mockOnSnapshot.mock.results.every(result => result.value.mock.calls.length === 1)).toBe(true);
 });

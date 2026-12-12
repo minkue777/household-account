@@ -314,8 +314,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   position: relative;
 }
 
-.winter-page :is(.ledger-category-card, .winter-snowcap, .winter-holly)::before,
-.winter-day-title::before {
+.winter-page :is(.ledger-category-card, .winter-snowcap, .winter-holly)::before {
   content: '';
   position: absolute;
   z-index: 1;
@@ -424,30 +423,11 @@ button.balance-card-glass:active { background: #f0f6fc; }
 
 .winter-day-title {
   position: relative;
-  margin-inline: calc(-1 * var(--summary-inset));
-  padding: 6px var(--summary-inset) 1px;
-  border-radius: 17px 17px 5px 5px;
-  color: white;
-  background: linear-gradient(110deg, #ad1225, #cf2934 50%, #b71121);
-}
-
-.winter-day-title::before {
-  width: 100%;
-  height: 15px;
-  background-image: url('/winter/drift.svg');
-  background-size: 100% 100%;
-  transform: rotate(180deg);
-  border-radius: 0 0 22px 22px;
-}
-
-.ledger-summary-card > .winter-day-title {
   margin: -1px calc(-1 * var(--summary-inset) - 1px) 0;
   padding: 4px calc(var(--summary-inset) + 1px);
   border-radius: 18px 18px 0 0;
-}
-
-.ledger-summary-card > .winter-day-title::before {
-  content: none;
+  color: white;
+  background: linear-gradient(110deg, #ad1225, #cf2934 50%, #b71121);
 }
 
 .winter-day-title::after {
