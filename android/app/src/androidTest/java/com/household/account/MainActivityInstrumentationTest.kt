@@ -1061,32 +1061,54 @@ class MainActivityInstrumentationTest {
         }
     }
 
+    private fun showWebAfterPermissionGrant(scenario: ActivityScenario<MainActivity>) {
+        // Load through showWebView: a hidden preload can finish before startup artwork is shown.
+        grantMandatoryPermissions()
+        scenario.onActivity { activity ->
+            activity.findViewById<Button>(R.id.btnCheckPermission).performClick()
+        }
+    }
+
+    private fun tapWebNavigation(scenario: ActivityScenario<MainActivity>) {
+        waitUntil("시작 화면 종료 후 WebView 중앙에 이동 버튼 표시") {
+            var visible = false
+            scenario.onActivity { activity ->
+                val view = activity.findViewById<WebView>(R.id.webView)
+                visible = view.isShown && view.hasWindowFocus() &&
+                    activity.findViewById<View>(R.id.startupImage).visibility == View.GONE
+            }
+            visible && evaluateWebView(scenario, """
+                document.readyState === 'complete' && !document.hidden &&
+                document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id === 'navigation'
+            """.trimIndent()) == "true"
+        }
+        onView(withId(R.id.webView)).perform(click())
+    }
+
     @Test
     fun realWebViewBridgeIsOriginBoundAndHistoryBackKeepsTheActivityOpen() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            // Local HTML uses the real production WebView and message listener, without fetching a site.
-            scenario.onActivity { activity ->
-                activity.findViewById<WebView>(R.id.webView).loadDataWithBaseURL(
-                    "${TrustedWebOrigin.APP_ORIGIN}/native-test/start",
-                    """<!doctype html><html><body><input id="draft" value="keep-draft">
-                        <button style="position:fixed;inset:0;width:100%;height:100%" onclick="history.pushState({}, '', '/native-test/second')">다음 화면</button><script>
-                        window.bridgeResult = null;
-                        HouseholdNativeBridge.onmessage = function(event) { window.bridgeResult = JSON.parse(event.data); };
-                        HouseholdNativeBridge.postMessage(JSON.stringify({contractVersion:'android-bridge.v1',
-                          requestId:'real-webview',operation:'app.get-version',payload:{}}));
-                    </script></body></html>""".trimIndent(),
-                    "text/html", "UTF-8", "${TrustedWebOrigin.APP_ORIGIN}/native-test/start"
-                )
-            }
+        val untrustedUrl = "https://untrusted-native-test.invalid/"
+        val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, """<!doctype html><html><body>
+            <input id="draft">
+            <button id="navigation" style="position:fixed;inset:0;width:100%;height:100%"
+              onclick="history.pushState({}, '', '/native-test/second')">다음 화면</button><script>
+                window.bridgeResult = null;
+                HouseholdNativeBridge.onmessage = function(event) { window.bridgeResult = JSON.parse(event.data); };
+                HouseholdNativeBridge.postMessage(JSON.stringify({contractVersion:'android-bridge.v1',
+                  requestId:'real-webview',operation:'app.get-version',payload:{}}));
+            </script></body></html>""".trimIndent()) { request ->
+            if (request.isForMainFrame && request.url.toString() == untrustedUrl) {
+                WebResourceResponse("text/html", "UTF-8", "<html><body>untrusted</body></html>".byteInputStream())
+            } else null
+        }
+        withObservedWebViewLifecycle(document) { scenario ->
+            showWebAfterPermissionGrant(scenario)
             waitUntil("실제 WebView에서 Native bridge 응답") {
                 evaluateWebView(scenario, "window.bridgeResult && window.bridgeResult.result.value.version") ==
                     JSONObject.quote(BuildConfig.VERSION_NAME)
             }
-            grantMandatoryPermissions()
-            scenario.onActivity { activity ->
-                activity.findViewById<Button>(R.id.btnCheckPermission).performClick()
-            }
-            onView(withId(R.id.webView)).perform(click())
+            evaluateWebView(scenario, "document.getElementById('draft').value = 'keep-draft'")
+            tapWebNavigation(scenario)
             waitUntil("실제 WebView history 생성") {
                 evaluateWebView(scenario, "location.pathname") == "\"/native-test/second\""
             }
@@ -1102,18 +1124,16 @@ class MainActivityInstrumentationTest {
                 assertFalse(activity.isFinishing)
             }
             waitUntil("Activity 뒤로가기가 Web history로 이동") {
-                evaluateWebView(scenario, "location.pathname") == "\"/native-test/start\""
+                evaluateWebViewText(scenario, "location.href") == document.url
             }
             assertEquals("\"keep-draft\"", evaluateWebView(scenario, "document.getElementById('draft').value"))
 
             scenario.onActivity { activity ->
-                activity.findViewById<WebView>(R.id.webView).loadDataWithBaseURL(
-                    "https://untrusted-native-test.invalid/", "<html><body>untrusted</body></html>",
-                    "text/html", "UTF-8", null
-                )
+                activity.findViewById<WebView>(R.id.webView).loadUrl(untrustedUrl)
             }
             waitUntil("허용하지 않은 origin에는 Native bridge가 노출되지 않음") {
                 evaluateWebView(scenario, "location.origin") == "\"https://untrusted-native-test.invalid\"" &&
+                    evaluateWebViewText(scenario, "document.body.textContent") == "untrusted" &&
                     evaluateWebView(scenario, "typeof HouseholdNativeBridge") == "\"undefined\""
             }
         }
@@ -1121,7 +1141,7 @@ class MainActivityInstrumentationTest {
 
     @Test
     fun permissionRechecksAndActivityRecreationRetainTheCurrentTrustedNavigation() {
-        val initialUrl = "${TrustedWebOrigin.APP_ORIGIN}/native-test/restore"
+        val initialUrl = TrustedWebOrigin.APP_URL
         val secondUrl = "$initialUrl#second"
         val document = LocalWebViewDocument(initialUrl, """<!doctype html><html><body>
             <button id="navigation" style="position:fixed;inset:0;width:100%;height:100%"
@@ -1143,16 +1163,10 @@ class MainActivityInstrumentationTest {
                     """.trimIndent()) == url
                 }
             }
-            scenario.onActivity { activity ->
-                original = activity.findViewById(R.id.webView)
-                original.loadUrl(initialUrl)
-            }
+            scenario.onActivity { activity -> original = activity.findViewById(R.id.webView) }
+            showWebAfterPermissionGrant(scenario)
             waitForDocument(initialUrl)
-            grantMandatoryPermissions()
-            scenario.onActivity { activity ->
-                activity.findViewById<Button>(R.id.btnCheckPermission).performClick()
-            }
-            onView(withId(R.id.webView)).perform(click())
+            tapWebNavigation(scenario)
             waitUntil("다음 navigation 생성") {
                 evaluateWebViewText(scenario, "location.href") == secondUrl
             }
