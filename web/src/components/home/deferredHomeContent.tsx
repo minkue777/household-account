@@ -1,6 +1,6 @@
 'use client';
 
-import { Component, lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 
 interface DeferredState<Props extends object> {
   Content: ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>;
@@ -11,6 +11,11 @@ interface DeferredState<Props extends object> {
 export function deferHomeContent<Props extends object>(
   load: () => Promise<{ default: ComponentType<Props> }>,
   label: string,
+  fallback: ReactNode = (
+    <div role="status" aria-busy="true" className="my-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
+      {label} 화면을 불러오는 중입니다.
+    </div>
+  ),
 ) {
   type ContentModule = { default: ComponentType<Props> };
   let resolved: ComponentType<Props> | undefined;
@@ -62,11 +67,7 @@ export function deferHomeContent<Props extends object>(
       // Both eager and lazy variants use the loader's same Props contract.
       const Content = this.state.Content as ComponentType<Props>;
       return (
-        <Suspense fallback={
-          <div role="status" aria-busy="true" className="my-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
-            {label} 화면을 불러오는 중입니다.
-          </div>
-        }>
+        <Suspense fallback={fallback}>
           <Content key="content" {...this.props} />
         </Suspense>
       );

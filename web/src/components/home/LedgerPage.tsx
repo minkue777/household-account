@@ -11,6 +11,7 @@ import { Expense, Category, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import BalanceCards from '@/components/BalanceCards';
 import HomeHeader from '@/components/HomeHeader';
+import SearchModal from '@/components/search/SearchModal';
 import AppLoadingScreen from '@/components/AppLoadingScreen';
 import { deferHomeContent } from './deferredHomeContent';
 import type { SplitItem } from '@/lib/expenseService';
@@ -25,9 +26,6 @@ import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 
 const AddExpenseModal = deferHomeContent(
   () => import(/* webpackChunkName: "home-add-expense" */ '@/components/expense/AddExpenseModal'), '내역 추가',
-);
-const SearchModal = deferHomeContent(
-  () => import(/* webpackChunkName: "home-search" */ '@/components/search/SearchModal'), '검색',
 );
 const ExpenseDetail = deferHomeContent(
   () => import(/* webpackChunkName: "home-expense-detail" */ '@/components/expense/ExpenseDetail'), '날짜별 내역',

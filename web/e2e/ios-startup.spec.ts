@@ -15,9 +15,12 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     // Resolve each feature from this build's dynamic import manifest. File names and
     // how many shared chunks webpack emits are build details, not this contract.
     const manifest = JSON.parse(readFileSync(path.resolve(process.cwd(), '.next/react-loadable-manifest.json'), 'utf8')) as Record<string, { files: string[] }>;
-    const featureImports = ['CategoryDetailModal', 'LocalCurrencyModal', 'expense/AddExpenseModal', 'expense/ExpenseDetail', 'expense/IncomeSummaryModal', 'search/SearchModal'];
+    const featureImports = ['CategoryDetailModal', 'LocalCurrencyModal', 'expense/AddExpenseModal', 'expense/ExpenseDetail', 'expense/IncomeSummaryModal', 'search/SearchContent'];
     const featureChunks = Object.fromEntries(featureImports.map(feature => {
-      const entry = Object.entries(manifest).find(([key]) => key.replaceAll('\\', '/').endsWith(`LedgerPage.tsx -> @/components/${feature}`));
+      const source = feature === 'search/SearchContent'
+        ? 'SearchModal.tsx -> ./SearchContent'
+        : `LedgerPage.tsx -> @/components/${feature}`;
+      const entry = Object.entries(manifest).find(([key]) => key.replaceAll('\\', '/').endsWith(source));
       expect(entry, `${feature}의 실제 지연 import가 manifest에 있어야 합니다.`).toBeDefined();
       const files = entry![1].files.filter(file => file.endsWith('.js')).map(file => path.posix.basename(file));
       expect(files.length, `${feature}에는 사용 시 로드할 코드가 있어야 합니다.`).toBeGreaterThan(0);
@@ -25,7 +28,7 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     }));
     const deferredChunks = Array.from(new Set(Object.values(featureChunks).flat()));
     const detailChunks = featureChunks['expense/ExpenseDetail'];
-    const searchChunks = featureChunks['search/SearchModal'].filter(file => !detailChunks.includes(file));
+    const searchChunks = featureChunks['search/SearchContent'].filter(file => !detailChunks.includes(file));
     expect(searchChunks.length, '검색을 열기 전에 별도로 로드해야 할 코드가 있어야 합니다.').toBeGreaterThan(0);
     const requestedChunks: string[] = [];
     page.on('request', request => {
@@ -88,20 +91,30 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     for (const file of detailChunks) expect(requestedChunks.filter(requested => requested === file)).toHaveLength(1);
 
     let abortedSearchChunk: string | undefined;
-    await page.route(url => searchChunks.includes(url.pathname.split('/').at(-1)!), route => {
+    let releaseSearch!: () => void;
+    const heldSearch = new Promise<void>(resolve => { releaseSearch = resolve; });
+    await page.route(url => searchChunks.includes(url.pathname.split('/').at(-1)!), async route => {
       if (abortedSearchChunk !== undefined) return route.continue();
       abortedSearchChunk = route.request().url().split('/').at(-1)!;
+      await heldSearch;
       return route.abort('failed');
     });
+    const input = page.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색');
     await page.getByRole('button', { name: '검색', exact: true }).click();
+    try {
+      await expect.poll(() => abortedSearchChunk).toBeDefined();
+      await expect(input).toBeFocused();
+      await expect(page.getByText('검색 화면을 불러오는 중입니다.', { exact: true })).toHaveCount(0);
+      await input.fill('첫 사용 코드 검사');
+    } finally {
+      releaseSearch();
+    }
     const loadError = page.getByRole('alert').filter({ hasText: '검색 화면을 불러오지 못했습니다.' });
     await expect(loadError).toBeVisible();
     await expect(expense).toContainText('12,300원');
     await loadError.getByRole('button', { name: '다시 시도', exact: true }).click();
-    const input = page.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색');
-    await input.fill('첫 사용 코드 검사');
-    expect(abortedSearchChunk).toBeDefined();
-    expect(requestedChunks.filter(file => file === abortedSearchChunk)).toHaveLength(2);
+    await expect(input).toHaveValue('첫 사용 코드 검사');
+    await expect.poll(() => requestedChunks.filter(file => file === abortedSearchChunk)).toHaveLength(2);
     const search = page.locator('div.fixed').filter({ has: input });
     await search.getByText('첫 사용 코드 검사', { exact: true }).click();
     const edit = page.getByRole('dialog', { name: '지출 수정', exact: true });

@@ -34,11 +34,6 @@ export default memo(function SearchResultList({
   transactionType,
 }: SearchResultListProps) {
   const { getCategoryLabel, getCategoryColor } = useCategoryContext();
-  const transactionLabel = transactionType === 'income' ? '수입' : '지출';
-  const emptyGuideText = transactionType === 'income'
-    ? `${transactionLabel}처명이나 메모를 검색해보세요.`
-    : '지출처명, 메모, 카드명, 태그를 검색해보세요.';
-
   const { groupedResults, totalAmount } = useMemo(() => {
     const groups = new Map<string, MonthlyGroup>();
     const groupFor = (yearMonth: string): MonthlyGroup => {
@@ -66,15 +61,6 @@ export default memo(function SearchResultList({
     return (
       <div className="flex items-center justify-center py-12">
         <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-blue-500" />
-      </div>
-    );
-  }
-
-  if (!keyword.trim()) {
-    return (
-      <div className="py-12 text-center text-slate-400">
-        <Search className="mx-auto mb-3 h-12 w-12 text-slate-300" />
-        <p>{emptyGuideText}</p>
       </div>
     );
   }
