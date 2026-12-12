@@ -66,9 +66,11 @@ test('[REC-001][REC-006] 정기지출 생성·수정·비활성·재활성·삭�
   await page.getByPlaceholder('50000').fill('51000');
   await page.getByPlaceholder('15').fill('31');
   await page.getByRole('button', { name: '고정비', exact: true }).click();
+  await expect(page.getByRole('button', { name: '고정비', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByPlaceholder('예: 보험료').fill('자동납부하는정기보험료의긴메모가있어도수정삭제버튼은가려지지않아야합니다');
   await page.getByRole('button', { name: '추가', exact: true }).click();
   await expect(page.getByText('매월 31일 · 51,000원', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: '고정비', exact: true })).toHaveText('고정');
   const plans = await readFirestoreCollection(request, `households/${householdId}/recurringPlans`);
   expect(plans).toHaveLength(1);
   const planId = documentId(plans[0]);

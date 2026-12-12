@@ -225,8 +225,10 @@ test('[MER-001][MER-003][MER-004] 모바일 규칙 목록의 수정·삭제는 �
   await page.getByPlaceholder('비워두면 원본 가맹점명 유지').fill('수정한 규칙');
   await page.getByPlaceholder('자동으로 추가될 메모').fill('설정에서 수정한 메모');
   await page.getByRole('button', { name: '생활비', exact: true }).click();
+  await expect(page.getByRole('button', { name: '생활비', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByText('수정한 규칙', { exact: true })).toBeVisible();
+  await expect(section.locator('..').getByRole('img', { name: '생활비', exact: true })).toHaveText('생활');
   const changed = await submitRaw(request, actor, rawNotification({ merchant: rawMerchant, amount: 13000 }));
   expect(changed.transactionResult.quickEditSnapshot).toMatchObject({ merchant: '수정한 규칙', categoryId: 'living', memo: '설정에서 수정한 메모' });
   await page.reload();

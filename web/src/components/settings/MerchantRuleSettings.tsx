@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSettingsMutation } from './useSettingsMutation';
+import ExpenseCategoryBadge from '@/components/expense/ExpenseCategoryBadge';
+import SettingsCategoryPicker from './SettingsCategoryPicker';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useCategoryContext } from '@/contexts/CategoryContext';
@@ -27,11 +29,7 @@ function MerchantRules({ householdKey }: { householdKey: string | null }) {
   const mutation = useSettingsMutation(householdKey);
   const [readError, setReadError] = useState(false);
   const [readEpoch, setReadEpoch] = useState(0);
-  const {
-    activeCategories,
-    getCategoryLabel,
-    getCategoryColor,
-  } = useCategoryContext();
+  const { getCategoryLabel } = useCategoryContext();
 
   // 섹션 펼침/접힘 상태
   const [isRulesOpen, setIsRulesOpen] = useSettingsSectionExpansion();
@@ -219,34 +217,7 @@ function MerchantRules({ householdKey }: { householdKey: string | null }) {
                   />
                 </div>
 
-                {/* 카테고리 */}
-                <div>
-                  <label className="block text-sm text-slate-600 mb-1">
-                    카테고리
-                  </label>
-                  <div className="grid grid-cols-5 gap-2">
-                    {activeCategories.map((cat) => (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => setRuleCategory(cat.key)}
-                        className={`flex flex-col items-center p-2 rounded-lg border-2 transition-colors ${
-                          ruleCategory === cat.key
-                            ? 'border-blue-500 bg-blue-50'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div
-                          className="w-6 h-6 rounded-full mb-1"
-                          style={{ backgroundColor: getCategoryColor(cat.key) }}
-                        />
-                        <span className="text-xs text-slate-700">
-                          {cat.label.slice(0, 3)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <SettingsCategoryPicker value={ruleCategory} onChange={setRuleCategory} />
 
                 {/* 메모 (선택) */}
                 <div>
@@ -294,12 +265,7 @@ function MerchantRules({ householdKey }: { householdKey: string | null }) {
                 <div key={rule.id} className={`p-4 ${editingRuleId === rule.id ? 'hidden' : ''}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white text-xs font-medium flex-shrink-0"
-                        style={{ backgroundColor: getCategoryColor(rule.mapping?.category || rule.category || 'etc') }}
-                      >
-                        {getCategoryLabel(rule.mapping?.category || rule.category || 'etc').slice(0, 2)}
-                      </div>
+                      <ExpenseCategoryBadge category={rule.mapping?.category || rule.category || 'etc'} />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium text-slate-800 flex items-center gap-2">
                           <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 flex-shrink-0">

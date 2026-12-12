@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import CategorySettings from '@/components/settings/CategorySettings';
@@ -111,7 +111,7 @@ describe('CategorySettings mutation feedback contract', () => {
     render(<CategorySettings />);
     fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
     const handle = screen.getByRole('button', { name: '여행 순서 이동' });
-    const accent = getComputedStyle(handle).backgroundColor;
+    const accent = getComputedStyle(within(handle).getByTestId('category-color')).backgroundColor;
     expect(accent).toBe('rgb(72, 83, 166)');
     fireEvent.click(screen.getByRole('button', { name: '여행 수정' }));
     fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
@@ -119,6 +119,9 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(getComputedStyle(selected).backgroundColor).toBe(accent);
     fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
     fireEvent.change(screen.getByDisplayValue('여행'), { target: { value: '여행비' } });
+    const preview = screen.getByRole('button', { name: '카테고리 색상 선택' });
+    expect(within(preview).getByRole('img', { name: '여행비' })).toHaveTextContent('여행');
+    expect(getComputedStyle(within(preview).getByTestId('category-color')).backgroundColor).toBe(accent);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
     expect(updateCategory).toHaveBeenCalledWith(travel.id, { label: '여행비', color: '#818CF8', budget: null }, 1);
   });

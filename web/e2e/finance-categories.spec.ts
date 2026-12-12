@@ -80,7 +80,12 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await page.getByRole('button', { name: '추가', exact: true }).click();
   const row = list.locator('[data-category-id]').filter({ hasText: '간식/디저트/커피' });
   await expect(row).toContainText('월 예산: 50,000원');
-  await expect(row.getByRole('button', { name: '간식/디저트/커피 순서 이동' })).toHaveCSS('background-color', 'rgb(203, 170, 145)');
+  const handle = row.getByRole('button', { name: '간식/디저트/커피 순서 이동' });
+  await expect(handle).toHaveText('간식');
+  const handleBox = await handle.boundingBox();
+  expect(Math.min(handleBox!.height, handleBox!.width)).toBeGreaterThanOrEqual(40);
+  await expect(handle.getByTestId('category-color')).toBeVisible();
+  await expect(handle.getByTestId('category-color')).toHaveCSS('background-color', 'rgb(203, 170, 145)');
   await page.reload();
   await page.getByRole('button', { name: /^카테고리\s*6개$/ }).click();
   await row.getByRole('button', { name: '간식/디저트/커피 수정' }).click();
@@ -88,6 +93,9 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await page.getByPlaceholder('예산 없음').fill('60000');
   await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
   await page.getByRole('button', { name: '살구', exact: true }).click();
+  const preview = page.getByRole('button', { name: '카테고리 색상 선택' });
+  await expect(preview.getByRole('img', { name: '간식과 커피' })).toHaveText('간식');
+  await expect(preview.getByTestId('category-color')).toHaveCSS('background-color', 'rgb(253, 186, 116)');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(list.locator('[data-category-id]').filter({ hasText: '간식과 커피' })).toContainText('월 예산: 60,000원');
   await expect.poll(async () => (await readStoredCategories(request, householdId)).find(doc => textField(doc, 'name') === '간식과 커피')?.fields)

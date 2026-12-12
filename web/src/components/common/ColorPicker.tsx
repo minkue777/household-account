@@ -1,14 +1,17 @@
 'use client';
 
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import CategoryBadge from './CategoryBadge';
 import { CATEGORY_COLOR_OPTIONS, categoryAccent } from '@/features/category-budget/categoryPalette';
 
 interface ColorPickerProps {
+  label: string;
   value: string;
   onChange: (color: string) => void;
 }
 
-export default function ColorPicker({ value, onChange }: ColorPickerProps) {
+export default function ColorPicker({ label, value, onChange }: ColorPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -18,22 +21,10 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
         aria-label="카테고리 색상 선택"
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className="w-10 h-10 rounded-lg border-2 border-slate-200 hover:border-slate-300 transition-colors flex items-center justify-center"
-        style={{ backgroundColor: categoryAccent(value) }}
+        className="flex h-11 items-center gap-1 rounded-lg border border-slate-200 px-1.5 hover:border-slate-300"
       >
-        <svg
-          className="w-4 h-4 text-white drop-shadow-md"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
-          />
-        </svg>
+        <CategoryBadge label={label.trim() || '예시'} color={categoryAccent(value)} />
+        <ChevronDown aria-hidden size={15} className="text-slate-500" />
       </button>
 
       {isOpen && (

@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSettingsMutation } from './useSettingsMutation';
+import ExpenseCategoryBadge from '@/components/expense/ExpenseCategoryBadge';
+import SettingsCategoryPicker from './SettingsCategoryPicker';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
-import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import {
   RecurringExpense,
@@ -17,11 +18,6 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Check, Circle, Clock, Edit2, Plus, Trash2 } from 'lucide-react';
 
 export default function RecurringExpenseSettings() {
-  const {
-    activeCategories,
-    getCategoryLabel,
-    getCategoryColor,
-  } = useCategoryContext();
   const { householdKey, remoteReadEpoch = 0 } = useHousehold();
 
   const mutation = useSettingsMutation(householdKey);
@@ -219,30 +215,7 @@ export default function RecurringExpenseSettings() {
                   </div>
                 </div>
 
-                {/* 카테고리 */}
-                <div>
-                  <label className="block text-sm text-slate-600 mb-1">카테고리</label>
-                  <div className="grid grid-cols-5 gap-2">
-                    {activeCategories.map((cat) => (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => setRecurringCategory(cat.key)}
-                        className={`flex flex-col items-center p-2 rounded-lg border-2 transition-colors ${
-                          recurringCategory === cat.key
-                            ? 'border-blue-500 bg-blue-50'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div
-                          className="w-6 h-6 rounded-full mb-1"
-                          style={{ backgroundColor: getCategoryColor(cat.key) }}
-                        />
-                        <span className="text-xs text-slate-700">{cat.label.slice(0, 3)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <SettingsCategoryPicker value={recurringCategory} onChange={setRecurringCategory} />
 
                 {/* 메모 */}
                 <div>
@@ -290,12 +263,7 @@ export default function RecurringExpenseSettings() {
                 <div key={expense.id} className={`p-4 ${editingRecurringId === expense.id ? 'hidden' : ''}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white text-xs font-medium flex-shrink-0"
-                        style={{ backgroundColor: getCategoryColor(expense.category) }}
-                      >
-                        {getCategoryLabel(expense.category).slice(0, 2)}
-                      </div>
+                      <ExpenseCategoryBadge category={expense.category} />
                       <div className="min-w-0 flex-1">
                         <div className="font-medium text-slate-800 flex items-center gap-2">
                           <span className="truncate">{expense.merchant}</span>

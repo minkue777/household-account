@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { CategoryDocument } from '@/lib/categoryService';
+import CategoryBadge from '@/components/common/CategoryBadge';
 import ColorPicker from '@/components/common/ColorPicker';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { CATEGORY_COLOR_OPTIONS, categoryAccent } from '@/features/category-budget/categoryPalette';
@@ -188,7 +189,7 @@ function CategorySettingsEditor() {
       {isCategoryOpen && (
         <div className="border-t border-slate-100">
           <p id="category-reorder-help" className="px-4 pt-3 text-xs text-slate-500">
-            왼쪽 동그라미를 위아래로 끌어 순서를 바꾸세요.
+            왼쪽 이름표를 위아래로 끌어 순서를 바꾸세요.
           </p>
           {readError != null && (
             <p role="alert" className="px-4 pt-2 text-sm text-red-600">카테고리 정보를 불러오지 못했습니다.</p>
@@ -213,7 +214,7 @@ function CategorySettingsEditor() {
                   // 편집 모드
                   <div className="space-y-4">
                     <div className="flex items-center gap-3">
-                      <ColorPicker value={editColor} onChange={setEditColor} />
+                      <ColorPicker label={editLabel} value={editColor} onChange={setEditColor} />
                       <input
                         type="text"
                         value={editLabel}
@@ -259,7 +260,7 @@ function CategorySettingsEditor() {
                 ) : (
                   // 보기 모드
                   <div className="flex items-center justify-between">
-                    <div className="min-w-0 flex-1 flex items-center gap-3">
+                    <div className="min-w-0 flex-1 flex items-center gap-2">
                       <button
                         type="button"
                         aria-label={`${category.label} 순서 이동`}
@@ -276,10 +277,9 @@ function CategorySettingsEditor() {
                             reorder.moveByKeyboard(category.id, event.key === 'ArrowUp' ? -1 : 1);
                           }
                         }}
-                        className="w-10 h-10 shrink-0 touch-none select-none cursor-grab active:cursor-grabbing rounded-full flex items-center justify-center text-white text-sm font-medium disabled:opacity-50"
-                        style={{ backgroundColor: categoryAccent(category.color) }}
+                        className="grid h-11 w-11 shrink-0 touch-none select-none place-items-center rounded-lg cursor-grab active:cursor-grabbing disabled:opacity-50"
                       >
-                        {category.label.slice(0, 2)}
+                        <CategoryBadge label={category.label} color={categoryAccent(category.color)} />
                       </button>
                       <div className="min-w-0">
                         <div className="font-medium text-slate-800 flex flex-wrap items-center gap-2 break-all">
@@ -348,7 +348,7 @@ function CategorySettingsEditor() {
             <div className="p-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
-                  <ColorPicker value={newColor} onChange={setNewColor} />
+                  <ColorPicker label={newLabel} value={newColor} onChange={setNewColor} />
                   <input
                     type="text"
                     value={newLabel}
