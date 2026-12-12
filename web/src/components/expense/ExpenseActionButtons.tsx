@@ -30,7 +30,7 @@ function getButtonVariantClassName(variant: ButtonVariant): string {
       return 'bg-purple-500 text-white hover:bg-purple-600';
     case 'primary':
     default:
-      return 'bg-blue-500 text-white hover:bg-blue-600';
+      return 'expense-primary bg-blue-500 text-white hover:bg-blue-600';
   }
 }
 

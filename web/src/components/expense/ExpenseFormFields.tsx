@@ -38,6 +38,7 @@ interface ExpenseFormFieldsProps {
   memoPlaceholder?: string;
   textInputPaddingClassName?: string;
   amountInputClassName?: string;
+  formatAmountOnBlur?: boolean;
   showMerchantField?: boolean;
   showCategoryField?: boolean;
 }
@@ -67,6 +68,7 @@ export default function ExpenseFormFields({
   memoPlaceholder,
   textInputPaddingClassName = 'px-3',
   amountInputClassName,
+  formatAmountOnBlur,
   showMerchantField = true,
   showCategoryField = true,
 }: ExpenseFormFieldsProps) {
@@ -74,7 +76,7 @@ export default function ExpenseFormFields({
   const dateInputClassName = `w-full ${textInputPaddingClassName} py-2 pr-12 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`;
 
   return (
-    <div className="space-y-4">
+    <div className="expense-form-fields space-y-4">
       {showMerchantField && (
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">{merchantLabel}</label>
@@ -97,6 +99,7 @@ export default function ExpenseFormFields({
               value={amount}
               onChange={onAmountChange}
               className={amountInputClassName}
+              formatOnBlur={formatAmountOnBlur}
             />
           )}
           amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
@@ -109,7 +112,7 @@ export default function ExpenseFormFields({
       </div>
 
       {showCategoryField && (
-        <div>
+        <div className="expense-categories">
           <label className="mb-1 block text-sm font-medium text-slate-700">카테고리</label>
           <CategorySelector
             value={category}

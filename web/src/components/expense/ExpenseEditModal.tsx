@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronDown, Info, Share2, Split, Trash2, Undo2, X } from 'lucide-react';
 import AmountInput from '@/components/common/AmountInput';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import Portal from '@/components/common/Portal';
+import ModalOverlay from '@/components/common/ModalOverlay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { Expense, TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
@@ -339,14 +339,6 @@ export default function ExpenseEditModal({
     </div>
   );
 
-  const renderExpenseInfo = () => (
-    <div className="mb-4 text-sm text-slate-500">
-      {expense.date}
-      {expense.time ? ` · ${expense.time}` : ''}
-      {displayCardLabel ? ` · ${displayCardLabel}` : ''}
-    </div>
-  );
-
   const renderExpenseExtraSections = () => (
     <>
       {category !== expense.category && allowRememberMerchant && (
@@ -477,7 +469,7 @@ export default function ExpenseEditModal({
   );
 
   const renderExpenseActionRow = () => (
-    <div className="mt-4 space-y-2">
+    <div className="expense-edit-actions mt-4 space-y-2">
       <div className="flex gap-2">
         {onOpenSplit && !expense.splitGroupId && (
           <button
@@ -548,97 +540,102 @@ export default function ExpenseEditModal({
 
   return (
     <>
-      <Portal>
+      <ModalOverlay
+        className={`fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto px-4 pb-4 ${isIncome ? 'bg-slate-900/30 pt-16 backdrop-blur-sm' : 'bg-slate-900/45 pt-4 backdrop-blur-[5px]'}`}
+        onClose={onClose}
+      >
         <div
-          className="fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-900/30 px-4 pb-4 pt-16 backdrop-blur-sm"
-          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${transactionLabel} 수정`}
+          className={`min-w-0 w-full max-w-md overflow-x-hidden bg-white p-6 shadow-xl ${isIncome ? 'rounded-2xl' : 'winter-expense-editor my-auto rounded-[21px]'}`}
+          onClick={(event) => event.stopPropagation()}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${transactionLabel} 수정`}
-            className="min-w-0 w-full max-w-md overflow-x-hidden rounded-2xl bg-white p-6 shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-slate-800">{transactionLabel} 수정</h3>
+          <fieldset disabled={isSubmitting} className="min-w-0">
+            <div className={isIncome ? 'mb-4 flex items-center justify-between text-slate-800' : 'winter-expense-heading'}>
+              <h3 className="text-lg font-semibold">{transactionLabel} 수정</h3>
+              {!isIncome && (
+                <p className="mt-1 break-words text-[12.5px] leading-[18px] text-rose-50">
+                  {expense.date}
+                  {expense.time ? ` · ${expense.time}` : ''}
+                  {displayCardLabel ? ` · ${displayCardLabel}` : ''}
+                </p>
+              )}
               <button
+                type="button"
                 onClick={onClose}
-                className="rounded-lg p-1 transition-colors hover:bg-slate-100"
+                className={isIncome ? 'rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100' : 'winter-dialog-icon absolute right-1.5 top-1.5 rounded-lg'}
                 aria-label="닫기"
               >
-                <X className="h-5 w-5 text-slate-500" />
+                <X className={isIncome ? 'h-5 w-5' : 'h-[22px] w-[22px]'} />
               </button>
             </div>
-
-            <fieldset disabled={isSubmitting} className="min-w-0">
-              {isIncome ? (
-                renderIncomeFields()
-              ) : (
-                <>
-                  {renderExpenseInfo()}
-                  <ExpenseFormFields
-                    merchant={merchant}
-                    onMerchantChange={setMerchant}
-                    amount={amount}
-                    onAmountChange={setAmount}
-                    category={category}
-                    onCategoryChange={setCategory}
-                    memo={memo}
-                    onMemoChange={setMemo}
-                    tags={tags}
-                    onTagsChange={setTags}
-                    tagInput={tagInput}
-                    onTagInputChange={setTagInput}
-                    availableTags={availableTags}
-                    date={date}
-                    onDateChange={setDate}
-                    showDateField
-                    merchantLabel="가맹점명"
-                    memoLabel="메모"
-                    memoPlaceholder="메모를 입력하세요"
-                    textInputPaddingClassName="px-3"
-                    monthlySplit={{
-                      enabled: Boolean(onSplitMonths && !expense.splitGroupId),
-                      showSplitInput,
-                      splitMonthsInput,
-                      splitMonthsError,
-                      onToggle: toggleSplitInput,
-                      onSplitMonthsInputChange: handleSplitMonthsInputChange,
-                    }}
-                  />
-                  {renderExpenseExtraSections()}
-                </>
-              )}
-
-              {isIncome ? (
-                <ExpenseActionButtons
-                  className="mt-6"
-                  size="large"
-                  leftButton={
-                    onDelete
-                      ? {
-                          label: '삭제',
-                          onClick: () => setShowDeleteConfirm(true),
-                          variant: 'neutral',
-                          disabled: isSubmitting,
-                        }
-                      : undefined
-                  }
-                  rightButton={{
-                    label: isSubmitting ? '저장 중...' : '저장',
-                    onClick: () => void handleSave(),
-                    variant: 'primary',
-                    disabled: isSubmitting,
+            {isIncome ? (
+              renderIncomeFields()
+            ) : (
+              <>
+                <ExpenseFormFields
+                  merchant={merchant}
+                  onMerchantChange={setMerchant}
+                  amount={amount}
+                  onAmountChange={setAmount}
+                  formatAmountOnBlur
+                  category={category}
+                  onCategoryChange={setCategory}
+                  memo={memo}
+                  onMemoChange={setMemo}
+                  tags={tags}
+                  onTagsChange={setTags}
+                  tagInput={tagInput}
+                  onTagInputChange={setTagInput}
+                  availableTags={availableTags}
+                  date={date}
+                  onDateChange={setDate}
+                  showDateField
+                  merchantLabel="가맹점명"
+                  memoLabel="메모"
+                  memoPlaceholder="메모를 입력하세요"
+                  textInputPaddingClassName="px-3"
+                  monthlySplit={{
+                    enabled: Boolean(onSplitMonths && !expense.splitGroupId),
+                    showSplitInput,
+                    splitMonthsInput,
+                    splitMonthsError,
+                    onToggle: toggleSplitInput,
+                    onSplitMonthsInputChange: handleSplitMonthsInputChange,
                   }}
                 />
-              ) : (
-                renderExpenseActionRow()
-              )}
-            </fieldset>
-          </div>
+                {renderExpenseExtraSections()}
+              </>
+            )}
+
+            {isIncome ? (
+              <ExpenseActionButtons
+                className="mt-6"
+                size="large"
+                leftButton={
+                  onDelete
+                    ? {
+                        label: '삭제',
+                        onClick: () => setShowDeleteConfirm(true),
+                        variant: 'neutral',
+                        disabled: isSubmitting,
+                      }
+                    : undefined
+                }
+                rightButton={{
+                  label: isSubmitting ? '저장 중...' : '저장',
+                  onClick: () => void handleSave(),
+                  variant: 'primary',
+                  disabled: isSubmitting,
+                }}
+              />
+            ) : (
+              renderExpenseActionRow()
+            )}
+          </fieldset>
         </div>
-      </Portal>
+      </ModalOverlay>
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}

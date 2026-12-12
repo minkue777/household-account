@@ -30,7 +30,7 @@ describe('[AST-001][T-AST-010] 자산 추가 모달 첫 표시', () => {
       <Profiler id="add-modal" onRender={() => {
         commits.push(Array.from(document.querySelectorAll('button'))
           .filter((button) => owners.some((owner) => owner.label === button.textContent)
-            && button.classList.contains('bg-blue-500'))
+            && button.getAttribute('aria-pressed') === 'true')
           .map((button) => button.textContent ?? ''));
         subTypeSelections.push(screen.getByRole('button', {
           name: ASSET_TYPE_CONFIG.savings.subTypes[0],
@@ -48,15 +48,15 @@ describe('[AST-001][T-AST-010] 자산 추가 모달 첫 표시', () => {
   test('페이지처럼 닫을 때 unmount하고 다른 명의로 다시 열면 첫 commit부터 새 명의를 선택한다', () => {
     const { rerender } = render(<AssetAddModal isOpen onClose={jest.fn()} ownerOptions={owners} />);
     rerender(<></>);
-    const selections: string[] = [];
+    const selections: boolean[] = [];
     rerender(
       <Profiler id="reopen" onRender={() => {
-        selections.push(screen.getByRole('button', { name: '지운' }).className);
+        selections.push(screen.queryByRole('button', { name: '지운', pressed: true }) !== null);
       }}>
         <AssetAddModal isOpen onClose={jest.fn()} defaultOwnerKey="jiwoon" ownerOptions={owners} />
       </Profiler>
     );
     expect(selections.length).toBeGreaterThan(0);
-    expect(selections.every((classes) => classes.includes('bg-blue-500'))).toBe(true);
+    expect(selections.every(Boolean)).toBe(true);
   });
 });

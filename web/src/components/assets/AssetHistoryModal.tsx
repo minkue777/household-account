@@ -97,52 +97,42 @@ export default function AssetHistoryModal({
   return (
     <ModalOverlay onClose={onClose}>
       <div className="m-4 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-        <div className="border-b border-slate-100 p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <div
-                className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full"
-                style={{
-                  backgroundColor: `${asset.color || config.color}15`,
-                  color: asset.color || config.color,
-                }}
-              >
-                <Icon className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="truncate text-lg font-bold text-slate-800">{asset.name}</h3>
-                <p className="truncate text-sm text-slate-500">
-                  {asset.subType ? `${asset.subType} · ` : ''}
-                  {isHoldingManaged ? '평가금액 ' : ''}
-                  {balanceUnavailable ? '확인 불가' : `${signedBalance.toLocaleString()}원`}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-shrink-0 items-center gap-0.5">
-              <button
-                type="button"
-                onClick={onEditAsset}
-                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
-                title="수정"
-                aria-label="자산 수정"
-              >
-                <Edit2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg p-1.5 transition-colors hover:bg-slate-100"
-                aria-label="닫기"
-              >
-                <X className="h-4 w-4 text-slate-500" />
-              </button>
-            </div>
+        <div className="winter-dialog-header grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-4 py-3">
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white"
+            style={{ color: asset.color || config.color }}
+          >
+            <Icon className="h-5 w-5" />
           </div>
+          <h3 className="truncate text-lg font-bold" title={asset.name}>{asset.name}</h3>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onEditAsset}
+              className="winter-dialog-icon rounded-lg p-2.5 transition-colors"
+              title="수정"
+              aria-label="자산 수정"
+            >
+              <Edit2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="winter-dialog-icon rounded-lg p-2.5 transition-colors"
+              aria-label="닫기"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="col-span-2 col-start-2 break-keep text-sm text-emerald-50/90 [overflow-wrap:anywhere]">
+            {asset.subType ? `${asset.subType} · ` : ''}
+            {isHoldingManaged ? '평가금액 ' : ''}
+            {balanceUnavailable ? '확인 불가' : `${signedBalance.toLocaleString()}원`}
+          </p>
           {showHoldingProfitLoss && (
             <p
-              className={`mt-1 truncate pl-[60px] text-sm font-medium ${
-                isHoldingProfit ? 'text-red-500' : 'text-blue-500'
+              className={`col-span-2 col-start-2 mt-1 text-sm font-medium [overflow-wrap:anywhere] ${
+                isHoldingProfit ? 'text-rose-200' : 'text-sky-200'
               }`}
             >
               {isHoldingProfit ? '+' : ''}
@@ -157,14 +147,14 @@ export default function AssetHistoryModal({
 
         {isHoldingManaged && !!holdingsError && <p role="alert" className="p-4 text-sm text-red-600">보유 내역을 불러오지 못했습니다. {holdingsReady ? '마지막 확인값입니다. ' : ''}<button className="underline" onClick={onRetryHoldings}>다시 시도</button></p>}
         {isStock && (
-          <div className="border-b border-blue-200 bg-blue-100 px-4 pt-4">
+          <div className="border-b border-emerald-100 bg-emerald-50 px-4 pt-4">
             <div className="mb-4 flex gap-2">
               <button
                 type="button"
                 onClick={() => setStockInputMode('search')}
                 className={`rounded-full px-3 py-1.5 text-sm transition-all ${
                   stockInputMode === 'search'
-                    ? 'bg-blue-500 text-white'
+                    ? 'bg-emerald-800 text-white'
                     : 'bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -175,7 +165,7 @@ export default function AssetHistoryModal({
                 onClick={() => setStockInputMode('manual')}
                 className={`rounded-full px-3 py-1.5 text-sm transition-all ${
                   stockInputMode === 'manual'
-                    ? 'bg-blue-500 text-white'
+                    ? 'bg-emerald-800 text-white'
                     : 'bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -187,7 +177,7 @@ export default function AssetHistoryModal({
 
         {(isStock || isGoldEtf) && stockInputMode === 'search' && (
           <StockSearchForm
-            theme={isGoldEtf ? 'amber' : 'blue'}
+            theme={isGoldEtf ? 'amber' : 'emerald'}
             searchLabel={isGoldEtf ? 'ETF 검색' : '종목 검색'}
             searchPlaceholder={isGoldEtf ? 'ETF명 입력' : '종목명 입력'}
             addButtonLabel={isGoldEtf ? 'ETF 추가' : '종목 추가'}

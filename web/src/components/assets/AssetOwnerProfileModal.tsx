@@ -62,15 +62,15 @@ export default function AssetOwnerProfileModal({
 
   return (
     <ModalOverlay onClose={onClose}>
-      <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="font-semibold text-slate-800">자산 명의자 추가</h2>
-            <p className="mt-1 text-xs text-slate-500">
+      <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white p-5 shadow-xl">
+        <div className="winter-dialog-header -mx-5 -mt-5 mb-4 flex items-center justify-between gap-2 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="font-semibold">자산 명의자 추가</h2>
+            <p className="mt-1 break-keep text-xs text-emerald-50/90">
               로그인 계정이나 가구원 권한은 만들지 않습니다.
             </p>
           </div>
-          <button onClick={onClose} aria-label="닫기" className="text-slate-400">
+          <button onClick={onClose} aria-label="닫기" className="winter-dialog-icon shrink-0 rounded-lg p-2.5">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -88,7 +88,7 @@ export default function AssetOwnerProfileModal({
           <button
             onClick={() => void create()}
             disabled={submitting || !displayName.trim()}
-            className="rounded-lg bg-blue-500 px-4 py-2 text-white disabled:bg-slate-300"
+            className="winter-dialog-primary rounded-lg px-4 py-2 text-white disabled:bg-slate-300"
           >
             추가
           </button>
@@ -105,7 +105,7 @@ export default function AssetOwnerProfileModal({
                 className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm"
               >
                 <span className="text-slate-700">{profile.displayName}</span>
-                <button onClick={() => void rename(profile)} className="text-blue-600">
+                <button onClick={() => void rename(profile)} className="text-emerald-800">
                   이름 변경
                 </button>
               </div>

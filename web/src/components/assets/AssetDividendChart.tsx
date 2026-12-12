@@ -341,24 +341,21 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
       {selectedMonth ? (
         <ModalOverlay onClose={() => setSelectedMonth(null)}>
           <div className="m-4 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-            <div className="relative border-b border-slate-100 px-5 pb-4 pt-8">
+            <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-4 py-3 sm:px-5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                <h3 className="text-base font-semibold">{selectedMonthLabel} 배당금</h3>
+                <span className="min-w-0 text-lg font-semibold tracking-tight text-amber-100 [overflow-wrap:anywhere]">
+                  {selectedMonthTotal.toLocaleString()}원
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setSelectedMonth(null)}
-                className="absolute right-3 top-2 rounded-md p-1 transition-colors hover:bg-slate-100"
+                aria-label="닫기"
+                className="winter-dialog-icon shrink-0 rounded-lg p-2.5 transition-colors"
               >
-                <X className="h-3.5 w-3.5 text-slate-500" />
+                <X className="h-5 w-5" />
               </button>
-              <div className="flex items-center gap-3 pr-4">
-                <h3 className="min-w-0 flex-1 text-base font-semibold text-slate-800">
-                  {selectedMonthLabel} 배당금
-                </h3>
-                <div className="min-w-[140px] flex-shrink-0 text-right">
-                  <span className="text-lg font-semibold tracking-tight text-red-500">
-                    {selectedMonthTotal.toLocaleString()}원
-                  </span>
-                </div>
-              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4">

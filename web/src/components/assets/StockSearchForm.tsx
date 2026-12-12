@@ -25,19 +25,19 @@ export interface StockSearchState {
 interface StockSearchFormProps {
   state: StockSearchState;
   onAdd: () => void;
-  theme?: 'blue' | 'amber';
+  theme?: 'emerald' | 'amber';
   searchLabel?: string;
   searchPlaceholder?: string;
   addButtonLabel?: string;
 }
 
 const THEME_STYLES = {
-  blue: {
-    wrapper: 'border-b border-blue-200 bg-blue-100',
-    loader: 'text-blue-500',
-    selectedCard: 'border-blue-200',
-    focus: 'focus:ring-blue-500',
-    button: 'bg-blue-500 hover:bg-blue-600',
+  emerald: {
+    wrapper: 'border-b border-emerald-100 bg-emerald-50',
+    loader: 'text-emerald-700',
+    selectedCard: 'border-emerald-100',
+    focus: 'focus:ring-emerald-600',
+    button: 'bg-emerald-800 hover:bg-emerald-900',
   },
   amber: {
     wrapper: 'border-b border-amber-200 bg-amber-100',
@@ -103,7 +103,7 @@ function StockSearchResults({ results, onSelect }: {
         </button>
       ))}
       {visibleCount < results.length && (
-        <button type="button" onClick={showMore} className="w-full px-4 py-2.5 text-sm text-blue-600 hover:bg-slate-50">
+        <button type="button" onClick={showMore} className="w-full px-4 py-2.5 text-sm text-emerald-800 hover:bg-slate-50">
           더 보기
         </button>
       )}
@@ -114,7 +114,7 @@ function StockSearchResults({ results, onSelect }: {
 export default function StockSearchForm({
   state,
   onAdd,
-  theme = 'blue',
+  theme = 'emerald',
   searchLabel = '종목 검색',
   searchPlaceholder = '종목명 입력',
   addButtonLabel = '종목 추가',

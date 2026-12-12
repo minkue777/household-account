@@ -391,24 +391,26 @@ function AssetAddForm({
   }, 0);
   const stockPendingWrapperClass = isGoldEtf
     ? 'space-y-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3'
-    : 'space-y-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3';
+    : 'space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3';
   const stockPendingTitleClass = isGoldEtf ? 'text-amber-800' : 'text-slate-700';
 
   return (
     <ModalOverlay onClose={isSubmitting ? undefined : onClose}>
       <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
-        <div className="flex shrink-0 items-center justify-between px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
-          <h2 className="text-xl font-bold text-slate-800">자산 추가</h2>
+        <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-5 py-3 sm:px-6">
+          <h2 className="text-xl font-bold">자산 추가</h2>
+          <span className="winter-dialog-ornaments" aria-hidden="true" />
           <button
             disabled={isSubmitting}
             onClick={onClose}
-            className="rounded-lg p-2 transition-colors hover:bg-slate-100"
+            aria-label="닫기"
+            className="winter-dialog-icon shrink-0 rounded-lg p-2.5 transition-colors"
           >
-            <X className="h-5 w-5 text-slate-500" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
           <fieldset disabled={isSubmitting || (Boolean(accountRequest) && !createdAssetId)} className="space-y-4">
           <fieldset disabled={Boolean(createdAssetId)} className="space-y-4">
           <div>
@@ -445,10 +447,11 @@ function AssetAddForm({
                 <button
                   key={ownerOption.key}
                   type="button"
+                  aria-pressed={ownerKey === ownerOption.key}
                   onClick={() => setOwnerKey(ownerOption.key)}
                   className={`rounded-full px-3 py-1.5 text-sm transition-all ${
                     ownerKey === ownerOption.key
-                      ? 'bg-blue-500 text-white'
+                      ? 'bg-emerald-800 text-white'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
@@ -465,7 +468,7 @@ function AssetAddForm({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={PLACEHOLDERS[type]}
-              className="w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
@@ -496,7 +499,7 @@ function AssetAddForm({
                   value={balance}
                   onValueChange={setBalance}
                   placeholder="0"
-                  className="w-full rounded-lg border border-slate-300 px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
               </div>
@@ -531,7 +534,7 @@ function AssetAddForm({
           {isStockLikeAsset && (
             <>
               {!createdAssetId && <StockSearchForm
-                theme={isGoldEtf ? 'amber' : 'blue'}
+                theme={isGoldEtf ? 'amber' : 'emerald'}
                 searchLabel={isGoldEtf ? 'ETF 검색' : '종목 검색'}
                 searchPlaceholder={isGoldEtf ? 'ETF명 입력' : '종목명 입력'}
                 addButtonLabel={isGoldEtf ? 'ETF 추가' : '종목 추가'}
@@ -655,7 +658,7 @@ function AssetAddForm({
           <button
             onClick={handleSubmit}
             disabled={isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)}
-            className="flex-1 rounded-lg bg-blue-500 px-4 py-2 text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="winter-dialog-primary flex-1 rounded-lg px-4 py-2 text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {isSubmitting ? '추가 중..' : createdAssetId ? (remainingPositions.length ? '남은 항목 저장' : '완료') : '추가'}
           </button>
