@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>모두의 가계부 · 개인 설치 안내</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8f6;color:#192d28;font:16px/1.7 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all}
+main{max-width:710px;padding:42px 22px 90px;margin:auto}
+h1{font-size:clamp(26px,5vw,34px);line-height:1.25;letter-spacing:-1.3px;margin:4px 0 20px}
+h2{font-size:19px;letter-spacing:-.5px;margin:0 0 12px}
+header,section{margin-bottom:26px}header strong{font-size:14px;color:#166753}
+section{background:white;padding:22px;border-radius:16px;border:1px solid #dfe8e4}
+a{color:#08634e;text-underline-offset:4px}p{margin:8px 0}
+input{accent-color:#0c6954;font:inherit}
+input[type=text]{border:1px solid #a3bab2;border-radius:7px;width:100%;padding:11px;margin:6px 0 0;letter-spacing:0}
+input[type=checkbox]{width:18px;height:18px;margin:4px 10px 0 0;flex-shrink:0}
+label{display:flex;align-items:start;padding:9px 0}small{display:block;color:#576962;font-size:14px}
+#config{margin-top:14px;border-top:1px solid #dfe8e4;padding-top:8px}
+code,output{font:600 15px/1.6 monospace;overflow-wrap:anywhere;color:#184a3f}
+</style>
+<main>
+<header>
+<strong>모두의 가계부 / 개인 설치</strong>
+<h1>내 계정에 가계부 만들기</h1>
+<p>본인 PC와 개인 Google 계정으로 진행하세요. 설치를 도와주는 사람에게 프로젝트 권한이나 로그인 정보, 설치 후 폴더를 보내지 마세요.</p>
+</header>
+<section>
+<h2>1. PC에 필요한 프로그램</h2>
+<p><a href="https://nodejs.org/en/download" target="_blank" rel="noopener">Node.js 22</a> ·
+<a href="https://git-scm.com/downloads" target="_blank" rel="noopener">Git</a> ·
+<a href="https://cloud.google.com/sdk/docs/install" target="_blank" rel="noopener">Google Cloud CLI</a></p>
+<small>Windows에서는 설치 후 압축을 푼 폴더를 다시 여세요. GitHub 가입은 필요 없습니다.</small>
+</section>
+<section>
+<h2>2. 내 Firebase 프로젝트 준비</h2>
+<p><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase 콘솔 열기 ↗</a></p>
+<label><input type="checkbox"><span>조직에 속하지 않는 새 개인 프로젝트를 만드세요. 웹 앱은 설치 중 자동으로 등록됩니다.</span></label>
+<label><input type="checkbox"><span>서버 실행을 위해 <a href="https://firebase.google.com/docs/functions/get-started?hl=ko" target="_blank" rel="noopener">Blaze 요금제</a>를 연결하세요. 사용량에 따라 비용이 발생합니다. 예산 알림도 설정해 두세요.</span></label>
+<p><b>프로젝트 ID</b></p>
+<input id="project" type="text" aria-label="프로젝트 ID" placeholder="예시 my-home-12345" autocomplete="off" spellcheck="false" maxlength="30">
+<small id="help" aria-live="polite">프로젝트 설정에서 ID를 복사해 넣으면 아래에 바로가기가 열립니다. 이 페이지에는 저장되지 않습니다.</small>
+<div id="config" hidden>
+<label><input type="checkbox"><span><a data-page="iam" target="_blank" rel="noopener">프로젝트 권한</a>에서 본인 외 다른 사람이나 그룹이 없는지 확인하세요.</span></label>
+<label><input type="checkbox"><span><a data-page="authentication/providers" target="_blank" rel="noopener">Authentication</a>에서 Google 로그인을 켜고 지원 이메일을 고르세요. 승인된 도메인에 <code id="domain"></code>이 있어야 합니다.</span></label>
+<label><input type="checkbox"><span><a data-page="firestore" target="_blank" rel="noopener">Firestore Database</a>에서 기본 데이터베이스 (default)를 만드세요. Standard · Native · 서울 · 프로덕션 모드를 권장합니다.</span></label>
+<label><input type="checkbox"><span><a data-page="storage" target="_blank" rel="noopener">Storage</a>에서 기본 버킷을 프로덕션 모드로 만드세요.</span></label>
+<p><small>웹 푸시가 필요하면 <a data-page="settings/cloudmessaging" target="_blank" rel="noopener">클라우드 메시징</a>에서 웹 푸시 키 쌍을 만들고 공개 키만 준비하세요.</small></p>
+</div>
+</section>
+<section>
+<h2>3. 설치하고 내 주소 열기</h2>
+<p>Windows는 압축을 푼 폴더에서 <code>install.cmd</code>를 더블클릭하세요. Mac은 같은 폴더에서 터미널을 열고 <code>gcloud auth application-default login</code> 후 <code>npm start</code>를 실행하세요.</p>
+<p>본인 Google 계정으로 로그인하고 프로젝트 ID를 입력하세요. 표시된 계정과 주소를 확인한 다음 ID를 한 번 더 입력하면 배포됩니다.</p>
+<p>설치 완료 후 아래 주소에서 Google 로그인 후 ‘가계부 만들기’를 누르세요. 가족은 앱의 가구원 초대로만 추가하세요.</p>
+<output id="address">설치 완료 시 표시되는 내 전용 주소</output>
+<details id="api-help" hidden><summary>설치 중 API 사용 설정 오류가 뜨나요?</summary>
+<p>오류에 표시된 항목만 본인 프로젝트에서 사용 설정하고 설치를 다시 실행하세요.</p>
+<p><a id="manager" target="_blank" rel="noopener">Cloud Resource Manager</a> · <a id="billing" target="_blank" rel="noopener">Cloud Billing</a></p></details>
+</section>
+<small>업데이트와 Android 설치 안내는 같은 폴더의 README.md에 있습니다. 기존 서비스의 앱이나 주소로 입력한 내역은 이곳에 저장되지 않습니다.</small>
+</main>
+<script>
+const project = document.getElementById('project');
+function update() {
+  const id = project.value.trim();
+  const valid = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(id) && !id.startsWith('demo-');
+  document.getElementById('config').hidden = !valid;
+  document.getElementById('api-help').hidden = !valid;
+  const api = 'https://console.cloud.google.com/apis/library/';
+  document.getElementById('manager').href = valid ? api + 'cloudresourcemanager.googleapis.com?project=' + id : '';
+  document.getElementById('billing').href = valid ? api + 'cloudbilling.googleapis.com?project=' + id : '';
+  document.getElementById('help').textContent = valid ? '각 링크에서 본인 프로젝트를 확인하고 설정하세요.' : '프로젝트 번호나 이름 대신 프로젝트 ID를 입력하세요. 이 페이지에는 저장되지 않습니다.';
+  document.getElementById('address').textContent = valid ? 'https://' + id + '.web.app' : '설치 완료 시 표시되는 내 전용 주소';
+  document.getElementById('domain').textContent = valid ? id + '.web.app' : '';
+  document.querySelectorAll('#config input').forEach(box => box.checked = false);
+  document.querySelectorAll('[data-page]').forEach(a => {
+    if (!valid) return a.removeAttribute('href');
+    a.href = a.dataset.page === 'iam' ? 'https://console.cloud.google.com/iam-admin/iam?project=' + id
+      : 'https://console.firebase.google.com/project/' + id + '/' + a.dataset.page;
+  });
+}
+project.addEventListener('input', update);
+</script>
+</html>
