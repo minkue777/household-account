@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 20" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="bank" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#d7e5f8"/>
+      <stop offset="1" stop-color="#a9c4e4"/>
+    </linearGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#e5effc"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bank)" d="M0 6Q30-2 67 6T136 7Q166 2 209 8T289 6Q330-2 366 5T400 7V20H0Z"/>
+  <path fill="url(#snow)" d="M0 9C56 2 79 18 135 11S196 6 245 11S352-2 400 9V20H0Z"/>
+  <path fill="url(#snow)" d="M0 12C52 8 59 19 118 15S162 11 218 15S304 8 348 13Q377 17 400 12V20H0Z"/>
+</svg>

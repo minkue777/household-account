@@ -87,7 +87,7 @@ export default function Calendar({
     <div className="calendar-glass overflow-hidden" aria-busy={isLoading}>
       {/* 월 선택 헤더 */}
       {onPrevMonth && onNextMonth && (
-        <div className="flex items-center justify-between px-4 py-3">
+        <div className="flex items-center justify-between bg-amber-50/40 px-4 pb-1 pt-4">
           <Snowflake aria-hidden="true" className="h-4 w-4 text-blue-200" />
           <div className="flex items-center gap-2">
             <button
@@ -188,7 +188,7 @@ export default function Calendar({
         {DAYS_OF_WEEK.map((day, index) => (
           <div
             key={day}
-            className={`py-3 text-center text-sm font-semibold ${DAY_COLORS[index]}`}
+            className={`py-2 text-center text-sm font-semibold ${DAY_COLORS[index]}`}
           >
             {day}
           </div>
@@ -199,7 +199,7 @@ export default function Calendar({
       <div className="grid grid-cols-7 overflow-hidden rounded-b-2xl">
         {dates.map((date, index) => {
           if (date === null) {
-            return <div key={`empty-${index}`} className="h-12 md:h-28 bg-slate-50/30 m-[1px] rounded-lg" />;
+            return <div key={`empty-${index}`} className="h-11 md:h-28 bg-slate-50/30 m-[1px] rounded-lg" />;
           }
 
           const { day, dateStr } = date;
@@ -215,7 +215,7 @@ export default function Calendar({
               key={day}
               data-testid={`calendar-day-${dateStr}`}
               onClick={() => onDateClick(dateStr)}
-              className={`h-12 md:h-28 p-0.5 md:p-1.5 cursor-pointer transition-all m-[1px] rounded-lg ${
+              className={`h-11 md:h-28 p-0.5 md:p-1.5 cursor-pointer transition-all m-[1px] rounded-lg ${
                 isSelected
                   ? 'bg-blue-50 ring-2 ring-blue-400/50 shadow-sm'
                   : 'hover:bg-slate-50/80'

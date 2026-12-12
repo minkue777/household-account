@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 112" width="420" height="112">
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#17448b"/><stop offset=".64" stop-color="#3378bc"/><stop offset="1" stop-color="#99cdf5"/>
+      <stop stop-color="#062d64"/><stop offset=".64" stop-color="#175398"/><stop offset="1" stop-color="#95bef3"/>
     </linearGradient>
     <linearGradient id="bank" x2="0" y2="1">
       <stop stop-color="#fff"/><stop offset="1" stop-color="#dcecfb"/>
@@ -23,7 +23,7 @@
     <g id="flake" fill="none"><use href="#arm"/><use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/></g>
   </defs>
   <path fill="url(#sky)" d="M0 0H420V112H0Z"/>
-  <path fill="url(#snow)" opacity=".78" d="M0 0H420V100H0Z"/>
+  <path fill="url(#snow)" opacity=".95" d="M0 0H420V100H0Z"/>
   <use href="#star" x="14" y="48"/><use href="#star" x="82" y="16"/><use href="#star" x="104" y="75"/>
   <use href="#star" x="210" y="22"/><use href="#star" x="268" y="58"/><use href="#star" x="364" y="10"/>
   <use href="#star" x="406" y="56"/>
@@ -32,6 +32,6 @@
     <use href="#flake" transform="translate(240 42) rotate(22)"/>
     <use href="#flake" transform="translate(389 71) scale(.7)"/>
   </g>
-  <path fill="#c3def6" d="M0 89Q45 78 108 90T233 88T354 88Q396 95 420 89V112H0Z"/>
+  <path fill="#bfd8f8" d="M0 89Q45 72 108 89T233 88T354 88Q396 95 420 89V112H0Z"/>
   <path fill="url(#bank)" d="M0 95C60 85 105 102 169 93S235 87 277 92 370 103 420 95V112H0Z"/>
 </svg>

@@ -185,7 +185,8 @@ input[type='date']::-webkit-date-and-time-value {
 }
 
 .ledger-summary-card {
-  padding: 0 clamp(15px, 5vw, 19px) 9px;
+  --summary-inset: clamp(15px, 5vw, 19px);
+  padding: 0 var(--summary-inset) 9px;
   color: #1e293b;
   background: linear-gradient(174deg, #fffffffc, #fffffff0 90%, #fafbfff7);
   border: 1px solid #e3e7f3d1;

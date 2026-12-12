@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 99 44" fill="none" stroke="white" stroke-linecap="round">
+  <defs>
+    <path id="arm" d="M0-12V12M-3-9 0-6 3-9M-3 9 0 6 3 9"/>
+    <g id="star">
+      <use href="#arm"/>
+      <use href="#arm" transform="rotate(60)"/>
+      <use href="#arm" transform="rotate(-60)"/>
+    </g>
+  </defs>
+  <use href="#star" transform="translate(17 14) scale(.48)" opacity=".45"/>
+  <use href="#star" transform="translate(50 24) rotate(15)" opacity=".55"/>
+  <use href="#star" transform="translate(83 31) scale(.53)" opacity=".4"/>
+  <path d="M6 29h.5m24-7h.5M60 7h.5m15 8h.5" opacity=".65" stroke-width="2"/>
+</svg>

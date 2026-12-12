@@ -397,7 +397,7 @@ export default function AssetsPage() {
         });
 
   return (
-    <main className="winter-page min-h-screen px-4 pb-4 md:px-6 md:pb-6 lg:px-8 lg:pb-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-lg">
         <AssetsHeader />
 
@@ -405,7 +405,7 @@ export default function AssetsPage() {
         {assetReadError && sourceAssets === null && cachedAssetsRef.current === undefined ? null : isLoading ? (
           <div className="py-12 text-center text-slate-400">로딩 중...</div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-6">
             <AssetSummaryCard
               assets={assets}
               dailyChange={{

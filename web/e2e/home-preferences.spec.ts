@@ -172,6 +172,28 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   await checkHeader('/', '지출');
 });
 
+test('모바일 크리스마스 달력에서 월을 옮기고 말일을 선택하면 지출·수입 추가 창에 해당 날짜가 열린다', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await createHouseholdThroughUi(page);
+  const lastDay = seoulDate(0, 0);
+  for (const section of ['지출', '수입']) {
+    if (section === '수입') await page.goto('/income');
+    await page.getByRole('button', { name: /^\d{4}년 \d+월$/ }).click();
+    await page.getByRole('button', { name: '오늘로 이동' }).click();
+    await page.getByRole('button', { name: '이전 달' }).click();
+    await page.getByTestId(`calendar-day-${lastDay}`).click();
+    const add = page.getByRole('button', { name: `${section} 추가`, exact: true });
+    await expectInsideViewport(add);
+    await add.click();
+    const dialog = page.getByRole('dialog', { name: `${section} 추가`, exact: true });
+    await expect(dialog.locator('input[type="date"]')).toHaveValue(lastDay);
+    await dialog.getByRole('button', { name: '취소', exact: true }).click();
+    await page.getByRole('button', { name: '다음 달' }).click();
+    await expect(page.getByTestId(`calendar-day-${seoulDate(0, 1)}`)).toBeVisible();
+    await expect(add).toHaveCount(0);
+  }
+});
+
 test('[T-THEME-001][THEME-001] 다섯 테마를 실제 설정에서 선택하면 배경이 달라지고 새로고침 뒤 선택이 복원된다', async ({ page }) => {
   await createHouseholdThroughUi(page);
   await page.goto('/settings');

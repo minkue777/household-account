@@ -291,7 +291,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   }
 
   return (
-    <main className="winter-page min-h-screen px-4 pb-4 md:px-6 md:pb-6 lg:px-8 lg:pb-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <HomeHeader
           onSearchClick={() => { setSearchKeyword(''); setShowSearchModal(true); }}
@@ -332,7 +332,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
           />
         )}
 
-        <div className={`grid gap-6 ${isIncome ? '' : 'lg:grid-cols-4'}`}>
+        <div className={`grid gap-x-6 gap-y-5 ${isIncome ? '' : 'lg:grid-cols-4'}`}>
           <BalanceCards
             currentYear={currentYear}
             currentMonth={currentMonth}

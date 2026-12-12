@@ -142,22 +142,22 @@ export default function ExpenseDetail({
   };
 
   return (
-    <div className={isIncome ? 'rounded-2xl border border-slate-200/70 bg-white/95 p-6 shadow-sm backdrop-blur-sm' : 'ledger-summary-card'}>
-      <div className={`flex flex-wrap items-center gap-x-2 ${isIncome ? 'mb-4' : 'min-h-[63px] border-b border-slate-200/70'}`}>
-        <h3 className={isIncome ? 'text-lg font-semibold text-slate-800' : 'font-bold tracking-tight'}>{formatDate(date)}</h3>
+    <div className="ledger-summary-card">
+      <div className="winter-day-title flex flex-wrap items-center gap-x-2">
+        <h3 className="font-bold tracking-tight">{formatDate(date)}</h3>
         {showDayTotal && (
-          <span className="text-[13px] font-medium text-slate-500">{expenses.length}건</span>
+          <span className="text-[13px] font-medium">{expenses.length}건</span>
         )}
-        <div className="ml-auto flex items-center">
+        <div className="winter-day-actions flex grow items-center">
           {showDayTotal && (
-            <output aria-label="하루 지출 합계" className="font-semibold text-red-600 max-[347px]:text-[15px]">
+            <output aria-label="하루 지출 합계" className="font-semibold max-[347px]:text-[15px]">
               {dayTotal.toLocaleString()}원
             </output>
           )}
           {onAddExpense && (
             <button
               onClick={onAddExpense}
-              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg text-slate-500 [@media(hover:hover)]:hover:bg-blue-50"
+              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg [@media(hover:hover)]:hover:bg-white/20"
               aria-label={`${transactionLabel} 추가`}
             >
               <Plus className="h-5 w-5" strokeWidth={1.8} />
@@ -177,7 +177,7 @@ export default function ExpenseDetail({
         </div>
       )}
 
-      <div className={isIncome ? 'space-y-3' : 'divide-y divide-slate-100'}>
+      <div className={isIncome ? 'space-y-3 py-3' : 'divide-y divide-slate-100'}>
         {expenses.length === 0 && (
           <div className="py-8 text-center text-slate-400">{transactionLabel} 내역이 없습니다</div>
         )}
