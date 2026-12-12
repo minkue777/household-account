@@ -2,9 +2,8 @@
   "name": "household-independent",
   "private": true,
   "scripts": {
-    "check": "node clone.mjs --check",
-    "plan": "node clone.mjs --plan",
-    "deploy": "node clone.mjs --deploy",
-    "android": "node clone.mjs --android"
+    "start": "node setup.mjs --setup",
+    "deploy": "node setup.mjs --deploy",
+    "android": "node setup.mjs --android"
   }
 }

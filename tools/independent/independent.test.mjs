@@ -3,9 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb, installationRequest } from './configure.mjs';
+import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb, configure, installationRequest } from './configure.mjs';
 import { ensureSecret, installationTarget, ownerIdentity, ownChannel, projectInfo } from './owner.mjs';
-import { collect } from './pack.mjs';
+import { collect, prepare } from './source.mjs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { planFirebaseDeployment } from '../../functions/scripts/firebase-deploy-scope.mjs';
 
 const project = 'my-private-home';
@@ -21,35 +24,36 @@ const principal = 'user:' + owner;
 const head = execFileSync('git', ['rev-parse', 'HEAD'], {
   cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8',
 }).trim();
-const files = collect(head);
+const source = collect(head);
+const { files } = source;
 const read = name => files.get(name).data.toString('utf8');
-const { blocked } = JSON.parse(read('release.json'));
 
 test('설치본에는 앱 소스와 검증용 파일만 들어가고 원래 저장소의 연결 정보와 개인 파일은 제외된다', () => {
   for (const name of files.keys()) {
     assert.doesNotMatch(name, /(?:^|\/)(?:\.git|\.env[^/]*|\.firebaserc|google-services\.json|local\.properties|keystore\.properties|node_modules|.*\.(?:jks|apk|pem|key|p12))$/);
     assert.doesNotMatch(name, /(?:^|\/)\.\.(?:\/|$)|^\/|\\/);
   }
-  assert.match(read('template/web/src/platform/firebase/firebasePublicConfig.ts'), /__PRIVATE_WEB_CONFIG__/);
-  assert.match(read('template/android/app/build.gradle.kts'), /applicationId = "com.household.account.p__PRIVATE_NUMBER__"/);
-  assert.match(read('template/web/src/platform/pwa/fidEndpointLifecycle.ts'), /Boolean\(VAPID_KEY\)/);
-  assert.ok(files.has('start.html') && files.has('install.cmd'));
-  assert.ok(!files.has('template/web/src/app/api/dividend/save/route.ts'));
-  assert.ok(!files.has('template/web/src/app/expenses/[expenseId]/edit/route.ts'));
+  assert.match(read('web/src/platform/firebase/firebasePublicConfig.ts'), /__PRIVATE_WEB_CONFIG__/);
+  assert.match(read('android/app/build.gradle.kts'), /applicationId = "com.household.account.p__PRIVATE_NUMBER__"/);
+  assert.match(read('web/src/platform/pwa/fidEndpointLifecycle.ts'), /Boolean\(VAPID_KEY\)/);
+  assert.ok(files.has('functions/scripts/owner.mjs') && files.has('web/package-lock.json'));
+  assert.ok(!files.has('package.json') && !files.has('setup.mjs'));
+  assert.ok(!files.has('web/src/app/api/dividend/save/route.ts'));
+  assert.ok(!files.has('web/src/app/expenses/[expenseId]/edit/route.ts'));
 });
 
 test('원래 운영 ID와 번호, 테스트 ID, 잘못된 ID를 배포 대상으로 받지 않는다', () => {
   for (const value of ['household-account-6f300', 'demo-home', 'abc', '../other', 'x;a-bcd', '-abcde']) {
-    assert.throws(() => checkProject(value, blocked));
+    assert.throws(() => checkProject(value));
   }
   const original = '530451947649';
   assert.throws(() => checkWeb(project, original, { ...web, messagingSenderId: original,
-    appId: '1:' + original + ':web:abcd' }, blocked));
+    appId: '1:' + original + ':web:abcd' }));
 });
 
 test('웹 설정이 다른 프로젝트를 섞거나 임의 키와 비밀값을 포함하지 않는다', () => {
-  for (const field of Object.keys(web)) assert.throws(() => checkWeb(project, number, { ...web, [field]: 'foreign' }, blocked));
-  assert.deepEqual(checkWeb(project, number, { ...web, extra: 'ignore' }, blocked), web);
+  for (const field of Object.keys(web)) assert.throws(() => checkWeb(project, number, { ...web, [field]: 'foreign' }));
+  assert.deepEqual(checkWeb(project, number, { ...web, extra: 'ignore' }), web);
   checkPushKey('');
   const ecdh = createECDH('prime256v1');
   checkPushKey(ecdh.generateKeys('base64url'));
@@ -147,7 +151,7 @@ test('업데이트는 연결되지 않은 예전 로컬 Git 이력 없이 전 �
     name: 'projects/' + number + '/notificationChannels/42' };
   mockGoogle(t, url => url.endsWith('userinfo') ? user : { notificationChannels: [channel] });
   const name = await ownChannel(credential, project, number);
-  const template = JSON.parse(read('manifest.json').replaceAll('__PRIVATE_PROJECT__', project));
+  const template = JSON.parse(source.manifest.replaceAll('__PRIVATE_PROJECT__', project));
   const hashes = { commitSha: head, artifact: { sha256: 'a'.repeat(64) } };
   const manifest = buildManifest(template, hashes, 'current', name);
   assert.deepEqual(manifest.authorizedActorIds, ['current']);
@@ -159,23 +163,23 @@ test('업데이트는 연결되지 않은 예전 로컬 Git 이력 없이 전 �
 });
 
 test('복제본의 검사·대상 조회·Android 준비는 배포 요청과 구분하고 대상이 다르면 거부한다', () => {
-  assert.equal(installationRequest([], blocked).mode, 'interactive');
-  assert.equal(installationRequest(['--check'], blocked).mode, 'check');
-  const plan = installationRequest(['--plan', project], blocked);
-  const android = installationRequest(['--android', project], blocked);
-  const deploy = installationRequest(['--deploy', project, '--confirm', project], blocked);
+  assert.throws(() => installationRequest([]));
+  assert.equal(installationRequest(['--setup']).mode, 'check');
+  const plan = installationRequest(['--setup', project]);
+  const android = installationRequest(['--android', project]);
+  const deploy = installationRequest(['--deploy', project, '--confirm', project]);
   assert.equal(plan.mode, 'plan');
   assert.equal(android.mode, 'android');
   assert.equal(deploy.mode, 'deploy');
   assert.equal(plan.directory, android.directory);
   assert.equal(deploy.directory, android.directory);
-  assert.notEqual(plan.directory, installationRequest(['--plan', 'another-home'], blocked).directory);
+  assert.notEqual(plan.directory, installationRequest(['--setup', 'another-home']).directory);
   for (const args of [
-    ['--deploy'], ['--plan', 'household-account-6f300'], ['--android', '../other'],
-    ['--check', project], ['--deploy', project], ['--deploy', project, '--confirm', 'another-home'],
-    ['--plan', project, '--confirm', project], ['--deploy', project, '--confirm', project, '--force'],
+    ['--deploy'], ['--setup', 'household-account-6f300'], ['--android', '../other'],
+    ['--setup', '--deploy', project], ['--deploy', project], ['--deploy', project, '--confirm', 'another-home'],
+    ['--setup', project, '--confirm', project], ['--deploy', project, '--confirm', project, '--force'],
     ['--deploy', project, '--confirm', project, '--vapid', 'invalid'],
-  ]) assert.throws(() => installationRequest(args, blocked));
+  ]) assert.throws(() => installationRequest(args));
 });
 
 test('새 프로젝트 검사에서는 앱과 컬렉션 유무만 확인하고 문서 조회나 변경을 하지 않는다', async t => {
@@ -214,4 +218,29 @@ test('개인 설치 갱신은 등록한 웹 앱과 프로젝트 번호가 계속
   await assert.rejects(inspect(), /저장된 앱/);
   response.apps = [];
   await assert.rejects(inspect(), /저장된 앱/);
+});
+
+test('복제한 소스에서 새 작업 폴더를 직접 구성하고 원본과 기존 작업 폴더를 보존한다', () => {
+  const work = mkdtempSync(join(tmpdir(), 'household-test-'));
+  const site = join(work, 'site');
+  prepare(site, files);
+  const manifest = configure(source, site, { project, number, web });
+  const readSite = name => readFileSync(join(site, name), 'utf8');
+  assert.equal(manifest.firebaseProjectId, project);
+  assert.deepEqual(JSON.parse(readSite('.firebaserc')), { projects: { default: project } });
+  assert.ok(readSite('web/src/platform/firebase/firebasePublicConfig.ts').includes(web.appId));
+  assert.ok(readSite('functions/scripts/deploy-firebase.mjs').includes(project));
+  assert.ok(readSite('android/app/build.gradle.kts').includes(project + '.web.app'));
+  assert.ok(!existsSync(join(site, 'android/app/google-services.json')));
+  assert.match(read('web/src/platform/firebase/firebasePublicConfig.ts'), /__PRIVATE_WEB_CONFIG__/);
+  writeFileSync(join(site, '.firebaserc'), 'keep');
+  assert.throws(() => prepare(site, files));
+  assert.equal(readSite('.firebaserc'), 'keep');
+});
+
+test('설치 대상 폴더 바깥의 파일은 만들지 않는다', () => {
+  const work = mkdtempSync(join(tmpdir(), 'household-path-'));
+  const site = join(work, 'site');
+  assert.throws(() => prepare(site, new Map([['../outside', { data: 'bad' }]])), /외부 경로/);
+  assert.equal(existsSync(join(work, 'outside')), false);
 });

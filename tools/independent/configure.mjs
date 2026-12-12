@@ -1,40 +1,38 @@
-import { createHash, ECDH } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { ECDH } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { sourceNumber, sourceProject } from './source.mjs';
 
 export const json = path => JSON.parse(readFileSync(path, 'utf8'));
 export const saveJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
-const digest = s => createHash('sha256').update(s).digest('hex');
 
-export function checkProject(project, blocked) {
+export function checkProject(project) {
   if (typeof project !== 'string' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
-    project.startsWith('demo-') || blocked.includes(digest(project))) {
+    project.startsWith('demo-') || project === sourceProject) {
     throw Error('기존 운영·테스트 프로젝트는 사용할 수 없습니다. 새 프로젝트 ID를 확인하세요.');
   }
 }
 
-// No arguments keeps the interactive ZIP installer. Clone commands never infer a target.
-export function installationRequest(args, blocked) {
-  if (args.length === 0) return { mode: 'interactive' };
+export function installationRequest(args) {
   const [command, project, confirmation, confirmedId, push, vapid] = args;
-  if (args.length === 1 && command === '--check') return { mode: 'check' };
-  checkProject(project, blocked);
+  if (args.length === 1 && command === '--setup') return { mode: 'check' };
+  checkProject(project);
   if (command === '--deploy') {
     if (confirmation !== '--confirm' || confirmedId !== project) {
       throw Error('배포 승인 대상이 일치하지 않습니다. --confirm 뒤에 같은 프로젝트 ID를 입력하세요.');
     }
     if (args.length === 6 && push === '--vapid' && vapid) checkPushKey(vapid);
     else if (args.length !== 4) throw Error('웹 푸시를 사용하려면 --vapid 뒤에 공개 키를 입력하세요.');
-  } else if (args.length !== 2 || !['--plan', '--android'].includes(command)) {
+  } else if (args.length !== 2 || !['--setup', '--android'].includes(command)) {
     throw Error('설치 명령과 프로젝트 ID를 확인하세요.');
   }
-  return { mode: command.slice(2), project, vapid, directory: join(homedir(), '.household-account', project) };
+  return { mode: command === '--setup' ? 'plan' : command.slice(2), project, vapid, directory: join(homedir(), '.household-account', project) };
 }
 
-export function checkWeb(project, number, web, blocked) {
-  checkProject(project, blocked);
-  if (!/^[1-9]\d{5,19}$/.test(number) || blocked.includes(digest(number)) ||
+export function checkWeb(project, number, web) {
+  checkProject(project);
+  if (!/^[1-9]\d{5,19}$/.test(number) || String(number) === sourceNumber ||
     web.projectId !== project || web.messagingSenderId !== number ||
     !new RegExp('^1:' + number + ':web:[a-f0-9]+$').test(web.appId) ||
     web.authDomain !== project + '.firebaseapp.com' ||
@@ -80,16 +78,8 @@ export function androidConfig(project, number, googleServices) {
   } };
 }
 
-// Only non-secret client values are written to the new workspace.
-export function prepare(base, site) {
-  if (existsSync(site)) throw Error('새 설치 폴더가 필요합니다.');
-  cpSync(join(base, 'template'), site, { recursive: true });
-  copyFileSync(join(base, 'owner.mjs'), join(site, 'functions/scripts/owner.mjs'));
-}
-
-export function configure(base, site, { project, number, web, vapid = '', android, shortcut = '' }) {
-  const release = json(join(base, 'release.json'));
-  const config = checkWeb(project, number, web, release.blocked);
+export function configure(source, site, { project, number, web, vapid = '', android, shortcut = '' }) {
+  const config = checkWeb(project, number, web);
   checkPushKey(vapid);
   const app = android && androidConfig(project, number, android);
   if (shortcut && !/^https:\/\/www\.icloud\.com\/shortcuts\/[a-f0-9]{32}$/i.test(shortcut)) {
@@ -99,19 +89,19 @@ export function configure(base, site, { project, number, web, vapid = '', androi
     __PRIVATE_PROJECT__: project, __PRIVATE_NUMBER__: number, __PRIVATE_OAUTH__: app?.clientId ?? '',
     __PRIVATE_VAPID__: vapid, __PRIVATE_WEB_CONFIG__: JSON.stringify(config, null, 2),
   };
-  for (const name of readdirSync(join(base, 'template'), { recursive: true })) {
+  for (const [name, { data }] of source.files) {
     if (!/\.(ts|tsx|mjs|cjs|properties|kts)$/.test(name)) continue;
     const path = join(site, name);
-    const source = readFileSync(join(base, 'template', name), 'utf8');
-    let output = source.replace(/__PRIVATE_[A-Z_]+__/g, key => {
+    const original = data.toString('utf8');
+    let output = original.replace(/__PRIVATE_[A-Z_]+__/g, key => {
       if (!Object.hasOwn(values, key)) throw Error('설정 항목이 없습니다. ' + key);
       return values[key];
     });
-    if (name.replaceAll('\\', '/') === 'web/src/app/settings/page.tsx') {
+    if (name === 'web/src/app/settings/page.tsx') {
       if (!shortcut) output = output.replace('{isIOSDevice && <ShortcutSettings />}', '');
       if (!vapid) output = output.replace('{isIOSDevice && <NotificationSettings />}', '');
     }
-    if (output !== source) writeFileSync(path, output);
+    if (output !== original) writeFileSync(path, output);
   }
   if (app) saveJson(join(site, 'android/app/google-services.json'), app.services);
   saveJson(join(site, '.firebaserc'), { projects: { default: project } });
@@ -120,7 +110,7 @@ export function configure(base, site, { project, number, web, vapid = '', androi
   for (const dir of ['functions', 'functions-payment-capture', 'functions-access-session']) {
     writeFileSync(join(site, dir, '.env.' + project), env);
   }
-  return JSON.parse(readFileSync(join(base, 'manifest.json'), 'utf8').replaceAll('__PRIVATE_PROJECT__', project));
+  return JSON.parse(source.manifest.replaceAll('__PRIVATE_PROJECT__', project));
 }
 
 export function buildManifest(template, hashes, actor, channel) {

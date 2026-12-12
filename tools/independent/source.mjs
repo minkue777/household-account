@@ -1,17 +1,13 @@
-// Export only reviewed, tracked build inputs. No checkout, Git history or local secrets.
+// Read only tracked build inputs from one commit. Local files never enter the installer.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createWriteStream, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
-import { finished } from 'node:stream/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
-const hash = value => createHash('sha256').update(value).digest('hex');
-const sourceProject = 'household-account-6f300';
-const sourceNumber = '530451947649';
+export const sourceProject = 'household-account-6f300';
+export const sourceNumber = '530451947649';
 const sourceOrigin = 'https://household-account-app-demo-v1.vercel.app/';
 const projectToken = '__PRIVATE_PROJECT__';
 const included = [
@@ -96,6 +92,13 @@ function template(name, text) {
   return text.replaceAll(sourceProject, projectToken);
 }
 
+export function cleanRevision() {
+  if (git('status', '--porcelain', '--untracked-files=no').length) {
+    throw Error('추적 파일에 로컬 수정이 있습니다. 변경을 보존하고 깨끗한 복제본에서 실행하세요.');
+  }
+  return git('rev-parse', 'HEAD').toString().trim();
+}
+
 export function collect(head) {
   const entries = git('ls-tree', '-r', '-z', head).toString().split('\0').filter(Boolean)
     .map(line => line.match(/^(100644|100755) blob ([0-9a-f]+)\t(.+)$/)).filter(match => match && select(match[3]));
@@ -112,46 +115,28 @@ export function collect(head) {
     if (!/\.(?:png|webp|jpe?g|ico|jar|woff2?|ttf)$/.test(name)) {
       data = Buffer.from(template(name, data.toString('utf8')));
     }
-    files.set('template/' + name, { data, mode: parseInt(mode.slice(-3), 8) });
+    files.set(name, { data, mode: parseInt(mode.slice(-3), 8) });
   }
   const manifest = git('show', head + ':docs/operations/firebase-release-manifest.example.json').toString();
-  files.set('manifest.json', { data: Buffer.from(manifest.replaceAll(sourceProject, projectToken)) });
-  for (const file of ['README.md', 'start.html', 'install.cmd', 'setup.mjs', 'owner.mjs', 'configure.mjs', 'android.mjs']) {
-    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-    files.set(file, { data: Buffer.from(file.endsWith('.cmd') ? source.replace(/\r?\n/g, '\r\n') : source) });
-  }
-  files.set('package.json', { data: Buffer.from(JSON.stringify({
-    private: true, scripts: { start: 'node setup.mjs', check: 'node setup.mjs --check', android: 'node android.mjs' },
-  }, null, 2)) });
-  files.set('release.json', { data: Buffer.from(JSON.stringify({
-    revision: head, blocked: [sourceProject, sourceNumber].map(hash),
-  }, null, 2)) });
-  for (const [name, { data }] of files) {
+  files.set('functions/scripts/owner.mjs', { data: git('show', head + ':tools/independent/owner.mjs') });
+  const policy = manifest.replaceAll(sourceProject, projectToken);
+  function inspect(name, data) {
     if ([sourceProject, sourceNumber, sourceOrigin, 'minkue777', '211.37.173.136', 'PRIVATE KEY-----', '이민규', '이진선', '이지아', '또니망고네', '익태송희네']
       .some(value => data.includes(value)) || /AIza[\w-]{35}|G-P93WXQT9WT|@gmail\.com\b/.test(data.toString('utf8'))) {
-      throw Error('공유 금지 정보가 남아 있습니다. ' + name);
+      throw Error('원본 서비스 정보 또는 비밀 키가 남아 있습니다. ' + name);
     }
   }
-  return files;
+  inspect('배포 설정', Buffer.from(policy));
+  for (const [name, { data }] of files) inspect(name, data);
+  return { files, manifest: policy };
 }
 
-export async function pack(destination) {
-  const head = git('rev-parse', 'HEAD').toString().trim();
-  const files = collect(head);
-  const archiver = createRequire(resolve(root, 'web/package.json'))('archiver');
-  const archive = archiver('zip', { zlib: { level: 7 } });
-  const output = createWriteStream(destination, { flags: 'wx' });
-  const done = finished(output);
-  archive.on('error', error => output.destroy(error));
-  archive.pipe(output);
-  for (const [name, { data, mode = 0o644 }] of files) {
-    archive.append(data, { name, mode, date: new Date('2026-01-01T00:00:00Z') });
+export function prepare(site, files) {
+  mkdirSync(site);
+  for (const [name, { data, mode }] of files) {
+    const path = resolve(site, name);
+    if (!path.startsWith(resolve(site) + sep)) throw Error('설치 폴더 외부 경로입니다.');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data, { flag: 'wx', mode: mode ?? 0o600 });
   }
-  await Promise.all([archive.finalize(), done]);
-  console.log(files.size, hash(readFileSync(destination)), destination);
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (!process.argv[2]?.endsWith('.zip')) throw Error('node tools/independent/pack.mjs <새 파일.zip>');
-  await pack(resolve(process.argv[2]));
 }
