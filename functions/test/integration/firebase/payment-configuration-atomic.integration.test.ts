@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished, vi } from "vitest";
 import { FirebasePaymentConfigurationAtomicStore } from "../../../src/adapters/firebase/payment-configuration/firebasePaymentConfigurationAtomicStore";
 import { createPaymentConfigurationRuntimeApplication } from "../../../src/contexts/payment-capture/configuration/application/paymentConfigurationRuntimeApplication";
 import { createMerchantRuleCategoryArchiveApplication } from "../../../src/contexts/payment-capture/configuration/application/merchantRuleCategoryArchiveApplication";
@@ -33,6 +33,43 @@ describeWithEmulator("[MER-004] 실제 규칙 저장의 원자성·경합·재�
     if (result.kind !== "success") throw new Error("Rule creation failed");
     return result.value.ruleId as string;
   };
+
+  async function raceRules<Input, Result>(
+    requests: Input[], execute: (request: Input) => Promise<Result>, expected: "Created" | "Updated",
+  ) {
+    const run = database.runTransaction.bind(database);
+    const attempts: number[] = [];
+    const prepared: unknown[] = [];
+    let release!: () => void;
+    const bothReady = new Promise<void>(resolve => { release = resolve; });
+    let finishFirst!: () => void;
+    const firstDone = new Promise<void>(resolve => { finishFirst = resolve; });
+    const observed = vi.spyOn(database, "runTransaction").mockImplementation((operation, options) => {
+      const index = attempts.push(0) - 1;
+      return run(async transaction => {
+        // 최초 두 커밋은 실제로 경합한다. 양쪽 모두 중단되면 SDK의 재시도끼리 다시 잠기지 않게 한다.
+        if (++attempts[index] > 1) {
+          if (index === 1) await firstDone;
+          return operation(transaction);
+        }
+        const result = await operation(transaction).catch(error => { release(); throw error; });
+        prepared.push(result);
+        if (prepared.length === requests.length) release();
+        await bothReady;
+        return result;
+      }, options).finally(() => { if (index === 0) finishFirst(); });
+    });
+    onTestFailed(() => { console.error("MER-004", expected, attempts, prepared); });
+    onTestFinished(() => { release(); finishFirst(); observed.mockRestore(); });
+    const results = await Promise.all(requests.map(input => execute(input).finally(release)));
+    observed.mockRestore();
+    expect(prepared).toEqual(requests.map(() => expect.objectContaining({
+      kind: "committed", value: expect.objectContaining({ kind: expected }),
+    })));
+    expect(attempts).toHaveLength(2);
+    expect(attempts.some(count => count > 1)).toBe(true);
+    return results;
+  }
 
   it("[MER-007][T-CAT-004] 카테고리 변경 101개를 두 페이지로 저장하고 재개는 기존 receipt를 재생한다", async () => {
     const householdId = "category-pages";
@@ -75,7 +112,7 @@ describeWithEmulator("[MER-004] 실제 규칙 저장의 원자성·경합·재�
     };
     let phase = "concurrent-create";
     onTestFailed(() => { console.error("MER-004", phase); });
-    const results = await Promise.all(requests.map(input => application.createMerchantRule(input)));
+    const results = await raceRules(requests, input => application.createMerchantRule(input), "Created");
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
     expect(results.filter(result => result.kind === "rejected")).toEqual([
       { kind: "rejected", code: "EXACT_KEYWORD_CONFLICT" },
@@ -114,7 +151,7 @@ describeWithEmulator("[MER-004] 실제 규칙 저장의 원자성·경합·재�
       ...command(householdId, `update-${index}`, "update"), ruleId, expectedVersion: 1,
       changes: { mapping: { memo } },
     }));
-    const results = await Promise.all(requests.map(input => application.updateMerchantRule(input)));
+    const results = await raceRules(requests, input => application.updateMerchantRule(input), "Updated");
     const winner = results.findIndex(result => result.kind === "success");
     expect(winner).toBeGreaterThanOrEqual(0);
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
