@@ -402,12 +402,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
           {!isIncome && (
             <div className="ledger-summary-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
-              <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-x-2 pt-1">
-                <h3 className="font-bold tracking-tight lg:max-xl:text-sm">{currentMonth}월 카테고리별 지출</h3>
-                {serverSnapshotReady && (
-                  <span className="text-[13px] font-medium text-slate-500">총 {expenses.length}건</span>
-                )}
-              </div>
+              <h3 className="pb-2.5 pt-[18px] font-bold tracking-tight">{currentMonth}월 카테고리별 지출</h3>
               {isLoading || categoriesLoading || expenses.length > 0 ? (
                 <CategorySummary
                   expenses={expenses}

@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo } from 'react';
-import type { Category, CategorySummary as CategoryTotals, Expense } from '@/types/expense';
+import type { Category, Expense } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryBudgetProgress } from '@/features/category-budget/monthlyBudget';
+import CategoryBudgetBar from './CategoryBudgetBar';
 
 interface CategorySummaryProps {
   expenses: Expense[];
@@ -19,17 +20,14 @@ export default function CategorySummary({
   const { categories, isLoading, getCategoryLabel, getCategoryColor, getCategoryBudget } = useCategoryContext();
 
   const categorySummary = useMemo(() => {
-    const totals = new Map<Category, CategoryTotals>();
+    const totals = new Map<Category, number>();
     for (const { category, amount } of expenses) {
-      const row = totals.get(category) ?? { category, total: 0, count: 0 };
-      row.total += amount;
-      row.count += 1;
-      totals.set(category, row);
+      totals.set(category, (totals.get(category) ?? 0) + amount);
     }
 
     const order = new Map(categories.map((category, index) => [category.key, index]));
-    return Array.from(totals.values()).sort((a, b) =>
-      (order.get(a.category) ?? categories.length) - (order.get(b.category) ?? categories.length)
+    return Array.from(totals).sort(([a], [b]) =>
+      (order.get(a) ?? categories.length) - (order.get(b) ?? categories.length)
     );
   }, [expenses, categories]);
 
@@ -44,52 +42,36 @@ export default function CategorySummary({
   }
 
   return (
-    <div className="divide-y divide-slate-100">
-      {categorySummary.map(({ category, total, count }) => {
+    <div className="[container-type:inline-size]">
+      {categorySummary.map(([category, total]) => {
         const label = getCategoryLabel(category);
         const color = getCategoryColor(category);
-        const budget = getCategoryBudget(category) ?? 0;
-        const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, budget);
-        const barWidth = Math.min(percentage, 100);
-        const usage = `${Math.round(percentage)}% 사용`;
+        const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, getCategoryBudget(category));
 
         return (
           <button
             type="button"
             key={category}
-            className="block w-full py-3 text-left last:pb-2 [@media(hover:hover)]:hover:bg-slate-50"
+            className={`block min-h-[46px] w-full py-2.5 text-left [@media(hover:hover)]:hover:bg-slate-50 ${
+              hasBudget ? '' : 'border-b border-slate-100 last:border-0'
+            }`}
             onClick={() => onCategoryClick(category)}
           >
-            <span className="flex flex-wrap items-center justify-between gap-x-2">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                <span className="truncate text-[15px] font-medium">{label}</span>
-                <span className="shrink-0 text-[13px] font-medium text-slate-500">{count}건</span>
+            <span className="flex items-center gap-1 lg:max-xl:flex-wrap">
+              <span className="flex min-w-0 flex-1 items-center gap-2 lg:max-xl:basis-full">
+                <span data-testid="category-color" className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                <span className="text-[15px] font-medium [overflow-wrap:anywhere] max-[371px]:text-sm max-[340px]:text-[13px]">{label}</span>
               </span>
-              <span className="ml-auto font-semibold">{total.toLocaleString()}원</span>
+              {hasBudget && (
+                <span className={`text-[13px] max-[371px]:text-xs ${overrun > 0 ? 'font-semibold text-[#c03d4b]' : 'font-medium text-slate-500'}`}>
+                  {Math.round(percentage)}%
+                </span>
+              )}
+              <span className="ml-auto min-w-[clamp(83px,32cqw,100px)] shrink-0 text-right font-semibold max-[371px]:text-[15px] max-[340px]:text-sm">
+                {total.toLocaleString()}원
+              </span>
             </span>
-            {hasBudget && (
-              <span className={`mt-1 grid grid-cols-[minmax(63px,auto)_1fr_minmax(98px,auto)] items-center gap-x-1.5 gap-y-1 text-[13px] font-medium lg:max-xl:grid-cols-[auto_1fr] ${
-                overrun > 0 ? 'text-red-600' : 'text-slate-600'
-              }`}>
-                <span className="font-semibold">{usage}</span>
-                <span
-                  role="progressbar"
-                  aria-label={`${label} 예산 사용률`}
-                  aria-valuenow={barWidth}
-                  aria-valuetext={usage}
-                  className="h-1.5 overflow-hidden rounded-full bg-slate-100 lg:max-xl:col-span-2 lg:max-xl:row-start-2"
-                >
-                  <span
-                    className="block h-full rounded-full"
-                    style={{ width: `${barWidth}%`, backgroundColor: overrun > 0 ? '#f45663' : color }}
-                  />
-                </span>
-                <span className="text-right">
-                  {overrun > 0 ? `${overrun.toLocaleString()}원 초과` : `${(budget - total).toLocaleString()}원 남음`}
-                </span>
-              </span>
-            )}
+            {hasBudget && <CategoryBudgetBar label={label} color={color} percentage={percentage} />}
           </button>
         );
       })}

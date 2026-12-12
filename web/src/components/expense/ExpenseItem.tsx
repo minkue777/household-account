@@ -152,13 +152,10 @@ export default function ExpenseItem({
       >
         <div className="flex items-center gap-3 flex-1 min-w-0">
           <div
-            className={`grid shrink-0 place-items-center rounded-full text-xs font-semibold ${
-              isIncome ? 'h-10 w-10 bg-emerald-500 text-white' : 'h-[37px] w-[37px] bg-slate-100 text-slate-700'
+            className={`grid shrink-0 place-items-center rounded-full text-xs font-semibold text-white ${
+              isIncome ? 'h-10 w-10' : 'h-[37px] w-[37px]'
             }`}
-            style={isIncome ? undefined : {
-              backgroundColor: `color-mix(in srgb, ${expenseColor} 19%, white)`,
-              color: `color-mix(in srgb, ${expenseColor} 48%, #0f172a)`,
-            }}
+            style={{ backgroundColor: isIncome ? '#10B981' : expenseColor }}
           >
             {isIncome ? '수입' : expenseLabel.slice(0, 2)}
           </div>

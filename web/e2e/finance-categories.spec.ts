@@ -120,16 +120,24 @@ test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보�
 
 test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 예산에서 차감하고 예산 없는 지출도 월 합계에 포함한다', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await createFinanceHousehold(page, request);
+  const householdId = await createFinanceHousehold(page, request);
   const date = seoulDate(0, 15);
   const month = Number(date.slice(5, 7));
   await addCategoryThroughUi(page, request, '식재료', 10000);
   await addExpenseThroughUi(page, request, { merchant: '장보기', amount: 6600, category: '식재료', date });
   const groceries = page.getByRole('button', { name: /^식재료/ });
   const usage = groceries.getByRole('progressbar', { name: '식재료 예산 사용률' });
-  await expect(groceries).toContainText('66% 사용');
-  await expectInsideViewport(groceries.getByText('3,400원 남음', { exact: true }));
+  const details = page.getByRole('dialog', { name: '식재료', exact: true });
+  await expectInsideViewport(groceries.getByText('66%', { exact: true }));
+  await expect(groceries).toContainText('6,600원');
+  await expect(groceries).not.toContainText(/건|사용|남음|초과/);
   await expect(usage).toHaveAttribute('aria-valuenow', '66');
+  await expect(usage).toHaveAttribute('aria-valuetext', '66% 사용');
+  await groceries.click();
+  await expect(details.getByText(`${month}월 · 1건`, { exact: true })).toBeVisible();
+  await expect(details.getByText('6,600원 / 10,000원 (66%)', { exact: true })).toBeVisible();
+  await expectInsideViewport(details.getByText('3,400원 남음', { exact: true }));
+  await details.getByRole('button', { name: '닫기' }).click();
 
   await addExpenseThroughUi(page, request, { merchant: '추가 장보기', amount: 5400, category: '식재료', date: seoulDate(0, 16) });
   await addExpenseThroughUi(page, request, { merchant: '예산 없는 지출', amount: 7000, category: '기타', date });
@@ -138,25 +146,40 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await expect(remaining).toContainText('-2,000');
   await expect(page.locator('.balance-card-glass').filter({ hasText: /월 지출/ })).toContainText('19,000');
   await expect(page.getByRole('heading', { name: `${month}월 카테고리별 지출`, exact: true })).toBeVisible();
-  await expect(page.getByText('총 3건', { exact: true })).toBeVisible();
-  await expect(groceries).toContainText('2건');
+  const transactions = await readFirestoreCollection(request, `households/${householdId}/ledgerTransactions`);
+  expect(transactions.filter(transaction => textField(transaction, 'lifecycleState') === 'active')).toHaveLength(3);
+  await expect(page.getByText(/^총 \d+건$/)).toHaveCount(0);
+  await expect(groceries).not.toContainText(/건|사용|남음|초과/);
   await expect(groceries).toContainText('12,000원');
-  await expect(groceries.getByText('120% 사용', { exact: true })).toBeVisible();
-  await expect(groceries.getByText('2,000원 초과', { exact: true })).toBeVisible();
+  await expect(groceries.getByText('120%', { exact: true })).toBeVisible();
   await expect(usage).toHaveAttribute('aria-valuenow', '100');
   await expect(usage).toHaveAttribute('aria-valuetext', '120% 사용');
   const other = page.getByRole('button', { name: /^기타/ });
-  await expect(other).toContainText('1건');
   await expect(other).toContainText('7,000원');
-  await expect(other).not.toContainText(/\(--\)|%|남음|초과/);
+  await expect(other).not.toContainText(/\(--\)|%|건|사용|남음|초과/);
   await expect(other.getByRole('progressbar')).toHaveCount(0);
+  await other.click();
+  const otherDetails = page.getByRole('dialog', { name: '기타', exact: true });
+  await expect(otherDetails.getByText(`${month}월 · 1건`, { exact: true })).toBeVisible();
+  await expect(otherDetails.getByRole('button', { name: /예산 없는 지출.*7,000원/ })).toBeVisible();
+  await expect(otherDetails).not.toContainText(/\(--\)|%|남음|초과/);
+  await expect(otherDetails.getByRole('progressbar')).toHaveCount(0);
+  await otherDetails.getByRole('button', { name: '닫기' }).click();
 
   await page.getByTestId(`calendar-day-${date}`).click();
   await expect(page.getByLabel('하루 지출 합계')).toHaveText('13,600원');
   await expect(page.getByTestId('expense-item')).toHaveCount(2);
+  const categoryDot = groceries.getByTestId('category-color');
+  await expect(categoryDot).toBeVisible();
+  const color = await categoryDot.evaluate(dot => getComputedStyle(dot).backgroundColor);
+  expect(color).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(page.getByTestId('expense-item').getByText('식재', { exact: true })).toHaveCSS('background-color', color);
   await expect(groceries).toContainText('12,000원');
   await groceries.click();
-  await expect(page.getByText('12,000원 / 10,000원 (120%)', { exact: true })).toBeVisible();
+  await expect(details.getByText(`${month}월 · 2건`, { exact: true })).toBeVisible();
+  await expect(details.getByText('12,000원 / 10,000원 (120%)', { exact: true })).toBeVisible();
+  await expect(details.getByText('2,000원 초과', { exact: true })).toBeVisible();
+  await expect(details.getByRole('button', { name: /장보기/ })).toHaveCount(2);
 });
 
 test('[CAT-002][CAT-003] 기본 카테고리 삭제와 음수 예산은 실제 서버에서 거부되어 카탈로그가 보존된다', async ({ page, request }) => {

@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 import Portal from '@/components/common/Portal';
 import { Expense, Category, TransactionType } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
+import { categoryBudgetProgress } from '@/features/category-budget/monthlyBudget';
+import CategoryBudgetBar from './CategoryBudgetBar';
 
 interface CategoryDetailModalProps {
   category: Category;
@@ -23,12 +25,11 @@ export default function CategoryDetailModal({
   transactionType,
 }: CategoryDetailModalProps) {
   const { getCategoryLabel, getCategoryColor, getCategoryBudget } = useCategoryContext();
-  const showBudget = transactionType === 'expense';
+  const label = getCategoryLabel(category);
+  const color = getCategoryColor(category);
   const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const budget = getCategoryBudget(category);
-  const hasBudget = showBudget && budget !== null && budget > 0;
-  const percentage = hasBudget ? Math.round((total / budget) * 100) : 0;
-  const isOverBudget = hasBudget && total > budget;
+  const budget = transactionType === 'expense' ? getCategoryBudget(category) ?? 0 : 0;
+  const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, budget);
 
   return (
     <Portal>
@@ -37,28 +38,23 @@ export default function CategoryDetailModal({
         onClick={onClose}
       >
         <div
-          className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label={label}
+          className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="flex items-center justify-between border-b border-slate-100 p-4">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2 p-4">
+            <div className="flex min-w-0 items-center gap-3">
               <div
-                className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-medium text-white"
-                style={{ backgroundColor: getCategoryColor(category) }}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-medium text-white"
+                style={{ backgroundColor: color }}
               >
-                {getCategoryLabel(category).slice(0, 2)}
+                {label.slice(0, 2)}
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-slate-800">{getCategoryLabel(category)}</h3>
-                <div className="text-sm text-slate-500">
-                  <p>
-                    {currentMonth}월 · {expenses.length}건
-                  </p>
-                  <p className={isOverBudget ? 'font-medium text-red-500' : ''}>
-                    {total.toLocaleString()}원
-                    {hasBudget ? ` / ${budget.toLocaleString()}원 (${percentage}%)` : ''}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <h3 className="truncate text-lg font-semibold text-slate-800">{label}</h3>
+                <p className="text-sm text-slate-500">{currentMonth}월 · {expenses.length}건</p>
               </div>
             </div>
             <button
@@ -70,7 +66,22 @@ export default function CategoryDetailModal({
             </button>
           </div>
 
-          <div className="max-h-[60vh] overflow-y-auto p-4">
+          <div className="border-b border-slate-100 px-4 pb-4 text-sm tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <p className="font-semibold text-slate-800">
+                {total.toLocaleString()}원
+                {hasBudget ? ` / ${budget.toLocaleString()}원 (${Math.round(percentage)}%)` : ''}
+              </p>
+              {hasBudget && (
+                <p className={overrun > 0 ? 'font-semibold text-[#c03d4b]' : 'text-slate-600'}>
+                  {overrun > 0 ? `${overrun.toLocaleString()}원 초과` : `${(budget - total).toLocaleString()}원 남음`}
+                </p>
+              )}
+            </div>
+            {hasBudget && <CategoryBudgetBar label={label} color={color} percentage={percentage} />}
+          </div>
+
+          <div className="overflow-y-auto p-4">
             <div className="space-y-2">
               {expenses.map((expense) => (
                 <button
