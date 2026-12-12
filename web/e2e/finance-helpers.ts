@@ -83,7 +83,11 @@ export async function addExpenseThroughUi(page: Page, request: APIRequestContext
   await dialog.locator('input[type="number"]').fill(String(input.amount));
   await dialog.locator('input[type="date"]').fill(input.date ?? seoulDate());
   if (input.memo !== undefined) await dialog.getByPlaceholder('메모를 입력하세요').fill(input.memo);
-  if (input.category) await dialog.getByRole('button', { name: input.category.slice(0, 2), exact: true }).click();
+  if (input.category) {
+    const category = dialog.getByRole('button', { name: input.category, exact: true });
+    await category.click();
+    await expect(category).toHaveAttribute('aria-pressed', 'true');
+  }
   for (const tag of input.tags ?? []) {
     await dialog.getByLabel('태그', { exact: true }).fill(tag);
     await dialog.getByRole('button', { name: '태그 추가', exact: true }).click();

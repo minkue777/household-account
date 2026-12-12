@@ -79,6 +79,33 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
     jest.restoreAllMocks();
   });
 
+  test('지출 추가는 첫 두 글자가 같은 카테고리도 전체 이름으로 구별하고 선택한 ID와 입력값을 전달한다', async () => {
+    const original = mockActiveCategories;
+    const onAdd = jest.fn();
+    mockActiveCategories = [
+      { ...original[0], label: '식비/장보기' },
+      { ...original[0], id: 'category-out', key: 'out', label: '식비/외식', isDefault: false, color: '#CBAA91' },
+    ];
+    try {
+      render(<AddExpenseModal isOpen transactionType="expense" selectedDate="2026-12-12" onClose={jest.fn()} onAdd={onAdd} />);
+      fireEvent.change(screen.getByLabelText('가맹점명'), { target: { value: '동네 식당' } });
+      fireEvent.change(screen.getByLabelText('금액'), { target: { value: '13500' } });
+      expect(screen.getByText('13,500')).toBeInTheDocument();
+      expect(screen.getByText('(토)')).toBeVisible();
+      const first = screen.getByRole('button', { name: '식비/장보기', pressed: true });
+      const second = screen.getByRole('button', { name: '식비/외식', pressed: false });
+      expect(first).toHaveTextContent('식비/장보기');
+      expect(second).toHaveTextContent('식비/외식');
+      fireEvent.click(second);
+      expect(first).toHaveAttribute('aria-pressed', 'false');
+      expect(second).toHaveAttribute('aria-pressed', 'true');
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '추가' })); });
+      expect(onAdd).toHaveBeenCalledWith('동네 식당', 13500, 'out', '2026-12-12', undefined, undefined);
+    } finally {
+      mockActiveCategories = original;
+    }
+  });
+
   test('카테고리 재조회는 입력 초안을 지우지 않고 사라진 선택은 저장을 거부한다', async () => {
     const original = mockActiveCategories;
     const props = { isOpen: true, onClose: jest.fn(), onAdd: jest.fn(), transactionType: 'expense' as const };

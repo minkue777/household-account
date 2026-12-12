@@ -111,7 +111,7 @@ test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보�
   await foodRow.getByTitle('기본 카테고리로 설정').click();
   await expect(foodRow.getByText('기본', { exact: true })).toBeVisible();
   const add = await openAddTransaction(page);
-  await expect(add.getByRole('button', { name: '식비', exact: true })).toHaveClass(/border-blue-500/);
+  await expect(add.getByRole('button', { name: '식비', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await add.getByRole('button', { name: '취소', exact: true }).click();
   await openCategorySettings(page);
   await page.getByRole('button', { name: '여행비 삭제', exact: true }).click();
@@ -120,7 +120,7 @@ test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보�
   await expect.poll(async () => (await readStoredCategories(request, householdId)).find(doc => documentId(doc) === documentId(custom))?.fields?.state?.stringValue).toBe('archived');
   expect(textField((await findExpense(request, documentId(oldExpense)))!, 'category')).toBe(textField(custom, 'categoryId'));
   const edit = await openExpenseEdit(page, documentId(oldExpense));
-  await expect(edit.getByRole('button', { name: '여행', exact: true })).toHaveCount(0);
+  await expect(edit.getByRole('button', { name: '여행비', exact: true })).toHaveCount(0);
   await edit.getByRole('button', { name: '닫기', exact: true }).click();
   await page.goto('/stats');
   await expect(page.getByRole('button', { name: /여행비.*9,000원/ })).toBeVisible();
@@ -214,7 +214,10 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await add.getByPlaceholder('가맹점명을 입력하세요').fill('동네 마트');
   await add.locator('input[type="number"]').fill('1300');
   await add.getByPlaceholder('메모를 입력하세요').fill('우유');
-  await add.getByRole('button', { name: '식재', exact: true }).click();
+  const groceriesChoice = add.getByRole('button', { name: '식재료', exact: true });
+  await expect(groceriesChoice).toHaveText('식재료');
+  await groceriesChoice.click();
+  await expect(groceriesChoice).toHaveAttribute('aria-pressed', 'true');
   await add.getByRole('button', { name: '추가', exact: true }).click();
   await expect(add).toHaveCount(0);
   await waitForExpense(request, '동네 마트');
@@ -227,6 +230,7 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await milk.click();
   const edit = page.getByRole('dialog', { name: '지출 수정', exact: true });
   await expect(edit.getByLabel('가맹점명', { exact: true })).toHaveValue('동네 마트');
+  await expect(edit.getByRole('button', { name: '식재료', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(edit.locator('input[type="date"]')).toHaveValue(date);
 });
 

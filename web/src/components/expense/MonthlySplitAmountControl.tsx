@@ -3,7 +3,6 @@ import { splitMonthsMinMessage } from '@/lib/utils/splitMonths';
 
 interface MonthlySplitAmountControlProps {
   enabled: boolean;
-  showButtonLabel?: boolean;
   amountField: ReactNode;
   amountForPreview?: number;
   showSplitInput: boolean;
@@ -15,7 +14,6 @@ interface MonthlySplitAmountControlProps {
 
 export default function MonthlySplitAmountControl({
   enabled,
-  showButtonLabel,
   amountField,
   amountForPreview,
   showSplitInput,
@@ -43,7 +41,7 @@ export default function MonthlySplitAmountControl({
             }`}
             title="월별 분할"
           >
-            {showButtonLabel ? '월별 분할' : '÷'}
+            월별 분할
           </button>
         )}
       </div>

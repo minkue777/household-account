@@ -14,6 +14,7 @@ import {
   ExpenseUpdates,
 } from '@/lib/utils/expenseForm';
 import { useExpenseFormState } from '@/lib/utils/useExpenseFormState';
+import ExpenseDialog from './ExpenseDialog';
 import ExpenseFormFields from '@/components/expense/ExpenseFormFields';
 import ExpenseActionButtons from '@/components/expense/ExpenseActionButtons';
 import { useAppDialog } from '@/contexts/AppDialogContext';
@@ -540,76 +541,30 @@ export default function ExpenseEditModal({
 
   return (
     <>
-      <ModalOverlay
-        className={`fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto px-4 pb-4 ${isIncome ? 'bg-slate-900/30 pt-16 backdrop-blur-sm' : 'bg-slate-900/45 pt-4 backdrop-blur-[5px]'}`}
-        onClose={onClose}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${transactionLabel} 수정`}
-          className={`min-w-0 w-full max-w-md overflow-x-hidden bg-white p-6 shadow-xl ${isIncome ? 'rounded-2xl' : 'winter-expense-editor my-auto rounded-[21px]'}`}
-          onClick={(event) => event.stopPropagation()}
+      {isIncome ? (
+        <ModalOverlay
+          className="fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-900/30 px-4 pb-4 pt-16 backdrop-blur-sm"
+          onClose={onClose}
         >
-          <fieldset disabled={isSubmitting} className="min-w-0">
-            <div className={isIncome ? 'mb-4 flex items-center justify-between text-slate-800' : 'winter-expense-heading'}>
-              <h3 className="text-lg font-semibold">{transactionLabel} 수정</h3>
-              {!isIncome && (
-                <p className="mt-1 break-words text-[12.5px] leading-[18px] text-rose-50">
-                  {expense.date}
-                  {expense.time ? ` · ${expense.time}` : ''}
-                  {displayCardLabel ? ` · ${displayCardLabel}` : ''}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                className={isIncome ? 'rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100' : 'winter-dialog-icon absolute right-1.5 top-1.5 rounded-lg'}
-                aria-label="닫기"
-              >
-                <X className={isIncome ? 'h-5 w-5' : 'h-[22px] w-[22px]'} />
-              </button>
-            </div>
-            {isIncome ? (
-              renderIncomeFields()
-            ) : (
-              <>
-                <ExpenseFormFields
-                  merchant={merchant}
-                  onMerchantChange={setMerchant}
-                  amount={amount}
-                  onAmountChange={setAmount}
-                  inlineLabels
-                  category={category}
-                  onCategoryChange={setCategory}
-                  memo={memo}
-                  onMemoChange={setMemo}
-                  tags={tags}
-                  onTagsChange={setTags}
-                  tagInput={tagInput}
-                  onTagInputChange={setTagInput}
-                  availableTags={availableTags}
-                  date={date}
-                  onDateChange={setDate}
-                  showDateField
-                  merchantLabel="가맹점명"
-                  memoLabel="메모"
-                  memoPlaceholder="메모를 입력하세요"
-                  textInputPaddingClassName="px-3"
-                  monthlySplit={{
-                    enabled: Boolean(onSplitMonths && !expense.splitGroupId),
-                    showSplitInput,
-                    splitMonthsInput,
-                    splitMonthsError,
-                    onToggle: toggleSplitInput,
-                    onSplitMonthsInputChange: handleSplitMonthsInputChange,
-                  }}
-                />
-                {renderExpenseExtraSections()}
-              </>
-            )}
-
-            {isIncome ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="수입 수정"
+            className="w-full min-w-0 max-w-md overflow-x-hidden rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <fieldset disabled={isSubmitting} className="min-w-0">
+              <div className="mb-4 flex items-center justify-between text-slate-800">
+                <h3 className="text-lg font-semibold">수입 수정</h3>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100"
+                  aria-label="닫기"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              {renderIncomeFields()}
               <ExpenseActionButtons
                 className="mt-6"
                 size="large"
@@ -630,12 +585,45 @@ export default function ExpenseEditModal({
                   disabled: isSubmitting,
                 }}
               />
-            ) : (
-              renderExpenseActionRow()
-            )}
-          </fieldset>
-        </div>
-      </ModalOverlay>
+            </fieldset>
+          </div>
+        </ModalOverlay>
+      ) : (
+        <ExpenseDialog
+          title="지출 수정"
+          detail={[expense.date, expense.time, displayCardLabel].filter(Boolean).join(' · ')}
+          onClose={onClose}
+          isSubmitting={isSubmitting}
+        >
+          <ExpenseFormFields
+            merchant={merchant}
+            onMerchantChange={setMerchant}
+            amount={amount}
+            onAmountChange={setAmount}
+            category={category}
+            onCategoryChange={setCategory}
+            memo={memo}
+            onMemoChange={setMemo}
+            tags={tags}
+            onTagsChange={setTags}
+            tagInput={tagInput}
+            onTagInputChange={setTagInput}
+            availableTags={availableTags}
+            date={date}
+            onDateChange={setDate}
+            monthlySplit={{
+              enabled: Boolean(onSplitMonths && !expense.splitGroupId),
+              showSplitInput,
+              splitMonthsInput,
+              splitMonthsError,
+              onToggle: toggleSplitInput,
+              onSplitMonthsInputChange: handleSplitMonthsInputChange,
+            }}
+          />
+          {renderExpenseExtraSections()}
+          {renderExpenseActionRow()}
+        </ExpenseDialog>
+      )}
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}

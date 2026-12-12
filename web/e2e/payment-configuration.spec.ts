@@ -125,7 +125,7 @@ test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 기억하기는 기존 exa
   const captured = await submitRaw(request, actor, rawNotification({ merchant: 'CAFE' }));
   expect(captured.transactionResult.quickEditSnapshot).toMatchObject({ categoryId, merchant: '우리 카페', memo: '원두' });
   const edit = await openExpenseEdit(page, captured.transactionResult.transactionId);
-  await expect(edit.getByRole('button', { name: '간식', exact: true })).toHaveClass(/border-blue-500/);
+  await expect(edit.getByRole('button', { name: '간식/디저트/커피', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await edit.getByRole('button', { name: '식비', exact: true }).click();
   await edit.getByText('이 가맹점 기억하기', { exact: true }).click();
   await edit.getByRole('button', { name: '저장', exact: true }).click();
@@ -144,7 +144,7 @@ test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 기억하기는 기존 exa
   await expect(ruleRow).toContainText('식비');
 
   const uncheckedEdit = await openExpenseEdit(page, next.transactionResult.transactionId);
-  await uncheckedEdit.getByRole('button', { name: '생활', exact: true }).click();
+  await uncheckedEdit.getByRole('button', { name: '생활비', exact: true }).click();
   await expect(uncheckedEdit.getByRole('checkbox')).not.toBeChecked();
   await uncheckedEdit.getByRole('button', { name: '저장', exact: true }).click();
   await expect.poll(async () => (await records(request, `households/${actor.householdId}/ledgerTransactions`)).find(row => row.id === next.transactionResult.transactionId)?.categoryId).toBe('living');

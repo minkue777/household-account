@@ -23,25 +23,14 @@ interface ExpenseFormFieldsProps {
   onCategoryChange: (value: string) => void;
   memo: string;
   onMemoChange: (value: string) => void;
-  tags?: string[];
-  onTagsChange?: (tags: string[]) => void;
-  tagInput?: string;
-  onTagInputChange?: (value: string) => void;
+  tags: string[];
+  onTagsChange: (tags: string[]) => void;
+  tagInput: string;
+  onTagInputChange: (value: string) => void;
   availableTags?: string[];
   monthlySplit: MonthlySplitControlProps;
-  date?: string;
-  onDateChange?: (value: string) => void;
-  showDateField?: boolean;
-  categoryLoading?: boolean;
-  merchantLabel?: string;
-  merchantPlaceholder?: string;
-  memoLabel?: string;
-  memoPlaceholder?: string;
-  textInputPaddingClassName?: string;
-  amountInputClassName?: string;
-  inlineLabels?: boolean;
-  showMerchantField?: boolean;
-  showCategoryField?: boolean;
+  date: string;
+  onDateChange: (value: string) => void;
 }
 
 function ExpenseDateDisplay({ value }: { value: string }) {
@@ -67,135 +56,91 @@ export default function ExpenseFormFields({
   onCategoryChange,
   memo,
   onMemoChange,
-  tags = [],
+  tags,
   onTagsChange,
-  tagInput = '',
+  tagInput,
   onTagInputChange,
   availableTags,
   monthlySplit,
   date,
   onDateChange,
-  showDateField = false,
-  categoryLoading,
-  merchantLabel = '가맹점명',
-  merchantPlaceholder,
-  memoLabel = '메모 (선택)',
-  memoPlaceholder,
-  textInputPaddingClassName = 'px-3',
-  amountInputClassName,
-  inlineLabels = false,
-  showMerchantField = true,
-  showCategoryField = true,
 }: ExpenseFormFieldsProps) {
   const id = useId();
-  const textInputClassName = `w-full ${textInputPaddingClassName} py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500`;
-  const dateInputClassName = `w-full ${textInputPaddingClassName} py-2 pr-12 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`;
 
   return (
-    <div className={inlineLabels ? 'expense-form-fields' : 'space-y-4'}>
-      {showMerchantField && (
-        <div className="expense-row">
-          <label htmlFor={`${id}-merchant`} className="mb-1 block text-sm font-medium text-slate-700">
-            {inlineLabels && <Store aria-hidden="true" />}
-            {merchantLabel}
-          </label>
-          <input
-            id={`${id}-merchant`}
-            type="text"
-            value={merchant}
-            onChange={(event) => onMerchantChange(event.target.value)}
-            placeholder={merchantPlaceholder}
-            className={textInputClassName}
-          />
-        </div>
-      )}
-
+    <div className="expense-form-fields">
       <div className="expense-row">
-        <label htmlFor={`${id}-amount`} className="mb-1 block text-sm font-medium text-slate-700">
-          {inlineLabels && (
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="9.6" />
-              <path d="M6.7 8.5 9 16l3-7 3 7 2.3-7.5M6 12h2.1m7.8 0H18" />
-            </svg>
-          )}
-          금액
+        <label htmlFor={`${id}-merchant`}>
+          <Store aria-hidden="true" />
+          가맹점명
         </label>
-        <MonthlySplitAmountControl
-          enabled={monthlySplit.enabled}
-          showButtonLabel={inlineLabels}
-          amountField={(
-            <AmountInput
-              id={`${id}-amount`}
-              value={amount}
-              onChange={onAmountChange}
-              className={amountInputClassName}
-              formatOnBlur={inlineLabels}
-            />
-          )}
-          amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
-          showSplitInput={monthlySplit.showSplitInput}
-          splitMonthsInput={monthlySplit.splitMonthsInput}
-          splitMonthsError={monthlySplit.splitMonthsError}
-          onToggle={monthlySplit.onToggle}
-          onSplitMonthsInputChange={monthlySplit.onSplitMonthsInputChange}
+        <input
+          id={`${id}-merchant`}
+          type="text"
+          value={merchant}
+          onChange={(event) => onMerchantChange(event.target.value)}
+          placeholder="가맹점명을 입력하세요"
         />
       </div>
 
-      {showCategoryField && (
-        <div className="expense-categories">
-          <label className="mb-1 block text-sm font-medium text-slate-700">카테고리</label>
-          <CategorySelector
-            value={category}
-            onChange={onCategoryChange}
-            isLoading={categoryLoading}
-          />
-        </div>
-      )}
+      <div className="expense-row">
+        <label htmlFor={`${id}-amount`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9.6" />
+            <path d="M6.7 8.5 9 16l3-7 3 7 2.3-7.5M6 12h2.1m7.8 0H18" />
+          </svg>
+          금액
+        </label>
+        <MonthlySplitAmountControl
+          {...monthlySplit}
+          amountField={<AmountInput id={`${id}-amount`} value={amount} onChange={onAmountChange} formatOnBlur />}
+          amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
+        />
+      </div>
 
-      {showDateField && date !== undefined && onDateChange && (
-        <div className="expense-row">
-          <label htmlFor={`${id}-date`} className="mb-1 block text-sm font-medium text-slate-700">
-            {inlineLabels && <CalendarDays aria-hidden="true" />}
-            날짜
-          </label>
-          <div className={inlineLabels ? 'relative expense-date' : 'relative'}>
-            <input
-              id={`${id}-date`}
-              type="date"
-              value={date}
-              onChange={(event) => onDateChange(event.target.value)}
-              className={dateInputClassName}
-            />
-            {inlineLabels && <ExpenseDateDisplay value={date} />}
-            <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          </div>
-        </div>
-      )}
+      <div className="expense-categories" role="group" aria-labelledby={`${id}-categories`}>
+        <h4 id={`${id}-categories`} className="mb-2.5 text-sm font-semibold text-slate-600">카테고리</h4>
+        <CategorySelector value={category} onChange={onCategoryChange} />
+      </div>
 
       <div className="expense-row">
-        <label htmlFor={`${id}-memo`} className="mb-1 block text-sm font-medium text-slate-700">
-          {inlineLabels && <NotebookPen aria-hidden="true" />}
-          {memoLabel}
+        <label htmlFor={`${id}-date`}>
+          <CalendarDays aria-hidden="true" />
+          날짜
+        </label>
+        <div className="relative expense-date">
+          <input
+            id={`${id}-date`}
+            type="date"
+            value={date}
+            onChange={(event) => onDateChange(event.target.value)}
+            className="w-full appearance-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+          />
+          <ExpenseDateDisplay value={date} />
+          <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2" />
+        </div>
+      </div>
+
+      <div className="expense-row">
+        <label htmlFor={`${id}-memo`}>
+          <NotebookPen aria-hidden="true" />
+          메모
         </label>
         <input
           id={`${id}-memo`}
           type="text"
           value={memo}
           onChange={(event) => onMemoChange(event.target.value)}
-          placeholder={memoPlaceholder}
-          className={textInputClassName}
+          placeholder="메모를 입력하세요"
         />
       </div>
-      {onTagsChange && onTagInputChange && (
-        <ExpenseTagInput
-          inlineLabel={inlineLabels}
-          tags={tags}
-          onChange={onTagsChange}
-          inputValue={tagInput}
-          onInputChange={onTagInputChange}
-          availableTags={availableTags}
-        />
-      )}
+      <ExpenseTagInput
+        tags={tags}
+        onChange={onTagsChange}
+        inputValue={tagInput}
+        onInputChange={onTagInputChange}
+        availableTags={availableTags}
+      />
     </div>
   );
 }

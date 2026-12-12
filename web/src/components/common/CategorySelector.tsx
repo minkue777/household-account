@@ -1,5 +1,7 @@
 'use client';
 
+import { Check } from 'lucide-react';
+import CategoryBadge from './CategoryBadge';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
@@ -7,31 +9,27 @@ interface CategorySelectorProps {
   value: string;
   onChange: (category: string) => void;
   size?: 'sm' | 'md';
-  isLoading?: boolean;
 }
 
 /**
  * 카테고리 선택 UI 컴포넌트
  * size='sm': 분할 모달 등 좁은 공간용 (가로 나열)
- * size='md': 기본 편집 모달용 (그리드)
+ * size='md': 지출 추가·수정용 (전체 이름표)
  */
 export default function CategorySelector({
   value,
   onChange,
   size = 'md',
-  isLoading,
 }: CategorySelectorProps) {
-  const { activeCategories, isLoading: categoriesLoading } = useCategoryContext();
+  const { activeCategories, isLoading } = useCategoryContext();
 
-  const loading = isLoading ?? categoriesLoading;
-
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className={size === 'md' ? 'grid grid-cols-5 gap-2' : 'flex flex-wrap gap-2'}>
+      <div aria-busy="true" className="flex flex-wrap gap-2.5">
         {[1, 2, 3, 4, 5].map((i) => (
           <div
             key={i}
-            className={size === 'md' ? 'h-16 bg-slate-100 rounded-lg animate-pulse' : 'h-8 w-16 bg-slate-100 rounded-lg animate-pulse'}
+            className={`w-16 animate-pulse rounded-lg bg-slate-100 ${size === 'md' ? 'h-10' : 'h-8'}`}
           />
         ))}
       </div>
@@ -65,26 +63,19 @@ export default function CategorySelector({
   }
 
   return (
-    <div data-pwa-draft-value={value} className="flex flex-wrap gap-2">
-      {activeCategories.map((cat) => (
+    <div data-pwa-draft-value={value} className="flex flex-wrap gap-2.5">
+      {activeCategories.map(({ key, label, color }) => (
         <button
-          key={cat.key}
+          key={key}
           type="button"
-          aria-pressed={value === cat.key}
-          onClick={() => onChange(cat.key)}
-          className={`flex flex-col items-center p-2 rounded-lg border-2 transition-colors min-w-[56px] ${
-            value === cat.key
-              ? 'border-blue-500 bg-blue-50'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className="relative max-w-full rounded-lg focus-visible:outline-offset-4 aria-pressed:ring-2 aria-pressed:ring-slate-700"
         >
-          <div
-            className="w-6 h-6 rounded-full mb-1"
-            style={{ backgroundColor: categoryAccent(cat.color) }}
-          />
-          <span className="text-xs text-slate-700">
-            {cat.label.slice(0, 2)}
-          </span>
+          <CategoryBadge label={label} color={categoryAccent(color)} fullName />
+          {value === key && (
+            <Check aria-hidden strokeWidth={3} className="absolute right-0 -top-1.5 h-4 w-4 rounded-full bg-slate-700 p-0.5 text-white" />
+          )}
         </button>
       ))}
     </div>

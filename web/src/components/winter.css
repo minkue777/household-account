@@ -520,6 +520,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   align-items: center;
   gap: 7px;
   margin: 0;
+  font-size: 14px;
   color: #5e6d7d;
   font-weight: 530;
   letter-spacing: -.025em;
@@ -537,6 +538,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   min-width: 0;
   min-height: 44px;
   padding-inline: 0;
+  outline: none;
   font-size: 16px;
   font-weight: 550;
   letter-spacing: -.024em;
@@ -628,34 +630,6 @@ button.balance-card-glass:active { background: #f0f6fc; }
 }
 .winter-expense-editor .expense-tag-entry button:disabled { opacity: .72; }
 .winter-expense-editor .expense-categories { padding: 18px 0; border-bottom: 1px solid #e8edf1; }
-.winter-expense-editor .expense-categories > label { margin-bottom: 9px; color: #46576b; font-weight: 610; }
-.winter-expense-editor .expense-categories > div {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 5px;
-}
-.winter-expense-editor .expense-categories [aria-pressed] {
-  min-width: 0;
-  min-height: 65px;
-  justify-content: center;
-  gap: 6px;
-  padding: 7px 0;
-  border: 1px solid transparent;
-  border-radius: 14px;
-}
-.winter-expense-editor .expense-categories [aria-pressed] > div { margin: 0; width: 27px; height: 27px; }
-.winter-expense-editor .expense-categories [aria-pressed] > span { font-size: 13px; color: #455362; font-weight: 530; }
-.winter-expense-editor .expense-categories [aria-pressed="true"] { border-color: #edb3b9; background: #fff2f2; }
-.winter-expense-editor .expense-categories [aria-pressed="true"] > span { color: var(--berry); font-weight: 700; }
-.winter-expense-editor .expense-categories [aria-pressed="true"] > div::after {
-  content: '';
-  display: block;
-  width: 11px;
-  height: 6px;
-  border: solid white;
-  border-width: 0 0 2px 2px;
-  transform: translate(8px, 9px) rotate(-45deg);
-}
 .winter-expense-editor .expense-edit-actions { margin-top: 15px; }
 .winter-expense-editor .expense-edit-actions button { font-size: 15.5px; line-height: 24px; font-weight: 570; letter-spacing: -.02em; }
 .winter-expense-editor .expense-edit-actions button.bg-slate-200 { color: #344455; background-color: #eaf0f5; }
@@ -679,7 +653,6 @@ button.balance-card-glass:active { background: #f0f6fc; }
 }
 @media (max-width: 339px) {
   .winter-expense-heading p { font-size: 12px; letter-spacing: -.025em; }
-  .winter-expense-editor .expense-categories > div { gap: 3px; }
 }
 @media (max-height: 690px) {
   .winter-expense-editor { padding-bottom: 18px; }

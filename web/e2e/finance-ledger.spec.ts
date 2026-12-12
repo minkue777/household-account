@@ -16,14 +16,14 @@ test('[LED-002][LED-004][LED-005][CAT-002] 사용자 카테고리로 등록하�
 
   let dialog = await openExpenseEdit(page, id);
   await expect(dialog).toContainText('수동');
-  await expect(dialog.getByRole('button', { name: '간식', exact: true })).toHaveClass(/border-blue-500/);
+  await expect(dialog.getByRole('button', { name: '간식/디저트/커피', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByPlaceholder('메모를 입력하세요').fill('메모만 추가');
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
   await expect.poll(async () => (await findExpense(request, id))?.fields).toMatchObject({
     memo: { stringValue: '메모만 추가' }, category: { stringValue: key }, amount: { integerValue: '7300' }, aggregateVersion: { integerValue: '2' },
   });
   dialog = await openExpenseEdit(page, id);
-  await expect(dialog.getByRole('button', { name: '간식', exact: true })).toHaveClass(/border-blue-500/);
+  await expect(dialog.getByRole('button', { name: '간식/디저트/커피', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByPlaceholder('메모를 입력하세요')).toHaveValue('메모만 추가');
   await dialog.getByRole('button', { name: '식비', exact: true }).click();
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
@@ -54,7 +54,7 @@ test('[T-LED-008][LED-001][LED-005] 메모·카테고리 저장은 서버 응답
         : { category: { stringValue: 'living' } };
       const dialog = await openExpenseEdit(page, id);
       if (field === 'memo') await dialog.getByPlaceholder('메모를 입력하세요').fill('바로 보이는 메모');
-      else await dialog.getByRole('button', { name: '생활', exact: true }).click();
+      else await dialog.getByRole('button', { name: '생활비', exact: true }).click();
 
       let release!: () => void;
       const gate = new Promise<void>(resolve => { release = resolve; });

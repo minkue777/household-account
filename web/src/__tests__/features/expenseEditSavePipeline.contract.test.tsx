@@ -99,7 +99,7 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     fireEvent.click(screen.getByRole('button', { name: '거래 선택' }));
     expect(screen.getByPlaceholderText('메모를 입력하세요')).toHaveValue('최신 원본');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '식비' })).toHaveClass('border-blue-500');
+    expect(screen.getByRole('button', { name: '식비', pressed: true })).toBeVisible();
   });
 
   test('[MER-005] 카테고리와 기억 선택을 한 번 전달하고 서버 응답 전에 편집 화면을 숨긴다', async () => {
@@ -332,7 +332,7 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     expect(screen.getByRole('dialog', { name: '지출 수정' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('메모를 입력하세요')).toHaveValue('삭제 전 초안');
     expect(screen.getByRole('checkbox')).toBeChecked();
-    expect(screen.getByRole('button', { name: '생활' })).toHaveClass('border-blue-500');
+    expect(screen.getByRole('button', { name: '생활', pressed: true })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '삭제' }));
     const retryButtons = screen.getAllByRole('button', { name: '삭제' });
     fireEvent.click(retryButtons[retryButtons.length - 1]);
