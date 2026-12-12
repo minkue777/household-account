@@ -115,7 +115,10 @@ test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 기억하기는 기존 exa
   await page.getByPlaceholder('예: 스타벅스, 효성에프엠에스').fill(' cafe, 커피점 ');
   await page.getByRole('button', { name: '일치', exact: true }).click();
   await page.getByPlaceholder('비워두면 원본 가맹점명 유지').fill('우리 카페');
-  await page.getByRole('button', { name: '간식/', exact: true }).click();
+  const categoryButton = page.getByRole('button', { name: '간식/디저트/커피', exact: true });
+  await expect(categoryButton).toHaveText('간식/디저트/커피');
+  await categoryButton.click();
+  await expect(categoryButton).toHaveAttribute('aria-pressed', 'true');
   await page.getByPlaceholder('자동으로 추가될 메모').fill('원두');
   await page.getByRole('button', { name: '추가', exact: true }).click();
   await expect(page.getByText('cafe, 커피점', { exact: true })).toBeVisible();
