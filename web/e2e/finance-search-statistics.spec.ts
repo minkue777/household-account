@@ -246,8 +246,37 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   await expect(page.getByText('17,600원', { exact: true })).toHaveCount(0);
 });
 
-test.describe('카테고리 월별 상세 터치', () => {
+test.describe('지출 통계 모바일 터치', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('[T-STAT-003][STAT-002][STAT-003] 그래프의 빈 월을 터치하면 금액과 전월 차이가 바뀌고 기간을 바꾸면 마지막 월로 돌아간다', async ({ page, request }) => {
+    await createFinanceHousehold(page, request);
+    await addExpenseThroughUi(page, request, { merchant: '두 달 전', amount: 8800, date: seoulDate(-2), category: '식비' });
+    await addExpenseThroughUi(page, request, { merchant: '이번 달', amount: 2500, date: seoulDate(), category: '생활비' });
+    await page.goto('/stats');
+    await page.getByRole('button', { name: '3개월', exact: true }).tap();
+    const chart = page.getByRole('slider', { name: '월별 지출 추이' });
+    const summary = page.getByRole('group', { name: '선택한 월 지출' });
+    const living = page.getByRole('button', { name: '생활비', exact: true });
+    await expect(chart).toHaveAttribute('aria-valuenow', '3');
+    await expect(summary).toContainText('전월 대비+2,500원');
+    await expect(living).toContainText('2,500원');
+    await chart.tap();
+    const [year, month] = seoulDate(-1).split('-').map(Number);
+    await expect(chart).toHaveAttribute('aria-valuetext', `${year}년 ${month}월 선택 3개 합계 0원`);
+    await expect(summary).toContainText('전월 대비−8,800원');
+    await expect(living).toContainText('생활비0원');
+    await chart.press('Home');
+    await expect(summary).not.toContainText('전월 대비');
+    await expect(page.getByRole('button', { name: '식비', exact: true })).toContainText('8,800원');
+    await page.getByRole('button', { name: '전체', exact: true }).tap();
+    await expect(chart).toHaveAttribute('aria-valuetext', /전체 지출 8,800원$/);
+    await page.getByRole('button', { name: '6개월', exact: true }).tap();
+    await expect(chart).toHaveAttribute('aria-valuenow', '6');
+    await expect(chart).toHaveAttribute('aria-valuetext', /전체 지출 2,500원$/);
+    await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('11,300원');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
 
   test('[T-STAT-005][STAT-004] 월을 터치로 펼쳤다 접어도 배경 강조가 남지 않는다', async ({ page, request }) => {
     await createFinanceHousehold(page, request);

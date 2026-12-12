@@ -95,7 +95,8 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await expect(badges).toHaveCount(6);
   const fills = await badges.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
   expect(new Set(fills).size).toBe(6);
-  for (const [index, fill] of fills.entries()) {
+  for (let index = 0; index < fills.length; index += 1) {
+    const fill = fills[index];
     await expect(badges.nth(index)).toHaveCSS('color', 'rgb(255, 255, 255)');
     expect(fill).toMatch(/^rgb\(/);
     const [r, g, b] = fill.match(/\d+/g)!.map(value => Number(value) / 255)

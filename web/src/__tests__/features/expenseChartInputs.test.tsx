@@ -22,9 +22,10 @@ jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => mockC
 jest.mock('react-chartjs-2', () => {
   const { forwardRef, useImperativeHandle } = jest.requireActual('react');
   return {
-    Line: (props: { data: any; options: any }) => {
+    Line: (props: { data: any; options: any; [key: string]: unknown }) => {
       mockLineInputs.push(props);
-      return <canvas data-testid="trend-chart" />;
+      const { data, options, plugins, ...canvasProps } = props;
+      return <canvas {...canvasProps} data-testid="trend-chart" />;
     },
     Doughnut: forwardRef((props: { data: any; options: any; onClick: any }, ref: unknown) => {
       useImperativeHandle(ref, () => ({}), []);
@@ -91,23 +92,53 @@ it('keeps empty trend months and includes inactive or unknown categories only in
   const { labels, datasets } = mockLineInputs.at(-1)!.data;
   expect(labels).toEqual(['26.08', '26.09', '26.10']);
   expect(datasets).toEqual([
-    { label: '전체', data: [120, 0, 20], borderColor: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.1)',
-      borderWidth: 3, fill: true, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 6,
-      pointBackgroundColor: '#fff', pointHitRadius: 10 },
-    { label: '식비', data: [100, 0, 0], borderColor: '#123456', backgroundColor: '#12345620',
-      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 5,
-      pointBackgroundColor: '#fff', pointHitRadius: 10 },
-    { label: '간식', data: [0, 0, 20], borderColor: '#654321', backgroundColor: '#65432120',
-      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 5,
-      pointBackgroundColor: '#fff', pointHitRadius: 10 },
+    { label: '전체', data: [120, 0, 20], borderColor: '#3B82F6', backgroundColor: expect.any(Function),
+      borderWidth: 3, fill: 'origin', cubicInterpolationMode: 'monotone', pointBackgroundColor: '#3B82F6',
+      pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
+    { label: '식비', data: [100, 0, 0], borderColor: '#123456', backgroundColor: '#123456',
+      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#123456',
+      pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
+    { label: '간식', data: [0, 0, 20], borderColor: '#654321', backgroundColor: '#654321',
+      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#654321',
+      pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
   ]);
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['전체', '식비', '간식']);
+  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['전체20원', '식비0원', '간식20원']);
   for (const dataset of datasets) {
     const button = screen.getByRole('button', { name: dataset.label });
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(button.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: dataset.borderColor });
     expect(button).not.toHaveStyle({ backgroundColor: dataset.borderColor });
   }
+  const chart = screen.getByRole('slider', { name: '월별 지출 추이' });
+  const summary = screen.getByRole('group', { name: '선택한 월 지출' });
+  expect(chart).toHaveAttribute('aria-valuetext', '2026년 10월 전체 지출 20원');
+  expect(summary).toHaveTextContent('전월 대비+20원');
+  fireEvent.keyDown(chart, { key: 'ArrowLeft' });
+  expect(chart).toHaveAttribute('aria-valuetext', '2026년 9월 전체 지출 0원');
+  expect(summary).toHaveTextContent('전월 대비−120원');
+  fireEvent.keyDown(chart, { key: 'Home' });
+  expect(chart).toHaveAttribute('aria-valuetext', '2026년 8월 전체 지출 120원');
+  expect(summary).not.toHaveTextContent('전월 대비');
+  expect(screen.getByRole('button', { name: '식비' })).toHaveTextContent('100원');
+});
+
+it('선택 월의 카테고리 합계와 전월 차액에 취소를 반영하고 전체와 중복 합산하지 않는다', () => {
+  render(<ControlledTrend expenses={[...rows, { ...rows[0], id: 'd', date: '2026-09-03', amount: 45 }]} />);
+  const trend = screen.getByRole('slider', { name: '월별 지출 추이' });
+  const summary = screen.getByRole('group', { name: '선택한 월 지출' });
+  const toggle = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  toggle('식비');
+  toggle('간식');
+  expect(trend).toHaveAttribute('aria-valuetext', '2026년 9월 전체 지출 65원');
+  toggle('전체');
+  expect(trend).toHaveAttribute('aria-valuetext', '2026년 9월 선택 2개 합계 65원');
+  expect(summary).toHaveTextContent('전월 대비−35원');
+  fireEvent.keyDown(trend, { key: 'ArrowLeft' });
+  toggle('식비');
+  expect(trend).toHaveAttribute('aria-valuetext', '2026년 8월 간식 0원');
+  fireEvent.keyDown(trend, { key: 'End' });
+  expect(trend).toHaveAttribute('aria-valuetext', '2026년 9월 간식 20원');
+  expect(summary).toHaveTextContent('전월 대비+20원');
 });
 
 it('긴 기간에 점을 숨겨도 모든 월의 금액을 유지하고 점을 정확히 누르지 않아도 조회할 수 있다', () => {
@@ -119,9 +150,11 @@ it('긴 기간에 점을 숨겨도 모든 월의 금액을 유지하고 점을 �
   expect(data.datasets[0].data).toEqual([100, 20, ...Array(15).fill(0)]);
   expect(data.datasets[1].data).toEqual([100, ...Array(16).fill(0)]);
   for (const series of data.datasets) {
-    expect(series.pointRadius).toBe(0);
     expect(series.pointHitRadius).toBe(10);
   }
+  expect(options.elements.point.radius({ dataIndex: 0 })).toBe(0);
+  expect(options.elements.point.radius({ dataIndex: 16 })).toBe(5);
+  expect(options.elements.point.hoverRadius({ dataIndex: 16 })).toBe(5);
   expect(options.interaction).toMatchObject({ mode: 'index', intersect: false });
 });
 

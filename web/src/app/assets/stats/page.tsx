@@ -21,7 +21,8 @@ import { Line } from 'react-chartjs-2';
 import { ASSET_TYPE_CONFIG, type Asset, type AssetType } from '@/types/asset';
 import { subscribeToAssets } from '@/lib/assetService';
 import { useHousehold } from '@/contexts/HouseholdContext';
-import { assetTrendFill, assetTrendTick, clearAssetTrend, createAssetTrendPlugin } from '@/components/assets/assetTrendChart';
+import { clearAssetTrend, createAssetTrendPlugin } from '@/components/assets/assetTrendChart';
+import { trendFill, trendTick } from '@/components/common/trendChart';
 import AssetProfitChart from '@/components/assets/AssetProfitChart';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
 import { getTodayLocalDate } from '@/lib/utils/date';
@@ -315,7 +316,7 @@ export default function AssetStatsPage() {
         label: item.label,
         data: buildCarriedSeries(chartDates, item.points, item.balance),
         borderColor: item.color,
-        backgroundColor: shaded ? assetTrendFill : item.color,
+        backgroundColor: shaded ? trendFill : item.color,
         borderWidth: isTotal ? 2.75 : 2.25,
         fill: shaded ? 'start' : false,
         cubicInterpolationMode: 'monotone',
@@ -396,7 +397,7 @@ export default function AssetStatsPage() {
             font: { size: 11 },
             padding: 7,
             maxTicksLimit: 5,
-            callback: assetTrendTick,
+            callback: trendTick,
           },
         },
       },

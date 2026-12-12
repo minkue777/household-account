@@ -178,6 +178,7 @@ export default function StatsPage() {
               <div className="flex h-72 items-center justify-center text-slate-400">조회 실패</div>
             ) : expenses.length > 0 ? (
               <MonthlyTrendChart
+                key={modalKey}
                 expenses={expenses}
                 startDate={startDate}
                 endDate={endDate}
