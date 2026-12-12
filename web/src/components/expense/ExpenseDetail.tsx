@@ -150,7 +150,7 @@ export default function ExpenseDetail({
         )}
         <div className="ml-auto flex items-center">
           {showDayTotal && (
-            <output aria-label="하루 지출 합계" className="font-semibold text-[#bf5158] max-[347px]:text-[15px]">
+            <output aria-label="하루 지출 합계" className="font-semibold text-red-600 max-[347px]:text-[15px]">
               {dayTotal.toLocaleString()}원
             </output>
           )}
