@@ -141,6 +141,25 @@ const mockExpenseRowRect = (
   });
 };
 
+test('날짜별 지출은 선택일의 건수와 합계를 함께 갱신하고, 집계 전이나 수입 화면에 지출 합계를 남기지 않는다', () => {
+  const { rerender } = render(<ExpenseDetail {...defaultProps} dayTotal={20_000} />);
+  expect(screen.getByText('2건')).toBeVisible();
+  expect(screen.getByLabelText('하루 지출 합계')).toHaveTextContent('20,000원');
+
+  rerender(<ExpenseDetail {...defaultProps} expenses={[]} dayTotal={0} />);
+  expect(screen.getByText('0건')).toBeVisible();
+  expect(screen.getByLabelText('하루 지출 합계')).toHaveTextContent('0원');
+  expect(screen.getByText('지출 내역이 없습니다')).toBeVisible();
+
+  rerender(<ExpenseDetail {...defaultProps} expenses={[]} />);
+  expect(screen.queryByLabelText('하루 지출 합계')).not.toBeInTheDocument();
+  expect(screen.queryByText('0건')).not.toBeInTheDocument();
+
+  rerender(<ExpenseDetail {...defaultProps} transactionType="income" dayTotal={20_000} />);
+  expect(screen.queryByLabelText('하루 지출 합계')).not.toBeInTheDocument();
+  expect(screen.queryByText('2건')).not.toBeInTheDocument();
+});
+
 describe('ExpenseDetail 모달 소유권 계약', () => {
   beforeEach(() => {
     jest.clearAllMocks();

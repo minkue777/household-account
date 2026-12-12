@@ -54,7 +54,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     void ExpenseDetail.preload().catch(() => {});
   }, { idleTimeoutMs: 1_000 }), []);
   const isIncome = transactionType === 'income';
-  const transactionLabel = isIncome ? '수입' : '지출';
   const {
     householdKey,
     isSessionVerified = true,
@@ -156,9 +155,10 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   });
 
   const ledgerDays = useMemo(() => groupLedgerByDate(expenses), [expenses]);
+  const selectedDay = selectedDate ? ledgerDays.get(selectedDate) : undefined;
   const selectedDateExpenses = useMemo(
-    () => selectedDate ? orderLedgerTransactions(ledgerDays.get(selectedDate)?.expenses ?? []) : [],
-    [selectedDate, ledgerDays]
+    () => selectedDay ? orderLedgerTransactions(selectedDay.expenses) : [],
+    [selectedDay]
   );
 
   const handlePrevMonth = () => {
@@ -197,10 +197,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
       .filter((expense) => expense.category === selectedCategory)
       .sort((left, right) => right.date.localeCompare(left.date));
   }, [expenses, selectedCategory]);
-
-  const handleCategoryClick = (category: Category) => {
-    setSelectedCategory(category);
-  };
 
   const localCurrencyExpenses = useMemo(() => {
     if (!selectedCurrencyType || selectedCurrencyType === 'legacy-unknown') return [];
@@ -388,6 +384,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
                 key={`${householdKey}-${transactionType}-${selectedDate}`}
                 date={selectedDate}
                 expenses={selectedDateExpenses}
+                dayTotal={serverSnapshotReady ? selectedDay?.total ?? 0 : undefined}
                 availableTags={availableTags}
                 onTagClick={openTagSearch}
                 onExpenseUpdate={handleExpenseUpdate}
@@ -404,16 +401,18 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
           )}
 
           {!isIncome && (
-            <div className="order-4 rounded-2xl border border-slate-200/70 bg-white/95 p-6 shadow-sm transition-all hover:shadow-md lg:col-start-1 lg:row-span-3 lg:row-start-1">
-              <h3 className="mb-4 text-sm font-semibold text-slate-700">
-                카테고리별 {transactionLabel}
-              </h3>
+            <div className="ledger-summary-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
+              <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-x-2 pt-1">
+                <h3 className="font-bold tracking-tight lg:max-xl:text-sm">{currentMonth}월 카테고리별 지출</h3>
+                {serverSnapshotReady && (
+                  <span className="text-[13px] font-medium text-slate-500">총 {expenses.length}건</span>
+                )}
+              </div>
               {isLoading || categoriesLoading || expenses.length > 0 ? (
                 <CategorySummary
                   expenses={expenses}
                   ledgerLoading={isLoading}
-                  onCategoryClick={handleCategoryClick}
-                  showBudgetProgress={true}
+                  onCategoryClick={setSelectedCategory}
                 />
               ) : (
                 <div className="py-4 text-center text-slate-400">

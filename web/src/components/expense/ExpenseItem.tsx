@@ -57,6 +57,7 @@ export default function ExpenseItem({
 
   const expenseColor = getCategoryColor(expense.category);
   const expenseLabel = getCategoryLabel(expense.category);
+  const isIncome = transactionType === 'income';
   const primaryText = getLedgerPrimaryText(expense, transactionType);
   const secondaryText = getLedgerSecondaryText(expense, transactionType);
 
@@ -139,23 +140,30 @@ export default function ExpenseItem({
           if (touch.isTouching()) event.preventDefault();
         }}
         style={{ touchAction: isDragging || draggingExpenseId ? 'none' : 'pan-y' }}
-        className={`flex items-center justify-between p-3 rounded-xl transition-all cursor-pointer select-none ${
+        className={`flex items-center justify-between rounded-xl transition-colors cursor-pointer select-none ${
+          isIncome ? 'p-3 bg-slate-50' : 'min-h-[60px] py-2'
+        } ${
           isDragging
             ? 'bg-blue-200 border-2 border-blue-500 scale-105 shadow-lg opacity-90'
             : isDropTarget || isDragOver
             ? 'bg-blue-100 border-2 border-blue-400 border-dashed'
-            : 'bg-slate-50 hover:bg-slate-100'
+            : '[@media(hover:hover)]:hover:bg-slate-50'
         }`}
       >
         <div className="flex items-center gap-3 flex-1 min-w-0">
           <div
-            className="w-10 h-10 rounded-full flex items-center justify-center text-white text-xs font-medium flex-shrink-0"
-            style={{ backgroundColor: transactionType === 'income' ? '#10B981' : expenseColor }}
+            className={`grid shrink-0 place-items-center rounded-full text-xs font-semibold ${
+              isIncome ? 'h-10 w-10 bg-emerald-500 text-white' : 'h-[37px] w-[37px] bg-slate-100 text-slate-700'
+            }`}
+            style={isIncome ? undefined : {
+              backgroundColor: `color-mix(in srgb, ${expenseColor} 19%, white)`,
+              color: `color-mix(in srgb, ${expenseColor} 48%, #0f172a)`,
+            }}
           >
-            {transactionType === 'income' ? '수입' : expenseLabel.slice(0, 2)}
+            {isIncome ? '수입' : expenseLabel.slice(0, 2)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-medium text-slate-800 truncate">
+            <div className={`truncate text-slate-800 ${isIncome ? 'font-medium' : 'text-[15px] font-semibold'}`}>
               {primaryText}
             </div>
             {(secondaryText || (transactionType === 'expense' && !!expense.tags?.length)) && (
@@ -166,10 +174,8 @@ export default function ExpenseItem({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-          <div className="font-semibold text-slate-800">
-            {expense.amount.toLocaleString()}원
-          </div>
+        <div className="ml-2 shrink-0 font-semibold text-slate-800">
+          {expense.amount.toLocaleString()}원
         </div>
       </div>
 

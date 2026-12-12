@@ -184,6 +184,18 @@ input[type='date']::-webkit-date-and-time-value {
     inset 0 -1px 4px rgba(0, 0, 0, 0.02);
 }
 
+.ledger-summary-card {
+  padding: 0 clamp(15px, 5vw, 19px) 9px;
+  color: #1e293b;
+  background: linear-gradient(174deg, #fffffffc, #fffffff0 90%, #fafbfff7);
+  border: 1px solid #e3e7f3d1;
+  border-top-color: white;
+  border-radius: 18px;
+  box-shadow: 0 2px 5px #28375b08, 0 7px 16px #37467009, inset 0 1px white;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
 /* ===== 캘린더 스타일 (Glass Depth) ===== */
 .calendar-glass {
   background: linear-gradient(
