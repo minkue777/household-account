@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import { Expense, TransactionType } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
@@ -24,7 +24,7 @@ interface SearchResultListProps {
   transactionType: TransactionType;
 }
 
-export default function SearchResultList({
+export default memo(function SearchResultList({
   keyword,
   results,
   isSearching,
@@ -163,4 +163,4 @@ export default function SearchResultList({
       ))}
     </div>
   );
-}
+});

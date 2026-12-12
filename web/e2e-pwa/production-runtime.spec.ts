@@ -148,11 +148,20 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
   expect(fonts.loaded).toContain('Pretendard Variable');
   expect(fonts.urls.length).toBeGreaterThan(0);
   expect(fonts.urls.every(url => new URL(url).origin === new URL(page.url()).origin)).toBe(true);
+  const subset = fonts.urls.find(url => url.includes('/PretendardVariable.subset.'));
+  expect(subset).toBeDefined();
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     await navigator.serviceWorker.ready;
   });
   await workerObservation.ready();
+  const precachedPaths = await page.evaluate(async () => {
+    const name = (await caches.keys()).find(key => key.startsWith('household-static-v1-'));
+    if (!name) return [];
+    return (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname);
+  });
+  expect(precachedPaths.some(path => path.endsWith('.woff2'))).toBe(true);
+  expect(precachedPaths.filter(path => path.includes('/PretendardVariable.subset.'))).toEqual([]);
   await page.reload();
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('/sw.js');
   // A controller alone does not mean the reloaded login UI and its fonts are ready.
@@ -167,6 +176,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     (await Promise.all((await caches.keys()).map(async name => (await (await caches.open(name)).keys()).map(request => request.url)))).flat()
   );
   await expect.poll(readCachedUrls).not.toEqual([]);
+  await expect.poll(readCachedUrls).toContain(subset);
   const cachedUrls = await readCachedUrls();
   expect(cachedUrls.length).toBeGreaterThan(0);
   for (const value of cachedUrls) {

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Expense } from '@/types/expense';
+import type { LedgerDay } from '@/features/ledger/domain/ledgerDays';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import Portal from './common/Portal';
 import { getTodayLocalDate, getSeoulCalendarParts } from '@/lib/utils/date';
@@ -11,12 +11,11 @@ import { getLedgerPrimaryText } from '@/lib/utils/ledgerDisplay';
 interface CalendarProps {
   year: number;
   month: number;
-  expenses: Expense[];
+  ledgerDays: ReadonlyMap<string, LedgerDay>;
   onDateClick: (date: string) => void;
   selectedDate: string | null;
   onPrevMonth?: () => void;
   onNextMonth?: () => void;
-  monthlyTotal?: number;
   isLoading?: boolean;
   onYearMonthChange?: (year: number, month: number) => void;
 }
@@ -37,12 +36,11 @@ const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 export default function Calendar({
   year,
   month,
-  expenses,
+  ledgerDays,
   onDateClick,
   selectedDate,
   onPrevMonth,
   onNextMonth,
-  monthlyTotal,
   isLoading,
   onYearMonthChange,
 }: CalendarProps) {
@@ -51,54 +49,19 @@ export default function Calendar({
   const [pickerYear, setPickerYear] = useState(year);
 
   // 해당 월의 일수와 시작 요일 계산
-  const { daysInMonth, startDay, dates } = useMemo(() => {
+  const dates = useMemo(() => {
     const firstDay = new Date(year, month - 1, 1);
     const lastDay = new Date(year, month, 0);
     const daysInMonth = lastDay.getDate();
     const startDay = firstDay.getDay();
 
-    const dates: (number | null)[] = [];
-
-    // 시작 전 빈 칸
-    for (let i = 0; i < startDay; i++) {
-      dates.push(null);
-    }
-
-    // 날짜 채우기
-    for (let i = 1; i <= daysInMonth; i++) {
-      dates.push(i);
-    }
-
-    return { daysInMonth, startDay, dates };
-  }, [year, month]);
-
-  // 날짜별 지출 그룹핑
-  const expensesByDate = useMemo(() => {
-    const grouped = new Map<string, Expense[]>();
-    expenses.forEach((expense) => {
-      const existing = grouped.get(expense.date) || [];
-      grouped.set(expense.date, [...existing, expense]);
+    const prefix = `${year}-${String(month).padStart(2, '0')}-`;
+    return Array.from({ length: startDay + daysInMonth }, (_, index) => {
+      const day = index - startDay + 1;
+      return day < 1 ? null : { day, dateStr: prefix + String(day).padStart(2, '0') };
     });
-    return grouped;
-  }, [expenses]);
-
-  // 날짜 문자열 생성
-  const formatDate = (day: number) => {
-    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  };
-
-  // 날짜별 총액 계산
-  const getDayTotal = (day: number) => {
-    const dateStr = formatDate(day);
-    const dayExpenses = expensesByDate.get(dateStr) || [];
-    return dayExpenses.reduce((sum, e) => sum + e.amount, 0);
-  };
-
-  // 날짜별 지출 항목 (최대 3개까지 표시)
-  const getDayExpenses = (day: number) => {
-    const dateStr = formatDate(day);
-    return expensesByDate.get(dateStr) || [];
-  };
+  }, [year, month]);
+  const today = getTodayLocalDate();
 
   // 년/월 선택 핸들러
   const handleYearMonthSelect = (selectedMonth: number) => {
@@ -232,17 +195,18 @@ export default function Calendar({
 
       {/* 날짜 그리드 */}
       <div className="grid grid-cols-7 overflow-hidden rounded-b-2xl">
-        {dates.map((day, index) => {
-          if (day === null) {
+        {dates.map((date, index) => {
+          if (date === null) {
             return <div key={`empty-${index}`} className="h-12 md:h-28 bg-slate-50/30 m-[1px] rounded-lg" />;
           }
 
-          const dateStr = formatDate(day);
-          const dayExpenses = getDayExpenses(day);
-          const dayTotal = getDayTotal(day);
+          const { day, dateStr } = date;
+          const summary = ledgerDays.get(dateStr);
+          const dayExpenses = summary?.expenses ?? [];
+          const dayTotal = summary?.total ?? 0;
           const isSelected = selectedDate === dateStr;
-          const dayOfWeek = (startDay + day - 1) % 7;
-          const isToday = getTodayLocalDate() === dateStr;
+          const dayOfWeek = index % 7;
+          const isToday = today === dateStr;
 
           return (
             <div

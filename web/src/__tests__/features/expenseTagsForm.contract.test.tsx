@@ -70,6 +70,16 @@ describe('[T-LED-011][LED-011] 지출 태그 입력과 저장', () => {
     expect(screen.getByRole('button', { name: '2026부산여행 태그 제거' })).toBeInTheDocument();
   });
 
+  test('중복과 이미 선택한 태그를 제외한 첫 다섯 개를 제안하고, 후보 변경을 반영한다', () => {
+    const props = { tags: ['여행A'], onChange: jest.fn(), inputValue: '여행', onInputChange: jest.fn() };
+    const { rerender } = render(<ExpenseTagInput {...props}
+      availableTags={['다른 태그', '여행A', '#여행B', '여행B', '여행C', '여행D', '여행E', '여행F', '여행G']} />);
+    expect(screen.getAllByRole('button', { name: /^#/ }).map(item => item.textContent))
+      .toEqual(['#여행B', '#여행C', '#여행D', '#여행E', '#여행F']);
+    rerender(<ExpenseTagInput {...props} availableTags={['여행H']} />);
+    expect(screen.getByRole('button', { name: /^#/ })).toHaveTextContent('#여행H');
+  });
+
   test('태그 한도에 도달하면 추가를 막고 기존 태그를 제거하면 다시 입력할 수 있다', () => {
     render(<TagInputHarness initialTags={Array.from({ length: MAX_EXPENSE_TAGS - 1 }, (_, index) => `행사${index}`)} />);
     const input = screen.getByRole('textbox', { name: '태그' });

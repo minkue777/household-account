@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { Expense, TransactionType } from '@/types/expense';
 
+const EMPTY_EXPENSES: Expense[] = [];
+
 /** 연간 요약의 구독·실패·범위 폐기를 소유하며, 월 원장 수신 뒤에 시작합니다. */
 export function useLedgerYearSummary({ year, transactionType, householdKey, enabled, ready, readRefreshKey }: {
   year: number;
@@ -40,5 +42,5 @@ export function useLedgerYearSummary({ year, transactionType, householdKey, enab
   }, [enabled, ready, householdKey, year, transactionType, readRefreshKey]);
 
   const total = useMemo(() => expenses?.reduce((sum, expense) => sum + expense.amount, 0) ?? null, [expenses]);
-  return { expenses: expenses ?? [], total, error };
+  return { expenses: expenses ?? EMPTY_EXPENSES, total, error };
 }

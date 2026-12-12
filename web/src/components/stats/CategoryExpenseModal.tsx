@@ -20,17 +20,31 @@ export default function CategoryExpenseModal({
 }: CategoryExpenseModalProps) {
   const { getCategoryLabel, getCategoryColor } = useCategoryContext();
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
-  const months = useMemo(() => {
-    const groups = new Map<string, { expenses: Expense[]; total: number }>();
+  const { months, count, total } = useMemo(() => {
+    const groups = new Map<string, { month: string; expenses: Expense[]; total: number }>();
+    let count = 0;
+    let total = 0;
     for (const expense of expenses) {
+      if (expense.category !== category) continue;
       const month = expense.date.slice(0, 7);
-      const group = groups.get(month) ?? { expenses: [], total: 0 };
+      let group = groups.get(month);
+      if (!group) {
+        group = { month, expenses: [], total: 0 };
+        groups.set(month, group);
+      }
       group.expenses.push(expense);
       group.total += expense.amount;
-      groups.set(month, group);
+      count++;
+      total += expense.amount;
     }
-    return Array.from(groups).sort(([left], [right]) => right.localeCompare(left));
-  }, [expenses]);
+    const months = Array.from(groups.values()).sort((left, right) => right.month.localeCompare(left.month));
+    return { months, count, total };
+  }, [expenses, category]);
+  const visibleExpenses = useMemo(() => {
+    if (!expandedMonth) return [];
+    const group = months.find(group => group.month === expandedMonth);
+    return group ? group.expenses.slice().sort((left, right) => right.date.localeCompare(left.date)) : [];
+  }, [months, expandedMonth]);
 
   return (
     <div
@@ -58,7 +72,7 @@ export default function CategoryExpenseModal({
                 {getCategoryLabel(category)}
               </h3>
               <p className="text-sm text-slate-500">
-                {expenses.length}건 · {expenses.reduce((sum, e) => sum + e.amount, 0).toLocaleString()}원
+                {count}건 · {total.toLocaleString()}원
               </p>
             </div>
           </div>
@@ -73,7 +87,8 @@ export default function CategoryExpenseModal({
 
         <div className="overflow-y-auto max-h-[60vh] p-4">
           <div className="space-y-2">
-            {months.map(([month, group]) => {
+            {months.map(group => {
+              const { month } = group;
               const [year, monthNumber] = month.split('-');
               const expanded = expandedMonth === month;
               return (
@@ -90,7 +105,7 @@ export default function CategoryExpenseModal({
                     <span className="ml-auto font-semibold text-slate-800">{group.total.toLocaleString()}원</span>
                   </button>
                   {expanded && <div className="divide-y divide-slate-100">
-                    {group.expenses.map(expense => (
+                    {visibleExpenses.map(expense => (
                       <button
                         type="button"
                         key={expense.id}

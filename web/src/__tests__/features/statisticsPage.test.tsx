@@ -103,6 +103,27 @@ it('[T-STAT-005][STAT-004] groups category details by year and month without rea
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it('keeps same-day source order and updates the expanded month and totals when the page resumes', async () => {
+  const first = { ...row, amount: 10, merchant: '첫 거래' };
+  const second = { ...row, id: 'b', amount: 20, merchant: '둘째 거래' };
+  read.mockResolvedValueOnce([first, second]).mockResolvedValueOnce([
+    { ...first, category: 'living' }, second,
+    { ...row, id: 'c', date: '2026-09-02', merchant: '최근 거래', amount: 50 },
+  ]);
+  render(<StatsPage />);
+  fireEvent.click(await screen.findByText('상세'));
+  const detail = within(screen.getByRole('dialog', { name: 'food 지출 내역' }));
+  fireEvent.click(detail.getByRole('button', { name: /2026년 9월/ }));
+  const visibleTrades = () => detail.getAllByRole('button', { name: /거래/ });
+  expect(visibleTrades()[0]).toHaveTextContent('첫 거래');
+  expect(visibleTrades()[1]).toHaveTextContent('둘째 거래');
+  fireEvent.focus(window);
+  await detail.findByText('2건 · 70원');
+  expect(detail.queryByText('첫 거래')).not.toBeInTheDocument();
+  expect(visibleTrades()[0]).toHaveTextContent('최근 거래');
+  expect(visibleTrades()[1]).toHaveTextContent('둘째 거래');
+});
+
 it('[T-STAT-001][T-STAT-005][STAT-004][STAT-005] distinguishes observed zero, NoData and source failure and advances revision only after a successful command', async () => {
   mockCategories = [category('food', 500), category('living', null)];
   read.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ ...row, amount: 20 }]);

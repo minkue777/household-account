@@ -13,7 +13,9 @@ const withPWA = require('next-pwa')({
   additionalManifestEntries: [],
   buildExcludes: [/\.map$/, /\.json$/],
   manifestTransforms: [async entries => ({
-    manifest: entries.filter(entry => /^\/_next\/static\//.test(entry.url) && !entry.url.includes('?')),
+    // Let CSS unicode-range select the fonts in use. Only those subsets enter the runtime cache.
+    manifest: entries.filter(({ url }) => url.startsWith('/_next/static/') && !url.includes('?')
+      && !url.startsWith('/_next/static/media/PretendardVariable.subset.')),
     warnings: [],
   })],
   // The app is online-first. Caching a rendered page here can combine an old

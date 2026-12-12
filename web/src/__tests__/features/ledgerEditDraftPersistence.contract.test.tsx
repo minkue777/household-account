@@ -5,6 +5,7 @@ const mockUpdateExpense = jest.fn();
 const mockDeleteExpense = jest.fn();
 const mockShowAlert = jest.fn().mockResolvedValue(undefined);
 let mockExpenses: Expense[] = [];
+let mockYearlyExpenses: Expense[] = [];
 let mockHouseholdKey = 'household-1';
 let mockCurrencyType = 'gyeonggi';
 
@@ -37,7 +38,7 @@ jest.mock('@/features/home-preferences/homePreferences', () => ({
   useHomePreferences: () => ({ configuration: { leftCard: 'localCurrencyBalance', rightCard: 'monthlySpent' }, ready: true, error: false }),
 }));
 jest.mock('@/features/ledger/useLedgerYearSummary', () => ({
-  useLedgerYearSummary: () => ({ expenses: [], total: null, error: null }),
+  useLedgerYearSummary: () => ({ expenses: mockYearlyExpenses, total: null, error: null }),
 }));
 jest.mock('@/features/ledger/useLedgerHomeReadiness', () => ({ useLedgerHomeReadiness: jest.fn() }));
 jest.mock('@/features/ledger/useLedgerEditLink', () => ({ useLedgerEditLink: jest.fn() }));
@@ -85,9 +86,31 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
   beforeEach(() => {
     jest.clearAllMocks();
     mockExpenses = [original];
+    mockYearlyExpenses = [];
     mockHouseholdKey = 'household-1';
     mockCurrencyType = 'gyeonggi';
     mockShowAlert.mockResolvedValue(undefined);
+  });
+
+  test('선택 날짜는 최신 순으로 표시하고 다른 날짜와 연간 내역의 태그도 편집에 제안한다', async () => {
+    mockExpenses = [
+      original,
+      { ...original, id: 'late', merchant: '늦은 거래', time: '20:05' },
+      { ...original, id: 'other', merchant: '다른 날', date: '2026-09-18', tags: ['여행'] },
+    ];
+    mockYearlyExpenses = [{ ...original, id: 'annual', date: '2026-08-20', tags: ['여행', '가족'] }];
+    const view = render(<LedgerPage transactionType="expense" />);
+    fireEvent.click(screen.getByRole('button', { name: '17일' }));
+    expect((await screen.findAllByText(/거래$/)).map(item => item.textContent))
+      .toEqual(['늦은 거래', original.merchant]);
+    expect(screen.queryByText('다른 날')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText(original.merchant));
+    expect(screen.getAllByRole('button', { name: /^#/ }).map(item => item.textContent))
+      .toEqual(['#여행', '#가족']);
+    mockYearlyExpenses = [];
+    view.rerender(<LedgerPage transactionType="expense" />);
+    expect(screen.queryByRole('button', { name: '#가족' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '#여행' })).toBeInTheDocument();
   });
 
   test('[T-LED-004][LED-010][DEC-057] 열린 지역화폐 상세에는 선택한 유형의 최신 거래만 표시한다', async () => {

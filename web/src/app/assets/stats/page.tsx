@@ -18,7 +18,7 @@ import {
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { ArrowLeft } from 'lucide-react';
-import { ASSET_TYPE_CONFIG, type Asset, type AssetHistoryEntry, type AssetType } from '@/types/asset';
+import { ASSET_TYPE_CONFIG, type Asset, type AssetType } from '@/types/asset';
 import { subscribeToAssets } from '@/lib/assetService';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
@@ -48,9 +48,19 @@ ChartJS.register(
 
 type PeriodType = '3M' | '6M' | '1Y' | 'ALL';
 type TrendSeriesKey = 'all' | AssetType;
+type ChartAsset = Pick<Asset, 'type' | 'currentBalance'>;
+type ChartHistoryPoint = AssetBalancePoint & { assetId: string };
 
-const EMPTY_ASSETS: Asset[] = [];
+const EMPTY_ASSETS: ChartAsset[] = [];
 const ASSET_TYPE_ORDER: AssetType[] = ['savings', 'stock', 'crypto', 'property', 'gold', 'loan'];
+
+function sameChartHistory(previous: ChartHistoryPoint[] | undefined, next: ChartHistoryPoint[]): boolean {
+  return previous?.length === next.length && previous.every((point, index) => {
+    const updated = next[index];
+    return point.assetId === updated.assetId && point.date === updated.date
+      && point.balance === updated.balance && point.changeAmount === updated.changeAmount;
+  });
+}
 
 function formatKoreanUnit(value: number): string {
   if (value === 0) {
@@ -82,14 +92,14 @@ function buildCarriedSeries(
     ));
   }
 
-  const balanceByDate = new Map(entries.map((entry) => [entry.date, entry.balance]));
+  // The chart axis is the sorted union of all selected series' dates.
+  let index = 0;
   let lastValue: number | null = null;
 
   return dates.map((date) => {
-    const value = balanceByDate.get(date);
-
-    if (value !== undefined) {
-      lastValue = value;
+    if (entries[index]?.date === date) {
+      lastValue = entries[index].balance;
+      index += 1;
     }
 
     return lastValue;
@@ -136,8 +146,8 @@ export default function AssetStatsPage() {
     remoteReadEpoch = 0,
     currentMember,
   } = useHousehold();
-  const [assetRead, setAssetRead] = useState<{ key: string; assets?: Asset[]; failed: boolean }>({ key: '', failed: false });
-  const [historyRead, setHistoryRead] = useState<{ key: string; history?: AssetHistoryEntry[]; failed: boolean }>({ key: '', failed: false });
+  const [assetRead, setAssetRead] = useState<{ key: string; assets?: ChartAsset[]; failed: boolean }>({ key: '', failed: false });
+  const [historyRead, setHistoryRead] = useState<{ key: string; history?: ChartHistoryPoint[]; failed: boolean }>({ key: '', failed: false });
   const [revision, setRevision] = useState(0);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const pendingHistoryRead = useRef<{ key: string } | null>(null);
@@ -154,12 +164,11 @@ export default function AssetStatsPage() {
   const cachedHistory = useMemo(() => canRead ? peekAssetStatisticsHistory(selectedPeriodRange.endDate, { cacheEpoch: remoteReadEpoch }) : undefined,
     [canRead, sourceKey, remoteReadEpoch, selectedPeriodRange.endDate, revision]);
   const currentAssetRead = assetRead.key === sourceKey ? assetRead : undefined;
-  const assets = currentAssetRead?.assets ?? EMPTY_ASSETS;
+  const activeAssets = currentAssetRead?.assets ?? EMPTY_ASSETS;
   const hasCurrentAssets = currentAssetRead?.assets !== undefined;
   const assetReadFailed = currentAssetRead?.failed ?? false;
   const currentHistoryRead = historyRead.key === sourceKey ? historyRead : undefined;
   const completeHistory = currentHistoryRead?.history ?? cachedHistory;
-  const allHistory = completeHistory ?? [];
   const isCurrentSource = canRead && completeHistory !== undefined;
   const failed = canRead && (currentHistoryRead?.failed ?? false);
 
@@ -176,10 +185,13 @@ export default function AssetStatsPage() {
       // observed zero balance. Only confirmed source snapshots replace history.
       const unsubscribe = subscribeToAssets(() => {}, undefined, (nextAssets, metadata) => {
         if (active && !metadata.fromCache) {
+          const assets = nextAssets.filter(asset => asset.isActive);
           setAssetRead(previous => {
-            const unchanged = previous.key === sourceKey && JSON.stringify(previous.assets) === JSON.stringify(nextAssets);
+            const unchanged = previous.key === sourceKey && previous.assets?.length === assets.length
+              && previous.assets.every((asset, index) => asset.type === assets[index].type
+                && asset.currentBalance === assets[index].currentBalance);
             if (unchanged && !previous.failed) return previous;
-            return { key: sourceKey, assets: unchanged ? previous.assets : [...nextAssets], failed: false };
+            return { key: sourceKey, assets: unchanged ? previous.assets : assets, failed: false };
           });
         }
       }, () => { if (active) setAssetRead(previous => ({ ...previous, failed: true })); });
@@ -207,10 +219,10 @@ export default function AssetStatsPage() {
         const historyData = await readAssetStatisticsHistory(selectedPeriodRange.endDate, {
           cacheEpoch: remoteReadEpoch,
         });
-        if (active) setHistoryRead(previous => ({ key: sourceKey,
-          history: previous.key === sourceKey && JSON.stringify(previous.history) === JSON.stringify(historyData)
-            ? previous.history : historyData,
-          failed: false }));
+        if (active) setHistoryRead(previous => {
+          if (previous.key === sourceKey && !previous.failed && sameChartHistory(previous.history, historyData)) return previous;
+          return { key: sourceKey, history: historyData, failed: false };
+        });
       } catch (error) {
         if (active) setHistoryRead(previous => ({ ...previous, failed: true }));
         console.error('자산 통계 이력을 불러오지 못했습니다.', error);
@@ -243,22 +255,21 @@ export default function AssetStatsPage() {
     };
   }, [sourceKey]);
 
-  const activeAssets = useMemo(() => assets.filter((asset) => asset.isActive), [assets]);
   const visibleAssets = useMemo(
-    () => activeAssets.filter((asset) => !financialOnly || (asset.type !== 'property' && asset.type !== 'loan')),
+    () => financialOnly ? activeAssets.filter(asset => asset.type !== 'property' && asset.type !== 'loan') : activeAssets,
     [activeAssets, financialOnly]
   );
   const today = getTodayLocalDate();
   const snapshotType = financialOnly ? 'FINANCIAL' : 'TOTAL';
   const historyBySeries = useMemo(() => {
     const grouped = new Map<string, AssetBalancePoint[]>();
-    for (const entry of allHistory) {
+    for (const entry of completeHistory ?? []) {
       const points = grouped.get(entry.assetId);
       if (points) points.push(entry);
       else grouped.set(entry.assetId, [entry]);
     }
     return grouped;
-  }, [allHistory]);
+  }, [completeHistory]);
   const latestRecordedTotal = historyBySeries.get(snapshotType)?.at(-1)?.balance;
   const totalAssets = hasCurrentAssets ? sumSignedAssetBalances(visibleAssets) : latestRecordedTotal;
   const typeTotals = useMemo(() => sumSignedBalancesByAssetType(visibleAssets), [visibleAssets]);

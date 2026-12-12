@@ -130,6 +130,18 @@ describe('ledger search visibility contract', () => {
     expect(matchesCard(expense)).toBe(false);
   });
 
+  test('카드 표시가 같아도 카드 유형과 거래별 가맹점·태그를 각각 판정한다', () => {
+    const row: Expense = { id: 'row', aggregateVersion: 1, date: '2026-09-01', amount: 10,
+      merchant: '가게', category: 'food', cardLastFour: '국민(3628)', cardType: 'main' };
+    const matchesFamily = createExpenseSearchMatcher('가족');
+    expect(matchesFamily(row)).toBe(false);
+    expect(matchesFamily({ ...row, cardType: 'family' })).toBe(true);
+    expect(matchesFamily({ ...row, merchant: '가족 식당' })).toBe(true);
+    expect(matchesFamily({ ...row, tags: ['가족여행'] })).toBe(true);
+    expect(matchesFamily(row)).toBe(false);
+    expect(createExpenseSearchMatcher('KB(36**)')(row)).toBe(true);
+  });
+
   test('search returns every matching row and reuses its complete source across keystrokes', async () => {
     mockedGetDocs.mockResolvedValueOnce({ docs: Array.from({ length: 51 }, (_, index) => ledgerDocument(`row-${index}`)) } as Awaited<ReturnType<typeof getDocsFromServer>>);
     const rows = await searchExpenses('merchant', { transactionType: 'expense', sourceWindow: 'window-1' });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { Plus, X } from 'lucide-react';
 import {
   MAX_EXPENSE_TAG_LENGTH,
@@ -27,11 +27,16 @@ export default function ExpenseTagInput({
   const descriptionId = `${inputId}-description`;
   const normalizedInput = normalizeExpenseTags([inputValue])[0] || '';
   const hasReachedLimit = tags.length >= MAX_EXPENSE_TAGS;
-  const suggestions = Array.from(new Set(
-    availableTags.flatMap((tag) => normalizeExpenseTags([tag]))
-  ))
-    .filter((tag) => !tags.includes(tag) && tag.toLocaleLowerCase().includes(normalizedInput.toLocaleLowerCase()))
-    .slice(0, 5);
+  const candidates = useMemo(() => normalizeExpenseTags(availableTags), [availableTags]);
+  const query = normalizedInput.toLocaleLowerCase();
+  const suggestions: string[] = [];
+  if (!hasReachedLimit) {
+    for (const tag of candidates) {
+      if (tags.includes(tag) || !tag.toLocaleLowerCase().includes(query)) continue;
+      suggestions.push(tag);
+      if (suggestions.length === 5) break;
+    }
+  }
 
   const addTag = (tag: string) => {
     if (hasReachedLimit) return;

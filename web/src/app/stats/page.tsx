@@ -85,13 +85,6 @@ export default function StatsPage() {
     setSelectedCategory(category);
   }, [modalKey]);
 
-  const selectedCategoryExpenses = useMemo(() => {
-    if (!selectedCategory) return [];
-    return expenses
-      .filter((expense) => expense.category === selectedCategory)
-      .sort((left, right) => right.date.localeCompare(left.date));
-  }, [expenses, selectedCategory]);
-
   const handleSaveEdit = async (expense: Expense, updates: ExpenseUpdates, rememberForNextTime = false) => {
     // Successful ledger commands already update the shared statistics revision.
     setSelectedCategory(null);
@@ -238,7 +231,7 @@ export default function StatsPage() {
       {canShowModals && selectedCategory ? (
         <CategoryExpenseModal
           category={selectedCategory}
-          expenses={selectedCategoryExpenses}
+          expenses={expenses}
           onClose={() => setSelectedCategory(null)}
           onExpenseClick={setEditingExpense}
         />

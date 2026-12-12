@@ -169,6 +169,7 @@ it('drops selected views after a confirmed local edit so the next period shows t
 
 it.each([
   { amount: 21 }, { aggregateVersion: 2 }, { category: 'custom' }, { memo: '수정한 메모' },
+  { merchant: '새 가게' }, { tags: ['여행'] }, { cardEvidence: '수집한 카드 정보' },
   { cardLastFour: '삼성(1840)' }, { splitOriginalId: 'split-original' },
   { mergeLeafIds: ['leaf-a', 'leaf-b'] },
   { mergedFrom: [{ merchant: '원래 가게', amount: 10, category: 'food', memo: '합치기 원본' }] },
@@ -181,6 +182,28 @@ it.each([
   expect(verified).not.toBe(first);
   expect(verified).toEqual(refreshed);
   expect(peekExpenseStatistics(query())).toEqual(refreshed);
+});
+
+it('retains equivalent details, then updates the selected period on a nested tag change or optional field removal', async () => {
+  const original = {
+    ...row('one', '2026-09-01'), tags: ['여행'], cardEvidence: '최초 표시',
+    mergedFrom: [{ merchant: '원래 가게', amount: 10, category: 'food', tags: ['출장'] }],
+  };
+  const changed = { ...original, mergedFrom: [{ ...original.mergedFrom[0], tags: ['식사'] }] };
+  const removed: Expense = { ...changed };
+  delete removed.cardEvidence;
+  const winter = row('winter', '2026-02-01');
+  read.mockResolvedValueOnce([winter, original])
+    .mockResolvedValueOnce([winter, { ...original, tags: ['여행'], mergedFrom: [{ ...original.mergedFrom[0], tags: ['출장'] }] }])
+    .mockResolvedValueOnce([winter, changed])
+    .mockResolvedValueOnce([winter, removed]);
+  await loadExpenseStatistics(query());
+  const short = query({ startDate: '2026-07-01' });
+  const selected = peekExpenseStatistics(short);
+  expect(await loadExpenseStatistics(short, true)).toBe(selected);
+  expect(await loadExpenseStatistics(short, true)).toEqual([changed]);
+  expect(await loadExpenseStatistics(short, true)).toStrictEqual([removed]);
+  expect(peekExpenseStatistics(short)).toStrictEqual([removed]);
 });
 
 it('refreshes an expired covering range and keeps a different custom range bounded', async () => {

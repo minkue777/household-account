@@ -250,11 +250,9 @@ function matchesCardLabel(leftLabel: string, rightLabel: string): boolean {
   return leftAliases.some((alias) => rightAliases.includes(alias));
 }
 
-function getExpenseCardSearchTexts(expense: Expense): string[] {
-  const cardValue = expense.cardEvidence || expense.cardLastFour || '';
+function getExpenseCardSearchTexts(cardValue: string, cardType: string): string[] {
   const cardLabel = extractCardLabel(cardValue);
   const cardToken = normalizeCardToken(cardValue);
-  const cardType = expense.cardType || '';
   const searchTexts = [cardValue, cardType, ...(CARD_TYPE_SEARCH_TERMS[cardType] || [])];
 
   if (cardLabel) {
@@ -275,29 +273,6 @@ function getExpenseCardSearchTexts(expense: Expense): string[] {
   return searchTexts;
 }
 
-function matchesCardSearch(expense: Expense, exactCardKeyword: ExactCardSearchKeyword | null, compactKeyword: string): boolean {
-  const cardValue = expense.cardEvidence || expense.cardLastFour || '';
-
-  if (exactCardKeyword) {
-    const cardLabel = extractCardLabel(cardValue);
-    const cardToken = normalizeCardToken(cardValue);
-
-    return (
-      matchesCardLabel(cardLabel, exactCardKeyword.label) &&
-      matchesCardToken(cardToken, exactCardKeyword.token)
-    );
-  }
-
-  if (!compactKeyword) {
-    return false;
-  }
-
-  return getExpenseCardSearchTexts(expense).some((value) =>
-    compactSearchText(value).includes(compactKeyword)
-  );
-}
-
-/** Prepare query-only normalization once; each call still reads the current expense fields. */
 export function createExpenseSearchMatcher(keyword: string): (expense: Expense) => boolean {
   const normalizedKeyword = normalizeSearchText(keyword);
   if (!normalizedKeyword) return () => false;
@@ -307,10 +282,26 @@ export function createExpenseSearchMatcher(keyword: string): (expense: Expense) 
   }
   const exactCardKeyword = parseExactCardSearchKeyword(keyword);
   const compactKeyword = normalizedKeyword.replace(/\s+/g, '');
+  // 같은 검색어에서 반복되는 카드 판정만 공유하고, 거래의 현재 필드는 매번 읽는다.
+  const cardMatches = new Map<string, boolean>();
+  const matchesCard = (expense: Expense) => {
+    const cardValue = expense.cardEvidence || expense.cardLastFour || '';
+    const cardType = expense.cardType || '';
+    const key = JSON.stringify([cardValue, cardType]);
+    const known = cardMatches.get(key);
+    if (known !== undefined) return known;
+
+    const matches = exactCardKeyword
+      ? matchesCardLabel(extractCardLabel(cardValue), exactCardKeyword.label)
+        && matchesCardToken(normalizeCardToken(cardValue), exactCardKeyword.token)
+      : getExpenseCardSearchTexts(cardValue, cardType).some(value => compactSearchText(value).includes(compactKeyword));
+    cardMatches.set(key, matches);
+    return matches;
+  };
   return expense => normalizeSearchText(expense.merchant).includes(normalizedKeyword)
     || normalizeSearchText(expense.memo).includes(normalizedKeyword)
     || (expense.tags ?? []).some(tag => normalizeSearchText(tag).includes(normalizedKeyword))
-    || matchesCardSearch(expense, exactCardKeyword, compactKeyword);
+    || matchesCard(expense);
 }
 
 export function expenseMatchesSearch(expense: Expense, keyword: string): boolean {

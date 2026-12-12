@@ -31,7 +31,7 @@ jest.mock('react-chartjs-2', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
     Line: React.forwardRef(function MockLine({ data, options }: { data: unknown; options: unknown }, _ref) {
-      mockTrendOptions(options);
+      mockTrendOptions(options, data);
       return <output data-testid="chart">{JSON.stringify(data)}</output>;
     }),
     Bar: ({ data }: { data: unknown }) => {
@@ -215,6 +215,20 @@ describe('actual asset statistics page', () => {
     expect(screen.queryByRole('button', { name: '부동산' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '대출' })).not.toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('[STAT-AST-002] carries only observed balances across gaps on the combined chart axis', async () => {
+    mockScope.isSessionVerified = true;
+    read.mockResolvedValue([
+      entry('TOTAL', '2020-01-01', 100), entry('TYPE_stock', '2020-01-02', 0),
+      entry('TOTAL', '2020-01-03', 150), entry('TYPE_stock', '2020-01-04', 50),
+    ]);
+    render(<AssetStatsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '전체 기간' }));
+    fireEvent.click(screen.getByRole('button', { name: '주식' }));
+    const { datasets } = JSON.parse(screen.getByTestId('chart').textContent!);
+    expect(datasets[0].data).toEqual([100, 100, 150, 150]);
+    expect(datasets[1].data).toEqual([null, 0, 0, 50]);
   });
 
   it('[STAT-AST-002] keeps profit navigation independent from the trend period after composing the current balance', async () => {
@@ -424,6 +438,26 @@ describe('actual asset statistics page', () => {
     screen.getAllByTestId('bar-chart').forEach((bar, index) => expect(bar).toBe(bars[index]));
   });
 
+  it('[STAT-005] revalidates chart values on resume and picks up a corrected earlier balance even when the total is unchanged', async () => {
+    mockScope.isSessionVerified = true;
+    const history = [entry('TOTAL', '2020-01-01', 100), entry('TOTAL', getTodayLocalDate(), 300)];
+    read.mockResolvedValueOnce(history);
+    render(<AssetStatsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '전체 기간' }));
+    const initialChart = mockTrendOptions.mock.calls.at(-1)![1];
+    expect(initialChart.datasets[0].data).toEqual([100, 300]);
+
+    read.mockResolvedValueOnce(history.map(row => ({ ...row, memo: 'updated' })));
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(mockTrendOptions.mock.calls.at(-1)![1]).toBe(initialChart);
+
+    read.mockResolvedValueOnce([{ ...history[0], balance: 0 }, history[1]]);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(screen.getByTestId('chart').textContent!).datasets[0].data).toEqual([0, 300]);
+  });
+
   it('avoids rebuilding charts for identical confirmed assets but accepts changed values even with the same version', async () => {
     mockScope.isSessionVerified = true;
     read.mockResolvedValue([entry('TOTAL', getTodayLocalDate(), 100)]);
@@ -455,8 +489,10 @@ describe('actual asset statistics page', () => {
       createdAt: new Date(0), updatedAt: new Date(0), ownerRef: { kind: 'household' } };
     await act(async () => onSourceSnapshot([stock], { fromCache: false }));
     const renders = mockBarInputs.mock.calls.length;
+    const trend = mockTrendOptions.mock.calls.at(-1)![1];
     act(() => onSourceSnapshot([{ ...stock, name: '새 이름' }], { fromCache: false }));
     expect(mockBarInputs).toHaveBeenCalledTimes(renders);
+    expect(mockTrendOptions.mock.calls.at(-1)![1]).toBe(trend);
     act(() => onSourceSnapshot([
       { ...stock, currentBalance: 60 },
       { ...stock, id: 'savings', type: 'savings', currentBalance: 40 },

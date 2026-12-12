@@ -51,6 +51,8 @@ function overlaps(left: { startDate: string; endDate: string }, right: { startDa
 }
 function select(range: CompletedRange, query: ExpenseStatisticsQuery): Expense[] {
   const { expenses, selections } = range;
+  // The read model already checked the bounds of every row in the complete source.
+  if (query.startDate === range.startDate && query.endDate === range.endDate) return expenses;
   const key = `${query.startDate}/${query.endDate}`;
   const selected = selections.get(key);
   if (selected) return selected;
@@ -62,6 +64,18 @@ function select(range: CompletedRange, query: ExpenseStatisticsQuery): Expense[]
   selections.set(key, result);
   if (selections.size > MAX_PERIOD_SELECTIONS) selections.delete(selections.keys().next().value!);
   return result;
+}
+function sameExpense(left: Expense, right: Expense): boolean {
+  if (left === right) return true;
+  const fields = Object.keys(left) as (keyof Expense)[];
+  const rightFields = Object.keys(right);
+  return fields.length === rightFields.length && fields.every((field, index) => {
+    if (field !== rightFields[index]) return false;
+    const a = left[field];
+    const b = right[field];
+    // Only structured details (tags, merged originals, etc.) need a deep comparison.
+    return a === b || (typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
+  });
 }
 function findCompleted(query: ExpenseStatisticsQuery): CompletedRange | undefined {
   if (!current(query)) return undefined;
@@ -105,8 +119,8 @@ export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force
     assertCurrent();
     // A successful verification still renews freshness. Reuse identical complete
     // data so charts do not restart their animation just because the read finished.
-    // Compare every read-model field, including memo and nested merge/split details.
-    const verifiedExpenses = cached && JSON.stringify(cached.expenses) === JSON.stringify(expenses)
+    const verifiedExpenses = cached && cached.expenses.length === expenses.length
+      && expenses.every((expense, index) => sameExpense(expense, cached.expenses[index]))
       ? cached.expenses : expenses;
     // Replace overlapping sources so a refreshed subset cannot leave a newer-looking stale total.
     completed = completed.filter(range => range.identity !== key || range.endDate < startDate || range.startDate > endDate);

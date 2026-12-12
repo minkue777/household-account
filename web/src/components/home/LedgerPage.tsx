@@ -14,11 +14,11 @@ import AppLoadingScreen from '@/components/AppLoadingScreen';
 import { deferHomeContent } from './deferredHomeContent';
 import type { SplitItem } from '@/lib/expenseService';
 import { getSeoulCalendarParts } from '@/lib/utils/date';
+import { groupLedgerByDate } from '@/features/ledger/domain/ledgerDays';
 import { orderLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useLedgerReadModel } from '@/contexts/LedgerReadModelContext';
-import { normalizeExpenseTags } from '@/lib/utils/expenseTags';
 import { scheduleAfterWebFirstHomeCompletePaint } from '@/platform/performance/webStartupPerformance';
 import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 
@@ -123,9 +123,15 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const initialReadFailed = readError != null || categoriesError != null || preferencesError
     || (localCurrencySettled && !localCurrencyReady) || (needsYearlyTotal && yearlyError)
     || (householdKey !== null && timedOutHousehold === householdKey);
-  const availableTags = useMemo(() => Array.from(new Set(
-    [...expenses, ...yearlyExpenses].flatMap((expense) => normalizeExpenseTags(expense.tags))
-  )), [expenses, yearlyExpenses]);
+  const needsTags = !isIncome && (showAddModal || showSearchModal || selectedDate !== null);
+  const availableTags = useMemo(() => {
+    if (!needsTags) return [];
+    const tags = new Set<string>();
+    for (const source of [expenses, yearlyExpenses]) {
+      for (const expense of source) expense.tags?.forEach(tag => tags.add(tag));
+    }
+    return Array.from(tags);
+  }, [expenses, yearlyExpenses, needsTags]);
   const openTagSearch = (tag: string) => {
     setSearchKeyword(`#${tag}`);
     setShowSearchModal(true);
@@ -149,12 +155,11 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     expenses, ready: serverSnapshotReady, householdKey, transactionType, openExpense,
   });
 
-  const selectedDateExpenses = useMemo(() => {
-    if (!selectedDate) return [];
-    return orderLedgerTransactions(
-      expenses.filter((expense) => expense.date === selectedDate)
-    );
-  }, [selectedDate, expenses]);
+  const ledgerDays = useMemo(() => groupLedgerByDate(expenses), [expenses]);
+  const selectedDateExpenses = useMemo(
+    () => selectedDate ? orderLedgerTransactions(ledgerDays.get(selectedDate)?.expenses ?? []) : [],
+    [selectedDate, ledgerDays]
+  );
 
   const handlePrevMonth = () => {
     if (currentMonth === 1) {
@@ -364,7 +369,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             <Calendar
               year={currentYear}
               month={currentMonth}
-              expenses={expenses}
+              ledgerDays={ledgerDays}
               onDateClick={handleDateClick}
               selectedDate={selectedDate}
               onPrevMonth={handlePrevMonth}

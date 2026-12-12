@@ -49,7 +49,7 @@ type WorkerMessageV1 =
   | { type: 'NOTIFICATION_CLICKED'; destination: string };
 ```
 
-- `install`: versioned precache를 원자적으로 준비한 뒤 waiting 상태에서 client의 안전한 활성화 요청 또는 모든 구 client 종료를 기다린다. install 자체에서는 `skipWaiting()`하지 않는다.
+- `install`: 앱 코드, CSS, 시작 화면 전용 글꼴 등 버전별 필수 파일을 원자적으로 준비한다. Pretendard 분할 글꼴은 설치 목록에서 제외하고 CSS `unicode-range`가 선택한 파일만 아래 공개 정적 파일 캐시 규칙으로 처리한다. 설치 후에는 waiting 상태에서 client의 안전한 활성화 요청 또는 모든 구 client 종료를 기다린다. install 자체에서는 `skipWaiting()`하지 않는다.
 - `activate`: 새 버전 cache 준비가 확인된 뒤 현재 version 밖의 이 모듈 cache를 삭제하고 `clientsClaim()`한다.
 - `fetch`: build hash 정적 asset은 현재 version precache에서 제공하고 공개 비민감 아이콘·폰트·이미지의 `GET` 성공 응답만 명시적 allowlist로 최대 7일 runtime cache한다. navigation HTML, `Set-Cookie`가 있거나 `Cache-Control: private|no-store`인 응답, `/api/**`, 인증 header·cookie가 있거나 가구·거래·자산·통계 데이터를 포함한 응답, 비 GET method와 임의 cross-origin 응답은 network-only로 처리한다. 정적 allowlist 밖 요청에는 fetch route를 등록하지 않아 브라우저 기본 네트워크 경로를 사용한다. catch-all NetworkOnly의 respondWith·waitUntil은 오래 열린 요청을 구 active worker에 묶어 skipWaiting 이후에도 새 worker 활성화를 막을 수 있으므로 사용하지 않는다. 기존 요청을 취소하거나 완료를 기다려야만 갱신할 수 있게 만들지 않는다. cache key에 UID·memberId·householdId·token을 넣지 않는다.
 - `push`: Notifications v1 payload를 검증한 뒤 표시한다.
