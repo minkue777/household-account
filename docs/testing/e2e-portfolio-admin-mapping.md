@@ -14,7 +14,7 @@
 - `web/e2e/admin-portfolio.spec.ts`: Cloud Logging의 서비스 계정 자격 취득과 정확한 `entries:list` HTTP 응답만 E2E 전용 preload로 대체합니다. 실제 사용자 Auth JWT·관리자 권한·Reader의 원시 로그 파싱·correlation 재시도 중복 제거·통계 집계·callable·UI를 실행합니다. 성공 1초/3초 두 표본, 같은 요청의 오래된 실패 9초, 숫자가 아닌 시간을 넣고 화면의 호출 2회·성공 2/2·평균 2.000초·P95/최대 3.000초 및 실제 provider 요청의 project/filter를 검증합니다. Google ADC/IAM과 운영 로그 수집 인프라 자체는 이 E2E 범위가 아닙니다.
 - `web/e2e/admin-portfolio.spec.ts`: Auth Emulator custom claim만 관리자 시작 조건으로 준비합니다. 관리자 callable, 업무 권한 거절, 복구 트랜잭션 및 실제 Admin/조회 전용 화면을 실행합니다.
 - 알림 E2E의 FCM 경계는 `tools/e2e/firebase-fcm-transport.cjs`가 Admin SDK의 `Messaging.send()` 외부 발송 호출·응답을 대신하는 지점입니다. 실제 Command·Outbox trigger·수신자 선택·Delivery Adapter·전송 기록·endpoint 상태 변경을 실행하고, 전송하려던 대상/메시지와 저장 결과를 함께 확인합니다. 이 결과는 FCM 서버 접수·APNs 전달·실제 휴대폰 표시의 성공을 뜻하지 않습니다. 사용자 Auth JWT와 Firestore 권한 검증은 대체하지 않습니다.
-- `web/e2e/home-preferences.spec.ts`: 사용자 UI에서 없앤 홈 카드 편집기를 되살리지 않고 실제 설정 callable → SDK 구독 → 홈 표시를 검증합니다. 테마는 실제 설정 UI를 사용합니다.
+- `web/e2e/home-preferences.spec.ts`: 사용자 UI에서 없앤 홈 카드 편집기를 되살리지 않고 실제 설정 callable → SDK 구독 → 홈 표시를 검증합니다. 테마는 기존 저장값 복원과 설정 메뉴 미노출을 검증합니다.
 - `web/e2e/pwa-authenticated.spec.ts`: Emulator 설정의 **production build**에서 실제 로그인·홈 paint가 일어난 뒤 앱의 지연 Worker 등록과 사용자 갱신/로그아웃을 검증합니다.
 - `web/e2e-pwa`: production build의 CSP/hydration/worker artifact를 실행합니다. notification click은 OS 전달 이벤트와 이벤트 수명만 대신하고 실제 생성 worker의 handler를 dispatch합니다. 실제 `navigate` 이후 합성 이벤트에 OS 사용자 활성화가 없어 `focus`가 거절되는 정확한 `InvalidAccessError: Not allowed to focus a window.`만 수집하며 다른 오류는 실패합니다. data-only push는 CDP가 브라우저 PushEvent를 전달하고 실제 bundled Firebase Messaging SDK를 통과합니다. 실제 iPhone APNs 전달이나 홈 화면 설치를 했다는 뜻은 아닙니다.
 
@@ -67,7 +67,7 @@
 | HOME-002 | 지역화폐 선택은 finance/root 담당 E2E로 연결 | 본 파일은 selected-type 상세 조회를 주장하지 않음 |
 | HOME-003 | home-preferences E2E: 실제 source가 없는 지역화폐는 `데이터 없음`; homeProgressiveSummary 실제 Component 테스트: 0원/NoData/실패·다른 정상 카드·partial 안내 구분 | Component 테스트는 원천 SDK 오류 전달 자체를 E2E로 주장하지 않음 |
 | HOME-004 | home-preferences: 실제 서버 저장·replay·version충돌·중복 카드 거절·새로고침 | 삭제 요청에 따라 구성 UI는 없음 |
-| THEME-001 | home-preferences: 다섯 테마 실제 클릭·배경5종·새로고침 복원 | OS 테마별 시각 픽셀 차이 |
+| THEME-001 | home-preferences: 기존 다섯 배경 복원·잘못된 값 무시·테마 메뉴 미노출 | OS 테마별 시각 픽셀 차이 |
 | STAT-005 | portfolio-reporting: malformed 실제 자산 이력·배당 이벤트→실패 UI, 빈 성공 표시 금지 | 네트워크 종류별 timeout |
 | STAT-006 | portfolio-reporting: 기간 변경 후 다른 총액 및 원천 재조회 없는 표시 | 50000문서 안전 상한 전체 |
 | STAT-AST-001 | portfolio-reporting: 3M/6M/1Y/ALL와 2019년 시작점·금융토글 | 실제 단말 처리시간 |

@@ -4,13 +4,12 @@ import { AndroidBridge } from '@/lib/bridges/androidBridge';
 
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ isLoading: false }) }));
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ currentMember: null, household: null, logout: jest.fn() }) }));
-jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ themeConfig: {} }) }));
 jest.mock('@/lib/pushNotificationService', () => ({ isIOS: () => false }));
 jest.mock('@/components/NotificationSettings', () => () => null);
 jest.mock('@/components/settings', () => ({
   CardSettings: () => null, CategorySettings: () => null, MerchantRuleSettings: () => null,
   QuickEditOverlaySettings: () => null, RecurringExpenseSettings: () => null,
-  ThemeSettings: () => null, InvitationSettings: () => null, ShortcutSettings: () => null,
+  InvitationSettings: () => null, ShortcutSettings: () => null,
 }));
 jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: jest.fn(), getAppVersion: jest.fn() } }));
 

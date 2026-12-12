@@ -12,7 +12,6 @@ import {
   MerchantRuleSettings,
   QuickEditOverlaySettings,
   RecurringExpenseSettings,
-  ThemeSettings,
   InvitationSettings,
   ShortcutSettings,
 } from '@/components/settings';
@@ -77,7 +76,6 @@ export default function SettingsPage() {
             <CategorySettings />
             <MerchantRuleSettings />
             <RecurringExpenseSettings />
-            <ThemeSettings />
           </div>
 
           <div className="divide-y divide-[#e6edf1] overflow-hidden rounded-2xl bg-white shadow-sm">

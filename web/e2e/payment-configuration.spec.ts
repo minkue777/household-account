@@ -43,6 +43,43 @@ test('[CARD-001][CARD-002][CARD-005] 카드 등록·중복 안내·끝 번호 �
   expect(retired.transactionResult.kind).toBe('rejected');
 });
 
+test('[CARD-001] 간편결제 로고와 지역화폐 끝 번호가 등록과 재진입 때 일치한다', async ({ page }) => {
+  await createHouseholdThroughUi(page);
+  await page.goto('/settings');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const open = () => page.getByRole('button', { name: /^카드 등록/ }).click();
+  await open();
+  await button('간편결제').click();
+  const logos = new Set<string>();
+  for (const label of ['네이버페이', '카카오페이', '토스']) {
+    await button('카드 등록').click();
+    await button(label).click();
+    await expect(button(label)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-card-id]')).toHaveCount(0);
+    await expect(page.getByPlaceholder('예: 1234')).toHaveCount(0);
+    const logo = button(label).locator('img');
+    await expect.poll(() => logo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    const src = await logo.getAttribute('src');
+    logos.add(src!);
+    await button('저장').click();
+    await expect(button(label + ' 수정').locator('img')).toHaveAttribute('src', src!);
+  }
+  expect(logos.size).toBe(3);
+  await button('지역화폐').click();
+  await button('카드 등록').click();
+  await button('세종지역화폐').click();
+  await page.getByPlaceholder('예: 1234').fill('0234');
+  await expect(button('세종지역화폐')).toContainText('0234');
+  await button('저장').click();
+  await expect(page.locator('[data-card-id]')).toContainText('0234');
+  await page.reload();
+  await open();
+  await button('지역화폐').click();
+  await expect(page.locator('[data-card-id]')).toContainText('0234');
+  await button('간편결제').click();
+  await expect(page.locator('[data-card-id] img')).toHaveCount(3);
+});
+
 test('[T-CARD-003][CARD-003] 실제 카드 길게 끌기 순서는 재진입에도 유지되고 서버는 누락된 전체 순서를 거부한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const left = await registerCard(request, actor, '국민', '1234');

@@ -100,6 +100,8 @@
 | MER-006 | 호환 | 기존 exactMatch/category 문서는 이관 시 현재 matchType/mapping 모델로 변환하며 운영 설정 조회·수정은 canonical만 사용한다. | `active=false`를 보존한다. 빈 keyword, 잘못된 category reference·priority와 regex 유형을 임의 보정하지 않는다. canonical 전환 배포 전 운영 데이터의 ID·소유자·mapping·활성 상태·순서·version을 대조한다. 보존한 이전 원본의 오래된 값은 삭제·수정한 설정을 되살리지 않는다. | Migration Adapter, Web·Android 수집 설정 | U, C, I, E2E |
 | MER-007 | 목표 명세 | 카테고리 보관 Process가 요청하면 해당 카테고리를 mapping하는 모든 가맹점 규칙을 현재 기본 카테고리로 변경한다. | 활성·비활성 규칙을 모두 변경한다. page 단위 명령은 process ID와 cursor로 멱등 처리하며 규칙의 다른 mapping 필드는 유지한다. | [DEC-015](../../../../governance/decisions.md#dec-015) | U, I |
 
+등록할 때와 등록 목록, 수정 화면에서 같은 카드 그림을 사용합니다. 카드와 지역화폐는 발급처 이름을 표시하고 끝 네 자리를 입력한 경우에만 번호를 함께 표시합니다. 세종지역화폐는 기존 여민전 등록도 같은 그림으로 표시합니다. 네이버페이·카카오페이·토스는 로고와 접근 가능한 서비스 이름으로 구분하며 카드 번호를 받지 않습니다.
+
 ## 6. 현재 구현과 남은 호환 경계
 
 카드와 규칙의 실제 변경 경로는 `paymentConfigurationRuntimeApplication` → CommandBoundary/CommandApplication → `FirebasePaymentConfigurationAtomicStore`입니다. 카드 identity·keyword/priority claim·collection version을 같은 transaction으로 확정합니다. 자동 등록은 서버의 `ownCardResolution`과 `merchantRuleSelection`을 공유하며 match type의 좁은 범위를 priority보다 먼저 선택합니다.

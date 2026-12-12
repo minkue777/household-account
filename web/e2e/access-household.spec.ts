@@ -32,8 +32,9 @@ test('[HH-003][HH-006][HH-007][HH-JOIN-001] 세 Google Principal은 실제 일�
   const code = await issueInvitation(page);
   await expect(page.getByText('5분간 유효한 초대 코드', { exact: true })).toBeVisible();
   const invitationCard = page.getByText('가구원 초대', { exact: true });
-  const theme = page.getByText('테마', { exact: true });
-  expect((await theme.boundingBox())!.y).toBeLessThan((await invitationCard.boundingBox())!.y);
+  await expect(page.getByText('테마', { exact: true })).toHaveCount(0);
+  const recurring = page.getByRole('button', { name: /^정기 지출/ });
+  expect((await recurring.boundingBox())!.y).toBeLessThan((await invitationCard.boundingBox())!.y);
   const invitations = await readFirestoreCollection(request, 'householdInvitations');
   expect(JSON.stringify(invitations)).not.toContain(code);
   expect(invitations).toHaveLength(1);

@@ -311,20 +311,23 @@ test('모바일 크리스마스 달력에서 월을 옮기고 말일을 선택�
   }
 });
 
-test('[T-THEME-001][THEME-001] 다섯 테마를 실제 설정에서 선택하면 배경이 달라지고 새로고침 뒤 선택이 복원된다', async ({ page }) => {
+test('[T-THEME-001][THEME-001] 설정에 테마 메뉴가 없으며 기기에 저장한 배경은 복원된다', async ({ page }) => {
   await createHouseholdThroughUi(page);
   await page.goto('/settings');
-  const backgrounds = new Set<string>();
-  for (const label of ['파스텔 드림', '선셋 웜', '포레스트', '오션 블루', '미니멀 화이트']) {
-    await page.getByRole('button', { name: /^테마/ }).click();
-    await page.getByRole('button', { name: new RegExp(`^${label}`) }).click();
-    backgrounds.add(await page.evaluate(() => getComputedStyle(document.body).backgroundImage));
+  const restoredBackground = async (key: string) => {
+    await page.evaluate(value => localStorage.setItem('app-theme', value), key);
     await page.reload();
-    await expect(page.getByRole('button', { name: /^테마/ })).toContainText(label);
+    await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^테마/ })).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--theme-background'))).not.toBe('');
+    expect(await page.evaluate(() => localStorage.getItem('app-theme'))).toBe(key);
+    return page.evaluate(() => getComputedStyle(document.body).backgroundImage);
+  };
+  const fallback = await restoredBackground('default');
+  const backgrounds = new Set([fallback]);
+  for (const key of ['warm', 'forest', 'ocean', 'mono']) {
+    backgrounds.add(await restoredBackground(key));
   }
   expect(backgrounds.size).toBe(5);
-  await page.evaluate(() => localStorage.setItem('app-theme', 'unsupported-theme'));
-  await page.reload();
-  await expect(page.getByRole('button', { name: /^테마/ })).toContainText('파스텔 드림');
-  expect(await page.evaluate(() => localStorage.getItem('app-theme'))).toBe('unsupported-theme');
+  expect(await restoredBackground('unsupported-theme')).toBe(fallback);
 });
