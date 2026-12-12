@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFailed } from "vitest";
 import { FirebasePaymentConfigurationAtomicStore } from "../../../src/adapters/firebase/payment-configuration/firebasePaymentConfigurationAtomicStore";
 import { createPaymentConfigurationRuntimeApplication } from "../../../src/contexts/payment-capture/configuration/application/paymentConfigurationRuntimeApplication";
 import { createMerchantRuleCategoryArchiveApplication } from "../../../src/contexts/payment-capture/configuration/application/merchantRuleCategoryArchiveApplication";
@@ -65,26 +65,46 @@ describeWithEmulator("[MER-004] 실제 규칙 저장의 원자성·경합·재�
       ...command(householdId, `create-${index}`, "create"),
       rule: { merchantKeyword, matchType: "exact", mapping: {} },
     }));
+    const household = database.collection("households").doc(householdId);
+    const receipts = database.collection("commandReceipts/payment-configuration/receipts").where("householdId", "==", householdId);
+    const snapshot = async () => {
+      const [rules, claims, saved] = await Promise.all([
+        household.collection("merchantRules").get(), household.collection("merchantRuleClaims").get(), receipts.get(),
+      ]);
+      return [rules, claims, saved].map(collection => collection.docs.map(doc => ({ id: doc.id, updated: doc.updateTime, data: doc.data() })));
+    };
+    let phase = "concurrent-create";
+    onTestFailed(() => { console.error("MER-004", phase); });
     const results = await Promise.all(requests.map(input => application.createMerchantRule(input)));
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
     expect(results.filter(result => result.kind === "rejected")).toEqual([
       { kind: "rejected", code: "EXACT_KEYWORD_CONFLICT" },
     ]);
-    const household = database.collection("households").doc(householdId);
-    const rules = await household.collection("merchantRules").get();
-    const claims = await household.collection("merchantRuleClaims").get();
-    expect(rules.size).toBe(1);
-    expect(claims.size).toBe(2);
-    expect(claims.docs.every(doc => doc.get("ruleId") === rules.docs[0].id)).toBe(true);
-    const before = rules.docs[0].data();
-    for (let index = 0; index < requests.length; index++) {
-      expect(await application.createMerchantRule(requests[index])).toEqual(results[index]);
+    phase = "committed-state";
+    const before = await snapshot();
+    const [rules, claims, saved] = before;
+    expect(rules).toHaveLength(1);
+    expect(claims).toHaveLength(2);
+    expect(claims.every(claim => claim.data.ruleId === rules[0].id)).toBe(true);
+    const winner = results.findIndex(result => result.kind === "success");
+    expect(claims.map(claim => claim.data.token).sort()).toEqual(requests[winner].rule.merchantKeyword.split(",").sort());
+    expect(saved).toHaveLength(2);
+    for (const [index, request] of requests.entries()) {
+      const receipt = saved.find(doc => doc.data.commandId === request.commandId)?.data;
+      expect(receipt?.result).toMatchObject(index === winner
+        ? { kind: "Created", rule: { ruleId: rules[0].id } }
+        : { kind: "Conflict", code: "EXACT_KEYWORD_CONFLICT" });
     }
-    expect(await application.createMerchantRule({ ...requests[0], payloadFingerprint: "different" }))
-      .toEqual({ kind: "rejected", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
-    expect((await rules.docs[0].ref.get()).data()).toEqual(before);
-    expect((await database.collection("commandReceipts/payment-configuration/receipts")
-      .where("householdId", "==", householdId).get()).size).toBe(2);
+    phase = "receipt-replay";
+    expect(await Promise.all(requests.map(input => application.createMerchantRule(input)))).toEqual(results);
+    phase = "payload-conflict";
+    const conflicts = await Promise.all(requests.map(request =>
+      application.createMerchantRule({ ...request, payloadFingerprint: "different" })));
+    for (const conflict of conflicts) {
+      expect(conflict).toEqual({ kind: "rejected", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
+    }
+    phase = "unchanged-state";
+    expect(await snapshot()).toEqual(before);
   });
 
   it("같은 version 수정 경합에서 한 변경만 반영하고 늦은 수정과 재전송이 덮어쓰지 않는다", async () => {
