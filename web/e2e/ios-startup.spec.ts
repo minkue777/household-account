@@ -590,10 +590,16 @@ test.describe('첫 홈 별도 서버 조회', () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     let heldRequests = 0;
     const restResponses: string[] = [];
+    const currentMonthStart = seoulDate(0, 1);
     restarted.on('response', response => {
-      if (/\/documents(?:\/[^?]+)?:runQuery|\/documents:batchGet/.test(response.url()) && response.ok()) {
-        restResponses.push(new URL(response.url()).pathname.split(':').at(-1)!);
-      }
+      if (!response.ok() || response.request().method() !== 'POST') return;
+      const path = new URL(response.url()).pathname;
+      if (path.endsWith('/documents:batchGet')) restResponses.push('batchGet');
+      if (!path.endsWith(`/documents/households/${householdId}:runQuery`)) return;
+      // 인접 월 사전 조회가 당월 원장이나 잔액 응답을 대신하지 않게 합니다.
+      const body = response.request().postData() ?? '';
+      if (body.includes('ledgerTransactions') && body.includes(currentMonthStart)) restResponses.push('ledgerTransactions');
+      if (body.includes('localCurrencyBalances')) restResponses.push('localCurrencyBalances');
     });
     await restarted.route('**/google.firestore.v1.Firestore/Listen/channel**', async route => {
       heldRequests += 1;
@@ -637,7 +643,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(timings).not.toHaveProperty(source + 'ServerSnapshotReceived');
       }
       expect(heldRequests).toBeGreaterThan(0);
-      expect(restResponses.filter(kind => kind === 'runQuery').length).toBeGreaterThanOrEqual(2);
+      expect(restResponses).toEqual(expect.arrayContaining(['ledgerTransactions', 'localCurrencyBalances']));
       expect(restResponses.filter(kind => kind === 'batchGet').length).toBeGreaterThanOrEqual(2);
       release();
       // Real server writes, followed by actual SDK subscription delivery.

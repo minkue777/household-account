@@ -9,12 +9,12 @@ import {
   where,
   onSnapshot,
   getDocs,
-  getDocsFromServer,
   QueryDocumentSnapshot,
   QuerySnapshot,
   DocumentData,
   db,
 } from '@/platform/read-model/firestoreReadModel';
+import type { QuerySnapshot as ServerQuerySnapshot } from '@/platform/read-model/firestoreServerReadModel';
 import { Expense, MergedExpenseInfo, TransactionType } from '@/types/expense';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 import { isVisibleLedgerReadDocument } from '@/features/ledger/application/ledgerReadVisibility';
@@ -399,6 +399,30 @@ export async function deleteExpense(id: string, expectedVersion: number): Promis
   }
 }
 
+function monthRange(year: number, month: number) {
+  const period = `${year}-${String(month).padStart(2, '0')}`;
+  return { startDate: `${period}-01`, endDate: `${period}-31` };
+}
+
+// 일반 SDK의 일회성 쿼리도 임시 Listen을 열어 홈 설정과 같은 구독 흐름에 참여합니다.
+// 첫 조회와 인접 월 준비는 모두 Lite로 읽고 선택한 달만 실시간으로 구독합니다.
+async function readMonthlyLedger(householdId: string, startDate: string, endDate: string) {
+  const server = await import('@/platform/read-model/firestoreServerReadModel');
+  return server.getDocsFromServer(server.query(
+    server.collection(server.db, 'households', householdId, COLLECTION_NAME),
+    server.where('householdId', '==', householdId),
+    server.where('accountingDate', '>=', startDate),
+    server.where('accountingDate', '<=', endDate),
+  ));
+}
+
+function visibleTransactions(snapshot: ServerQuerySnapshot): Expense[] {
+  return snapshot.docs.flatMap(document => {
+    const data = document.data();
+    return isVisibleLedgerReadDocument(data) ? [mapExpenseReadData(document.id, data)] : [];
+  });
+}
+
 function subscribeToMonthlyTransactionSource(
   year: number,
   month: number,
@@ -409,8 +433,7 @@ function subscribeToMonthlyTransactionSource(
   const scope = requireClientSessionScope();
   const householdId = scope.householdId;
   let active = true;
-  const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-  const endDate = `${year}-${String(month).padStart(2, '0')}-31`;
+  const { startDate, endDate } = monthRange(year, month);
   const projection = ledgerOptimisticProjection.subscribe(
     callback,
     (expense) =>
@@ -433,19 +456,8 @@ function subscribeToMonthlyTransactionSource(
   let hasServerSnapshot = false;
   const unsubscribe = subscribeWithInitialHomeRead({
     source: 'ledger', scope,
-    read: async () => {
-      const server = await import('@/platform/read-model/firestoreServerReadModel');
-      return server.getDocsFromServer(server.query(
-        server.collection(server.db, 'households', householdId, COLLECTION_NAME),
-        server.where('householdId', '==', householdId),
-        server.where('accountingDate', '>=', startDate),
-        server.where('accountingDate', '<=', endDate),
-      ));
-    },
-    publish: snapshot => projection.publish(snapshot.docs.flatMap(document => {
-      const data = document.data();
-      return isVisibleLedgerReadDocument(data) ? [mapExpenseReadData(document.id, data)] : [];
-    }), 'server'),
+    read: () => readMonthlyLedger(householdId, startDate, endDate),
+    publish: snapshot => projection.publish(visibleTransactions(snapshot), 'server'),
     listen: () => {
       recordClientStartupTiming('ledgerListenStarted');
       return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
@@ -497,20 +509,8 @@ export async function readMonthlyTransactionsForPrefetch(
   year: number,
   month: number
 ): Promise<Expense[]> {
-  const householdId = getHouseholdId();
-  const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
-  const endDate = `${year}-${String(month).padStart(2, '0')}-31`;
-  const q = query(
-    collection(db, 'households', householdId, COLLECTION_NAME),
-    where('householdId', '==', householdId),
-    where('accountingDate', '>=', startDate),
-    where('accountingDate', '<=', endDate)
-  );
-  const snapshot = await getDocsFromServer(q);
-
-  return snapshot.docs
-    .filter((document) => isVisibleLedgerReadDocument(document.data()))
-    .map(mapDocToExpense);
+  const { startDate, endDate } = monthRange(year, month);
+  return visibleTransactions(await readMonthlyLedger(getHouseholdId(), startDate, endDate));
 }
 
 /**

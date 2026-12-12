@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
 import { documents } from './portfolio-helpers';
 import { observeFirestoreListenResponses } from './firestore-listen-observation';
+import { seoulDate } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
@@ -106,6 +107,40 @@ test('[T-HOME-002][T-HOME-003][HOME-001][HOME-003][HOME-004] 기본 홈 카드�
   await expect(page.locator('.balance-card-glass').nth(1)).toContainText('지역화폐 잔액');
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: /홈 카드 구성/ })).toHaveCount(0);
+});
+
+test('[T-HOME-002][HOME-004] 이전·다음 달 조회가 끝나기 전에도 다른 기기의 카드 변경을 반영한다', async ({ page, request }) => {
+  const months = [seoulDate(-1, 1), seoulDate(1, 1)];
+  const pending = new Set<string>();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/documents/households/*:runQuery*', async route => {
+    const body = route.request().postData() ?? '';
+    const month = months.find(date => body.includes(date));
+    if (!month || !body.includes('ledgerTransactions')) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    pending.add(month);
+    await gate;
+    await route.fulfill({ response });
+  });
+  const cards = page.locator('.balance-card-glass');
+  try {
+    const scope = await createHouseholdThroughUi(page);
+    await expect(cards.first()).toContainText('월 지출');
+    await expect.poll(() => Array.from(pending).sort()).toEqual(months);
+    await executeHouseholdCommand(request, {
+      ...scope, command: 'home.update-summary-preferences.v1', commandId: 'e2e-home-during-prefetch',
+      payload: { leftCard: 'yearlySpent', rightCard: 'localCurrencyBalance', expectedVersion: 0 },
+    });
+    await expect(cards.first()).toContainText('년 지출');
+    await expect(cards.nth(1)).toContainText('지역화폐 잔액');
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await expect(cards.first()).toContainText('년 지출');
+  await expect(cards.nth(1)).toContainText('지역화폐 잔액');
 });
 
 test('[T-THEME-001][THEME-001] 다섯 테마를 실제 설정에서 선택하면 배경이 달라지고 새로고침 뒤 선택이 복원된다', async ({ page }) => {

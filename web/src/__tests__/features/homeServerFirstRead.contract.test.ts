@@ -1,6 +1,7 @@
 import { setClientSessionScope } from '@/composition/clientSessionScope';
 const mockOnSnapshot = jest.fn();
 const mockGetDocsFromServer = jest.fn();
+const mockOneTimeRead = jest.fn();
 const mockGetDocFromServer = jest.fn();
 const mockWhere = jest.fn((...args: unknown[]) => ({ kind: 'where', args }));
 
@@ -18,7 +19,13 @@ jest.mock('@/platform/read-model/firestoreReadModel', () => ({
   timestampToDate: (value: unknown) => value instanceof Date ? value : undefined,
 }));
 
-
+jest.mock('@/platform/read-model/firestoreServerReadModel', () => ({
+  db: {},
+  collection: (_db: unknown, ...path: string[]) => path.join('/'),
+  query: (...parts: unknown[]) => parts,
+  where: (...args: unknown[]) => mockWhere(...args),
+  getDocsFromServer: (...args: unknown[]) => mockOneTimeRead(...args),
+}));
 
 jest.mock('@/features/ledger/application/ledgerOptimisticProjection', () => ({
   ledgerOptimisticProjection: {
@@ -56,6 +63,7 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
     mockOnSnapshot.mockReset();
     mockOnSnapshot.mockReturnValue(jest.fn());
     mockGetDocsFromServer.mockReset();
+    mockOneTimeRead.mockReset();
     mockGetDocFromServer.mockReset();
     mockWhere.mockClear();
   });
@@ -239,7 +247,7 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
   });
 
   it('인접 월 사전 조회는 listener를 만들지 않는 일회성 조회다', async () => {
-    mockGetDocsFromServer.mockResolvedValue({
+    mockOneTimeRead.mockResolvedValue({
       docs: [{
         id: 'august-expense',
         data: () => ({
@@ -250,6 +258,12 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
           amount: 2_000,
           category: 'etc',
         }),
+      }, {
+        id: 'deleted',
+        data: () => ({ lifecycleState: 'deleted' }),
+      }, {
+        id: 'replaced',
+        data: () => ({ lifecycleState: 'superseded' }),
       }],
     });
 
@@ -262,8 +276,11 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
       }),
     ]);
 
-    expect(mockGetDocsFromServer).toHaveBeenCalledTimes(1);
+    expect(mockOneTimeRead).toHaveBeenCalledTimes(1);
+    expect(mockOneTimeRead.mock.calls[0][0]).toContain('households/household-1/ledgerTransactions');
+    expect(mockGetDocsFromServer).not.toHaveBeenCalled();
     expect(mockOnSnapshot).not.toHaveBeenCalled();
+    expect(mockWhere).toHaveBeenCalledWith('householdId', '==', 'household-1');
     expect(mockWhere).toHaveBeenCalledWith('accountingDate', '>=', '2026-08-01');
     expect(mockWhere).toHaveBeenCalledWith('accountingDate', '<=', '2026-08-31');
   });
