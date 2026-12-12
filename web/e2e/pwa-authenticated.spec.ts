@@ -114,13 +114,13 @@ for (const draftField of ['이름', '색상'] as const) {
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('candidate=delayed-update');
       await expect(page.getByRole('button', { name: '적용', exact: true })).toBeEnabled();
       await expect(input).toHaveValue(expectedName);
-      const previewColor = page.getByRole('button', { name: '카테고리 색상 선택' }).getByTestId('category-color');
-      if (draftField === '색상') await expect(previewColor).toHaveCSS('background-color', 'rgb(167, 139, 250)');
+      const preview = page.getByRole('button', { name: '카테고리 색상 선택' }).getByRole('img', { name: expectedName });
+      if (draftField === '색상') await expect(preview).toHaveCSS('background-color', 'rgb(120, 59, 196)');
       expect(reloads).toBe(0);
       await page.getByRole('button', { name: '적용', exact: true }).click();
       await confirm.getByRole('button', { name: '계속 작성', exact: true }).click();
       await expect(input).toHaveValue(expectedName);
-      if (draftField === '색상') await expect(previewColor).toHaveCSS('background-color', 'rgb(167, 139, 250)');
+      if (draftField === '색상') await expect(preview).toHaveCSS('background-color', 'rgb(120, 59, 196)');
       expect(reloads).toBe(0);
       await page.getByRole('button', { name: '적용', exact: true }).click();
       await confirm.getByRole('button', { name: '입력 폐기 후 갱신', exact: true }).click();

@@ -74,7 +74,9 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await expect(palette).toHaveCount(16);
   expect(new Set(await palette.evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundColor))).size).toBe(16);
   for (let index = 0; index < 16; index += 1) await expectInsideViewport(palette.nth(index));
-  await page.getByRole('button', { name: '베이지', exact: true }).click();
+  const beige = page.getByRole('button', { name: '베이지', exact: true });
+  await expect(beige).toHaveCSS('background-color', 'rgb(203, 170, 145)');
+  await beige.click();
   await page.getByPlaceholder('카테고리명').fill('간식/디저트/커피');
   await page.getByPlaceholder('예산 없음').fill('50000');
   await page.getByRole('button', { name: '추가', exact: true }).click();
@@ -84,20 +86,36 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await expect(handle).toHaveText('간식');
   const handleBox = await handle.boundingBox();
   expect(Math.min(handleBox!.height, handleBox!.width)).toBeGreaterThanOrEqual(40);
-  await expect(handle.getByTestId('category-color')).toBeVisible();
-  await expect(handle.getByTestId('category-color')).toHaveCSS('background-color', 'rgb(203, 170, 145)');
+  const addedBadge = handle.getByRole('img', { name: '간식/디저트/커피' });
+  await expect(addedBadge).toBeVisible();
+  await expect(addedBadge).toHaveCSS('background-color', 'rgb(112, 65, 45)');
+  const badges = list.getByRole('button', { name: / 순서 이동$/ }).getByRole('img');
+  await expect(badges).toHaveCount(6);
+  const fills = await badges.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
+  expect(new Set(fills).size).toBe(6);
+  for (const [index, fill] of fills.entries()) {
+    await expect(badges.nth(index)).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(fill).toMatch(/^rgb\(/);
+    const [r, g, b] = fill.match(/\d+/g)!.map(value => Number(value) / 255)
+      .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    expect(1.05 / (luminance + 0.05), `흰 글자와 ${fill} 배경의 대비`).toBeGreaterThanOrEqual(4.5);
+  }
   await page.reload();
   await page.getByRole('button', { name: /^카테고리\s*6개$/ }).click();
   await row.getByRole('button', { name: '간식/디저트/커피 수정' }).click();
   await page.getByPlaceholder('카테고리명').fill('간식과 커피');
   await page.getByPlaceholder('예산 없음').fill('60000');
   await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
-  await page.getByRole('button', { name: '살구', exact: true }).click();
-  const preview = page.getByRole('button', { name: '카테고리 색상 선택' });
-  await expect(preview.getByRole('img', { name: '간식과 커피' })).toHaveText('간식');
-  await expect(preview.getByTestId('category-color')).toHaveCSS('background-color', 'rgb(253, 186, 116)');
+  const apricot = page.getByRole('button', { name: '살구', exact: true });
+  await expect(apricot).toHaveCSS('background-color', 'rgb(253, 186, 116)');
+  await apricot.click();
+  const preview = page.getByRole('button', { name: '카테고리 색상 선택' }).getByRole('img', { name: '간식과 커피' });
+  await expect(preview).toHaveText('간식');
+  await expect(preview).toHaveCSS('background-color', 'rgb(165, 80, 63)');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(list.locator('[data-category-id]').filter({ hasText: '간식과 커피' })).toContainText('월 예산: 60,000원');
+  await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(165, 80, 63)');
   await expect.poll(async () => (await readStoredCategories(request, householdId)).find(doc => textField(doc, 'name') === '간식과 커피')?.fields)
     .toMatchObject({ color: { stringValue: '#FDBA74' }, budgetInWon: { integerValue: '60000' }, state: { stringValue: 'active' } });
 });
@@ -189,15 +207,12 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await expect(page.getByTestId('expense-item')).toHaveCount(2);
   const categoryDot = groceries.getByTestId('category-color');
   await expect(categoryDot).toBeVisible();
-  const color = await categoryDot.evaluate(dot => getComputedStyle(dot).backgroundColor);
-  expect(color).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(categoryDot).toHaveCSS('background-color', 'rgb(74, 222, 128)');
   const badge = page.getByTestId('expense-item').getByRole('img', { name: '식재료', exact: true });
   await expect(badge).toHaveText('식재');
-  await expect(badge).not.toHaveCSS('background-color', color);
-  const stripe = badge.getByTestId('category-color');
-  await expect(stripe).toBeVisible();
-  await expect(stripe).toHaveCSS('background-color', color);
-  await expect(stripe).toHaveCSS('width', '3px');
+  await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(badge).toHaveCSS('background-color', 'rgb(4, 121, 72)');
+  await expect(badge).toHaveCSS('text-align', 'center');
   await expectInsideViewport(badge);
   await expect(groceries).toContainText('12,000원');
   await groceries.click();
