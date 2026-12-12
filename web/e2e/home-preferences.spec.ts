@@ -159,6 +159,16 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   };
 
   await checkHeader('/', '지출');
+  const winterMotion = () => page.evaluate(() => {
+    const running = (selector: string) => document.querySelector(selector)?.getAnimations({ subtree: true })
+      .some(animation => animation.playState === 'running');
+    return { snow: running('.winter-snow'), lights: running('.winter-lights') };
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(winterMotion).toEqual({ snow: false, lights: false });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(winterMotion).toEqual({ snow: true, lights: true });
+
   await expect(header.getByRole('link', { name: '설정' })).toHaveAttribute('href', '/settings');
   await expect(header.getByRole('link', { name: '통계' })).toHaveAttribute('href', '/stats');
   await title.click();

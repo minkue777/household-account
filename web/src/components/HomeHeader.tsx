@@ -21,6 +21,7 @@ function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
   const isAssets = section === '자산';
   return (
     <header className={`winter-header${isAssets ? ' winter-header-assets' : ''}`}>
+      <div className="winter-snow" aria-hidden="true" />
       <Link href={section === '지출' ? '/income' : '/'} prefetch={isAssets ? undefined : false} className="min-w-0 hover:opacity-90">
         <h1 className="font-bold leading-tight text-white">
           <span className="block truncate">{household?.name || '우리집'}</span>

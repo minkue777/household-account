@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 358 60" preserveAspectRatio="none" fill="#ffeabd">
+  <defs>
+    <path id="star" d="M0-4Q.5-.4 3.3 0Q.5.4 0 4Q-.5.4-3.3 0Q-.5-.4 0-4Z"/>
+    <g id="cluster">
+      <use href="#star" transform="translate(48 25) scale(.85)" opacity=".84"/>
+      <use href="#star" transform="translate(12 46) scale(.6)" opacity=".94"/>
+      <circle cx="15" cy="23" r="1" opacity=".55"/>
+      <circle cx="56" cy="42" r=".95" opacity=".76"/>
+      <circle cx="42" cy="48" r=".6" opacity=".68"/>
+      <circle cx="70" cy="18" r=".85" opacity=".57"/>
+      <circle cx="105" cy="51" r=".65" opacity=".36"/>
+      <circle cx="120" cy="19" r=".6" opacity=".64"/>
+    </g>
+  </defs>
+  <use href="#cluster"/>
+  <use href="#cluster" transform="translate(358 0) scale(-1 1)"/>
+</svg>

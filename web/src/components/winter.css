@@ -78,8 +78,7 @@
   position: relative;
 }
 
-.winter-page :is(.balance-card-glass, .ledger-category-card, .winter-calendar, .winter-assets)::before,
-.winter-calendar::after,
+.winter-page :is(.balance-card-glass, .ledger-category-card, .winter-assets)::before,
 .winter-day-title::before {
   content: '';
   position: absolute;
@@ -93,7 +92,11 @@
   filter: drop-shadow(0 1px 1px #5384ae24);
 }
 
-.winter-page :is(.balance-card-glass, .winter-assets)::before {
+.winter-page .balance-card-glass::before {
+  width: min(48%, 95px);
+}
+
+.winter-page .winter-assets::before {
   width: 100%;
   height: auto;
   bottom: -16px;
@@ -107,16 +110,17 @@
   margin-top: 10px;
 }
 
-.winter-page .winter-calendar::before {
+.winter-calendar::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
   top: -15px;
   width: 100%;
   height: 30px;
-  background:
-    url('/winter/bells.webp') center / contain no-repeat,
-    url('/winter/snowcap.svg') left 8px / min(30%, 95px) auto no-repeat;
+  background: url('/winter/bells.webp') center / contain no-repeat;
 }
 
-.winter-calendar::after,
 .winter-page .ledger-category-card::before {
   left: auto;
   right: 0;
@@ -147,7 +151,39 @@
 }
 
 .winter-calendar .calendar-glass {
-  border-color: #ffedcd;
+  border: none;
+  box-shadow: 0 3px 8px #133a5b18, 0 12px 24px #22436f12, inset 0 0 0 1px #fff0ce;
+}
+
+.winter-month {
+  padding: 17px clamp(12px, 4vw, 18px) 7px;
+  color: #fff9ea;
+  text-shadow: 0 1px 3px #03271080;
+  background:
+    linear-gradient(90deg, #b37a2c, #ffe9a6 12%, #d89d47 32%, #ffedba 50%, #d89d47 68%, #ffe9a6 88%, #b37a2c) bottom / 100% 2px no-repeat,
+    url('/winter/stars.svg') center / 100% 100% no-repeat,
+    radial-gradient(ellipse 70% 125% at 50% 92%, #198259, transparent),
+    linear-gradient(108deg, #06432e, #075a3a 49%, #06432e);
+}
+
+.winter-lights {
+  pointer-events: none;
+  position: absolute;
+  top: -13px;
+  inset-inline: 0;
+  margin: auto;
+  width: min(100%, 440px);
+  height: 38px;
+  z-index: 2;
+}
+
+.winter-glow { opacity: .65; }
+
+@keyframes winter-glow {
+  0%, 100% { opacity: .14; }
+  32% { opacity: .98; }
+  62% { opacity: .3; }
+  82% { opacity: .61; }
 }
 
 .winter-calendar .calendar-glass::after {
@@ -208,4 +244,42 @@
   width: 15px;
   height: 12px;
   background: url('/winter/hat.svg') center / contain no-repeat;
+}
+
+.winter-snow {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-glow { animation: winter-glow 3.6s ease-in-out infinite; }
+
+  .winter-snow::before,
+  .winter-snow::after {
+    --fall: 288px;
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--fall)) -20px 0;
+    background: url('/winter/snow.svg') 0 0 / auto var(--fall);
+    opacity: .68;
+    animation: winter-fall 7.2s linear infinite;
+  }
+
+  .winter-snow::after {
+    --fall: 432px;
+    background-position: 137px 0;
+    opacity: .53;
+    animation-delay: -3s;
+  }
+}
+
+@keyframes winter-fall {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(11px, calc(var(--fall) * .25)); }
+  50% { transform: translate(2px, calc(var(--fall) * .5)); }
+  75% { transform: translate(-9px, calc(var(--fall) * .75)); }
+  100% { transform: translate(0, var(--fall)); }
 }

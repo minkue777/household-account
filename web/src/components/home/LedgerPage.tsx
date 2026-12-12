@@ -5,6 +5,7 @@ import { useLedgerYearSummary } from '@/features/ledger/useLedgerYearSummary';
 import { useLedgerHomeReadiness } from '@/features/ledger/useLedgerHomeReadiness';
 import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
+import CalendarLights from '@/components/CalendarLights';
 import CategorySummary from '@/components/CategorySummary';
 import { Expense, Category, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
@@ -360,6 +361,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             key={`${transactionType}-${currentYear}-${currentMonth}`}
             className={`winter-calendar order-2 ${isIncome ? '' : 'lg:col-span-3 lg:col-start-2 lg:row-start-2'}`}
           >
+            <CalendarLights />
             <Calendar
               year={currentYear}
               month={currentMonth}
