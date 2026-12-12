@@ -88,7 +88,7 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   expect(Math.min(handleBox!.height, handleBox!.width)).toBeGreaterThanOrEqual(40);
   const addedBadge = handle.getByRole('img', { name: '간식/디저트/커피' });
   await expect(addedBadge).toBeVisible();
-  await expect(addedBadge).toHaveCSS('background-color', 'rgb(112, 65, 45)');
+  await expect(addedBadge).toHaveCSS('background-color', 'rgb(106, 68, 53)');
   const badges = list.getByRole('button', { name: / 순서 이동$/ }).getByRole('img');
   await expect(badges).toHaveCount(6);
   const fills = await badges.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
@@ -112,10 +112,10 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await apricot.click();
   const preview = page.getByRole('button', { name: '카테고리 색상 선택' }).getByRole('img', { name: '간식과 커피' });
   await expect(preview).toHaveText('간식');
-  await expect(preview).toHaveCSS('background-color', 'rgb(165, 80, 63)');
+  await expect(preview).toHaveCSS('background-color', 'rgb(155, 87, 73)');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(list.locator('[data-category-id]').filter({ hasText: '간식과 커피' })).toContainText('월 예산: 60,000원');
-  await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(165, 80, 63)');
+  await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(155, 87, 73)');
   await expect.poll(async () => (await readStoredCategories(request, householdId)).find(doc => textField(doc, 'name') === '간식과 커피')?.fields)
     .toMatchObject({ color: { stringValue: '#FDBA74' }, budgetInWon: { integerValue: '60000' }, state: { stringValue: 'active' } });
 });
@@ -211,7 +211,7 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   const badge = page.getByTestId('expense-item').getByRole('img', { name: '식재료', exact: true });
   await expect(badge).toHaveText('식재');
   await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(badge).toHaveCSS('background-color', 'rgb(4, 121, 72)');
+  await expect(badge).toHaveCSS('background-color', 'rgb(45, 118, 78)');
   await expect(badge).toHaveCSS('text-align', 'center');
   await expectInsideViewport(badge);
   await expect(groceries).toContainText('12,000원');
