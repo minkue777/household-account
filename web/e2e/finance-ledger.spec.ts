@@ -16,7 +16,16 @@ test('[LED-002][LED-004][LED-005][CAT-002] 사용자 카테고리로 등록하�
 
   let dialog = await openExpenseEdit(page, id);
   await expect(dialog).toContainText('수동');
-  await expect(dialog.getByRole('button', { name: '간식/디저트/커피', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 360, height: 640 });
+  const categories = dialog.getByRole('group', { name: '카테고리' });
+  const selected = categories.getByRole('button', { name: '간식/디저트/커피', exact: true });
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveText('간식/디저트/커피');
+  const clippedOrSmall = await categories.getByRole('button').evaluateAll(buttons => buttons.filter(button =>
+    button.clientWidth < button.scrollWidth || button.clientHeight < button.scrollHeight
+      || button.getBoundingClientRect().height < 44
+  ).map(button => button.textContent));
+  expect(clippedOrSmall).toEqual([]);
   await dialog.getByPlaceholder('메모를 입력하세요').fill('메모만 추가');
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
   await expect.poll(async () => (await findExpense(request, id))?.fields).toMatchObject({

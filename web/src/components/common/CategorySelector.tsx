@@ -1,7 +1,6 @@
 'use client';
 
 import { Check } from 'lucide-react';
-import CategoryBadge from './CategoryBadge';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
@@ -14,7 +13,7 @@ interface CategorySelectorProps {
 /**
  * 카테고리 선택 UI 컴포넌트
  * size='sm': 분할 모달 등 좁은 공간용 (가로 나열)
- * size='md': 지출 추가·수정용 (전체 이름표)
+ * size='md': 지출 추가·수정용 (같은 너비의 선택 칸)
  */
 export default function CategorySelector({
   value,
@@ -22,60 +21,49 @@ export default function CategorySelector({
   size = 'md',
 }: CategorySelectorProps) {
   const { activeCategories, isLoading } = useCategoryContext();
+  const compact = size === 'sm';
+  const layout = compact
+    ? 'flex flex-wrap gap-2'
+    : 'grid auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-1.5';
 
   if (isLoading) {
     return (
-      <div aria-busy="true" className="flex flex-wrap gap-2.5">
+      <div aria-busy="true" className={layout}>
         {[1, 2, 3, 4, 5].map((i) => (
           <div
             key={i}
-            className={`w-16 animate-pulse rounded-lg bg-slate-100 ${size === 'md' ? 'h-10' : 'h-8'}`}
+            className={`animate-pulse rounded-lg bg-slate-100 ${compact ? 'h-8 w-16' : 'h-11'}`}
           />
         ))}
       </div>
     );
   }
 
-  if (size === 'sm') {
-    return (
-      <div data-pwa-draft-value={value} className="flex flex-wrap gap-2">
-        {activeCategories.map((cat) => (
-          <button
-            key={cat.key}
-            type="button"
-            aria-pressed={value === cat.key}
-            onClick={() => onChange(cat.key)}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border transition-colors text-xs ${
-              value === cat.key
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-slate-200 hover:border-slate-300'
-            }`}
-          >
-            <div
-              className="w-3 h-3 rounded-full"
-              style={{ backgroundColor: categoryAccent(cat.color) }}
-            />
-            <span className="text-slate-700">{cat.label}</span>
-          </button>
-        ))}
-      </div>
-    );
-  }
-
   return (
-    <div data-pwa-draft-value={value} className="flex flex-wrap gap-2.5">
+    <div data-pwa-draft-value={value} className={layout}>
       {activeCategories.map(({ key, label, color }) => (
         <button
           key={key}
           type="button"
           aria-pressed={value === key}
           onClick={() => onChange(key)}
-          className="relative max-w-full rounded-lg focus-visible:outline-offset-4 aria-pressed:ring-2 aria-pressed:ring-slate-700"
+          className={`flex items-center gap-1.5 border border-slate-200 text-left focus-visible:outline-offset-2 ${
+            compact
+              ? 'rounded-lg px-2 py-1 text-xs text-slate-700 transition-colors hover:border-slate-300 aria-pressed:border-blue-500 aria-pressed:bg-blue-50'
+              : `min-h-11 rounded-[10px] py-1.5 pl-2 pr-[3px] text-[15px] font-[590] leading-[19px] tracking-[-.03em] text-slate-800
+                 aria-pressed:border-rose-700 aria-pressed:bg-rose-50 aria-pressed:text-rose-800 aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
+          }`}
         >
-          <CategoryBadge label={label} color={categoryAccent(color)} fullName />
-          {value === key && (
-            <Check aria-hidden strokeWidth={3} className="absolute right-0 -top-1.5 h-4 w-4 rounded-full bg-slate-700 p-0.5 text-white" />
+          {!compact && value === key ? (
+            <Check aria-hidden strokeWidth={3} className="size-2.5 shrink-0 scale-150" />
+          ) : (
+            <span
+              aria-hidden
+              className={`shrink-0 rounded-full ${compact ? 'size-3' : 'size-2.5'}`}
+              style={{ backgroundColor: categoryAccent(color) }}
+            />
           )}
+          <span className="break-keep [overflow-wrap:anywhere]">{label}</span>
         </button>
       ))}
     </div>
