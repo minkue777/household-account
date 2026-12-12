@@ -21,8 +21,13 @@ interface ReadyData { elements: DomExpectation[]; mark?: string }
 interface ReadTransport {
   endpoint: string; method: string; requestedAt: number; acknowledgedMessageId: string | null;
   targets: Array<{ id: number; collections: string[] }>; removedTargets: number[];
+  runQueryCollections?: string[];
   status?: number; finishedAt?: number; failure?: string | null;
 }
+function queryCollections(query?: { from?: { collectionId?: string }[] }): string[] {
+  return (query?.from ?? []).map(source => source.collectionId).filter((name): name is string => typeof name === 'string');
+}
+
 /** Browser-side predicate is serialized: no imported code, closures or polling clocks. */
 function domReady(data: ReadyData): boolean {
   if (data.mark && performance.getEntriesByName(data.mark).length === 0) return false;
@@ -304,15 +309,17 @@ test('핵심 사용 경로의 실제 Emulator 성능 기준선', async ({ page: 
           endpoint: url.pathname, method: request.method(), requestedAt: Date.now(),
           acknowledgedMessageId: url.searchParams.get('AID'), targets: [], removedTargets: [],
         };
-        if (url.pathname.endsWith('/google.firestore.v1.Firestore/Listen/channel')) {
+        if (entry.method === 'POST' && url.pathname.endsWith('/documents:runQuery')) {
+          // Firestore Lite reads use a single REST request without a Listen target ID.
+          entry.runQueryCollections = queryCollections(request.postDataJSON()?.structuredQuery);
+        } else if (url.pathname.endsWith('/google.firestore.v1.Firestore/Listen/channel')) {
           for (const [key, value] of Array.from(new URLSearchParams(request.postData() ?? ''))) {
             if (!/^req\d+___data__$/.test(key)) continue;
             try {
               const message = JSON.parse(value);
               if (Number.isInteger(message.addTarget?.targetId)) entry.targets.push({
                 id: message.addTarget.targetId,
-                collections: (message.addTarget.query?.structuredQuery?.from ?? [])
-                  .map((source: { collectionId?: string }) => source.collectionId).filter((name: unknown): name is string => typeof name === 'string'),
+                collections: queryCollections(message.addTarget.query?.structuredQuery),
               });
               if (Number.isInteger(message.removeTarget)) entry.removedTargets.push(message.removeTarget);
             } catch { /* Non-query transport messages are outside this observation. */ }
@@ -378,8 +385,9 @@ test('핵심 사용 경로의 실제 Emulator 성능 기준선', async ({ page: 
       await installCatalogFixture(context);
       await measureJourney(page, testInfo, fixture, iteration);
       expect(errors).toEqual([]);
-      // Confirm that the diagnostic actually observes the three real dividend query sources.
-      expect(Array.from(reads.values()).flatMap(read => read.targets.flatMap(target => target.collections)))
+      // Require completed requests for all three sources as well as the visible dividend result.
+      const completed = Array.from(reads.values()).filter(read => read.status === 200 && read.finishedAt && !read.failure);
+      expect(completed.flatMap(read => read.runQueryCollections ?? read.targets.flatMap(target => target.collections)))
         .toEqual(expect.arrayContaining(['positions', 'dividend_snapshots', 'dividend_events']));
     } catch (error) {
       if (page && !page.isClosed()) {
