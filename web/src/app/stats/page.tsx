@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ReceiptText } from 'lucide-react';
 import StatisticsHeader from '@/components/stats/StatisticsHeader';
 import DonutChart from '@/components/DonutChart';
 import MonthlyTrendChart from '@/components/MonthlyTrendChart';
@@ -143,18 +144,18 @@ export default function StatsPage() {
         <StatisticsHeader section="지출" />
 
         <div className="space-y-6">
-          <div className="winter-holly rounded-2xl bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center gap-x-3 pr-8">
-              <span className="text-sm text-slate-600">총 지출</span>
-              <p role="status" className="text-xs text-slate-500">{isRefreshing ? '최신 내역 확인 중...' : ''}</p>
+          <div className="winter-summary winter-holly">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 pr-7">
+              <span className="winter-summary-label"><ReceiptText aria-hidden />총 지출</span>
+              <span className="text-[13px] tabular-nums text-slate-500">{periodLabel}</span>
             </div>
-            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+            <div className="flex flex-wrap items-baseline gap-x-3">
               {isLoading ? (
                 <span className="text-lg text-slate-400">로딩중...</span>
               ) : periodError || readError ? <span>조회 실패</span> : expenses.length === 0 ? <span>데이터 없음</span> : (
-                <span className="text-xl font-bold tracking-tight text-slate-900">{totalAmount.toLocaleString()}원</span>
+                <output aria-label="총 지출" className="winter-total">{totalAmount.toLocaleString()}원</output>
               )}
-              <span className="text-sm text-slate-500">{periodLabel}</span>
+              <p role="status" className="text-xs text-slate-500">{isRefreshing ? '최신 내역 확인 중...' : ''}</p>
             </div>
             <PeriodSelector
               periodPreset={periodPreset}
@@ -189,7 +190,7 @@ export default function StatsPage() {
           </div>
 
           <div className="winter-holly rounded-2xl bg-white p-4 shadow-sm">
-            <h3 className="mb-4 font-bold text-slate-800">카테고리별 비중</h3>
+            <h3 className="mb-4 text-[17px] font-bold tracking-tight text-[#192635]">카테고리별 비중</h3>
             <div className="min-h-64">
               {expenses.length > 0 ? (
                 <DonutChart expenses={expenses} onCategoryClick={handleCategoryClick} />

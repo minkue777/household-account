@@ -125,7 +125,7 @@ export default function AssetList({
   return (
     <div className="rounded-2xl bg-white px-4 pb-3 shadow-sm [--summary-inset:1rem]">
       <div className="winter-day-title mb-1 flex items-center">
-        <h3 className="font-bold">보유 현황</h3>
+        <h3 className="text-[17px] font-bold tracking-tight">보유 현황</h3>
         <div className="winter-day-actions flex grow items-center">
           <button
             onClick={onAddClick}
@@ -151,7 +151,7 @@ export default function AssetList({
         </div>
       ) : (
         <div
-          className="divide-y divide-slate-50"
+          className="divide-y divide-[#e6edf1]"
           aria-busy={isReordering}
           onTouchMove={touch.move}
           onTouchEnd={touch.end}

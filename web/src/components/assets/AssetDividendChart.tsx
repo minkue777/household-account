@@ -245,22 +245,23 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           maxRotation: 0,
           minRotation: 0,
           font: { size: 11 },
-          color: '#94a3b8',
+          color: '#627488',
         },
       },
       y: {
         stacked: true,
         suggestedMax: monthlyDividendData.every(item => !item.dividend && !item.estimatedDividend) ? 10_000 : undefined,
         grid: {
-          color: 'rgba(0, 0, 0, 0.05)',
+          color: '#edf1f4',
         },
         title: {
           display: true,
           text: '(만원)',
           font: { size: 11 },
-          color: '#94a3b8',
+          color: '#627488',
         },
         ticks: {
+          color: '#627488',
           precision: 0,
           callback: value => Number(value) / 10_000,
         },
@@ -274,17 +275,16 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
   );
   const selectedMonthLabel = selectedMonth ? `${selectedMonth}월` : '';
   const selectedMonthTotal = selectedMonthEvents.reduce((sum, event) => sum + event.totalAmount, 0);
+  const dividendStatus = isDividendLoading ? '조회 중' : !data ? '조회 실패' : cachedDividendSnapshot === null && dividendEvents.length === 0 ? '데이터 없음' : null;
 
   if (!visible) return null;
 
   return (
     <>
-      <div ref={cardRef} className="winter-holly rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-bold text-slate-800">배당금 현황</h3>
-        </div>
+      <div ref={cardRef} className="winter-holly rounded-2xl bg-white p-4 text-[#192635] shadow-sm">
+        <h3 className="text-[17px] font-bold tracking-tight">배당금 현황</h3>
 
-        <div className="mb-4 flex items-center justify-center gap-4">
+        <div className="my-2 flex items-center justify-center gap-2">
           <button
             type="button"
             aria-label="이전 배당 연도"
@@ -292,11 +292,11 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
               setDividendYear((year) => year - 1);
               setSelectedMonth(null);
             }}
-            className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50"
+            className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <span className="min-w-[80px] text-center text-sm font-medium text-slate-700">
+          <span className="min-w-[100px] text-center text-[15px] font-semibold tabular-nums">
             {dividendYear}년
           </span>
           <button
@@ -306,7 +306,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
               setDividendYear((year) => year + 1);
               setSelectedMonth(null);
             }}
-            className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50"
+            className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -316,21 +316,21 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           {data && <Bar data={dividendChartData} options={dividendChartOptions} />}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-          <span className="text-sm text-slate-600">
+        <div className="flex flex-wrap items-baseline gap-x-2 border-t border-[#e6edf1] pt-3">
+          <span className="text-sm font-semibold text-[#586b7c]">
             {isCurrentYear ? '올해 누적 배당금' : '연간 배당금'}
           </span>
-          <span className="text-lg font-bold text-red-500">
-            {isDividendLoading ? '조회 중' : !data ? '조회 실패' : cachedDividendSnapshot === null && dividendEvents.length === 0 ? '데이터 없음' : `${Math.round(annualDividend).toLocaleString()}원`}
+          <span className={`ml-auto tabular-nums [overflow-wrap:anywhere] ${dividendStatus ? 'text-sm text-[#586b7c]' : 'text-lg font-bold text-[#126047]'}`}>
+            {dividendStatus ?? `${Math.round(annualDividend).toLocaleString()}원`}
           </span>
         </div>
 
         {isDividendLoading ? (
-          <p className="mt-2 text-center text-xs text-slate-400">
+          <p className="mt-2 text-center text-xs text-[#586b7c]">
             배당금 정보를 불러오는 중입니다.
           </p>
         ) : dividendFailed ? <p role="alert" className="mt-2 text-sm text-red-600">{data ? '최신 배당금을 확인하지 못했습니다. 이전 내역을 표시합니다.' : '배당금 정보를 불러오지 못했습니다.'}</p> : annualDividend === 0 ? (
-          <p className="mt-2 text-center text-xs text-slate-400">
+          <p className="mt-2 text-center text-xs text-[#586b7c]">
             {stockHoldings.length === 0
               ? '배당을 지원하는 국내 ETF 보유 종목이 없습니다'
               : '아직 저장된 배당 기록이 없습니다'}
@@ -340,7 +340,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
 
       {selectedMonth ? (
         <ModalOverlay onClose={() => setSelectedMonth(null)}>
-          <div className="m-4 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+          <div className="my-auto flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
             <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                 <h3 className="text-base font-semibold">{selectedMonthLabel} 배당금</h3>
@@ -358,55 +358,51 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5">
               {selectedMonthEvents.length === 0 ? (
                 <p className="py-12 text-center text-sm text-slate-400">
                   저장된 배당 상세 내역이 없습니다.
                 </p>
               ) : (
-                <div className="space-y-3">
+                <ul className="divide-y divide-[#e6edf1] text-[#192635] tabular-nums [overflow-wrap:anywhere]">
                   {selectedMonthEvents.map((event, index) => (
-                    <div
+                    <li
                       key={`${event.stockCode}_${event.paymentDate}_${event.perShareAmount}_${index}`}
-                      className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3"
+                      className="py-4"
                     >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold text-slate-800">{event.stockName}</p>
-                          <div className="mt-1 space-y-0.5 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                        <div className="flex-[1_1_8rem]">
+                          <p className="break-keep text-[15px] font-semibold tracking-tight">{event.stockName}</p>
+                          <div className="mt-1 space-y-0.5 text-xs text-[#586b7c]">
                             <p>지급일 {event.paymentDate}</p>
                             {event.isEstimated && event.recordDate ? (
                               <p>기준일 {event.recordDate}</p>
                             ) : null}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <p className={`font-semibold ${event.isEstimated ? 'text-emerald-500' : 'text-emerald-600'}`}>
+                        <div className="ml-auto text-right">
+                          <p className="font-bold tracking-tight text-[#126047]">
                             {event.totalAmount.toLocaleString()}원
                           </p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 text-xs text-[#586b7c]">
                             {event.isEstimated ? '예상 배당금' : '배당금'}
                           </p>
                         </div>
                       </div>
 
-                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600">
-                        <div className="rounded-xl bg-white px-3 py-2">
-                          <p className="text-slate-400">주당 배당금</p>
-                          <p className="mt-1 font-medium text-slate-700">
-                            {event.perShareAmount.toLocaleString()}원
-                          </p>
+                      <dl className="mt-3 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[13px]">
+                        <div className="flex items-baseline gap-2">
+                          <dt className="shrink-0 text-[#586b7c]">주당 배당금</dt>
+                          <dd className="font-medium">{event.perShareAmount.toLocaleString()}원</dd>
                         </div>
-                        <div className="rounded-xl bg-white px-3 py-2">
-                          <p className="text-slate-400">수량</p>
-                          <p className="mt-1 font-medium text-slate-700">
-                            {event.quantity.toLocaleString()}주
-                          </p>
+                        <div className="flex items-baseline gap-2">
+                          <dt className="shrink-0 text-[#586b7c]">수량</dt>
+                          <dd className="font-medium">{event.quantity.toLocaleString()}주</dd>
                         </div>
-                      </div>
-                    </div>
+                      </dl>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
           </div>

@@ -6,6 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { Plus, WalletMinimal } from 'lucide-react';
 import { Asset, ASSET_TYPE_CONFIG, AssetType } from '@/types/asset';
 import { ALL_MEMBERS_OPTION } from '@/lib/assets/memberOptions';
 import { getAssetSignedBalance, sumSignedAssetBalances } from '@/lib/assets/assetMath';
@@ -251,29 +252,26 @@ export default function AssetSummaryCard({
   const isPositive = visibleDailyChange > 0;
 
   return (
-    <div className="winter-holly rounded-2xl border border-slate-100 bg-white shadow-sm">
-      <div className="px-5 pb-4 pt-5">
-        <p className="mb-1 text-sm text-slate-500">현재 총자산</p>
-        <p className="text-2xl font-bold tracking-tight text-slate-900">
-          {totalBalance.toLocaleString()}
-          <span className="ml-1 text-base font-medium text-slate-400">원</span>
-        </p>
-        <p className="mt-0.5 text-sm text-slate-400">({formatKoreanUnit(totalBalance)}원)</p>
+    <div className="winter-holly winter-summary">
+      <div className="pb-2">
+        <p className="winter-summary-label"><WalletMinimal aria-hidden />현재 총자산</p>
+        <p className="winter-total">{totalBalance.toLocaleString()}<span>원</span></p>
+        <p className="mt-0.5 text-[13px] text-slate-500">({formatKoreanUnit(totalBalance)}원)</p>
         {visibleDailyChange !== 0 && (
-          <p className={`mt-1 text-sm ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>
+          <p className={`mt-1.5 text-sm font-semibold tabular-nums ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>
             {isPositive ? '+' : ''}
             {changeRate.toFixed(2)}% ({Math.abs(visibleDailyChange).toLocaleString()}원)
           </p>
         )}
       </div>
 
-      <div className="flex items-center gap-5 overflow-x-auto px-5">
+      <div className="flex items-center gap-4 overflow-x-auto border-b border-[#e6edf1]">
         {memberOptions.map((member) => (
           <button
             key={member.key}
             aria-pressed={selectedMember === member.key}
             onClick={() => onMemberChange(member.key)}
-            className={`relative h-11 shrink-0 text-sm font-semibold ${
+            className={`relative h-11 min-w-9 shrink-0 text-sm font-semibold ${
               selectedMember === member.key ? 'text-emerald-800' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
@@ -287,19 +285,17 @@ export default function AssetSummaryCard({
           type="button"
           aria-label="자산 명의자 추가"
           onClick={onAddOwner}
-          className="h-11 w-9 shrink-0 text-lg font-semibold leading-none text-slate-500 hover:text-emerald-800"
+          className="ml-auto grid h-11 w-10 shrink-0 place-items-center text-emerald-800 hover:text-emerald-900"
         >
-          +
+          <Plus aria-hidden className="h-[19px] w-[19px]" />
         </button>
       </div>
 
-      <div className="mx-5 border-t border-slate-100" />
-
-      <div className="p-5">
-        <div className="flex items-center">
-          <div className="relative -m-[10px] h-[140px] w-[140px] flex-shrink-0 overflow-visible">
+      <div className="pt-4">
+        <div className="flex items-center gap-[clamp(18px,7vw,36px)]">
+          <div className="relative aspect-square w-[38%] max-w-32 shrink-0">
             <div
-              className="absolute inset-[7px] cursor-pointer rounded-full"
+              className="absolute inset-0 cursor-pointer rounded-full"
               role="img"
               aria-label="자산 유형별 구성"
               data-renderer="conic-gradient"
@@ -309,7 +305,7 @@ export default function AssetSummaryCard({
               onPointerDown={handleChartPointer}
               onPointerLeave={hideTypeTooltip}
             >
-              <div className="pointer-events-none absolute inset-[25px] rounded-full bg-white" />
+              <div className="pointer-events-none absolute inset-[20%] rounded-full bg-white bg-[url(/winter/pines.svg)] bg-[length:70%] bg-center bg-no-repeat" />
               {chartSegments.map((item) => (
                 <span
                   key={item.type}
@@ -338,19 +334,19 @@ export default function AssetSummaryCard({
             )}
           </div>
 
-          <div className="ml-6 flex-1 space-y-2.5">
+          <div className="min-w-0 flex-1 divide-y divide-slate-100">
             {typeData.map((item) => {
               const config = ASSET_TYPE_CONFIG[item.type];
               return (
-                <div key={item.type} className="flex items-center justify-between">
+                <div key={item.type} className="flex min-h-9 flex-wrap items-center justify-between gap-x-1 py-1">
                   <div className="flex items-center gap-2">
                     <div
                       className="h-2.5 w-2.5 flex-shrink-0 rounded-full"
                       style={{ backgroundColor: ASSET_CHART_COLORS[item.type] }}
                     />
-                    <span className="text-sm text-slate-600">{config.label}</span>
+                    <span className="text-sm font-medium text-[#46576b]">{config.label}</span>
                   </div>
-                  <span className="text-sm font-medium text-slate-800">{item.percentage.toFixed(1)}%</span>
+                  <span className="ml-auto text-[15px] font-semibold tabular-nums tracking-tight">{item.percentage.toFixed(1)}%</span>
                 </div>
               );
             })}

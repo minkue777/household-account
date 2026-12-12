@@ -15,9 +15,10 @@ import {
 } from '@/types/asset';
 import { addAsset, addCryptoHolding, addStockHolding, type PositionCreateAttempt } from '@/lib/assetService';
 import ModalOverlay from '@/components/common/ModalOverlay';
-import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
-import { X, Trash2 } from 'lucide-react';
+import { Landmark, ListFilter, Trash2, Users, X } from 'lucide-react';
 import {
+  AssetBalanceField,
+  AssetEntry,
   AssetMemoField,
   AssetTypeGrid,
   LoanRepaymentFields,
@@ -396,7 +397,7 @@ function AssetAddForm({
 
   return (
     <ModalOverlay onClose={isSubmitting ? undefined : onClose}>
-      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
+      <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
         <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-5 py-3 sm:px-6">
           <h2 className="text-xl font-bold">자산 추가</h2>
           <span className="winter-dialog-ornaments" aria-hidden="true" />
@@ -410,28 +411,25 @@ function AssetAddForm({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
-          <fieldset disabled={isSubmitting || (Boolean(accountRequest) && !createdAssetId)} className="space-y-4">
-          <fieldset disabled={Boolean(createdAssetId)} className="space-y-4">
-          <div>
-            <label className="mb-2 block text-sm font-medium text-slate-700">유형</label>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 pt-3 sm:px-6">
+          <fieldset disabled={isSubmitting || (Boolean(accountRequest) && !createdAssetId)} className="min-w-0 space-y-3">
+          <fieldset disabled={Boolean(createdAssetId)} className="min-w-0">
+          <div className="border-b border-slate-100">
+            <p className="mb-2 text-sm font-semibold text-slate-600">유형</p>
             <AssetTypeGrid value={type} onChange={setType} />
           </div>
 
           {ASSET_TYPE_CONFIG[type].subTypes.length > 0 && (
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-700">세부 유형</label>
-              <div data-pwa-draft-value={subType} className="flex flex-wrap gap-2">
+            <div className="asset-choice" role="group" aria-label="세부 유형">
+              <span className="asset-caption"><ListFilter aria-hidden="true" />세부 유형</span>
+              <div data-pwa-draft-value={subType} className="flex flex-wrap gap-1">
                 {ASSET_TYPE_CONFIG[type].subTypes.map((option) => (
                   <button
                     key={option}
                     type="button"
                     onClick={() => setSubType(option)}
-                    className={`rounded-full px-3 py-1.5 text-sm transition-all ${
-                      subType === option
-                        ? 'bg-slate-800 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
+                    aria-pressed={subType === option}
+                    className={subType === option ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}
                   >
                     {option}
                   </button>
@@ -440,20 +438,16 @@ function AssetAddForm({
             </div>
           )}
 
-          <div>
-            <label className="mb-2 block text-sm font-medium text-slate-700">소유자</label>
-            <div data-pwa-draft-value={ownerKey} className="flex flex-wrap gap-2">
+          <div className="asset-choice" role="group" aria-label="소유자">
+            <span className="asset-caption"><Users aria-hidden="true" />소유자</span>
+            <div data-pwa-draft-value={ownerKey} className="flex flex-wrap gap-1">
               {ownerOptions.map((ownerOption) => (
                 <button
                   key={ownerOption.key}
                   type="button"
                   aria-pressed={ownerKey === ownerOption.key}
                   onClick={() => setOwnerKey(ownerOption.key)}
-                  className={`rounded-full px-3 py-1.5 text-sm transition-all ${
-                    ownerKey === ownerOption.key
-                      ? 'bg-emerald-800 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  className={ownerKey === ownerOption.key ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}
                 >
                   {ownerOption.label}
                 </button>
@@ -461,16 +455,14 @@ function AssetAddForm({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">계좌명</label>
+          <AssetEntry icon={Landmark} label="계좌명">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={PLACEHOLDERS[type]}
-              className="w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
-          </div>
+          </AssetEntry>
 
           {isPhysicalGold && (
             <>
@@ -481,8 +473,8 @@ function AssetAddForm({
                 isLoadingPrice={isLoadingGoldPrice}
                 onRefreshPrice={() => setGoldPriceRequest((request) => request + 1)}
               />
-              <div>
-                <p className="text-sm font-medium text-slate-700">평가 금액</p>
+              <div className="rounded-xl bg-emerald-50 p-3">
+                <p className="text-sm font-medium text-emerald-800">평가 금액</p>
                 <p className="mt-1 font-semibold text-slate-800" aria-label="평가 금액">
                   {canSubmitGold ? `${goldValue.toLocaleString()}원` : '—'}
                 </p>
@@ -492,18 +484,7 @@ function AssetAddForm({
           )}
 
           {!isStockLikeAsset && type !== 'crypto' && !isPhysicalGold && (
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">현재 금액</label>
-              <div className="relative">
-                <FormattedIntegerInput
-                  value={balance}
-                  onValueChange={setBalance}
-                  placeholder="0"
-                  className="w-full rounded-lg border border-slate-300 px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-              </div>
-            </div>
+            <AssetBalanceField label="현재 금액" value={balance} onChange={setBalance} />
           )}
 
           {isSavingsInstallment && (
@@ -647,18 +628,18 @@ function AssetAddForm({
           </fieldset>
         </div>
 
-        <div className="flex shrink-0 gap-3 border-t border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+        <div className="flex shrink-0 gap-2 px-5 pb-5 pt-3 sm:px-6">
           <button
             disabled={isSubmitting}
             onClick={onClose}
-            className="flex-1 rounded-lg border border-slate-300 px-4 py-2 text-slate-600 transition-colors hover:bg-slate-50"
+            className="min-h-11 flex-1 rounded-xl bg-slate-100 px-4 py-2 font-medium text-slate-700 transition-colors hover:bg-slate-200"
           >
             취소
           </button>
           <button
             onClick={handleSubmit}
             disabled={isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)}
-            className="winter-dialog-primary flex-1 rounded-lg px-4 py-2 text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="winter-dialog-primary min-h-11 flex-1 rounded-xl px-4 py-2 font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {isSubmitting ? '추가 중..' : createdAssetId ? (remainingPositions.length ? '남은 항목 저장' : '완료') : '추가'}
           </button>

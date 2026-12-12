@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, WalletMinimal } from 'lucide-react';
 import StatisticsHeader from '@/components/stats/StatisticsHeader';
 import {
   Chart as ChartJS,
@@ -390,22 +391,23 @@ export default function AssetStatsPage() {
             display: false,
           },
           ticks: {
-            maxTicksLimit: 7,
+            maxTicksLimit: 7, maxRotation: 0, color: '#627488', font: { size: 11 },
           },
         },
         y: {
           beginAtZero: false,
-          grid: {
-            color: 'rgba(0, 0, 0, 0.05)',
-          },
+          border: { display: false },
+          grid: { color: '#edf1f4' },
           title: {
             display: true,
             text: '(억원)',
             font: { size: 11 },
-            color: '#94a3b8',
+            color: '#627488',
           },
           ticks: {
             precision: 0,
+            color: '#627488',
+            font: { size: 11 },
             maxTicksLimit: 6,
             callback: value => (Number(value) / 100_000_000).toLocaleString('ko-KR', { maximumFractionDigits: 8 }),
           },
@@ -483,33 +485,30 @@ export default function AssetStatsPage() {
                   <button type="button" className="ml-2 underline" onClick={() => setRefreshRevision(value => value + 1)}>다시 시도</button>
                 </p>
               )}
-              <div className="winter-snowcap rounded-2xl bg-white p-4 shadow-sm">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <p className="text-sm text-slate-600">
+              <div className="winter-snowcap winter-summary">
+                <div className="-my-2 flex items-center justify-between gap-2">
+                  <p className="winter-summary-label">
+                    <WalletMinimal aria-hidden />
                     {financialOnly ? '금융자산' : hasCurrentAssets ? '현재 총 자산' : '마지막 기록 자산'}
                   </p>
                   <button
                     type="button"
                     aria-pressed={financialOnly}
                     onClick={() => setFinancialOnly((prev) => !prev)}
-                    className={`rounded-full px-3 py-2 text-xs font-semibold ${
-                      financialOnly ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
+                    className="flex min-h-10 items-center gap-1.5 text-[13px] font-semibold text-[#126047] underline decoration-emerald-800/25 underline-offset-4"
                   >
+                    <ArrowLeftRight aria-hidden className="h-3.5 w-3.5" />
                     {financialOnly ? '금융자산' : '전체자산'}
                   </button>
                 </div>
                 {totalAssets === undefined ? <p className="text-sm text-slate-400">데이터가 없습니다</p> : <>
-                  <p className="text-2xl font-bold text-slate-900">
-                    {totalAssets.toLocaleString()}
-                    <span className="ml-1 text-base font-medium text-slate-400">원</span>
-                  </p>
-                  <p className="mt-0.5 text-sm text-slate-400">
+                  <p className="winter-total">{totalAssets.toLocaleString()}<span>원</span></p>
+                  <p className="mt-0.5 text-[13px] text-slate-500">
                     ({formatKoreanUnit(totalAssets)}원)
                   </p>
                 </>}
                 {periodChange !== 0 && (
-                  <p className={`mt-1 text-sm ${periodChange > 0 ? 'text-red-500' : 'text-blue-500'}`}>
+                  <p className={`mt-1.5 text-sm font-semibold tabular-nums ${periodChange > 0 ? 'text-red-500' : 'text-blue-500'}`}>
                     {periodChange > 0 ? '+' : ''}
                     {periodChange.toLocaleString()}원 ({periodChangeRate > 0 ? '+' : ''}
                     {periodChangeRate.toFixed(2)}%)
@@ -535,30 +534,21 @@ export default function AssetStatsPage() {
               >
                 <h3 className="winter-trend-title">자산 추이</h3>
 
-                <div className="mb-4 flex flex-wrap gap-2">
-                  {series.map(item => {
-                    const isEnabled = enabledSeries.has(item.key);
-                    return (
-                      <button
-                        type="button"
-                        key={item.key}
-                        aria-pressed={isEnabled}
-                        onClick={() => toggleSeries(item.key)}
-                        className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-all ${
-                          isEnabled ? 'text-white shadow-md' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                        }`}
-                        style={{ backgroundColor: isEnabled ? item.color : undefined }}
-                      >
-                        {item.key !== 'all' && (
-                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: isEnabled ? 'white' : item.color }} />
-                        )}
-                        {item.key === 'all' && !financialOnly ? '전체 자산' : item.label}
-                      </button>
-                    );
-                  })}
+                <div className="trend-options">
+                  {series.map(item => (
+                    <button
+                      type="button"
+                      key={item.key}
+                      aria-pressed={enabledSeries.has(item.key)}
+                      onClick={() => toggleSeries(item.key)}
+                    >
+                      <span aria-hidden style={{ backgroundColor: item.color }} />
+                      {item.key === 'all' && !financialOnly ? '전체 자산' : item.label}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="h-[280px]" onClick={(event) => event.stopPropagation()}>
+                <div className="h-56 sm:h-72" onClick={(event) => event.stopPropagation()}>
                   {chartData.datasets.some((dataset) => dataset.data.some((value) => value !== null)) ? (
                     <Line ref={trendChartRef} data={chartData} options={chartOptions} />
                   ) : (

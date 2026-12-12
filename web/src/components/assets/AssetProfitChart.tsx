@@ -81,20 +81,20 @@ function AssetProfitChart({ sourceHistory }: {
       tooltip: { callbacks: { label: context => formatSignedAmount(Number(context.raw ?? 0)) } },
     },
     scales: {
-      x: { grid: { display: false }, ticks: { maxRotation: 0, minRotation: 0, font: { size: 11 }, color: '#94a3b8' } },
+      x: { grid: { display: false }, ticks: { maxRotation: 0, minRotation: 0, font: { size: 11 }, color: '#627488' } },
       y: {
-        grid: { color: 'rgba(15, 23, 42, 0.05)' },
-        title: { display: true, text: '(백만)', font: { size: 11 }, color: '#94a3b8' },
-        ticks: { precision: 0, callback: value => Number(value) / 1_000_000 },
+        grid: { color: '#edf1f4' },
+        title: { display: true, text: '(백만)', font: { size: 11 }, color: '#627488' },
+        ticks: { color: '#627488', precision: 0, callback: value => Number(value) / 1_000_000 },
       },
     },
   }), [chartMotion]);
   const tableRows = rows.filter(row => row.change !== null && (view === 'monthly' || row.change !== 0)).reverse();
 
   return (
-    <section className="rounded-2xl border border-slate-100 bg-white p-[14px] shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="font-bold text-slate-800">자산 변동 차트</h3>
+    <section className="rounded-2xl bg-white p-4 text-[#192635] shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[17px] font-bold tracking-tight">자산 변동 차트</h3>
         <div className="flex rounded-lg bg-slate-100 p-0.5">
           {(['monthly', 'daily'] as const).map(value => (
             <button
@@ -102,7 +102,7 @@ function AssetProfitChart({ sourceHistory }: {
               type="button"
               aria-pressed={view === value}
               onClick={() => setView(value)}
-              className={`rounded-md px-3 py-2 text-xs font-semibold ${view === value ? 'bg-emerald-800 text-white' : 'text-slate-600'}`}
+              className={`min-h-10 rounded-md px-3 text-[13px] font-semibold ${view === value ? 'bg-[#126047] text-white' : 'text-[#586b7c]'}`}
             >
               {value === 'monthly' ? '월별' : '일별'}
             </button>
@@ -110,50 +110,52 @@ function AssetProfitChart({ sourceHistory }: {
         </div>
       </div>
 
-      <div className="mb-4 flex items-center justify-center gap-4">
-        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50">
+      <div className="my-2 flex items-center justify-center gap-2">
+        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50">
           <ChevronLeft className="h-5 w-5" />
         </button>
-        <span className="min-w-[100px] text-center text-sm font-medium text-slate-700">
+        <span className="min-w-[100px] text-center text-[15px] font-semibold tabular-nums">
           {year}년{view === 'daily' ? ` ${month}월` : ''}
         </span>
-        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50">
+        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50">
           <ChevronRight className="h-5 w-5" />
         </button>
       </div>
 
       {rows.every(row => row.change === null) ? (
-        <p className="py-8 text-center text-sm text-slate-400">변동 데이터가 없습니다</p>
+        <p className="py-8 text-center text-sm text-[#586b7c]">변동 데이터가 없습니다</p>
       ) : <>
         <div className="mb-3 h-[180px]"><Bar data={chartData} options={chartOptions} /></div>
         <button
           type="button"
           aria-expanded={showProfitTable}
           onClick={() => setShowProfitTable(value => !value)}
-          className="flex w-full items-center justify-between py-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-800"
+          className="flex min-h-11 w-full items-center justify-between border-t border-[#e6edf1] pt-2 text-sm font-semibold text-[#586b7c] hover:text-[#126047]"
         >
           <span>{view === 'monthly' ? '월별 자산 변동' : '일별 자산 변동'}</span>
           {showProfitTable ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </button>
         {showProfitTable && (tableRows.length === 0 ? (
-          <p className="py-4 text-center text-sm text-slate-400">변동 내역이 없습니다</p>
+          <p className="py-4 text-center text-sm text-[#586b7c]">변동 내역이 없습니다</p>
         ) : (
-          <div className="tabular-nums">
-            <div className="flex items-center border-b border-slate-100 pb-1 text-[12px] font-medium tracking-[-0.01em] text-slate-400">
-              <span className="w-11 shrink-0">{view === 'monthly' ? '월' : '일'}</span>
-              <span className="ml-auto w-[58px] shrink-0 text-right">변동률</span>
-              <span className="ml-7 w-[108px] shrink-0 text-right">변동액</span>
-            </div>
-            <div className="space-y-0 pt-1">
+          <table className="w-full text-right text-[13px] font-medium tabular-nums tracking-tight [overflow-wrap:anywhere]">
+            <thead className="border-b border-[#e6edf1] text-xs text-[#586b7c]">
+              <tr>
+                <th scope="col" className="pb-2 text-left font-medium">{view === 'monthly' ? '월' : '일'}</th>
+                <th scope="col" className="px-2 pb-2 font-medium">변동률</th>
+                <th scope="col" className="pb-2 font-medium">변동액</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
               {tableRows.map(row => (
-                <div key={row.label} className="flex items-center py-[5px] text-[13px] leading-[19px] tracking-[-0.01em]">
-                  <span className="w-11 shrink-0 tracking-[-0.02em] text-slate-700" style={{ fontVariantNumeric: 'normal' }}>{row.label}</span>
-                  <span className={`ml-auto w-[58px] shrink-0 text-right font-medium ${(row.change ?? 0) >= 0 ? 'text-red-500' : 'text-blue-500'}`}>{formatSignedRate(row.rate)}</span>
-                  <span className={`ml-7 w-[108px] shrink-0 text-right font-medium ${(row.change ?? 0) >= 0 ? 'text-red-500' : 'text-blue-500'}`}>{formatSignedAmount(row.change!)}</span>
-                </div>
+                <tr key={row.label} className={row.change === 0 ? '' : row.change! > 0 ? 'text-red-600' : 'text-blue-600'}>
+                  <th scope="row" className="whitespace-nowrap py-2 text-left font-medium text-[#586b7c]">{row.label}</th>
+                  <td className="px-2">{formatSignedRate(row.rate)}</td>
+                  <td className="font-semibold">{formatSignedAmount(row.change!)}</td>
+                </tr>
               ))}
-            </div>
-          </div>
+            </tbody>
+          </table>
         ))}
       </>}
     </section>

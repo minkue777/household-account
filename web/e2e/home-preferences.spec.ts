@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { commitFixture, createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
 import { documents } from './portfolio-helpers';
 import { observeFirestoreListenResponses } from './firestore-listen-observation';
-import { expectInsideViewport, seoulDate } from './finance-helpers';
+import { addExpenseThroughUi, expectInsideViewport, seoulDate } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
@@ -192,10 +192,19 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   await checkHeader('/', '지출');
 });
 
-test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈과 자산으로 각각 돌아간다', async ({ page }) => {
+test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈과 자산으로 각각 돌아간다', async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await createHouseholdThroughUi(page);
+  const scope = await createHouseholdThroughUi(page);
+  const accountName = '우리 가족 장기 주택 마련 정기예금';
+  await executeHouseholdCommand(request, {
+    ...scope, command: 'portfolio.create-asset.v1', payload: { asset: {
+      name: accountName, type: 'savings', owner: '가구', ownerRef: { kind: 'household' }, currency: 'KRW',
+      currentBalance: 1_252_032_000, isActive: true, order: 1,
+    } },
+  });
+  await addExpenseThroughUi(page, request, { merchant: '이사 비용', amount: 12_345_678 });
   const header = page.locator('header');
+  const assetAmount = /^1,252,032,000\s*원$/;
   for (const assets of [false, true]) {
     if (assets) await header.getByRole('link', { name: '자산으로 이동' }).click();
     await header.getByRole('link', { name: assets ? '자산 통계' : '통계', exact: true }).click();
@@ -207,6 +216,10 @@ test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈�
     await expectInsideViewport(period);
     await period.click();
     await expect(period).toHaveAttribute('aria-pressed', 'true');
+    const total = assets ? page.getByText(assetAmount) : page.getByLabel('총 지출', { exact: true });
+    await expect(total).toHaveText(assets ? assetAmount : '12,345,678원');
+    await expectInsideViewport(total);
+    expect(await total.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     if (!assets) {
       await page.getByRole('button', { name: '직접 선택' }).click();
       for (const label of ['시작 월', '종료 월']) await expectInsideViewport(page.getByLabel(label));
@@ -216,6 +229,21 @@ test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈�
     await expect(page).toHaveURL(assets ? '/assets' : '/');
   }
   await expect(page.getByRole('heading', { name: '보유 현황' })).toBeVisible();
+  await expectInsideViewport(page.getByText(assetAmount).first());
+  const account = page.getByRole('button').filter({ hasText: accountName });
+  const amount = account.getByText(assetAmount);
+  await expectInsideViewport(amount);
+  const labelBox = (await account.getByText(accountName, { exact: true }).boundingBox())!;
+  const amountBox = (await amount.boundingBox())!;
+  expect(labelBox.width).toBeGreaterThan(0);
+  expect(labelBox.x + labelBox.width <= amountBox.x || labelBox.y + labelBox.height <= amountBox.y).toBe(true);
+  await account.click();
+  await expect(page.getByRole('heading', { name: '자산 수정', exact: true })).toBeVisible();
+  await expect(page.getByLabel('자산명', { exact: true })).toHaveValue(accountName);
+  await expect(page.getByLabel(/현재 잔액/)).toHaveValue('1,252,032,000');
+  await expectInsideViewport(page.getByRole('button', { name: '저장', exact: true }));
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '자산 수정', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '추가', exact: true }).click();
   await expect(page.getByRole('heading', { name: '자산 추가', exact: true })).toBeVisible();
 });

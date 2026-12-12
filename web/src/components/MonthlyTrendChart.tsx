@@ -92,7 +92,9 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
         borderWidth: isTotal ? 3 : 2,
         fill: isTotal,
         tension: 0.3,
-        pointRadius: isTotal ? 4 : 3,
+        pointRadius: months.length > 16 ? 0 : 2.75,
+        pointBackgroundColor: '#fff',
+        pointHitRadius: 10,
         pointHoverRadius: isTotal ? 6 : 5,
       };
     }),
@@ -120,13 +122,18 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
     },
     scales: {
       x: {
-        grid: {
-          display: false,
-        },
+        grid: { display: false },
+        border: { display: false },
+        ticks: { color: '#627488', maxRotation: 0, maxTicksLimit: 7, font: { size: 11 } },
       },
       y: {
         beginAtZero: true,
+        border: { display: false },
+        grid: { color: '#edf1f4' },
         ticks: {
+          color: '#627488',
+          maxTicksLimit: 6,
+          font: { size: 11 },
           precision: 0,
           callback: value => Number(value) >= 10_000
             ? `${Number(value) / 10_000}만`
@@ -149,37 +156,23 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
   };
 
   return (
-    <div className="space-y-4">
-      {/* 카테고리 토글 버튼들 */}
-      <div className="flex flex-wrap gap-2">
-        {series.map(item => {
-          const isTotal = item.key === 'all';
-          const selected = enabledCategories.has(item.key);
-          const selectedClass = isTotal ? 'bg-blue-500 text-white shadow-md' : 'text-white shadow-md';
-          return (
-            <button
-              key={item.key}
-              onClick={() => toggleCategory(item.key)}
-              aria-pressed={selected}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition-all ${
-                isTotal ? '' : 'flex items-center gap-1.5'
-              } ${selected ? selectedClass : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
-              style={isTotal ? undefined : { backgroundColor: selected ? item.color : undefined }}
-            >
-              {!isTotal && (
-                <span
-                  className="w-2 h-2 rounded-full"
-                  style={{ backgroundColor: selected ? 'white' : item.color }}
-                />
-              )}
-              {item.label}
-            </button>
-          );
-        })}
+    <div>
+      <div className="trend-options">
+        {series.map(item => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => toggleCategory(item.key)}
+            aria-pressed={enabledCategories.has(item.key)}
+          >
+            <span aria-hidden style={{ backgroundColor: item.color }} />
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {/* 차트 */}
-      <div className="h-72">
+      <div className="h-56 sm:h-72">
         {chartData.datasets.length > 0 ? (
           <Line data={chartData} options={options} />
         ) : (

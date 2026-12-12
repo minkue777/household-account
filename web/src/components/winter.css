@@ -206,6 +206,78 @@ button.balance-card-glass:active { background: #f0f6fc; }
   margin-inline: auto 32%;
 }
 
+/* 자산과 통계의 요약 금액, 차트 범례 */
+.winter-summary {
+  padding: 18px clamp(16px, 4.8vw, 22px) 16px;
+  border-radius: 18px;
+  background: white;
+  color: #192635;
+  box-shadow: 0 2px 3px #21415b09, 0 6px 14px #24455b0d;
+}
+.winter-summary-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #465b6e;
+  letter-spacing: -.025em;
+}
+.winter-summary-label svg { width: 17px; height: 17px; color: #126047; }
+.winter-total {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(24px, 7.3vw, 30px);
+  font-weight: 720;
+  line-height: 1.3;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.winter-total span { margin-left: 4px; font-size: 16px; font-weight: 530; color: #526477; }
+.trend-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  margin: -6px -3px 11px;
+}
+.trend-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  min-height: 38px;
+  max-width: 100%;
+  border-radius: 9px;
+  color: #627488;
+  font-size: 14px;
+  font-weight: 510;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.trend-options button[aria-pressed="true"] {
+  background: #f0f6f4;
+  color: #20382f;
+  font-weight: 640;
+}
+.trend-options button:active { background: #e1eee8; }
+.trend-options span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 15px;
+  width: 15px;
+  border-radius: 50%;
+}
+.trend-options button[aria-pressed="false"] span { box-shadow: inset 0 0 0 3px white; }
+.trend-options button[aria-pressed="true"] span::after {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border: solid white;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
 .winter-periods {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -218,6 +290,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
 .winter-periods button {
   min-height: 40px;
   border-radius: 9px;
+  letter-spacing: -.02em;
   color: #43566b;
   font-size: 14px;
   font-weight: 600;

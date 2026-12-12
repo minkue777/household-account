@@ -61,34 +61,34 @@ export default function AssetCard({ asset, onClick }: AssetCardProps) {
   return (
     <button
       onClick={onClick}
-      className="w-full flex items-center gap-3 py-3 text-left hover:bg-slate-50 rounded-xl px-2 -mx-2 transition-colors"
+      className="flex w-full items-center gap-2.5 py-3.5 text-left tracking-tight transition-colors [@media(hover:hover)]:hover:bg-slate-50"
     >
       {/* 아이콘 */}
       <div
-        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
-        style={{ backgroundColor: iconColor, color: 'white' }}
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+        style={{ backgroundColor: `color-mix(in srgb, ${iconColor} 12%, white)`, color: iconColor }}
       >
         <Icon className="w-5 h-5" />
       </div>
 
       {/* 이름 & 부가정보 */}
       <div className="flex-1 min-w-0">
-        <h3 className="font-semibold text-slate-900 truncate">{asset.name}</h3>
-        <p className="text-xs text-slate-400 truncate">
+        <h3 className="line-clamp-2 text-[15px] font-semibold leading-5 text-[#192635] [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>
+        <p className="mt-0.5 truncate text-[13px] text-slate-500">
           {metaParts.join(' · ')}
         </p>
       </div>
 
       {/* 금액 & 수익률 (주식만) */}
-      <div className="text-right flex-shrink-0">
-        <p className="whitespace-nowrap font-semibold text-slate-900">
+      <div className="shrink-0 text-right">
+        <p className="whitespace-nowrap font-semibold text-[#192635]">
           {signedBalance.toLocaleString()}
-          <span className="text-xs font-normal text-slate-400 ml-0.5">원</span>
+          <span className="ml-0.5 text-xs font-medium text-slate-500">원</span>
         </p>
         {showProfitLoss && (
-          <p className={`text-xs ${isProfit ? 'text-red-500' : 'text-blue-500'}`}>
+          <p className={`mt-0.5 max-w-[min(43vw,180px)] text-xs font-medium [overflow-wrap:anywhere] ml-auto ${isProfit ? 'text-red-500' : 'text-blue-500'}`}>
             {isProfit ? '+' : ''}{profitLossRate.toFixed(2)}%
-            <span className="ml-1">
+            <span className="ml-1 inline-block max-w-full">
               ({isProfit ? '+' : ''}{profitLoss.toLocaleString()})
             </span>
           </p>

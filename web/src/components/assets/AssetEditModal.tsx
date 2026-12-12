@@ -12,9 +12,10 @@ import {
 import { deleteAsset, updateAsset } from '@/lib/assetService';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import ModalOverlay from '@/components/common/ModalOverlay';
-import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
-import { X, Trash2 } from 'lucide-react';
+import { Landmark, Trash2, WalletMinimal, X } from 'lucide-react';
 import {
+  AssetBalanceField,
+  AssetEntry,
   AssetMemoField,
   AssetTypeGrid,
   LoanRepaymentFields,
@@ -277,7 +278,7 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
   return (
     <>
       <ModalOverlay onClose={onClose}>
-        <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
+        <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
           <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-5 py-3 sm:px-6">
             <h2 className="text-xl font-bold">자산 수정</h2>
             <span className="winter-dialog-ornaments" aria-hidden="true" />
@@ -299,77 +300,27 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
-            <div className="space-y-4">
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-700">유형</label>
-              <AssetTypeGrid
-                value={type}
-                onChange={setType}
-                itemLabelClassName="text-[11px] sm:text-sm font-medium"
-                disabled
-              />
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 pt-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
+              <span className="text-sm font-medium text-slate-600">유형</span>
+              <AssetTypeGrid value={type} onChange={setType} disabled />
+              {ASSET_TYPE_CONFIG[type].subTypes.length > 0 && (
+                <span className="rounded-lg bg-slate-800 px-3 py-2 text-[13px] font-medium text-white">{subType}</span>
+              )}
             </div>
 
-            {ASSET_TYPE_CONFIG[type].subTypes.length > 0 && (
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-700">세부 유형</label>
-                <div className="flex flex-wrap gap-2">
-                  {ASSET_TYPE_CONFIG[type].subTypes.map((option) => (
-                    <div
-                      key={option}
-                      className={`rounded-full px-3 py-1.5 text-sm transition-all ${
-                        subType === option
-                          ? 'bg-slate-800 text-white'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {option}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">자산명</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
+            <AssetEntry icon={Landmark} label="자산명">
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
+            </AssetEntry>
 
             {!isHoldingManaged && !isPhysicalGold && (
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">현재 잔액</label>
-                <div className="relative">
-                  <FormattedIntegerInput
-                    value={balance}
-                    onValueChange={setBalance}
-                    placeholder="0"
-                    className="w-full rounded-lg border border-slate-300 px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-                </div>
-              </div>
+              <AssetBalanceField label="현재 잔액" value={balance} onChange={setBalance} />
             )}
 
             {isPhysicalGold && (
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">평가 금액</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={physicalGoldEvaluatedBalance.toLocaleString()}
-                    readOnly
-                    disabled
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 pr-8 text-slate-500"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-                </div>
-              </div>
+              <AssetEntry icon={WalletMinimal} label="평가 금액" unit="원">
+                <input type="text" value={physicalGoldEvaluatedBalance.toLocaleString()} readOnly disabled />
+              </AssetEntry>
             )}
 
             {isSavingsInstallment && (
@@ -422,20 +373,19 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
               value={memo}
               onChange={setMemo}
             />
-            </div>
           </div>
 
-          <div className="flex shrink-0 gap-3 border-t border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+          <div className="flex shrink-0 gap-2 px-5 pb-5 pt-3 sm:px-6">
             <button
               onClick={onClose}
-              className="flex-1 rounded-lg border border-slate-300 px-4 py-2 text-slate-600 transition-colors hover:bg-slate-50"
+              className="min-h-11 flex-1 rounded-xl bg-slate-100 px-4 py-2 font-medium text-slate-700 transition-colors hover:bg-slate-200"
             >
               취소
             </button>
             <button
               onClick={handleSubmit}
               disabled={!name.trim() || isSubmitting}
-              className="winter-dialog-primary flex-1 rounded-lg px-4 py-2 text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="winter-dialog-primary min-h-11 flex-1 rounded-xl px-4 py-2 font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               {isSubmitting ? '저장 중..' : '저장'}
             </button>

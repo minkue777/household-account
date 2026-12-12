@@ -96,7 +96,7 @@ export default function AssetHistoryModal({
 
   return (
     <ModalOverlay onClose={onClose}>
-      <div className="m-4 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+      <div className="my-auto flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="winter-dialog-header grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-4 py-3">
           <div
             className="flex h-10 w-10 items-center justify-center rounded-full bg-white"
@@ -104,7 +104,7 @@ export default function AssetHistoryModal({
           >
             <Icon className="h-5 w-5" />
           </div>
-          <h3 className="truncate text-lg font-bold" title={asset.name}>{asset.name}</h3>
+          <h3 className="line-clamp-2 text-[17px] font-bold leading-snug tracking-tight [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>
           <div className="flex items-center gap-0.5">
             <button
               type="button"
@@ -147,31 +147,18 @@ export default function AssetHistoryModal({
 
         {isHoldingManaged && !!holdingsError && <p role="alert" className="p-4 text-sm text-red-600">보유 내역을 불러오지 못했습니다. {holdingsReady ? '마지막 확인값입니다. ' : ''}<button className="underline" onClick={onRetryHoldings}>다시 시도</button></p>}
         {isStock && (
-          <div className="border-b border-emerald-100 bg-emerald-50 px-4 pt-4">
-            <div className="mb-4 flex gap-2">
+          <div className="flex shrink-0 gap-5 px-4 pt-1">
+            {(['search', 'manual'] as const).map(mode => (
               <button
+                key={mode}
                 type="button"
-                onClick={() => setStockInputMode('search')}
-                className={`rounded-full px-3 py-1.5 text-sm transition-all ${
-                  stockInputMode === 'search'
-                    ? 'bg-emerald-800 text-white'
-                    : 'bg-white text-slate-600 hover:bg-slate-50'
-                }`}
+                onClick={() => setStockInputMode(mode)}
+                aria-pressed={stockInputMode === mode}
+                className="h-11 border-b-2 border-transparent text-sm font-semibold text-slate-500 aria-pressed:border-emerald-700 aria-pressed:text-emerald-800"
               >
-                종목 검색
+                {mode === 'search' ? '종목 검색' : '수동 추가'}
               </button>
-              <button
-                type="button"
-                onClick={() => setStockInputMode('manual')}
-                className={`rounded-full px-3 py-1.5 text-sm transition-all ${
-                  stockInputMode === 'manual'
-                    ? 'bg-emerald-800 text-white'
-                    : 'bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                수동 추가
-              </button>
-            </div>
+            ))}
           </div>
         )}
 

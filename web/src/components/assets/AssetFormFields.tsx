@@ -10,25 +10,56 @@ import {
 } from '@/types/asset';
 import { ASSET_TYPE_ICON_COMPONENTS } from './assetIcons';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
+import { CalendarDays, Coins, Landmark, NotebookPen, Percent, WalletMinimal, type LucideIcon } from 'lucide-react';
+import './asset-form.css';
+
+export function AssetEntry({ icon: Icon, label, unit, optional, children }: {
+  icon: LucideIcon;
+  label: string;
+  unit?: string;
+  optional?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="asset-entry">
+      <span className="asset-caption"><Icon aria-hidden="true" />
+        <span>{label}{optional && <small>(선택)</small>}</span>
+      </span>
+      {children}
+      {unit && <span className="text-sm text-slate-500">{unit}</span>}
+    </label>
+  );
+}
+
+export function AssetBalanceField({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <AssetEntry icon={WalletMinimal} label={label} unit="원">
+      <FormattedIntegerInput value={value} onValueChange={onChange} placeholder="0" className="asset-balance" />
+    </AssetEntry>
+  );
+}
 
 interface AssetTypeGridProps {
   value: AssetType;
   onChange: (type: AssetType) => void;
-  itemLabelClassName?: string;
   disabled?: boolean;
 }
 
 export function AssetTypeGrid({
   value,
   onChange,
-  itemLabelClassName = 'text-[10px] sm:text-xs font-medium',
   disabled = false,
 }: AssetTypeGridProps) {
   return (
-    <div data-pwa-draft-value={value} className="grid grid-cols-3 gap-1.5 sm:grid-cols-6 sm:gap-2">
+    <div data-pwa-draft-value={value} className={disabled ? undefined : "grid grid-cols-3 gap-1 pb-3 sm:grid-cols-6"}>
       {(Object.keys(ASSET_TYPE_CONFIG) as AssetType[]).map((type) => {
         const config = ASSET_TYPE_CONFIG[type];
         const isSelected = value === type;
+        if (disabled && !isSelected) return null;
         const Icon = ASSET_TYPE_ICON_COMPONENTS[type];
 
         return (
@@ -37,11 +68,10 @@ export function AssetTypeGrid({
             type="button"
             onClick={() => onChange(type)}
             disabled={disabled}
-            className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-1.5 py-2 transition-all sm:min-h-[84px] sm:gap-1.5 sm:px-2.5 sm:py-3 ${
-              isSelected
-                ? 'bg-white'
-                : 'border-slate-200 hover:border-slate-300'
-            } ${disabled ? 'cursor-default' : ''}`}
+            aria-pressed={isSelected}
+            className={`flex items-center justify-center rounded-xl border border-transparent transition-colors ${
+              disabled ? 'cursor-default gap-2 px-3 py-2' : 'min-h-16 flex-col gap-1 py-2 hover:bg-slate-50'
+            }`}
             style={
               isSelected
                 ? {
@@ -52,11 +82,11 @@ export function AssetTypeGrid({
             }
           >
             <span style={{ color: isSelected ? config.color : '#64748b' }}>
-              <Icon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <Icon className="h-5 w-5" />
             </span>
             <span
-              className={`whitespace-nowrap leading-none tracking-[-0.01em] ${itemLabelClassName}`}
-              style={{ color: isSelected ? config.color : '#475569' }}
+              className="whitespace-nowrap text-[13px] font-medium"
+              style={{ color: isSelected ? '#192635' : '#475569' }}
             >
               {config.label}
             </span>
@@ -75,20 +105,10 @@ interface StockInitialInvestmentFieldProps {
 export function StockInitialInvestmentField({ value, onChange }: StockInitialInvestmentFieldProps) {
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">
-        투자원금
-        <span className="text-xs text-slate-400 ml-2">(선택)</span>
-      </label>
-      <div className="relative">
-        <FormattedIntegerInput
-          value={value}
-          onValueChange={onChange}
-          placeholder="0"
-          className="w-full px-4 py-2 pr-8 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-      </div>
-      <p className="text-xs text-slate-500 mt-1">계좌 전체 수익률을 계산할 때 사용합니다.</p>
+      <AssetEntry icon={Landmark} label="투자원금" unit="원" optional>
+        <FormattedIntegerInput value={value} onValueChange={onChange} placeholder="0" />
+      </AssetEntry>
+      <p className="my-2 text-xs text-slate-500">계좌 전체 수익률을 계산할 때 사용합니다.</p>
     </div>
   );
 }
@@ -107,41 +127,20 @@ export function SavingsRecurringFields({
   onDayChange,
 }: SavingsRecurringFieldsProps) {
   return (
-    <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4">
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          월 납입금
-          <span className="text-xs text-slate-400 ml-2">(선택)</span>
-        </label>
-        <div className="relative">
-          <FormattedIntegerInput
-            value={amountValue}
-            onValueChange={onAmountChange}
-            placeholder="0"
-            className="w-full px-4 py-2 pr-8 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-          />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          납입일
-          <span className="text-xs text-slate-400 ml-2">(선택)</span>
-        </label>
-        <div className="relative">
-          <input
-            type="text"
-            inputMode="numeric"
-            value={dayValue}
-            onChange={(e) => onDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-            placeholder="예: 25"
-            className="w-full px-4 py-2 pr-8 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-          />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">일</span>
-        </div>
-      </div>
-    </div>
+    <>
+      <AssetEntry icon={WalletMinimal} label="월 납입금" unit="원" optional>
+        <FormattedIntegerInput value={amountValue} onValueChange={onAmountChange} placeholder="0" />
+      </AssetEntry>
+      <AssetEntry icon={CalendarDays} label="납입일" unit="일" optional>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={dayValue}
+          onChange={(e) => onDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+          placeholder="예: 25"
+        />
+      </AssetEntry>
+    </>
   );
 }
 
@@ -184,43 +183,30 @@ export function LoanRepaymentFields({
   });
 
   return (
-    <div className="space-y-3 rounded-xl border border-red-100 bg-red-50/70 p-4">
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">
-          금리
-          <span className="ml-2 text-xs text-slate-400">(선택)</span>
-        </label>
-        <div className="relative">
-          <input
-            type="text"
-            inputMode="decimal"
-            value={interestRateValue}
-            onChange={(e) =>
-              onInterestRateChange(
-                e.target.value
-                  .replace(/[^0-9.]/g, '')
-                  .replace(/(\..*)\./g, '$1')
-              )
-            }
-            placeholder="예: 3.8"
-            className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-red-500"
-          />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">%</span>
-        </div>
-      </div>
+    <div>
+      <AssetEntry icon={Percent} label="금리" unit="%" optional>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={interestRateValue}
+          onChange={(e) => onInterestRateChange(e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))}
+          placeholder="예: 3.8"
+        />
+      </AssetEntry>
 
-      <div>
-        <label className="mb-2 block text-sm font-medium text-slate-700">상환방식</label>
+      <div className="border-b border-slate-100 py-3">
+        <p className="mb-2 text-sm font-medium text-slate-600">상환방식</p>
         <div className="flex flex-wrap gap-2">
           {LOAN_REPAYMENT_METHODS.map((method) => (
             <button
               key={method}
               type="button"
+              aria-pressed={repaymentMethodValue === method}
               onClick={() => onRepaymentMethodChange(method)}
-              className={`rounded-full px-3 py-1.5 text-sm transition-all ${
+              className={`min-h-10 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
                 repaymentMethodValue === method
-                  ? 'bg-red-500 text-white'
-                  : 'bg-white text-slate-600 hover:bg-red-100'
+                  ? 'bg-emerald-800 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
               {method}
@@ -231,43 +217,20 @@ export function LoanRepaymentFields({
 
       {isScheduledLoan && (
         <>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              {isAmortizedLoan ? '매달 내는 원리금' : '매달 상환 원금'}
-              <span className="ml-2 text-xs text-slate-400">(선택)</span>
-            </label>
-            <div className="relative">
-              <FormattedIntegerInput
-                value={monthlyPaymentValue}
-                onValueChange={onMonthlyPaymentChange}
-                placeholder="0"
-                className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">원</span>
-            </div>
-          </div>
+          <AssetEntry icon={WalletMinimal} label={isAmortizedLoan ? '매달 내는 원리금' : '매달 상환 원금'} unit="원" optional>
+            <FormattedIntegerInput value={monthlyPaymentValue} onValueChange={onMonthlyPaymentChange} placeholder="0" />
+          </AssetEntry>
+          <AssetEntry icon={CalendarDays} label="상환일" unit="일" optional>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={paymentDayValue}
+              onChange={(e) => onPaymentDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+              placeholder="예: 25"
+            />
+          </AssetEntry>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              상환일
-              <span className="ml-2 text-xs text-slate-400">(선택)</span>
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={paymentDayValue}
-                onChange={(e) =>
-                  onPaymentDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))
-                }
-                placeholder="예: 25"
-                className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">일</span>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-red-100 bg-white px-3 py-2">
+          <div className="my-2 rounded-lg bg-slate-50 px-3 py-2">
             <p className="text-xs text-slate-500">예상 월 원금 감소액</p>
             <p className="mt-1 text-sm font-semibold text-red-500">
               {predictedPrincipalPayment.toLocaleString()}원
@@ -300,21 +263,21 @@ export function PhysicalGoldFields({
   onRefreshPrice,
 }: PhysicalGoldFieldsProps) {
   return (
-    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/85 p-4 shadow-sm shadow-amber-100/45">
+    <div className="pb-2">
       <div className="flex items-center justify-between">
         <label className="block text-sm font-medium text-slate-700">현재 금 시세 (1돈)</label>
         <button
           type="button"
           onClick={onRefreshPrice}
           disabled={isLoadingPrice}
-          className="rounded-lg px-2 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
+          className="min-h-11 rounded-lg px-2 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-100"
         >
           {isLoadingPrice ? '불러오는 중...' : '새로고침'}
         </button>
       </div>
 
       {goldPrice ? (
-        <div className="rounded-lg border border-amber-100 bg-white px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg bg-amber-50 px-3 py-2">
           <p className="text-xs text-slate-500">KRX 금시장 기준가</p>
           <p className="mt-1 text-sm font-semibold text-amber-600">
             {Math.round(getGoldPricePerDon(goldPrice)).toLocaleString()}원
@@ -326,22 +289,17 @@ export function PhysicalGoldFields({
         </p>
       )}
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">보유량</label>
-        <div className="relative">
-          <input
-            type="text"
-            inputMode="decimal"
-            aria-label="보유량 (돈)"
-            value={quantityValue}
-            onChange={(e) => onQuantityChange(e.target.value)}
-            placeholder="0"
-            className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 pr-10 focus:outline-none focus:ring-2 focus:ring-amber-500"
-          />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">돈</span>
-        </div>
-        <p className="mt-1 text-xs text-slate-500">1돈 = 3.75g · 소수점 입력 가능</p>
-      </div>
+      <AssetEntry icon={Coins} label="보유량" unit="돈">
+        <input
+          type="text"
+          inputMode="decimal"
+          aria-label="보유량 (돈)"
+          value={quantityValue}
+          onChange={(e) => onQuantityChange(e.target.value)}
+          placeholder="0"
+        />
+      </AssetEntry>
+      <p className="mt-2 text-xs text-slate-500">1돈 = 3.75g · 소수점 입력 가능</p>
     </div>
   );
 }
@@ -353,15 +311,8 @@ interface AssetMemoFieldProps {
 
 export function AssetMemoField({ value, onChange }: AssetMemoFieldProps) {
   return (
-    <div>
-      <label className="block text-sm font-medium text-slate-700 mb-1">메모 (선택)</label>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="메모 입력"
-        className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+    <AssetEntry icon={NotebookPen} label="메모" optional>
+      <input type="text" value={value} onChange={(e) => onChange(e.target.value)} placeholder="메모 입력" />
+    </AssetEntry>
   );
 }

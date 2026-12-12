@@ -181,7 +181,7 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
     await addExpenseThroughUi(page, request, { merchant: `통계 ${offset}개월`, amount, date: seoulDate(offset), category: '식비' });
   }
   await page.goto('/stats');
-  const total = page.locator('span.text-xl.font-bold');
+  const total = page.getByLabel('총 지출', { exact: true });
   await expect(total).toHaveText('16,500원');
   for (const [period, expected] of [['3개월', '3,300원'], ['6개월', '7,700원'], ['1년', '16,500원'], ['3개월', '3,300원']]) {
     await page.getByRole('button', { name: period, exact: true }).click();
@@ -280,7 +280,7 @@ test('[STAT-003][STAT-004] 예산 카테고리만 추이 기본값으로 선택�
   await edit.locator('input[type="number"]').fill('9000');
   await edit.getByRole('button', { name: '식비', exact: true }).click();
   await edit.getByRole('button', { name: '저장', exact: true }).click();
-  await expect(page.locator('span.text-xl.font-bold')).toHaveText('9,000원');
+  await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('9,000원');
   await page.getByRole('button', { name: /식비.*9,000원/ }).click();
   await page.getByRole('dialog', { name: '식비 지출 내역' }).getByRole('button', { name: /년 .*월/ }).click();
   await page.getByText('통계 상세 수정', { exact: true }).click();

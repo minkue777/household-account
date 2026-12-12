@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { UserRound, X } from 'lucide-react';
 
 import ModalOverlay from '@/components/common/ModalOverlay';
 import { useAppDialog } from '@/contexts/AppDialogContext';
@@ -62,8 +62,8 @@ export default function AssetOwnerProfileModal({
 
   return (
     <ModalOverlay onClose={onClose}>
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white p-5 shadow-xl">
-        <div className="winter-dialog-header -mx-5 -mt-5 mb-4 flex items-center justify-between gap-2 px-5 py-4">
+      <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-xl">
+        <div className="winter-dialog-header -mx-5 -mt-5 mb-3 flex shrink-0 items-center justify-between gap-2 px-5 py-4">
           <div className="min-w-0">
             <h2 className="font-semibold">자산 명의자 추가</h2>
             <p className="mt-1 break-keep text-xs text-emerald-50/90">
@@ -75,43 +75,45 @@ export default function AssetOwnerProfileModal({
           </button>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 pb-2 focus-within:border-emerald-800">
+          <UserRound className="h-5 w-5 text-slate-500" aria-hidden="true" />
           <input
+            aria-label="명의자 이름"
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') void create();
             }}
             placeholder="이름"
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2"
+            className="min-h-11 min-w-0 flex-1 py-2 text-base font-medium text-slate-800 outline-none"
           />
           <button
             onClick={() => void create()}
             disabled={submitting || !displayName.trim()}
-            className="winter-dialog-primary rounded-lg px-4 py-2 text-white disabled:bg-slate-300"
+            className="winter-dialog-primary min-h-11 rounded-xl px-4 py-2 text-white disabled:bg-slate-300"
           >
             추가
           </button>
         </div>
         {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
 
-        <div className="mt-5 space-y-2">
-          <p className="text-xs font-medium text-slate-400">비로그인 명의자</p>
+        <div className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
+          <p className="mb-2 text-[13px] font-semibold text-slate-600">비로그인 명의자</p>
           {profiles
             .filter((profile) => profile.profileType === 'dependent')
             .map((profile) => (
               <div
                 key={profile.profileId}
-                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm"
+                className="flex min-h-14 items-center justify-between gap-2 border-b border-slate-100 last:border-b-0"
               >
-                <span className="text-slate-700">{profile.displayName}</span>
-                <button onClick={() => void rename(profile)} className="text-emerald-800">
+                <span className="break-all font-medium text-slate-800">{profile.displayName}</span>
+                <button onClick={() => void rename(profile)} className="min-h-11 shrink-0 px-1 text-sm font-medium text-emerald-800">
                   이름 변경
                 </button>
               </div>
             ))}
           {profiles.every((profile) => profile.profileType !== 'dependent') && (
-            <p className="text-sm text-slate-400">추가된 비로그인 명의자가 없습니다.</p>
+            <p className="text-sm text-slate-500">추가된 비로그인 명의자가 없습니다.</p>
           )}
         </div>
       </div>
