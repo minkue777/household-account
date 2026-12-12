@@ -210,11 +210,22 @@ async function measureJourney(page: Page, testInfo: TestInfo, fixture: Performan
   await run({ id: 'assets.first', label: '자산 첫 화면 → 총액·목록·전일 증감', cacheState: 'first-assets-in-context',
     action: () => page.locator('a[href="/assets"]').click(), data: assetData(fixture), ready: () => expectAssets(page, fixture),
   });
-  const detail = page.locator('div.fixed.inset-0').filter({ has: page.getByRole('heading', { name: '성능 증권계좌', exact: true }) }).last();
+  const detailSelector = '[role="dialog"][aria-label="성능 증권계좌"]';
+  const detail = page.locator(detailSelector);
+  const stockValue = '2,100,000원';
   await run({ id: 'assets.account-detail', label: '계좌 선택 → 보유 20항목·평가금액', cacheState: 'asset-page-holdings-prefetch',
     action: () => page.locator(`[data-asset-id="${fixture.stockAssetId}"]`).click(),
-    data: { elements: [{ selector: 'div.fixed', text: '평가금액 2,100,000원' }, { selector: 'div.fixed', text: '성능 보유항목 20' }] },
-    ready: async () => { await expect(detail.getByRole('button', { name: /성능 보유항목 \d{2}/ })).toHaveCount(STOCK_COUNT); await expect(detail).toContainText('평가금액 2,100,000원'); },
+    data: { elements: [
+      { selector: `${detailSelector} dt`, text: '평가금액' },
+      { selector: `${detailSelector} dd[aria-label="평가금액"]`, text: stockValue },
+      { selector: `${detailSelector} button[aria-expanded="false"]`, count: STOCK_COUNT, text: '성능 보유항목 20' },
+    ] },
+    ready: async () => {
+      await expect(detail.getByRole('heading', { name: '성능 증권계좌', exact: true })).toBeVisible();
+      await expect(detail.getByText('평가금액', { exact: true })).toBeVisible();
+      await expect(detail.getByLabel('평가금액', { exact: true })).toHaveText(stockValue);
+      await expect(detail.getByRole('button', { name: /성능 보유항목 \d{2}/ })).toHaveCount(STOCK_COUNT);
+    },
   });
   await detail.getByRole('button', { name: '닫기', exact: true }).click();
   await run({ id: 'ledger.return-from-assets', label: '자산에서 홈 복귀 → 달력·월 합계', cacheState: 'home-memory',
