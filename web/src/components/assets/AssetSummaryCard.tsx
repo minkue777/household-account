@@ -305,7 +305,7 @@ export default function AssetSummaryCard({
               onPointerDown={handleChartPointer}
               onPointerLeave={hideTypeTooltip}
             >
-              <div className="pointer-events-none absolute inset-[20%] rounded-full bg-white bg-[url(/winter/pines.svg)] bg-[length:70%] bg-center bg-no-repeat" />
+              <div className="pointer-events-none absolute inset-[20%] rounded-full bg-white" />
               {chartSegments.map((item) => (
                 <span
                   key={item.type}

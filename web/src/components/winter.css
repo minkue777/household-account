@@ -433,6 +433,16 @@ button.balance-card-glass:active { background: #f0f6fc; }
   border-radius: 0 0 22px 22px;
 }
 
+.ledger-summary-card > .winter-day-title {
+  margin: -1px calc(-1 * var(--summary-inset) - 1px) 0;
+  padding: 4px calc(var(--summary-inset) + 1px);
+  border-radius: 18px 18px 0 0;
+}
+
+.ledger-summary-card > .winter-day-title::before {
+  content: none;
+}
+
 .winter-day-title::after {
   width: 30px;
   height: 23px;
