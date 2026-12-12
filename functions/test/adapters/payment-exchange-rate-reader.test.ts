@@ -4,6 +4,34 @@ import type { SafeExternalTextHttpInputPort } from '../../src/platform/external-
 
 function response(data: unknown) { return {kind:'success' as const, body:JSON.stringify(data), finalUrl:'https://api.frankfurter.dev',responseBytes:80,attempts:1}; }
 describe('결제일의 ECB 엔화 고시 환율', () => {
+  it('현지 결제일이 잘못되면 다른 날짜로 바꾸거나 외부에 요청하지 않는다', async () => {
+    const execute = vi.fn<SafeExternalTextHttpInputPort['execute']>();
+    const reader = new PaymentExchangeRateReader({ execute });
+    expect(await reader.getYenRate('2026-02-29')).toBeUndefined();
+    expect(await reader.getYenRate('2026-11-02T00:00:00Z')).toBeUndefined();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('캐시 만료 후 통신 예외나 깨진 응답에는 이전 값을 쓰지 않고 복구된 고시 환율을 사용한다', async () => {
+    vi.useFakeTimers();
+    try {
+      const published = { base: 'JPY', quote: 'KRW', date: '2026-10-30', rate: 8.5 };
+      const execute = vi.fn<SafeExternalTextHttpInputPort['execute']>()
+        .mockResolvedValueOnce(response(published))
+        .mockRejectedValueOnce(new Error('connection reset'))
+        .mockResolvedValueOnce({ ...response(published), body: '<html>unavailable</html>' })
+        .mockResolvedValueOnce(response({ ...published, date: '2026-11-02', rate: 8.9 }));
+      const reader = new PaymentExchangeRateReader({ execute });
+      expect(await reader.getYenRate('2026-11-02')).toMatchObject({ rateInWon: 8.5, rateDate: '2026-10-30' });
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(await reader.getYenRate('2026-11-02')).toBeUndefined();
+      expect(await reader.getYenRate('2026-11-02')).toBeUndefined();
+      expect(await reader.getYenRate('2026-11-02')).toMatchObject({ rateInWon: 8.9, rateDate: '2026-11-02' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('휴일의 직전 고시일을 보존하고 날짜별 캐시를 분리한다', async () => {
     const execute = vi.fn<SafeExternalTextHttpInputPort['execute']>().mockResolvedValue(response({base:'JPY',quote:'KRW',date:'2026-10-30',rate:8.5}));
     const reader = new PaymentExchangeRateReader({execute});

@@ -27,6 +27,52 @@ class CaptureDeliveryQueueTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
 
+    @Test fun `동일 배치의 첫 거래만 빠른 편집 저장에 실패하면 그 거래만 재시작 후 재전송한다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store)
+        val first = rawEnvelope(".first")
+        val second = rawEnvelope(".second")
+        val submitted = mutableListOf<CaptureDeliveryEnvelope>()
+        val failures = mutableListOf<CaptureDeliveryFailure>()
+        val client = object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt {
+                submitted += envelope
+                val id = if (envelope == first) "tx-first" else "tx-second"
+                return CaptureSubmissionReceipt("terminal", CaptureBranchReceipt("created", id, 1), null)
+            }
+        }
+        queue.enqueueAll(scope, listOf(first, second))
+        val outcome = queue.flush(scope, client, beforeCommitFollowUps = {
+            if (it.single().transactionId == "tx-first") throw java.io.IOException("local write failure")
+        }, onFailure = { failures += it })
+        assertEquals(listOf(CaptureDeliveryFailure(first.observationId, CaptureDeliveryFailureStage.LOCAL_COMMIT, "IO_ERROR")), failures)
+        assertEquals(listOf("tx-second"), outcome.followUps.map { it.transactionId })
+        assertEquals(listOf(first), store.entries.map { it.envelope })
+
+        val retry = CaptureDeliveryQueue(store).flush(scope, client)
+        assertEquals(listOf(first, second, first), submitted)
+        assertEquals(listOf("tx-first"), retry.followUps.map { it.transactionId })
+        assertEquals(0, retry.retainedCount)
+    }
+
+    @Test fun `한 배치에서 중복된 알림은 한 건만 남기며 재로그인한 세대에서는 동일 결제를 허용한다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store) { 1_000L }
+        val first = rawEnvelope(".first")
+        val repeated = rawEnvelope(".duplicate")
+        val next = rawEnvelope(".next")
+        val keys = listOf(first, repeated, next).associate { it.observationId to "same-package-and-content" }
+        queue.enqueueAll(scope, listOf(first, repeated), keys)
+        assertEquals(listOf(first), store.entries.map { it.envelope })
+        queue.purgeForSessionTransition(scope)
+        queue.enqueueAll(scope, listOf(repeated), keys)
+        assertTrue(store.entries.isEmpty())
+        val newScope = scope.copy(sessionGeneration = 4L)
+        queue.enqueueAll(newScope, listOf(next), keys)
+        assertEquals(newScope, store.entries.single().scope)
+        assertEquals(next, store.entries.single().envelope)
+    }
+
     @Test fun `scope를 사용할 수 없어도 만료된 원문은 지우고 아직 유효한 항목을 회복 후 보낸다`() = runTest {
         val store = MemoryStore()
         var now = 100L

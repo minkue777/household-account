@@ -7,6 +7,7 @@ import type { SplitItem } from '@/lib/expenseService';
 import {
   runSplitMonthsAction,
   runCancelSplitGroupAction,
+  runRestoreItemSplitAction,
   runUpdateSplitGroupAction,
 } from '@/lib/utils/monthlySplitActions';
 import Portal from '../common/Portal';
@@ -353,11 +354,9 @@ export default function SearchModal({
               ? () => void handleCancelSplitGroup()
               : undefined
           }
-          onRestoreItemSplit={selectedExpense.derivedFromTransactionId ? async () => {
+          onRestoreItemSplit={selectedExpense.derivedFromTransactionId ? () => {
             const session = searchSessionRef.current;
-            const { restoreItemSplit } = await import('@/lib/expenseService');
-            await restoreItemSplit(selectedExpense);
-            await refreshSearch(session);
+            return runRestoreItemSplitAction(selectedExpense, () => refreshSearch(session));
           } : undefined}
           onUpdateSplitGroup={
             transactionType === 'expense' && selectedExpense.splitGroupId

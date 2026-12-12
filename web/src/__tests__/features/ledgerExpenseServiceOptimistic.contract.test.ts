@@ -1,4 +1,5 @@
 import { ledgerCommands } from '@/features/ledger/application/ledgerCommands';
+import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 import {
   mergeExpenses,
@@ -15,10 +16,6 @@ import { createHouseholdCommandId } from '@/platform/functions-api/householdComm
 import type { LedgerTransactionCommandResult } from '@/platform/functions-api/householdCommandContract';
 import type { Expense } from '@/types/expense';
 import { TextEncoder } from 'node:util';
-
-jest.mock('@/composition/clientSessionScope', () => ({
-  requireClientSessionScope: () => ({ householdId: 'house-1', memberId: 'member-1' }),
-}));
 
 jest.mock('@/platform/functions-api/householdCommandClient', () => ({
   createHouseholdCommandId: jest.fn(),
@@ -97,13 +94,39 @@ describe('ledger expense service optimistic canonical contract', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+    setClientSessionScope({ householdId: 'house-1', memberId: 'member-1', principalUid: 'uid', sessionGeneration: 1 });
     mockedCreateCommandId.mockReturnValue('merge-command-default');
     ledgerOptimisticProjection.reset();
   });
 
   afterEach(() => {
+    clearClientSessionScope();
     jest.restoreAllMocks();
     ledgerOptimisticProjection.reset();
+  });
+
+  test.each([
+    { name: '추가', run: () => addManualExpense('추가', 3000, 'etc', '2026-07-22') },
+    { name: '수정', run: () => updateExpense('expense-1', { amount: 7000 }, 3) },
+    { name: '삭제', run: () => deleteExpense('expense-1', 3) },
+    { name: '합치기', run: () => mergeExpenses(expense(), expense({ id: 'other' })) },
+    { name: '합치기 취소', run: () => unmergeExpense(expense()) },
+    { name: '신규 월 분할', run: () => addManualMonthlySplit('호텔', 20000, 'etc', '2026-07-22', 2) },
+    { name: '기존 월 분할', run: () => splitExpenseMonthly(expense(), 3) },
+    { name: '항목 분할', run: () => splitExpense(expense(), [
+      { merchant: '식품', amount: 4000, category: 'food' }, { merchant: '기타', amount: 6000, category: 'etc' },
+    ]) },
+  ])('$name 요청 전 같은 가구의 다른 사용자로 바뀌면 전송을 중단하고 미확정 변경을 되돌린다', async ({ run }) => {
+    const rendered: Expense[][] = [];
+    const subscription = ledgerOptimisticProjection.subscribe(items => rendered.push(items), () => true, 'house-1');
+    subscription.publish([expense(), expense({ id: 'other' })], 'server');
+    const before = rendered.at(-1);
+    const pending = run();
+    setClientSessionScope({ householdId: 'house-1', principalUid: 'other-uid', memberId: 'other-member', sessionGeneration: 2 });
+    await expect(pending).rejects.toThrow('세션');
+    for (const command of Object.values(mockedCommands)) expect(command).not.toHaveBeenCalled();
+    expect(rendered.at(-1)).toEqual(before);
+    subscription.dispose();
   });
 
   test.each(['성공', '실패'])('[T-LED-008] 삭제는 즉시 목록·합계에서 제외하고 서버 %s에 따라 확정하거나 원복한다', async (outcome) => {

@@ -65,6 +65,67 @@ function subject(memory: InMemoryFirestore) {
 }
 
 describe("Firebase capture cancellation safety", () => {
+  it("[T-CAN-LINEAGE-001][CAN-003] 같은 카드·매장·금액의 승인이 두 건이면 어느 쪽도 자동 삭제하지 않는다", async () => {
+    const memory = new InMemoryFirestore();
+    const persistence = subject(memory);
+    const first = approval("A");
+    const second = approval("B");
+    const earlier = await persistence.recordApproval({
+      ...second,
+      branch: {
+        ...second.branch,
+        canonicalCardId: first.branch.canonicalCardId,
+        merchant: first.branch.merchant,
+        originalMerchant: first.branch.originalMerchant,
+        accountingDate: "2026-07-16",
+        occurredAt: "2026-07-16T10:01:00+09:00",
+      },
+    });
+    const later = await persistence.recordApproval(first);
+    if (earlier.kind !== "recorded" || later.kind !== "recorded") throw new Error("승인 두 건이 필요합니다.");
+    const ledger = "households/house-1/ledgerTransactions";
+    const before = memory.documentsInCollection(ledger);
+    expect(before).toHaveLength(2);
+    const cancellation = cancellationFor(first, "ambiguous");
+    const result = await persistence.cancel(cancellation);
+    if (result.kind !== "needsConfirmation") throw new Error(`두 건의 취소 후보를 확인해야 합니다. 결과 ${result.kind}`);
+    expect(result.captureLineageIds).toHaveLength(2);
+    expect(result.captureLineageIds).toEqual(expect.arrayContaining([earlier.captureLineageId, later.captureLineageId]));
+    expect(await persistence.cancel(cancellation)).toEqual(result);
+    expect(memory.documentsInCollection(ledger)).toEqual(before);
+  });
+
+  it("[T-CAN-004][CAN-001] 가구 간 승인·취소 키와 증거가 같아도 한 가구의 취소가 다른 가구에 영향을 주지 않는다", async () => {
+    const memory = new InMemoryFirestore();
+    const persistence = subject(memory);
+    const first = approval();
+    const second = { ...first, householdId: "house-2" };
+    expect(await persistence.recordApproval(first)).toMatchObject({ kind: "recorded" });
+    expect(await persistence.recordApproval(second)).toMatchObject({ kind: "recorded" });
+    const otherLedger = "households/house-2/ledgerTransactions";
+    const before = memory.documentsInCollection(otherLedger);
+    expect(before).toHaveLength(1);
+    expect(await persistence.cancel(cancellationFor(first, "same"))).toMatchObject({ kind: "cancelled" });
+    expect(memory.documentsInCollection("households/house-1/ledgerTransactions")).toEqual([]);
+    expect(memory.documentsInCollection(otherLedger)).toEqual(before);
+    expect(await persistence.cancel(cancellationFor(second, "same"))).toMatchObject({ kind: "cancelled" });
+    expect(memory.documentsInCollection(otherLedger)).toEqual([]);
+  });
+
+  it("[T-CAN-002][CAN-003] 승인보다 먼저 온 취소를 재전송해도 뒤늦게 도착한 승인을 삭제하지 않는다", async () => {
+    const memory = new InMemoryFirestore();
+    const persistence = subject(memory);
+    const payment = approval();
+    const early = cancellationFor(payment, "early");
+    const missing = { kind: "notFound", resource: "cancellationTarget" };
+    expect(await persistence.cancel(early)).toEqual(missing);
+    expect(await persistence.recordApproval(payment)).toMatchObject({ kind: "recorded" });
+    expect(await persistence.cancel(early)).toEqual(missing);
+    expect(memory.documentsInCollection("households/house-1/ledgerTransactions")).toHaveLength(1);
+    expect(await persistence.cancel(cancellationFor(payment, "new"))).toMatchObject({ kind: "cancelled" });
+    expect(memory.documentsInCollection("households/house-1/ledgerTransactions")).toEqual([]);
+  });
+
   it.each([
     { date: "2026-06-21", kind: "cancelled" },
     { date: "2026-06-20", kind: "notFound" },

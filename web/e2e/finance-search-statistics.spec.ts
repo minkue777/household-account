@@ -1,8 +1,69 @@
 import { expect, test } from '@playwright/test';
-import { firestoreFields, readExpenseDocuments, resetTestAccount, writeFirestoreFixture } from './emulator';
+import { commitFixture, firestoreFields, readExpenseDocuments, resetTestAccount, writeFirestoreFixture } from './emulator';
 import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, seoulDate } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
+
+test('[SEA-001][SEA-004] 5천 건을 넘긴 검색은 같은 날짜의 경계 양쪽을 한 번씩 합산하고 삭제·분할 원본·수입을 제외한다', async ({ page, request }) => {
+  const householdId = await createFinanceHousehold(page, request);
+  const row = (id: number, merchant: string, amountInWon: number, patch = {}) => ({
+    path: `households/${householdId}/ledgerTransactions/search-${String(id).padStart(5, '0')}`,
+    value: { householdId, merchant, amountInWon, categoryId: 'etc', accountingDate: '2019-10-15',
+      transactionType: 'expense', lifecycleState: 'active', aggregateVersion: 1, ...patch },
+  });
+  await commitFixture(request, [
+    ...Array.from({ length: 4998 }, (_, i) => row(i + 1, '일상 결제', 100)),
+    row(4999, '경계 삭제', 10000, { lifecycleState: 'deleted' }),
+    row(5000, '경계 앞', 1200),
+    row(5001, '경계 뒤', 3400),
+    row(5002, '경계 분할 원본', 4600, { lifecycleState: 'superseded' }),
+    row(5003, '경계 수입', 9000, { transactionType: 'income' }),
+    row(5004, '경계 과거', 700, { accountingDate: '2018-12-31' }),
+  ]);
+
+  await page.getByRole('button', { name: '검색', exact: true }).click();
+  const input = page.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색');
+  await input.fill('경계');
+  await expect(page.getByText('3건 · 5,300원', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /2019년 10월.*2건.*4,600원/ })).toBeVisible();
+  await expect(page.getByText('경계 앞', { exact: true })).toBeVisible();
+  await expect(page.getByText('경계 뒤', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /2018년 12월.*1건.*700원/ }).click();
+  await expect(page.getByText('경계 과거', { exact: true })).toBeVisible();
+  await input.fill('경계 뒤');
+  await expect(page.getByText('1건 · 3,400원', { exact: true })).toBeVisible();
+});
+
+test('[SEA-003][LED-006] 검색에서 연도를 넘겨 날짜와 금액을 수정하면 빈 달이 사라지고 기존 달에 한 번만 합산된다', async ({ page, request }) => {
+  await createFinanceHousehold(page, request);
+  await addExpenseThroughUi(page, request, { merchant: '연말 기존', date: '2020-12-30', amount: 5000 });
+  const moved = await addExpenseThroughUi(page, request, { merchant: '연말 이동', date: '2021-01-01', amount: 1000, tags: ['여행'] });
+  await page.goto('/');
+  const input = page.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색');
+  await page.getByRole('button', { name: '검색', exact: true }).click();
+  await input.fill('연말');
+  await expect(page.getByText('2건 · 6,000원', { exact: true })).toBeVisible();
+  await page.getByText('연말 이동', { exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '지출 수정' });
+  await edit.locator('input[type="date"]').fill('2020-12-31');
+  await edit.locator('input[type="number"]').fill('2100');
+  await edit.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.getByText('2건 · 7,100원', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /2021년 1월/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /2020년 12월.*2건.*7,100원/ })).toBeVisible();
+  // 검색은 먼저 낙관적으로 갱신되므로, 원래 문서의 저장이 끝난 뒤 다시 엽니다.
+  await expect.poll(async () => {
+    const ledger = await readExpenseDocuments(request);
+    return { count: ledger.length, saved: ledger.find(row => documentId(row) === documentId(moved))?.fields };
+  }).toMatchObject({ count: 2, saved: firestoreFields({
+    accountingDate: '2020-12-31', amountInWon: 2100, tags: ['여행'],
+  }) });
+  await page.reload();
+  await page.getByRole('button', { name: '검색', exact: true }).click();
+  await input.fill('여행');
+  await expect(page.getByRole('button', { name: /2020년 12월.*1건.*2,100원/ })).toBeVisible();
+  await expect(page.getByText('연말 이동', { exact: true })).toBeVisible();
+});
 
 test('[T-SEA-001][SEA-001][SEA-002][SEA-004][SEA-005] 전체기간 검색은 과거 가맹점·메모·카드 별칭·마스킹과 월별 합계를 실제 SDK로 읽는다', async ({ page, request }) => {
   const householdId = await createFinanceHousehold(page, request);

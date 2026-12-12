@@ -57,7 +57,49 @@ const targetIds = (decision: NotificationTargetDecision): readonly string[] =>
     : [];
 
 describe("거래 알림 수신 대상 공개 계약", () => {
-  it("[T-PUSH-001/T-PUSH-005][PUSH-004][DEC-013] Android 알림으로 등록한 지출은 생성자와 다른 가구원 모두에게 자동 푸시를 만들지 않는다", () => {
+  it("[PUSH-004] 지정 카드 승인은 대상자의 동일 가구 활성 iPhone에만 지출 편집 알림을 한 번씩 만든다", () => {
+    const recipient = "member-creator";
+    const otherHouse: EndpointFact = {
+      endpointId: "other-house", memberId: recipient, householdId: "house-2", platform: "ios-pwa", status: "active",
+    };
+    const result = createSubject().forRecordedTransaction(transactionInput({
+      creatorMemberId: "member-requester",
+      cardRecipientMemberId: recipient,
+      endpoints: [...endpoints, ...endpoints, otherHouse],
+    }));
+    expect(targetIds(result)).toEqual(["creator-ios-a", "creator-ios-b"]);
+    if (result.kind !== "Recipients") throw new Error("지정된 아이폰 수신자가 필요합니다.");
+    for (const target of result.targets) {
+      expect(target).toMatchObject({
+        recipientMemberId: recipient,
+        platform: "ios-pwa",
+        payload: { type: "expense-created", clickTarget: "expense-edit", expenseId: "expense-1" },
+      });
+    }
+  });
+
+  it.each(["member-muted", "member-removed", "member-other-house"])(
+    "[PUSH-004][PUSH-014] 카드 지정 수신자 %s의 기기가 있어도 수신 가능한 가구원이 아니면 대체 발송하지 않는다",
+    (cardRecipientMemberId) => {
+      const device: EndpointFact = {
+        endpointId: "old-phone", householdId: "house-1", memberId: cardRecipientMemberId,
+        platform: "ios-pwa", status: "active",
+      };
+      const result = createSubject().forRecordedTransaction(transactionInput({
+        cardRecipientMemberId, endpoints: [...endpoints, device],
+      }));
+      expect(result).toEqual({ kind: "NoTarget", reason: "NO_ACTIVE_ENDPOINT" });
+    },
+  );
+
+  it("[PUSH-004] 수집자 본인 카드는 iPhone이 있어도 Android 빠른 수정만 사용한다", () => {
+    const result = createSubject().forRecordedTransaction(transactionInput({
+      cardRecipientMemberId: "member-creator",
+    }));
+    expect(result).toEqual({ kind: "NoTarget", reason: "ANDROID_USES_QUICK_EDIT" });
+  });
+
+  it("[T-PUSH-001/T-PUSH-005][PUSH-004][DEC-013] 카드 수신자 지정이 없는 Android 지출은 생성자와 다른 가구원 모두에게 자동 푸시를 만들지 않는다", () => {
     const result = createSubject().forRecordedTransaction(
       transactionInput({ originChannel: "android-notification" }),
     );

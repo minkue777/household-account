@@ -161,6 +161,31 @@ describe("Firebase portfolio market-data adapter", () => {
     await expect(observations.rate()).resolves.toEqual(savedRate);
   });
 
+  it.each([
+    { change: { base: "JPY" }, code: "INVALID_EXCHANGE_RATE_PAIR" },
+    { change: { date: "2026-02-29" }, code: "EXCHANGE_RATE_SCHEMA_CHANGED" },
+    { change: { rate: 0 }, code: "INVALID_EXCHANGE_RATE" },
+  ])("저장 환율이 있을 때 $code 응답이 와도 자산 금액과 마지막 정상 고시를 보존한다", async ({ change, code }) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-06T02:00:00Z"));
+    const observations = new FirebasePortfolioQuoteObservations(new InMemoryFirestore() as unknown as Firestore);
+    const saved = {
+      pair: "USD/KRW" as const, rate: 1342.15, rateDate: "2026-11-05",
+      observedAt: "2026-11-05T01:20:48.486Z", provider: "frankfurter-v2" as const,
+    };
+    await observations.saveRate(saved);
+    vi.stubGlobal("fetch", vi.fn(async input => String(input).includes("frankfurter")
+      ? json({ base: "USD", quote: "KRW", rate: 1410, date: "2026-11-06", ...change })
+      : json({ data: { primaryData: { lastSalePrice: "$100" } } })));
+    await expect(new FirebasePortfolioMarketData(undefined, observations).getQuote(target("US", "US:AAPL")))
+      .resolves.toMatchObject({
+        kind: "success",
+        quote: { priceInWon: 134215, exchangeRateDate: saved.rateDate },
+        providerFailures: [{ provider: "frankfurter-v2", code, retryable: false }],
+      });
+    await expect(observations.rate()).resolves.toEqual(saved);
+  });
+
   it("keeps the newer FX date, rejects future FX, and revalues the retained USD quote on FX-only success", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-06T00:00:00Z"));

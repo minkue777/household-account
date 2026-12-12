@@ -25,6 +25,69 @@ class QuickEditPendingQueueTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
 
+    @Test fun `만료된 접근권한과 삭제·수입 거래는 넘기고 다음 지출의 저장된 태그와 원본 알림을 표시한다`() = runTest {
+        val queue = QuickEditPendingQueue(MemoryStore())
+        val skipped = listOf("forbidden", "missing", "deleted", "income")
+        skipped.forEach { queue.enqueue(scope, it) }
+        val expense = snapshot("active").copy(memo = "실제 메모", tags = listOf("가족 여행"), aggregateVersion = 4)
+        queue.enqueue(scope, "active", expense, "observation-a")
+        val queried = mutableListOf<String>()
+        val shown = mutableListOf<String>()
+        val result = recoverQuickEditHead(queue, scope, { id ->
+            queried += id
+            when (id) {
+                "forbidden" -> LedgerTransactionQueryResult.Forbidden
+                "missing" -> LedgerTransactionQueryResult.NotFound
+                "deleted" -> LedgerTransactionQueryResult.Success(snapshot(id).toLedgerSnapshot().copy(lifecycleState = "deleted"))
+                "income" -> LedgerTransactionQueryResult.Success(snapshot(id).toLedgerSnapshot().copy(transactionType = "income"))
+                else -> error("이미 받은 스냅샷을 재조회했습니다")
+            }
+        }) { item, observationId ->
+            shown += item.transactionId
+            assertEquals("observation-a", observationId)
+            assertEquals(4, item.aggregateVersion)
+            assertEquals("실제 메모", item.memo)
+            assertEquals(listOf("가족 여행"), item.tags)
+            true
+        }
+        assertEquals(QuickEditRecovery.IDLE, result)
+        assertEquals(skipped, queried)
+        assertEquals(listOf("active"), shown)
+        queue.complete(scope, "active")
+        assertNull(queue.acquireHead(scope))
+    }
+
+    @Test fun `표시 실패는 재시도할 때까지 같은 첫 거래를 유지하고 뒤의 거래가 추월하지 않는다`() = runTest {
+        val queue = QuickEditPendingQueue(MemoryStore())
+        queue.enqueue(scope, "first", snapshot("first"))
+        queue.enqueue(scope, "next", snapshot("next"))
+        val shown = mutableListOf<String>()
+        suspend fun recover(canLaunch: Boolean) =
+            recoverQuickEditHead(queue, scope, { error("스냅샷 있음") }) { item, _ ->
+                shown += item.transactionId
+                canLaunch
+            }
+
+        assertEquals(QuickEditRecovery.RETRY, recover(false))
+        assertEquals(QuickEditRecovery.IDLE, recover(true))
+        assertEquals(QuickEditRecovery.IDLE, recover(true))
+        assertEquals(listOf("first", "first"), shown)
+        queue.complete(scope, "first")
+        assertEquals(QuickEditRecovery.IDLE, recover(true))
+        assertEquals(listOf("first", "first", "next"), shown)
+    }
+
+    @Test fun `다른 거래의 스냅샷은 표시하지 않고 원거래를 확인하며 계약 오류는 자동 반복하지 않는다`() = runTest {
+        val queue = QuickEditPendingQueue(MemoryStore())
+        queue.enqueue(scope, "expected", snapshot("other"), "original")
+        val failure = recoverQuickEditHead(queue, scope, { id ->
+            assertEquals("expected", id)
+            LedgerTransactionQueryResult.ContractFailure("TRANSACTION_ID_MISMATCH")
+        }) { _, _ -> error("잘못된 스냅샷 표시") }
+        assertEquals(QuickEditRecovery.IDLE, failure)
+        assertEquals("expected", queue.acquireHead(scope)?.transactionId)
+    }
+
     @Test fun `스냅샷 없는 이전 거래의 조회 실패는 worker 재시도로 이어지고 같은 head를 표시한다`() = runTest {
         val queue = QuickEditPendingQueue(MemoryStore())
         queue.enqueue(scope, "transaction-old")

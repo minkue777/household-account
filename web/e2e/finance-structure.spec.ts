@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readExpenseDocuments, readFirestoreCollection, resetTestAccount } from './emulator';
+import { executeHouseholdCommand, readExpenseDocuments, readFirestoreCollection, resetTestAccount, signInTestAccount } from './emulator';
 import { addExpenseThroughUi, createFinanceHousehold, documentId, findExpense, integerField, openAddTransaction, openExpenseEdit, seoulDate, textField } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
@@ -134,6 +134,64 @@ test('[SPL-002][SPL-003][SPL-004][SPL-005][T-LED-012][LED-012] 기존 지출 월
   await expect.poll(async () => textField((await findExpense(request, sourceId))!, 'lifecycleState')).toBe('active');
   expect((await findExpense(request, sourceId))?.fields).toMatchObject({ amount: { integerValue: '10001' }, date: { stringValue: '2026-01-31' }, memo: { stringValue: '보존 메모' } });
   expect((await findExpense(request, sourceId))?.fields?.tags?.arrayValue?.values).toEqual(expectedTags);
+});
+
+test('[T-SPL-004][T-SPL-005][SPL-003][SPL-004][LED-008] 한 달만 수정돼도 이전 버전의 개월 변경·취소를 전부 거절하고 최신 내역으로 재시도하면 총액을 보존한다', async ({ page, request }) => {
+  const householdId = await createFinanceHousehold(page, request);
+  const { idToken } = await signInTestAccount(request);
+  const original = await addExpenseThroughUi(page, request, { merchant: '월분할 경합', amount: 12000, memo: '원본 메모' });
+  const sourceId = documentId(original);
+  const edit = await openExpenseEdit(page, sourceId);
+  await edit.getByTitle('월별 분할').click();
+  await edit.locator('input[type="number"][min="2"]').fill('3');
+  await edit.getByRole('button', { name: '분할 적용' }).click();
+
+  const ledger = async () => Object.fromEntries((await readExpenseDocuments(request)).map(doc => [documentId(doc), doc.fields]));
+  async function openLatestAfterConflict(months: number, command: string, options: { months?: number } = {}) {
+    const readParts = async () => (await readExpenseDocuments(request))
+      .filter(doc => textField(doc, 'splitOriginalId') === sourceId && textField(doc, 'lifecycleState') === 'active')
+      .sort((a, b) => integerField(a, 'splitIndex') - integerField(b, 'splitIndex'));
+    await expect.poll(async () => (await readParts()).length).toBe(months);
+    const parts = await readParts();
+    expect(parts.map(doc => integerField(doc, 'amountInWon'))).toEqual(Array(months).fill(12000 / months));
+    const splitGroupId = textField(parts[0], 'splitGroupId');
+    const expectedVersions = Object.fromEntries(parts.map(doc => [documentId(doc), integerField(doc, 'aggregateVersion')]));
+
+    // 첫 달에서 그룹을 조회한 직후 다른 기기가 두 번째 달만 먼저 저장합니다.
+    const transactionId = documentId(parts[1]);
+    const memo = `${months}개월 중 두 번째 달 수정`;
+    await executeHouseholdCommand(request, {
+      idToken, householdId, command: 'ledger.update-transaction.v1',
+      payload: { transactionId, expectedVersion: expectedVersions[transactionId], patch: { memo } },
+    });
+    const before = await ledger();
+    expect(before[sourceId]).toMatchObject({
+      lifecycleState: { stringValue: 'superseded' }, amountInWon: { integerValue: '12000' },
+    });
+    expect(before[transactionId]).toMatchObject({
+      memo: { stringValue: memo }, aggregateVersion: { integerValue: String(expectedVersions[transactionId] + 1) },
+    });
+    await expect(executeHouseholdCommand(request, {
+      idToken, householdId, command, payload: { splitGroupId, expectedVersions, ...options },
+    })).rejects.toThrow(/VERSION_MISMATCH/);
+    expect(await ledger()).toEqual(before);
+    return openExpenseEdit(page, documentId(parts[0]));
+  }
+
+  const change = await openLatestAfterConflict(3, 'ledger.reconfigure-monthly-split.v1', { months: 2 });
+  await change.getByRole('button', { name: '개월 수 변경' }).click();
+  await change.locator('input[type="number"][min="2"]').fill('2');
+  await change.getByRole('button', { name: '변경', exact: true }).click();
+  await page.getByRole('dialog', { name: '분할 개월 수 변경' }).getByRole('button', { name: '변경', exact: true }).click();
+
+  const cancel = await openLatestAfterConflict(2, 'ledger.cancel-monthly-split.v1');
+  await cancel.getByRole('button', { name: '분할 취소' }).click();
+  await expect(cancel).toHaveCount(0);
+  await expect.poll(ledger).toEqual({
+    [sourceId]: expect.objectContaining({
+      lifecycleState: { stringValue: 'active' }, amountInWon: { integerValue: '12000' }, memo: { stringValue: '원본 메모' },
+    }),
+  });
 });
 
 test('[SPL-006][SPL-005][T-LED-012][LED-012] 신규 월 분할은 메모·태그·수동 카드·생성자를 보존하고 나머지만 버린다', async ({ page, request }) => {

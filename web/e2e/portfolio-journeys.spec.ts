@@ -116,6 +116,8 @@ test('[AUTO-001][AUTO-002][AUTO-003][JOB-ERR-001][JOB-ERR-002] UI 적금 생성 
   const plan = (await documents(request, `households/${scope.householdId}/assetAutomationPlans`))[0];
   expect(asset.currentBalance).toBe(100_000);
   const due = String(plan.nextDueDate);
+  const [year, month] = String(plan.firstActivatedOn).split('-').map(Number);
+  expect(due).toBe(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   await runScheduled('assetAutomationDaily', `${due}T00:00:00+09:00`);
   await expect.poll(async () => (await documents(request, `households/${scope.householdId}/assets`)).find(x => x.id === asset.id)?.currentBalance).toBe(120_000);
   const after = (await documents(request, `households/${scope.householdId}/assetAutomationPlans`))[0];
@@ -124,6 +126,41 @@ test('[AUTO-001][AUTO-002][AUTO-003][JOB-ERR-001][JOB-ERR-002] UI 적금 생성 
   expect((await documents(request, `households/${scope.householdId}/assets`)).find(x => x.id === asset.id)?.currentBalance).toBe(120_000);
   await page.reload();
   await expect(page.locator(`[data-asset-id="${asset.id}"]`)).toContainText('120,000');
+});
+
+test('[AUTO-002][AUTO-003][LOAN-002] 납입일 당일 신규 적금과 처음 자동 상환을 켠 기존 대출은 오늘 한 번만 반영한다', async ({ page, request }) => {
+  const { householdId } = await createHouseholdThroughUi(page);
+  await page.goto('/assets');
+  await expect(page.getByText('등록된 자산이 없습니다.', { exact: true })).toBeVisible();
+  await addAssetUi(page, { name: '기존 대출', type: '대출', subType: '신용대출', balance: 1_000_000 });
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const day = Number(today.slice(-2));
+  await addAssetUi(page, { name: '당일 적금', subType: '적금', balance: 200_000, amount: 30_000, day });
+  const loan = page.locator('[data-asset-id]').filter({ hasText: '기존 대출' });
+  await loan.click();
+  const edit = modal(page, '자산 수정');
+  await edit.getByPlaceholder('예: 3.8').fill('12');
+  await edit.getByRole('button', { name: '원리금균등상환', exact: true }).click();
+  await edit.getByPlaceholder('0', { exact: true }).nth(1).fill('100000');
+  await edit.getByPlaceholder('예: 25').fill(String(day));
+  await edit.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  const read = (path: string) => documents(request, `households/${householdId}/${path}`);
+  await expect.poll(async () => (await read('assetAutomationPlans')).length).toBe(2);
+  for (const plan of await read('assetAutomationPlans')) {
+    expect(plan).toMatchObject({ firstActivatedOn: today, nextDueDate: today, activationMonthDisposition: 'applicable' });
+  }
+  await runScheduled('assetAutomationDaily', today + 'T00:00:00+09:00');
+  const settled = await read('assets');
+  expect(settled).toHaveLength(2);
+  expect(settled).toContainEqual(expect.objectContaining({ name: '기존 대출', currentBalance: 910_000 }));
+  expect(settled).toContainEqual(expect.objectContaining({ name: '당일 적금', currentBalance: 230_000 }));
+  await runScheduled('assetAutomationDaily', today + 'T00:00:00+09:00');
+  expect(await read('assets')).toEqual(settled);
+  expect(await read('assetAutomationExecutions')).toHaveLength(2);
+  await page.reload();
+  await expect(loan).toContainText('-910,000');
+  await expect(page.locator('[data-asset-id]').filter({ hasText: '당일 적금' })).toContainText('230,000');
 });
 
 test('[T-HOLD-003][HOLD-002][HOLD-003][HOLD-004][AST-001][AST-003] 실제 callable은 코인 평가를 반영하고 stale position/asset 및 잘못된 순서를 원자 거절한다', async ({ page, request }) => {

@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { getSeoulCalendarParts } from '@/lib/utils/date';
 import {
   Asset,
   AssetType,
@@ -58,17 +57,6 @@ function extractGoldMemoFromAsset(asset: Asset) {
   }
 
   return /^\s*\d+(?:\.\d+)?\s*돈\s*$/.test(asset.memo) ? '' : asset.memo;
-}
-
-function getCurrentYearMonth() {
-  const now = getSeoulCalendarParts();
-  return `${now.year}-${String(now.month).padStart(2, '0')}`;
-}
-
-function getEffectiveContributionDay(dayOfMonth: number) {
-  const now = getSeoulCalendarParts();
-  const lastDayOfMonth = new Date(now.year, now.month, 0).getDate();
-  return Math.min(dayOfMonth, lastDayOfMonth);
 }
 
 function resolveAssetSubType(asset: Asset): string {
@@ -202,30 +190,10 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
         subType: subType || '',
         recurringContributionAmount: isSavingsInstallment ? recurringAmount : 0,
         recurringContributionDay: isSavingsInstallment ? recurringDay : 0,
-        lastAutoContributionMonth: !isSavingsInstallment
-          ? ''
-          : asset.lastAutoContributionMonth === getCurrentYearMonth()
-            ? asset.lastAutoContributionMonth
-            : recurringAmount > 0 &&
-                recurringDay > 0 &&
-                getSeoulCalendarParts().day >= getEffectiveContributionDay(recurringDay)
-              ? getCurrentYearMonth()
-              : asset.lastAutoContributionMonth || '',
         loanInterestRate: isLoanAsset ? parseFloat(loanInterestRate) || 0 : 0,
         loanRepaymentMethod: isLoanAsset ? loanRepaymentMethod || '' : '',
         loanMonthlyPaymentAmount: isScheduledLoan ? parseInt(loanMonthlyPaymentAmount, 10) || 0 : 0,
         loanPaymentDay: isScheduledLoan ? normalizedLoanPaymentDay : 0,
-        lastAutoRepaymentMonth:
-          !isScheduledLoan
-            ? ''
-            : asset.lastAutoRepaymentMonth === getCurrentYearMonth()
-              ? asset.lastAutoRepaymentMonth
-              : (parseFloat(loanInterestRate) || 0) > 0 &&
-                  (parseInt(loanMonthlyPaymentAmount, 10) || 0) > 0 &&
-                  normalizedLoanPaymentDay > 0 &&
-                  getSeoulCalendarParts().day >= getEffectiveContributionDay(normalizedLoanPaymentDay)
-                ? getCurrentYearMonth()
-                : asset.lastAutoRepaymentMonth || '',
       };
 
       if (type === 'stock') {

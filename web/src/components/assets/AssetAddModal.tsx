@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { createHouseholdCommandId, HouseholdCommandError } from '@/platform/functions-api/householdCommandClient';
 import { useInstrumentSearch } from '@/lib/utils/useInstrumentSearch';
-import { getSeoulCalendarParts } from '@/lib/utils/date';
 import {
   AssetInput,
   AssetOwnerOption,
@@ -76,17 +75,6 @@ function isGoldRelatedStockName(name: string) {
 
 function sanitizeNumericInput(rawValue: string) {
   return rawValue.replace(/[^0-9]/g, '');
-}
-
-function getCurrentYearMonth() {
-  const now = getSeoulCalendarParts();
-  return `${now.year}-${String(now.month).padStart(2, '0')}`;
-}
-
-function getEffectiveContributionDay(dayOfMonth: number) {
-  const now = getSeoulCalendarParts();
-  const lastDayOfMonth = new Date(now.year, now.month, 0).getDate();
-  return Math.min(dayOfMonth, lastDayOfMonth);
 }
 
 function resolveInitialOwnerKey(defaultOwnerKey: string | undefined, ownerOptions: AssetOwnerOption[]) {
@@ -297,26 +285,11 @@ function AssetAddForm({
         recurringContributionDay: isSavingsInstallment
           ? parseInt(recurringContributionDay, 10) || 0
           : 0,
-        lastAutoContributionMonth:
-          isSavingsInstallment &&
-          (parseInt(recurringContributionAmount, 10) || 0) > 0 &&
-          (parseInt(recurringContributionDay, 10) || 0) > 0 &&
-          getSeoulCalendarParts().day >= getEffectiveContributionDay(parseInt(recurringContributionDay, 10))
-            ? getCurrentYearMonth()
-            : '',
         loanInterestRate: isLoanAsset ? parseFloat(loanInterestRate) || 0 : 0,
         loanRepaymentMethod: isLoanAsset ? loanRepaymentMethod || undefined : undefined,
         loanMonthlyPaymentAmount:
           isScheduledLoan ? parseInt(loanMonthlyPaymentAmount, 10) || 0 : 0,
         loanPaymentDay: isScheduledLoan ? parseInt(loanPaymentDay, 10) || 0 : 0,
-        lastAutoRepaymentMonth:
-          isScheduledLoan &&
-          (parseFloat(loanInterestRate) || 0) > 0 &&
-          (parseInt(loanMonthlyPaymentAmount, 10) || 0) > 0 &&
-          (parseInt(loanPaymentDay, 10) || 0) > 0 &&
-          getSeoulCalendarParts().day >= getEffectiveContributionDay(parseInt(loanPaymentDay, 10))
-            ? getCurrentYearMonth()
-            : '',
         currency: 'KRW',
         memo: memo.trim() || undefined,
         isActive: true,

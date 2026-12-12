@@ -90,3 +90,68 @@ describe("Firebase household command membership fast path", () => {
     expect(fixture.reads).toEqual([claimPath]);
   });
 });
+
+describe("가구 이동·탈퇴 후 명령 권한", () => {
+  const request = { principalUid: "uid-a", householdId: "house-a" };
+  const claimPath = `principalMembershipClaims/${principalClaimId(request.principalUid)}`;
+  const claim = {
+    ...request,
+    memberId: "new-member",
+    lifecycleState: "active",
+    householdLifecycleState: "active",
+    capabilities: ["household.read"],
+  };
+  const membership = {
+    householdId: request.householdId,
+    memberId: "old-member",
+    status: "active",
+    capabilities: ["household.write"],
+  };
+  const legacy = {
+    "households/house-a": { lifecycleState: "active" },
+    "households/house-a/memberships/uid-a": membership,
+  };
+
+  function resolve(documents: Parameters<typeof databaseWith>[0]) {
+    const { database } = databaseWith(documents);
+    return new FirebaseHouseholdCommandMembershipAdapter(database).resolveActor(request);
+  }
+
+  it("새 소속의 구성원과 권한만 사용하며 이전 쓰기 권한을 합치지 않는다", async () => {
+    await expect(resolve({ ...legacy, [claimPath]: claim })).resolves.toEqual({
+      kind: "active",
+      actor: { ...request, actingMemberId: "new-member", capabilities: ["household.read"] },
+    });
+  });
+
+  it.each([
+    { householdId: "house-b" },
+    { principalUid: "uid-b" },
+    { lifecycleState: "removed" },
+    { memberId: " " },
+  ])("현재 소속이 유효하지 않으면 예전 소속이 남아 있어도 거부한다 %j", async (change) => {
+    await expect(resolve({ ...legacy, [claimPath]: { ...claim, ...change } }))
+      .resolves.toEqual({ kind: "forbidden" });
+  });
+
+  it("전역 소속을 이관하기 전에도 기존 소속의 탈퇴 상태를 존중한다", async () => {
+    await expect(resolve(legacy)).resolves.toEqual({
+      kind: "active",
+      actor: { ...request, actingMemberId: "old-member", capabilities: ["household.write"] },
+    });
+    await expect(resolve({
+      ...legacy,
+      "households/house-a/memberships/uid-a": { ...membership, status: "removed" },
+    })).resolves.toEqual({ kind: "forbidden" });
+  });
+
+  it("이관 전후 모두 삭제 시각이 남은 가구는 활성 표시와 관계없이 거부한다", async () => {
+    const deletedAt = "2026-11-01T01:00:00Z";
+    await expect(resolve({
+      ...legacy,
+      "households/house-a": { lifecycleState: "active", deletedAt },
+    })).resolves.toEqual({ kind: "household-not-active" });
+    await expect(resolve({ ...legacy, [claimPath]: { ...claim, deletedAt } }))
+      .resolves.toEqual({ kind: "household-not-active" });
+  });
+});

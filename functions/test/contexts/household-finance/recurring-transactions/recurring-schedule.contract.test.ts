@@ -46,6 +46,50 @@ export function createSubject(): RecurringScheduleSubject {
 }
 
 describe("정기 거래 일정 공개 계약", () => {
+  it("[T-REC-005][REC-003] 연말부터 윤년 2월까지 누락분을 재개해도 중간 완료 월은 중복 생성하지 않는다", () => {
+    const subject = createSubject();
+    const input = {
+      plan: {
+        planId: "plan-1",
+        createdOn: "2027-12-01",
+        requestedDay: 31,
+        firstApplicableMonth: "2027-12",
+        active: true,
+      },
+      asOfDate: "2028-02-29",
+      completedMonths: ["2028-01"],
+      limit: 1,
+    };
+
+    expect(subject.dueMonths({ ...input, asOfDate: "2028-02-28" })).toEqual({
+      kind: "success", months: ["2027-12"], hasMore: false,
+    });
+    expect(subject.dueMonths(input)).toEqual({
+      kind: "success", months: ["2027-12"], hasMore: true,
+    });
+    input.completedMonths.push("2027-12");
+    expect(subject.dueMonths(input)).toEqual({
+      kind: "success", months: ["2028-02"], hasMore: false,
+    });
+    input.completedMonths.push("2028-02");
+    expect(subject.dueMonths(input)).toEqual({ kind: "success", months: [], hasMore: false });
+  });
+
+  it("[T-REC-005][REC-003] 비활성 정기 거래는 누락된 과거 월까지 실행 대상에서 제외한다", () => {
+    expect(createSubject().dueMonths({
+      plan: {
+        planId: "plan-1",
+        createdOn: "2026-03-01",
+        requestedDay: 10,
+        firstApplicableMonth: "2026-03",
+        active: false,
+      },
+      asOfDate: "2026-08-15",
+      completedMonths: ["2026-03"],
+      limit: 2,
+    })).toEqual({ kind: "success", months: [], hasMore: false });
+  });
+
   it.each([
     ["2025-02", 31, "2025-02-28"],
     ["2024-02", 31, "2024-02-29"],

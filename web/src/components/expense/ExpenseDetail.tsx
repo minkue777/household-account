@@ -6,6 +6,7 @@ import type { Expense, TransactionType } from '@/types/expense';
 import type { SplitItem } from '@/lib/expenseService';
 import {
   runCancelSplitGroupAction,
+  runRestoreItemSplitAction,
   runSplitMonthsAction,
   runUpdateSplitGroupAction,
 } from '@/lib/utils/monthlySplitActions';
@@ -228,10 +229,9 @@ export default function ExpenseDetail({
                   })
               : undefined
           }
-          onRestoreItemSplit={editingExpense.derivedFromTransactionId ? async () => {
-            const { restoreItemSplit } = await import('@/lib/expenseService');
-            await restoreItemSplit(editingExpense);
-          } : undefined}
+          onRestoreItemSplit={editingExpense.derivedFromTransactionId
+            ? () => runRestoreItemSplitAction(editingExpense)
+            : undefined}
           onUpdateSplitGroup={
             transactionType === 'expense' && editingExpense.splitGroupId
               ? (newMonths) =>

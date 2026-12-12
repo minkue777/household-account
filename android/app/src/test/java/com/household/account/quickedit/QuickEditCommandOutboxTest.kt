@@ -7,6 +7,8 @@ import com.household.account.ledger.HouseholdCommandResult
 import com.household.account.paymentcapture.CaptureSessionScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -52,6 +54,85 @@ class QuickEditCommandOutboxTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `서버 응답이 없으면 다음 명령보다 먼저 같은 수정 요청을 재전송한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        val first = envelope("timeout")
+        val second = envelope("second", "transaction-2")
+        outbox.enqueue(scope, "transaction-1", first)
+        outbox.enqueue(scope, "transaction-2", second)
+        val attempts = mutableListOf<HouseholdCommandEnvelopeV1>()
+        val client = object : HouseholdCommandClient {
+            override suspend fun execute(envelope: HouseholdCommandEnvelopeV1): HouseholdCommandResult {
+                attempts += envelope
+                if (attempts.size == 1) awaitCancellation()
+                return HouseholdCommandResult.Succeeded(emptyMap<String, Any>())
+            }
+        }
+
+        val timedOut = outbox.flush(scope, client)
+        assertTrue(timedOut.requiresWorkerRetry)
+        assertEquals(2, timedOut.pendingCount)
+        assertTrue(timedOut.failuresAwaitingNotification.isEmpty())
+        assertEquals(listOf(first), attempts)
+        val retried = QuickEditCommandOutbox(store).flush(scope, client)
+        assertFalse(retried.requiresWorkerRetry)
+        assertEquals(listOf(first, first, second), attempts)
+        assertTrue(store.entries.isEmpty())
+    }
+
+    @Test fun `전송 작업 취소는 영구 실패 알림을 만들지 않으며 다음 작업이 같은 명령을 처리한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        val command = envelope("cancel")
+        outbox.enqueue(scope, "transaction-1", command)
+        val started = CompletableDeferred<Unit>()
+        val attempt = async {
+            outbox.flush(scope, object : HouseholdCommandClient {
+                override suspend fun execute(envelope: HouseholdCommandEnvelopeV1): HouseholdCommandResult {
+                    started.complete(Unit)
+                    awaitCancellation()
+                }
+            })
+        }
+        started.await()
+        attempt.cancelAndJoin()
+        val retry = RecordingClient(ArrayDeque(listOf(HouseholdCommandResult.Succeeded(emptyMap<String, Any>()))))
+        val outcome = outbox.flush(scope, retry)
+        assertEquals(listOf(command), retry.envelopes)
+        assertFalse(outcome.requiresWorkerRetry)
+        assertTrue(store.entries.isEmpty())
+    }
+
+    @Test fun `거절된 명령과 응답 형식 오류는 따로 통지하고 나머지 명령은 한 번만 전달한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        val denied = envelope("denied")
+        val malformed = envelope("malformed", "transaction-2")
+        val valid = envelope("valid", "transaction-3")
+        outbox.enqueue(scope, "transaction-1", denied)
+        outbox.enqueue(scope, "transaction-2", malformed)
+        outbox.enqueue(scope, "transaction-3", valid)
+        val client = RecordingClient(ArrayDeque(listOf(
+            HouseholdCommandResult.Rejected("PERMISSION_DENIED"),
+            HouseholdCommandResult.ContractFailure("MISSING_RESULT"),
+            HouseholdCommandResult.Succeeded(emptyMap<String, Any>())
+        )))
+        val result = outbox.flush(scope, client)
+        assertEquals(0, result.pendingCount)
+        assertEquals(listOf("PERMISSION_DENIED", "MISSING_RESULT"), result.failuresAwaitingNotification.map { it.terminalCode })
+
+        outbox.markFailureNotificationDelivered(denied.commandId)
+        val reopened = QuickEditCommandOutbox(store)
+        val remaining = reopened.flush(scope, client)
+        assertTrue(remaining.requiresWorkerRetry)
+        assertEquals(malformed, remaining.failuresAwaitingNotification.single().envelope)
+        reopened.markFailureNotificationDelivered(malformed.commandId)
+        assertFalse(reopened.flush(scope, client).requiresWorkerRetry)
+        assertEquals(listOf(denied, malformed, valid), client.envelopes)
+        assertTrue(store.entries.isEmpty())
+    }
 
     @Test fun `쉼표를 포함한 태그 한 개와 개별 태그 두 개의 명령을 각각 한 번 저장한다`() = runTest {
         val store = MemoryStore()

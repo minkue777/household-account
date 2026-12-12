@@ -1,27 +1,36 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { MerchantRule } from '@/types/merchant';
 const mockUpdate = jest.fn();
 const mockAdd = jest.fn();
 const mockDelete = jest.fn();
+let mockHousehold = 'house';
+let mockReceive: (rules: MerchantRule[]) => void;
+let mockFailure: () => void;
 const mockRules: MerchantRule[] = [
   { id: 'a', householdId: 'house', merchantKeyword: 'A', matchType: 'contains', priority: 30, mapping: { merchant: '치환 이름', memo: '치환 메모', category: 'food' }, version: 1 },
   { id: 'b', householdId: 'house', merchantKeyword: 'B', matchType: 'contains', priority: 20, mapping: {} },
   { id: 'inactive', householdId: 'house', merchantKeyword: 'C', matchType: 'contains', priority: 10, mapping: {}, isActive: false },
 ];
 jest.mock('@/lib/merchantRuleService', () => ({
-  subscribeToRules: (_household: string, callback: (rules: MerchantRule[]) => void) => { callback(mockRules); return jest.fn(); },
+  subscribeToRules: (household: string, callback: (rules: MerchantRule[]) => void, onError: () => void) => {
+    mockReceive = callback;
+    mockFailure = onError;
+    callback(household === 'house' ? mockRules : []);
+    return jest.fn();
+  },
   updateMerchantRuleV2: (...args: unknown[]) => mockUpdate(...args),
   addMerchantRuleV2: (...args: unknown[]) => mockAdd(...args),
   deleteMerchantRule: (...args: unknown[]) => mockDelete(...args),
   MATCH_TYPE_LABELS: { contains: '포함' },
 }));
-jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ householdKey: 'house' }) }));
+jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ householdKey: mockHousehold }) }));
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ activeCategories: [{ key: 'food', label: '식비', color: '#000000' }], getCategoryLabel: (id: string) => id, getCategoryColor: () => '#000000' }) }));
 import MerchantRuleSettings from '@/components/settings/MerchantRuleSettings';
 
 describe('[MER-003][MER-004] 가맹점 규칙 설정', () => {
   beforeEach(() => {
+    mockHousehold = 'house';
     mockAdd.mockReset();
     mockDelete.mockReset();
     mockUpdate.mockReset().mockResolvedValue(undefined);
@@ -76,4 +85,69 @@ describe('[MER-003][MER-004] 가맹점 규칙 설정', () => {
     expect(mockDelete.mock.calls).toEqual([['a', 1], ['a', 1]]);
   });
 
+  test('편집 중 다른 기기의 수정이 도착하면 기존 버전으로 충돌을 감지하고 재편집할 때 최신값을 쓴다', async () => {
+    mockUpdate.mockRejectedValueOnce(new Error('VERSION_MISMATCH'));
+    render(<MerchantRuleSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    fireEvent.change(screen.getByDisplayValue('치환 메모'), { target: { value: '내 메모' } });
+    act(() => mockReceive([{ ...mockRules[0], version: 2, mapping: { category: 'food', memo: '다른 기기의 메모' } }]));
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('VERSION_MISMATCH');
+    expect(screen.getByDisplayValue('내 메모')).toBeInTheDocument();
+    expect(mockUpdate).toHaveBeenCalledWith('a', expect.objectContaining({
+      mapping: { merchant: '치환 이름', memo: '내 메모', category: 'food' },
+    }), 1);
+
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    fireEvent.change(screen.getByDisplayValue('다른 기기의 메모'), { target: { value: '확인 후 수정' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('확인 후 수정')).not.toBeInTheDocument());
+    expect(mockUpdate).toHaveBeenLastCalledWith('a', expect.objectContaining({
+      mapping: { merchant: '', memo: '확인 후 수정', category: 'food' },
+    }), 2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('구독이 끊겨도 이전 목록과 편집 중인 초안을 보존하고 다시 구독한다', () => {
+    render(<MerchantRuleSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    fireEvent.change(screen.getByDisplayValue('치환 이름'), { target: { value: '가맹점 초안' } });
+    act(() => mockFailure());
+    expect(screen.getByRole('alert')).toHaveTextContent('규칙을 불러오지 못했습니다.');
+    expect(screen.getByRole('button', { name: 'B 규칙 수정' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    act(() => mockReceive([{ ...mockRules[1], merchantKeyword: '카페' }, mockRules[0]]));
+    expect(screen.getByRole('button', { name: '카페 규칙 수정' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('가맹점 초안')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  test.each(['성공', '실패'])('이전 가구 저장이 뒤늦게 %s해도 새 가구의 초안과 오류 상태를 바꾸지 않는다', async outcome => {
+    let finish!: () => void;
+    mockUpdate.mockReturnValueOnce(new Promise<void>((resolve, reject) => {
+      finish = () => outcome === '성공' ? resolve() : reject(new Error('이전 가구 오류'));
+    }));
+    const { rerender } = render(<MerchantRuleSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    const save = screen.getByRole('button', { name: '저장' });
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+
+    mockHousehold = 'new-house';
+    rerender(<MerchantRuleSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
+    expect(screen.queryByDisplayValue('치환 메모')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'A 규칙 수정' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '새 규칙 추가' }));
+    fireEvent.change(screen.getByPlaceholderText('예: 스타벅스, 효성에프엠에스'), { target: { value: '새 가구 초안' } });
+    await act(async () => finish());
+    expect(screen.getByDisplayValue('새 가구 초안')).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

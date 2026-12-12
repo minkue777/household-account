@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import {
   createEmulatorAccount, createHouseholdThroughUi, E2E_PROJECT_ID, executeHouseholdCommand,
-  firestoreFields, readFirestoreCollection, resetTestAccount,
+  commitFixture, readFirestoreCollection, resetTestAccount,
 } from '../e2e/emulator';
 import { readStoredCategories, seoulDate } from '../e2e/finance-helpers';
 
@@ -51,19 +51,6 @@ export async function installCatalogFixture(context: BrowserContext): Promise<vo
   }
   await context.addInitScript(redirectCatalogTransport);
   await Promise.all(context.pages().map(page => page.evaluate(redirectCatalogTransport)));
-}
-
-/** 고정 합성 데이터의 REST 쓰기는 준비 전용이며 측정 중 SDK/Functions 응답은 대체하지 않습니다. */
-async function commitFixture(request: APIRequestContext, rows: Array<{ path: string; value: Record<string, unknown> }>): Promise<void> {
-  for (let offset = 0; offset < rows.length; offset += 400) {
-    const response = await request.post(`http://127.0.0.1:8080/v1/${DATABASE}/documents:commit`, {
-      headers: { authorization: 'Bearer owner' },
-      data: { writes: rows.slice(offset, offset + 400).map(row => ({ update: {
-        name: `${DATABASE}/documents/${row.path}`, fields: firestoreFields(row.value),
-      } })) },
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-  }
 }
 
 export async function preparePerformanceFixture(page: Page, request: APIRequestContext): Promise<PerformanceFixture> {

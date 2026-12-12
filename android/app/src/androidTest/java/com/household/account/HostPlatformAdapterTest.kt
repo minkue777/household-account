@@ -17,7 +17,11 @@ import com.household.account.session.SessionMirrorSnapshot
 import com.household.account.session.SessionMirrorState
 import com.household.account.webhost.NotificationListenerAccess
 import com.household.account.paymentcapture.AndroidKeystoreCaptureQueueStore
+import com.household.account.paymentcapture.CaptureBranchReceipt
+import com.household.account.paymentcapture.CaptureDeliveryEnvelope
 import com.household.account.paymentcapture.CaptureSessionScope
+import com.household.account.paymentcapture.CaptureSubmissionClient
+import com.household.account.paymentcapture.CaptureSubmissionReceipt
 import com.household.account.paymentcapture.QueuedCapture
 import com.household.account.paymentcapture.RawNotificationEnvelopeV1
 import org.xmlpull.v1.XmlPullParser
@@ -27,6 +31,44 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HostPlatformAdapterTest {
+    @Test fun encryptedJournalReopenRetriesBalanceWithoutRepeatingQuickEdit() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = AndroidKeystoreCaptureQueueStore(context)
+        val scope = CaptureSessionScope("test-house", "test-member", 1L)
+        val payment = RawNotificationEnvelopeV1.create(
+            "com.kbcard.cxh.appcard", 1_783_000_000_000L, "", "payment", "", emptyList(), "test-partial"
+        )
+        val submitted = mutableListOf<CaptureDeliveryEnvelope>()
+        val client = object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt {
+                submitted += envelope
+                val first = submitted.size == 1
+                return CaptureSubmissionReceipt(
+                    if (first) "partial-retryable" else "terminal",
+                    CaptureBranchReceipt("created", "transaction-1", 1),
+                    if (first) CaptureBranchReceipt("retryableFailure", retryable = true)
+                    else CaptureBranchReceipt("recorded", "balance-1")
+                )
+            }
+        }
+        try {
+            store.clear()
+            val queue = CaptureDeliveryQueue(store)
+            queue.enqueueAll(scope, listOf(payment))
+            val partial = queue.flush(scope, client)
+            assertEquals(listOf("transaction-1"), partial.followUps.map { it.transactionId })
+            assertEquals(1, partial.retainedCount)
+
+            val reopened = CaptureDeliveryQueue(AndroidKeystoreCaptureQueueStore(context))
+            val completed = reopened.flush(scope, client)
+            assertTrue(completed.followUps.isEmpty())
+            assertEquals(listOf(payment, payment), submitted)
+            assertTrue(store.load().isEmpty())
+        } finally {
+            store.clear()
+        }
+    }
+
     @Test fun duplicateWindowStartsOnlyAfterTheEncryptedJournalAcceptsTheNotification() = runBlocking {
         val store = AndroidKeystoreCaptureQueueStore(ApplicationProvider.getApplicationContext())
         val scope = CaptureSessionScope("test-house", "test-member", 1)
@@ -105,6 +147,32 @@ class HostPlatformAdapterTest {
             assertFalse(persisted.contains("private-house-sentinel"))
             assertEquals(setOf("ciphertext"), preferences.all.keys)
             assertEquals(listOf(entry), AndroidKeystoreCaptureQueueStore(context).load())
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test fun damagedPaymentJournalIsDiscardedAndTheNextPaymentCanStillBeRecovered() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("capture_delivery_queue.v1", Context.MODE_PRIVATE)
+        val store = AndroidKeystoreCaptureQueueStore(context)
+        fun entry(id: String) = QueuedCapture(
+            CaptureSessionScope("test-house", "test-member", 1L),
+            RawNotificationEnvelopeV1.create("com.kbcard.cxh.appcard", 1_783_000_000_000L, "", "payment", "", emptyList(), id),
+            1_000L
+        )
+        try {
+            store.replace(listOf(entry("damaged")))
+            val ciphertext = requireNotNull(preferences.getString("ciphertext", null))
+            val corrupted = (if (ciphertext.first() == 'A') "B" else "A") + ciphertext.drop(1)
+            assertTrue(preferences.edit().putString("ciphertext", corrupted).commit())
+            val reopened = AndroidKeystoreCaptureQueueStore(context)
+            assertTrue(reopened.load().isEmpty())
+            assertFalse(preferences.contains("ciphertext"))
+
+            val next = entry("new-payment")
+            reopened.replace(listOf(next))
+            assertEquals(listOf(next), AndroidKeystoreCaptureQueueStore(context).load())
         } finally {
             store.clear()
         }

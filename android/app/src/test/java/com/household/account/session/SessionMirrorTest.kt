@@ -1,6 +1,7 @@
 package com.household.account.session
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -14,6 +15,68 @@ class SessionMirrorTest {
             if (failNextCommit) { failNextCommit = false; error("storage failed") }
             value = SessionMirrorJson.decode(SessionMirrorJson.encode(state))
         }
+    }
+
+    @Test fun failedTransitionStartLeavesPreviousMemberAndPendingWorkIntact() = runTest {
+        val store = Store()
+        val mirror = SessionMirror(store)
+        val previous = mirror.replace("house", "member-a", "A") {}
+        store.failNextCommit = true
+        val result = runCatching {
+            mirror.replace("house", "member-b", "B") { fail("purge before durable transition") }
+        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertEquals(previous, mirror.snapshot())
+        assertEquals(previous, SessionMirror(store).snapshot())
+    }
+
+    @Test fun failedLogoutPurgeAndRollbackNeverExposeAnUncertainMemberAfterRestart() = runTest {
+        val store = Store()
+        val mirror = SessionMirror(store)
+        val old = mirror.replace("house", "member-a", "A") {}
+        val result = runCatching {
+            mirror.clear {
+                store.failNextCommit = true
+                error("purge failed")
+            }
+        }
+        assertTrue(result.isFailure)
+        assertNull(mirror.snapshot())
+        val restarted = SessionMirror(store)
+        assertNull(restarted.snapshot())
+        var cleaned = false
+        val recovered = restarted.replace("house", "member-a", "A") {
+            assertNull(it)
+            cleaned = true
+        }
+        assertTrue(cleaned)
+        assertTrue(recovered.generation > old.generation)
+        assertEquals(recovered, SessionMirror(store).snapshot())
+    }
+
+    @Test fun concurrentLogoutWaitsForMemberSwitchAndPurgesTheNewMember() = runTest {
+        val store = Store()
+        val mirror = SessionMirror(store)
+        val first = mirror.replace("house", "member-a", "A") {}
+        val release = CompletableDeferred<Unit>()
+        val purged = mutableListOf<SessionMirrorSnapshot?>()
+        val switch = async(start = CoroutineStart.UNDISPATCHED) {
+            mirror.replace("house", "member-b", "B") {
+                purged += it
+                release.await()
+            }
+        }
+        val logout = async(start = CoroutineStart.UNDISPATCHED) { mirror.clear { purged += it } }
+        assertFalse(logout.isCompleted)
+        assertNull(mirror.snapshot())
+        release.complete(Unit)
+        val second = switch.await()
+        logout.await()
+        assertEquals(listOf(first, second), purged)
+        assertTrue(second.generation > first.generation)
+        assertTrue(mirror.generation() > second.generation)
+        assertNull(mirror.snapshot())
+        assertNull(SessionMirror(store).snapshot())
     }
 
     @Test fun newActorIsInvisibleUntilPurgeCompletesAndFailureRetainsPreviousActor() = runTest {

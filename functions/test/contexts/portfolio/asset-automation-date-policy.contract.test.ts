@@ -77,6 +77,54 @@ describe('AssetAutomation 날짜·금액 정책 공개 계약', () => {
     ).toEqual({ kind: 'success', principal: 100_000, resultingBalance: 0 });
   });
 
+  it('[T-AUTO-002][AUTO-002] 연말 실행일이 지나 활성화하면 12월분을 중복 반영하지 않고 이듬해부터 납입한다', () => {
+    expect(firstMonthForInitialActivationPolicy({
+      assetCreatedOn: '2026-01-01', firstActivatedOn: '2026-12-31', configuredDay: 30,
+    })).toEqual({
+      kind: 'success',
+      activationMonthDisposition: 'included',
+      firstApplicableMonth: '2027-01',
+      activationMonthExecution: {
+        targetMonth: '2026-12', balanceDelta: 0, reason: 'included-in-current-balance',
+      },
+    });
+  });
+
+  it('[T-AUTO-002][AUTO-002] 매월 31일 납입을 윤년 2월 말일에 활성화하면 그 달부터 적용한다', () => {
+    expect(firstMonthForInitialActivationPolicy({
+      assetCreatedOn: '2027-10-10', firstActivatedOn: '2028-02-29', configuredDay: 31,
+    })).toEqual({
+      kind: 'success', activationMonthDisposition: 'applicable', firstApplicableMonth: '2028-02',
+    });
+  });
+
+  it('[T-LOAN-001][LOAN-001] 반 원 이자 반올림부터 마지막 잔액과 완납 후까지 원금 합계를 보존한다', () => {
+    const terms = { annualInterestRate: 12, monthlyPayment: 50_000, method: 'equal-principal-and-interest' as const };
+    let balance = 100_050;
+    let totalPrincipal = 0;
+    for (const principal of [48_999, 49_489, 1_562, 0]) {
+      const result = calculateLoanPrincipalPaymentPolicy({ ...terms, balance });
+      expect(result).toEqual({ kind: 'success', principal, resultingBalance: balance - principal });
+      if (result.kind !== 'success') throw new Error(result.kind);
+      totalPrincipal += result.principal;
+      balance = result.resultingBalance;
+    }
+    expect(totalPrincipal).toBe(100_050);
+    expect(balance).toBe(0);
+  });
+
+  it.each([
+    { patch: { balance: Number.MAX_SAFE_INTEGER + 1 }, code: 'INVALID_AUTOMATION_AMOUNT' },
+    { patch: { monthlyPayment: 0.5 }, code: 'INVALID_AUTOMATION_AMOUNT' },
+    { patch: { annualInterestRate: -1 }, code: 'INVALID_INTEREST_RATE' },
+    { patch: { annualInterestRate: Infinity }, code: 'INVALID_INTEREST_RATE' },
+  ])('[T-LOAN-001][LOAN-001] 잘못된 원화 금액이나 이율을 상환에 사용하지 않는다 $patch', ({ patch, code }) => {
+    expect(calculateLoanPrincipalPaymentPolicy({
+      balance: 100_000, annualInterestRate: 5, monthlyPayment: 10_000,
+      method: 'equal-principal-and-interest', ...patch,
+    })).toEqual({ kind: 'validation-error', code });
+  });
+
   it('[T-LOAN-001][LOAN-001] 원리금균등은 월 이자를 원 단위 반올림한 뒤 원금분을 계산한다', () => {
     // round(100,000 * 5% / 12) = 417
     expect(

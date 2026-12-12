@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
 import { getAllStockHoldings } from '@/lib/assetService';
 import { getDividendEventsByYear, getDividendSnapshot } from '@/platform/reporting/dividendRecords';
@@ -21,6 +21,63 @@ beforeEach(() => {
   setClientSessionScope({ principalUid: 'uid', memberId: 'member', householdId: 'house', sessionGeneration: 1 });
 });
 afterEach(clearClientSessionScope);
+
+describe('[DIV-001][DIV-002] 연도 변경과 조회 복구', () => {
+  const snapshot = { monthlyData: [12345, ...Array(11).fill(0)], events: {} };
+  beforeEach(() => {
+    jest.mocked(getAllStockHoldings).mockResolvedValue([]);
+    jest.mocked(getDividendSnapshot).mockResolvedValue(snapshot);
+    jest.mocked(getDividendEventsByYear).mockResolvedValue([]);
+  });
+
+  test.each([
+    ['보유 종목', jest.mocked(getAllStockHoldings)],
+    ['확정 배당', jest.mocked(getDividendSnapshot)],
+    ['예상 배당', jest.mocked(getDividendEventsByYear)],
+  ] as const)('%s 첫 조회가 실패하면 부분 합계를 숨기고 화면 복귀 시 다시 조회한다', async (_, source) => {
+    source.mockRejectedValueOnce(new Error('offline'));
+    render(<AssetDividendChart />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('배당금 정보를 불러오지 못했습니다.');
+    expect(screen.getByText('조회 실패')).toBeInTheDocument();
+    expect(screen.queryByTestId('dividend-chart')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(데이터 없음|0원|12,345원)$/)).not.toBeInTheDocument();
+
+    fireEvent.focus(window);
+    expect(await screen.findByText('12,345원')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('같은 연도 갱신 실패 시 기존 금액을 보존하되 이후 실제 빈 응답은 반영한다', async () => {
+    render(<AssetDividendChart />);
+    await screen.findByText('12,345원');
+    jest.mocked(getDividendSnapshot).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(null);
+    fireEvent.focus(window);
+    expect(await screen.findByRole('alert')).toHaveTextContent('이전 내역을 표시합니다.');
+    expect(screen.getByText('12,345원')).toBeInTheDocument();
+    expect(screen.getByTestId('dividend-chart')).toBeInTheDocument();
+
+    fireEvent.focus(window);
+    await screen.findByText('데이터 없음');
+    expect(screen.queryByText('12,345원')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test.each(['성공', '실패'])('연도 전환 전 시작한 조회가 뒤늦게 %s해도 새 연도 내역을 유지한다', async outcome => {
+    let finish!: () => void;
+    jest.mocked(getDividendSnapshot).mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => outcome === '성공' ? resolve(null) : reject(new Error('offline'));
+    }));
+    render(<AssetDividendChart />);
+    expect(screen.getByText('조회 중')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    await screen.findByText('12,345원');
+    expect(getDividendSnapshot).toHaveBeenLastCalledWith(2025);
+    await act(async () => finish());
+    expect(screen.getByText('2025년')).toBeInTheDocument();
+    expect(screen.getByText('12,345원')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
 
 test('[DIV-002][DIV-004] 기준일 당일 예상은 유지하고 확정된 동일 이벤트·기준일이 지난 예상만 제외한다', async () => {
   jest.mocked(getAllStockHoldings).mockResolvedValue([{ stockCode: 'ETF', holdingType: 'stock', quantity: 2 }] as never);

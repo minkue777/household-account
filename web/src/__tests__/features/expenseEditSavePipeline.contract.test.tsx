@@ -396,6 +396,29 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     });
   });
 
+  test('항목 분할 복원 중 연속 입력을 막고 세션 만료로 실패하면 초안을 열어 둔 채 재시도를 허용한다', async () => {
+    const pending = deferred();
+    const restore = jest.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
+    const onClosed = jest.fn();
+    render(<EditorHarness transactionType="expense" expense={{ ...expense, derivedFromTransactionId: 'original' }}
+      onSave={jest.fn()} onRestoreItemSplit={restore} onClosed={onClosed} />);
+    const memo = screen.getByPlaceholderText('메모를 입력하세요');
+    fireEvent.change(memo, { target: { value: '수정 중인 메모' } });
+    const button = screen.getByRole('button', { name: '항목 분할 되돌리기' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(restore).toHaveBeenCalledTimes(1);
+    await act(async () => pending.reject(new Error('인증된 가구 세션이 필요합니다.')));
+    expect(mockShowAlert).toHaveBeenCalledWith(expect.stringContaining('항목 분할을 되돌리지 못했습니다.'));
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(memo).toHaveValue('수정 중인 메모');
+
+    fireEvent.click(button);
+    await screen.findByRole('button', { name: '다시 열기' });
+    expect(restore).toHaveBeenCalledTimes(2);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
   test('월 분할 취소는 원격 명령을 기다리지 않고 모달부터 즉시 닫는다', async () => {
     const cancellation = deferred();
     const onCancelSplitGroup = jest.fn(() => cancellation.promise);

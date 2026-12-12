@@ -260,6 +260,38 @@ class QuickEditActivityInstrumentationTest {
     private fun LinearLayout.amount(index: Int): EditText = getChildAt(index).findViewById(R.id.etAmount)
 
     @Test
+    fun zeroWonSplitKeepsEditsAndOnlyTheCorrectedAmountsReachTheOutbox() {
+        prepareLocalCommandSession()
+        val store = AndroidKeystoreQuickEditCommandOutboxStore(context)
+        launchQuickEdit().use { scenario ->
+            scenario.onActivity { activity -> activity.findViewById<Button>(R.id.btnSplit).performClick() }
+            editSplitRows { rows ->
+                rows.getChildAt(1).findViewById<EditText>(R.id.etMerchant).setText("약국")
+                rows.getChildAt(1).findViewById<EditText>(R.id.etMemo).setText("감기약")
+                rows.amount(0).setText("20300")
+                assertEquals("0", rows.amount(1).text.toString())
+            }
+            onView(withId(R.id.btnConfirmSplit)).inRoot(isDialog()).perform(click())
+            assertTrue(store.load().isEmpty())
+            editSplitRows { rows ->
+                assertEquals("약국", rows.getChildAt(1).findViewById<EditText>(R.id.etMerchant).text.toString())
+                assertEquals("감기약", rows.getChildAt(1).findViewById<EditText>(R.id.etMemo).text.toString())
+                rows.amount(1).setText("7800")
+                assertEquals("12500", rows.amount(0).text.toString())
+            }
+            onView(withId(R.id.btnConfirmSplit)).inRoot(isDialog()).perform(click())
+            waitUntil("수정된 분할 저장 후 닫기") { scenario.state == Lifecycle.State.DESTROYED }
+            val command = store.load().single().envelope
+            assertEquals(HouseholdCommandKind.SPLIT, command.command)
+            val operation = command.payload["operation"] as Map<*, *>
+            val items = (operation["items"] as List<*>).map { it as Map<*, *> }
+            assertEquals(listOf(12_500, 7_800), items.map { (it["amountInWon"] as Number).toInt() })
+            assertEquals("약국", items[1]["merchant"])
+            assertEquals("감기약", items[1]["memo"])
+        }
+    }
+
+    @Test
     fun splitFreezesWholeFormAtDialogOpenAndCommitsOneEnvelope() {
         prepareLocalCommandSession()
         val categoryId = "category-aBcD_123"

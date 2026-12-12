@@ -84,20 +84,18 @@ const CARD_TYPE_SEARCH_TERMS: Record<string, string[]> = {
 };
 
 const EXACT_CARD_KEYWORD_PATTERN = /^(.+?)\s*\(\s*([0-9*xX＊]{4})\s*\)$/;
-/**
- * 현재 가구 키 가져오기
- */
-function getHouseholdId(): string {
-  return requireClientSessionScope().householdId;
+/** 조회나 모듈 로딩을 기다린 작업은 시작한 세션에서만 저장합니다. */
+function getHouseholdId(expectedScope?: ClientSessionScope): string {
+  const scope = requireClientSessionScope();
+  if (expectedScope && scope !== expectedScope) throw new Error('세션이 변경되었습니다.');
+  return scope.householdId;
 }
 
 /** 알림 편집 링크는 현재 달 목록과 무관하게 자기 가구의 한 건을 권위 조회합니다. */
 export async function getExpenseForEdit(id: string): Promise<Expense | null> {
   const scope = requireClientSessionScope();
   const snapshot = await getDocFromServer(doc(db, 'households', scope.householdId, COLLECTION_NAME, id));
-  const current = requireClientSessionScope();
-  if (current.householdId !== scope.householdId || current.sessionGeneration !== scope.sessionGeneration
-    || current.principalUid !== scope.principalUid) throw new Error('세션이 변경되었습니다.');
+  getHouseholdId(scope);
   const data = snapshot.data();
   return data && data.householdId === scope.householdId && isVisibleLedgerReadDocument(data)
     ? mapExpenseReadData(snapshot.id, data) : null;
@@ -321,7 +319,7 @@ export function subscribeToExpenseProjection(
 export async function addExpense(
   expense: Omit<Expense, 'id' | 'aggregateVersion'>
 ): Promise<string> {
-  const householdId = getHouseholdId();
+  const scope = requireClientSessionScope();
   const transaction = {
     ...expense,
     ...(expense.tags === undefined ? {} : { tags: normalizeExpenseTags(expense.tags) }),
@@ -333,10 +331,10 @@ export async function addExpense(
     id: deterministicLedgerTransactionId(commandId),
     aggregateVersion: 1,
   };
-  const mutationId = ledgerOptimisticProjection.beginCreate(optimistic, householdId);
+  const mutationId = ledgerOptimisticProjection.beginCreate(optimistic, scope.householdId);
   try {
     const ledgerCommands = await loadLedgerCommands();
-    const confirmed = await ledgerCommands.record(householdId, transaction, commandId);
+    const confirmed = await ledgerCommands.record(getHouseholdId(scope), transaction, commandId);
     ledgerOptimisticProjection.commitCreate(mutationId, mapCommandTransaction(confirmed));
     return confirmed.transactionId;
   } catch (error) {
@@ -372,12 +370,12 @@ async function updateExpenseWithCommand(
     householdId: string
   ) => Promise<LedgerTransactionCommandResult>
 ): Promise<void> {
-  const householdId = getHouseholdId();
-  const current = ledgerOptimisticProjection.current(id, householdId);
-  const mutationId = ledgerOptimisticProjection.beginUpdate(id, patch, householdId);
+  const scope = requireClientSessionScope();
+  const current = ledgerOptimisticProjection.current(id, scope.householdId);
+  const mutationId = ledgerOptimisticProjection.beginUpdate(id, patch, scope.householdId);
   try {
     const ledgerCommands = await loadLedgerCommands();
-    const updated = await execute(ledgerCommands, householdId);
+    const updated = await execute(ledgerCommands, getHouseholdId(scope));
     ledgerOptimisticProjection.commitUpdate(mutationId, mapCommandTransaction(updated, current));
   } catch (error) {
     ledgerOptimisticProjection.rollback(mutationId);
@@ -389,11 +387,11 @@ async function updateExpenseWithCommand(
  * 지출 삭제
  */
 export async function deleteExpense(id: string, expectedVersion: number): Promise<void> {
-  const householdId = getHouseholdId();
-  const mutationId = ledgerOptimisticProjection.beginDelete(id, householdId);
+  const scope = requireClientSessionScope();
+  const mutationId = ledgerOptimisticProjection.beginDelete(id, scope.householdId);
   try {
     const ledgerCommands = await loadLedgerCommands();
-    await ledgerCommands.delete(householdId, id, expectedVersion);
+    await ledgerCommands.delete(getHouseholdId(scope), id, expectedVersion);
     ledgerOptimisticProjection.commitDelete(mutationId);
   } catch (error) {
     ledgerOptimisticProjection.rollback(mutationId);
@@ -612,8 +610,9 @@ export async function addManualMonthlySplit(
   memo?: string,
   tags?: string[]
 ): Promise<string[]> {
+  const scope = requireClientSessionScope();
   const ledgerCommands = await loadLedgerCommands();
-  const result = await ledgerCommands.recordMonthlySplit(getHouseholdId(), {
+  const result = await ledgerCommands.recordMonthlySplit(getHouseholdId(scope), {
     merchant,
     amountInWon: amount,
     categoryId: category,
@@ -641,10 +640,10 @@ export async function splitExpense(
   originalExpense: Expense,
   splits: SplitItem[]
 ): Promise<string[]> {
-  const householdId = getHouseholdId();
+  const scope = requireClientSessionScope();
   const ledgerCommands = await loadLedgerCommands();
   return ledgerCommands.split(
-    householdId,
+    getHouseholdId(scope),
     originalExpense.id,
     originalExpense.aggregateVersion,
     splits
@@ -655,10 +654,10 @@ export async function splitExpenseMonthly(
   expense: Expense,
   months: number
 ): Promise<string[]> {
-  const householdId = getHouseholdId();
+  const scope = requireClientSessionScope();
   const ledgerCommands = await loadLedgerCommands();
   const result = await ledgerCommands.splitExistingMonthly(
-    householdId,
+    getHouseholdId(scope),
     expense.id,
     expense.aggregateVersion,
     months
@@ -675,7 +674,8 @@ export async function mergeExpenses(
   targetExpense: Expense,
   sourceExpense: Expense
 ): Promise<string> {
-  const householdId = getHouseholdId();
+  const scope = requireClientSessionScope();
+  const { householdId } = scope;
   const commandId = createHouseholdCommandId('ledger-merge');
   const mergedTransactionId = ledgerMergedTransactionId(commandId);
   const leafIds = [
@@ -721,7 +721,7 @@ export async function mergeExpenses(
   try {
     const ledgerCommands = await loadLedgerCommands();
     const result = await ledgerCommands.merge(
-      householdId,
+      getHouseholdId(scope),
       targetExpense.id,
       targetExpense.aggregateVersion,
       sourceExpense.id,
@@ -783,19 +783,21 @@ export async function unmergeExpense(expense: Expense): Promise<string[]> {
   ) {
     return [];
   }
+  const scope = requireClientSessionScope();
   const ledgerCommands = await loadLedgerCommands();
-  return ledgerCommands.unmerge(getHouseholdId(), expense.id, expense.aggregateVersion);
+  return ledgerCommands.unmerge(getHouseholdId(scope), expense.id, expense.aggregateVersion);
 }
 
 export async function restoreItemSplit(expense: Expense): Promise<void> {
   const sourceId = expense.derivedFromTransactionId;
   if (!sourceId) throw new Error('항목 분할 원본을 찾을 수 없습니다.');
-  const householdId = getHouseholdId();
+  const scope = requireClientSessionScope();
+  const { householdId } = scope;
   const siblings = await getDocs(query(collection(db, 'households', householdId, COLLECTION_NAME), where('householdId', '==', householdId), where('derivedFromTransactionId', '==', sourceId)));
   const versions = Object.fromEntries(siblings.docs.filter(doc => isVisibleLedgerReadDocument(doc.data())).map(doc => [doc.id, Number(doc.data().aggregateVersion ?? 1)]));
   versions[expense.id] = expense.aggregateVersion;
   const commands = await loadLedgerCommands();
-  await commands.restoreItemSplit(householdId, sourceId, versions);
+  await commands.restoreItemSplit(getHouseholdId(scope), sourceId, versions);
 }
 
 /**
@@ -934,10 +936,11 @@ export async function cancelSplitGroup(
   splitGroupId: string,
   groupSnapshot?: readonly Expense[]
 ): Promise<void> {
+  const scope = requireClientSessionScope();
   const snapshot = groupSnapshot ?? await getSplitGroupExpenses(splitGroupId);
   const ledgerCommands = await loadLedgerCommands();
   await ledgerCommands.cancelMonthlySplit(
-    getHouseholdId(),
+    getHouseholdId(scope),
     splitGroupId,
     expectedVersionsOf(snapshot)
   );
@@ -952,10 +955,11 @@ export async function updateSplitGroup(
   newMonths: number,
   groupSnapshot?: readonly Expense[]
 ): Promise<string> {
+  const scope = requireClientSessionScope();
   const snapshot = groupSnapshot ?? await getSplitGroupExpenses(splitGroupId);
   const ledgerCommands = await loadLedgerCommands();
   return ledgerCommands.reconfigureMonthlySplit(
-    getHouseholdId(),
+    getHouseholdId(scope),
     splitGroupId,
     newMonths,
     expectedVersionsOf(snapshot)

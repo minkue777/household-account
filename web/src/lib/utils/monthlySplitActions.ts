@@ -1,4 +1,5 @@
 import type { Expense } from '@/types/expense';
+import { getClientSessionScope, requireClientSessionScope } from '@/composition/clientSessionScope';
 import { splitMonthsMinMessage } from '@/lib/utils/splitMonths';
 
 type AsyncVoid = void | Promise<void>;
@@ -25,55 +26,38 @@ interface RunUpdateSplitGroupActionOptions extends SplitActionBaseOptions {
   newMonths: number;
 }
 
-export async function runSplitMonthsAction({
-  expense,
-  months,
-  onSuccess,
-  alertFn,
-}: RunSplitMonthsActionOptions): Promise<void> {
-  if (months < 2) {
-    alertFn(monthlySplitMessages.invalidMonths);
-    return;
-  }
-
-  try {
-    const { splitExpenseMonthly } = await import('@/lib/expenseService');
-    await splitExpenseMonthly(expense, months);
-    await onSuccess?.();
-  } catch {
-    alertFn(monthlySplitMessages.splitFailed);
-  }
+async function submitSplit(
+  submit: (service: typeof import('@/lib/expenseService')) => Promise<unknown>,
+  onSuccess?: () => AsyncVoid
+): Promise<void> {
+  const scope = requireClientSessionScope();
+  const service = await import('@/lib/expenseService');
+  if (scope !== getClientSessionScope()) throw new Error('세션이 변경되었습니다.');
+  await submit(service);
+  if (scope === getClientSessionScope()) await onSuccess?.();
 }
 
-export async function runCancelSplitGroupAction({
-  expense,
-  onSuccess,
-  alertFn,
-}: SplitActionBaseOptions): Promise<void> {
-  if (!expense.splitGroupId) return;
-
-  try {
-    const { cancelSplitGroup } = await import('@/lib/expenseService');
-    await cancelSplitGroup(expense.splitGroupId);
-    await onSuccess?.();
-  } catch {
-    alertFn(monthlySplitMessages.cancelFailed);
-  }
+export function runRestoreItemSplitAction(expense: Expense, onSuccess?: () => AsyncVoid): Promise<void> {
+  return submitSplit(service => service.restoreItemSplit(expense), onSuccess);
 }
 
-export async function runUpdateSplitGroupAction({
-  expense,
-  newMonths,
-  onSuccess,
-  alertFn,
-}: RunUpdateSplitGroupActionOptions): Promise<void> {
-  if (!expense.splitGroupId) return;
+export async function runSplitMonthsAction(options: RunSplitMonthsActionOptions): Promise<void> {
+  const { expense, months } = options;
+  if (months < 2) return options.alertFn(monthlySplitMessages.invalidMonths);
+  return submitSplit(service => service.splitExpenseMonthly(expense, months), options.onSuccess)
+    .catch(() => options.alertFn(monthlySplitMessages.splitFailed));
+}
 
-  try {
-    const { updateSplitGroup } = await import('@/lib/expenseService');
-    await updateSplitGroup(expense.splitGroupId, newMonths);
-    await onSuccess?.();
-  } catch {
-    alertFn(monthlySplitMessages.updateFailed);
-  }
+export async function runCancelSplitGroupAction(options: SplitActionBaseOptions): Promise<void> {
+  const { splitGroupId } = options.expense;
+  if (!splitGroupId) return;
+  return submitSplit(service => service.cancelSplitGroup(splitGroupId), options.onSuccess)
+    .catch(() => options.alertFn(monthlySplitMessages.cancelFailed));
+}
+
+export async function runUpdateSplitGroupAction(options: RunUpdateSplitGroupActionOptions): Promise<void> {
+  const { splitGroupId } = options.expense;
+  if (!splitGroupId) return;
+  return submitSplit(service => service.updateSplitGroup(splitGroupId, options.newMonths), options.onSuccess)
+    .catch(() => options.alertFn(monthlySplitMessages.updateFailed));
 }

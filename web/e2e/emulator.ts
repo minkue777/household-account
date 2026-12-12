@@ -210,6 +210,20 @@ export function firestoreFields(value: Record<string, unknown>): Record<string, 
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, encode(entry)]));
 }
 
+/** 로컬 합성 데이터 준비에만 사용합니다. 화면은 실제 SDK로 읽습니다. */
+export async function commitFixture(request: APIRequestContext, rows: Array<{ path: string; value: Record<string, unknown> }>): Promise<void> {
+  const database = `projects/${E2E_PROJECT_ID}/databases/(default)`;
+  for (let offset = 0; offset < rows.length; offset += 400) {
+    const response = await request.post(`${FIRESTORE_EMULATOR_ORIGIN}/v1/${database}/documents:commit`, {
+      headers: { authorization: 'Bearer owner' },
+      data: { writes: rows.slice(offset, offset + 400).map(row => ({ update: {
+        name: `${database}/documents/${row.path}`, fields: firestoreFields(row.value),
+      } })) },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  }
+}
+
 /** 실제 SDK의 IndexedDB 접근을 관찰하며 요청과 반환값은 그대로 전달합니다. */
 export async function observeIndexedDbOpens(page: Page, iosStandalone = false): Promise<void> {
   await page.addInitScript((standalone) => {
