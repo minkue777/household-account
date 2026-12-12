@@ -488,7 +488,7 @@ export default function AssetStatsPage() {
                   </button>
                 </div>
                 {totalAssets === undefined ? <p className="text-sm text-slate-400">데이터가 없습니다</p> : <>
-                  <p className="winter-total">{totalAssets.toLocaleString()}<span>원</span></p>
+                  <p data-testid="asset-total" className="winter-total">{totalAssets.toLocaleString()}<span>원</span></p>
                   <p className="mt-0.5 text-[13px] text-slate-500">
                     ({formatKoreanUnit(totalAssets)}원)
                   </p>

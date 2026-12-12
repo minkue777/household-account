@@ -320,7 +320,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           <span className="text-sm font-semibold text-[#586b7c]">
             {isCurrentYear ? '올해 누적 배당금' : '연간 배당금'}
           </span>
-          <span className={`ml-auto tabular-nums [overflow-wrap:anywhere] ${dividendStatus ? 'text-sm text-[#586b7c]' : 'text-lg font-bold text-[#126047]'}`}>
+          <span data-testid="annual-dividend" className={`ml-auto tabular-nums [overflow-wrap:anywhere] ${dividendStatus ? 'text-sm text-[#586b7c]' : 'text-lg font-bold text-[#126047]'}`}>
             {dividendStatus ?? `${Math.round(annualDividend).toLocaleString()}원`}
           </span>
         </div>

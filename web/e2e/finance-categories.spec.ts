@@ -1,6 +1,6 @@
 import { devices, expect, test } from '@playwright/test';
 import { readFirestoreCollection, resetTestAccount } from './emulator';
-import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, dragCategoryByTouch, expectInsideViewport, expectStoredCategoryOrder, findExpense, integerField, openAddTransaction, openCategorySettings, openExpenseEdit, readStoredCategories, seoulDate, textField } from './finance-helpers';
+import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, dragCategoryByTouch, expectInsideViewport, expectStoredCategoryOrder, findExpense, integerField, openAddTransaction, openCategorySettings, openExpenseEdit, readStoredCategories, seoulDate, textField, waitForExpense } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
@@ -190,6 +190,29 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await expect(details.getByText('12,000원 / 10,000원 (120%)', { exact: true })).toBeVisible();
   await expect(details.getByText('2,000원 초과', { exact: true })).toBeVisible();
   await expect(details.getByRole('button', { name: /장보기/ })).toHaveCount(2);
+  await expect(details.locator('time')).toHaveText([/^16/, /^15/]);
+  await details.getByRole('button', { name: '닫기' }).click();
+
+  await page.getByRole('button', { name: '지출 추가', exact: true }).click();
+  const add = page.getByRole('dialog', { name: '지출 추가', exact: true });
+  await expect(add.locator('input[type="date"]')).toHaveValue(date);
+  await add.getByPlaceholder('가맹점명을 입력하세요').fill('동네 마트');
+  await add.locator('input[type="number"]').fill('1300');
+  await add.getByPlaceholder('메모를 입력하세요').fill('우유');
+  await add.getByRole('button', { name: '식재', exact: true }).click();
+  await add.getByRole('button', { name: '추가', exact: true }).click();
+  await expect(add).toHaveCount(0);
+  await waitForExpense(request, '동네 마트');
+  await expect(groceries).toContainText('13,300원');
+  await groceries.click();
+  await expect(details.getByText(`${month}월 · 3건`, { exact: true })).toBeVisible();
+  await expect(details.locator('time')).toHaveText([/^16/, /^15/]);
+  const milk = details.getByRole('button', { name: /동네 마트.*우유.*1,300원/ });
+  await expectInsideViewport(milk);
+  await milk.click();
+  const edit = page.getByRole('dialog', { name: '지출 수정', exact: true });
+  await expect(edit.getByLabel('가맹점명', { exact: true })).toHaveValue('동네 마트');
+  await expect(edit.locator('input[type="date"]')).toHaveValue(date);
 });
 
 test('[CAT-002][CAT-003] 기본 카테고리 삭제와 음수 예산은 실제 서버에서 거부되어 카탈로그가 보존된다', async ({ page, request }) => {

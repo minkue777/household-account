@@ -255,7 +255,7 @@ export default function AssetSummaryCard({
     <div className="winter-holly winter-summary">
       <div className="pb-2">
         <p className="winter-summary-label"><WalletMinimal aria-hidden />현재 총자산</p>
-        <p className="winter-total">{totalBalance.toLocaleString()}<span>원</span></p>
+        <p data-testid="asset-total" className="winter-total">{totalBalance.toLocaleString()}<span>원</span></p>
         <p className="mt-0.5 text-[13px] text-slate-500">({formatKoreanUnit(totalBalance)}원)</p>
         {visibleDailyChange !== 0 && (
           <p className={`mt-1.5 text-sm font-semibold tabular-nums ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>

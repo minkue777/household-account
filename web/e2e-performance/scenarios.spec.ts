@@ -59,20 +59,20 @@ async function expectHome(page: Page, fixture: PerformanceFixture, monthIndex = 
 }
 const assetData = (fixture: PerformanceFixture): ReadyData => ({ elements: [
   { selector: '[data-asset-id]', count: ASSET_COUNT },
-  { selector: 'p.text-2xl', text: won(fixture.assetTotal) },
+  { selector: '[data-testid="asset-total"]', text: `${won(fixture.assetTotal)}원` },
   // The asset list can precede the daily snapshot: non-zero change is part of readiness.
   { selector: 'main p', text: '+0.01% (1,000원)' },
 ] });
 async function expectAssets(page: Page, fixture: PerformanceFixture) {
   await expect(page.locator('[data-asset-id]')).toHaveCount(ASSET_COUNT);
-  await expect(page.locator('p.text-2xl')).toContainText(won(fixture.assetTotal));
+  await expect(page.getByTestId('asset-total')).toHaveText(`${won(fixture.assetTotal)}원`);
   await expect(page.getByText('+0.01% (1,000원)', { exact: true })).toBeVisible();
 }
 function statsData(total: number): ReadyData {
-  return { elements: [{ selector: 'span.text-xl.font-bold', text: `${won(total)}원` }, { selector: 'canvas', count: 2 }] };
+  return { elements: [{ selector: 'output[aria-label="총 지출"]', text: `${won(total)}원` }, { selector: 'canvas', count: 2 }] };
 }
 async function expectExpenseStats(page: Page, total: number) {
-  await expect(page.locator('span.text-xl.font-bold')).toHaveText(`${won(total)}원`);
+  await expect(page.getByLabel('총 지출', { exact: true })).toHaveText(`${won(total)}원`);
   await expect(page.locator('canvas')).toHaveCount(2);
   await expectNoStatisticsError(page);
 }
@@ -105,16 +105,19 @@ async function settleInitialServiceWorker(page: Page, testInfo: TestInfo, iterat
 function assetStatsData(fixture: PerformanceFixture, months: 3 | 6 | 12 | 'all'): ReadyData {
   return { elements: [
     { selector: 'main p', text: assetPeriodChange(fixture, months) },
-    { selector: 'p.text-2xl', text: won(fixture.assetTotal) },
+    { selector: '[data-testid="asset-total"]', text: `${won(fixture.assetTotal)}원` },
     { selector: 'canvas', count: 3 },
-    { selector: 'span.text-lg.font-bold.text-red-500', text: '데이터 없음' },
+    { selector: '[data-testid="annual-dividend"]', text: '데이터 없음' },
   ] };
 }
 async function expectAssetStats(page: Page, fixture: PerformanceFixture, months: 3 | 6 | 12 | 'all') {
+  await expect(page.getByTestId('asset-total')).toHaveText(`${won(fixture.assetTotal)}원`);
   await expect(page.getByText(assetPeriodChange(fixture, months), { exact: true })).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(3);
-  const dividend = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: '배당금 현황', exact: true }) }).last();
-  await expect(dividend.getByText('데이터 없음', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '배당금 현황', exact: true })).toBeVisible();
+  const annualDividend = page.getByTestId('annual-dividend');
+  await expect(annualDividend).toHaveText('데이터 없음');
+  await expect(annualDividend).toBeVisible();
   await expectNoStatisticsError(page);
 }
 
