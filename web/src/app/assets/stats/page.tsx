@@ -21,6 +21,7 @@ import { Line } from 'react-chartjs-2';
 import { ASSET_TYPE_CONFIG, type Asset, type AssetType } from '@/types/asset';
 import { subscribeToAssets } from '@/lib/assetService';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { assetTrendFill, assetTrendTick, clearAssetTrend, createAssetTrendPlugin } from '@/components/assets/assetTrendChart';
 import AssetProfitChart from '@/components/assets/AssetProfitChart';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
 import { getTodayLocalDate } from '@/lib/utils/date';
@@ -122,20 +123,6 @@ function selectHistoryPeriod(
   return points;
 }
 
-function areSameActiveElements(
-  current: Array<{ datasetIndex: number; index: number }>,
-  next: Array<{ datasetIndex: number; index: number }>
-) {
-  if (current.length !== next.length) {
-    return false;
-  }
-
-  return current.every((element, index) => (
-    element.datasetIndex === next[index]?.datasetIndex &&
-    element.index === next[index]?.index
-  ));
-}
-
 export default function AssetStatsPage() {
   const chartMotion = useChartMotion();
   const {
@@ -152,6 +139,7 @@ export default function AssetStatsPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('3M');
   const [financialOnly, setFinancialOnly] = useState(false);
   const [enabledSeries, setEnabledSeries] = useState<Set<TrendSeriesKey>>(new Set<TrendSeriesKey>(['all']));
+  const trendPlugins = useMemo(() => [createAssetTrendPlugin()], []);
   const trendChartRef = useRef<ChartJS<'line', Array<number | null>, string> | null>(null);
   const selectedPeriodRange = useMemo(() => resolveAssetStatisticsPeriod(selectedPeriod), [selectedPeriod]);
   const sessionScope = getClientSessionScope();
@@ -322,18 +310,24 @@ export default function AssetStatsPage() {
     }),
     datasets: selectedSeries.map(item => {
       const isTotal = item.key === 'all';
+      const shaded = isTotal || selectedSeries.length === 1;
       return {
         label: item.label,
         data: buildCarriedSeries(chartDates, item.points, item.balance),
         borderColor: item.color,
-        backgroundColor: isTotal ? 'rgba(59, 130, 246, 0.10)' : `${item.color}20`,
-        borderWidth: isTotal ? 2 : 1.75,
-        fill: isTotal,
-        tension: 0.3,
+        backgroundColor: shaded ? assetTrendFill : item.color,
+        borderWidth: isTotal ? 2.75 : 2.25,
+        fill: shaded ? 'start' : false,
         cubicInterpolationMode: 'monotone',
         spanGaps: true,
-        pointRadius: chartDates.length > 14 ? 0 : (isTotal ? 2.5 : 2),
-        pointHoverRadius: 4,
+        pointRadius: chartDates.map((_, index) => index === chartDates.length - 1 ? 4.5 : chartDates.length <= 14 ? 3 : 0),
+        pointBackgroundColor: item.color,
+        pointBorderColor: '#fff',
+        pointBorderWidth: 1.5,
+        pointHoverRadius: 5.5,
+        pointHoverBorderWidth: 2,
+        pointHoverBorderColor: '#fff',
+        pointHoverBackgroundColor: item.color,
       };
     }),
   }), [chartDates, selectedSeries]);
@@ -347,69 +341,62 @@ export default function AssetStatsPage() {
         mode: 'index',
         intersect: false,
       },
-      onClick: (event, elements, chart) => {
-        if (elements.length > 0) {
-          const clickedElements = elements.map(({ datasetIndex, index }) => ({ datasetIndex, index }));
-          const activeElements = chart.getActiveElements().map(({ datasetIndex, index }) => ({ datasetIndex, index }));
-
-          if (areSameActiveElements(activeElements, clickedElements)) {
-            chart.setActiveElements([]);
-            chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
-            chart.update();
-            return;
-          }
-
-          chart.setActiveElements(clickedElements);
-          chart.tooltip?.setActiveElements(clickedElements, { x: event.x, y: event.y });
-          chart.update();
-          return;
-        }
-
-        chart.setActiveElements([]);
-        chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
-        chart.update();
-      },
+      layout: { padding: { top: 12, bottom: 0 } },
       plugins: {
-        legend: {
-          display: false,
-        },
+        legend: { display: false },
         tooltip: {
+          backgroundColor: '#14283f',
+          cornerRadius: 10,
+          padding: 12,
+          caretSize: 5,
+          caretPadding: 8,
+          titleColor: '#cbd9ec',
+          titleFont: { size: 12, weight: 500 },
+          titleMarginBottom: 7,
+          bodyFont: { size: 13, weight: 600 },
+          bodySpacing: 6,
+          boxWidth: 8,
+          boxHeight: 8,
+          boxPadding: 5,
+          usePointStyle: true,
           callbacks: {
-            label(context) {
-              if (context.parsed.y === null) {
-                return `${context.dataset.label}: 데이터 없음`;
-              }
-
-              return `${context.dataset.label}: ${context.parsed.y.toLocaleString()}원`;
+            title(items) {
+              const [year, month, day] = chartDates[items[0].dataIndex].split('-').map(Number);
+              return `${year}년 ${month}월 ${day}일`;
             },
+            label: ({ dataset, parsed }) => `${dataset.label}  ${parsed.y === null ? '데이터 없음' : parsed.y.toLocaleString('ko-KR') + '원'}`,
+            labelColor: ({ dataset }) => ({ backgroundColor: String(dataset.borderColor), borderColor: 'transparent', borderWidth: 0 }),
           },
         },
       },
       scales: {
         x: {
-          grid: {
-            display: false,
+          offset: chartDates.length === 1,
+          border: { display: false },
+          grid: { display: false },
+          afterBuildTicks(scale) {
+            const ticks = scale.ticks;
+            const count = Math.min(ticks.length, Math.max(2, Math.floor(scale.width / 55)));
+            if (ticks.length > count) {
+              scale.ticks = Array.from({ length: count }, (_, i) => ticks[Math.round(i * (ticks.length - 1) / (count - 1))]);
+            }
           },
           ticks: {
-            maxTicksLimit: 7, maxRotation: 0, color: '#627488', font: { size: 11 },
+            autoSkip: false, maxRotation: 0, color: '#627488', padding: 9, font: { size: 11 },
           },
         },
         y: {
           beginAtZero: false,
-          border: { display: false },
-          grid: { color: '#edf1f4' },
-          title: {
-            display: true,
-            text: '(억원)',
-            font: { size: 11 },
-            color: '#627488',
-          },
+          grace: selectedSeries.length === 1 ? '18%' : 0,
+          border: { display: false, dash: [3, 4] },
+          grid: { color: '#e2eaf1', drawTicks: false },
           ticks: {
             precision: 0,
             color: '#627488',
             font: { size: 11 },
-            maxTicksLimit: 6,
-            callback: value => (Number(value) / 100_000_000).toLocaleString('ko-KR', { maximumFractionDigits: 8 }),
+            padding: 7,
+            maxTicksLimit: 5,
+            callback: assetTrendTick,
           },
         },
       },
@@ -423,7 +410,7 @@ export default function AssetStatsPage() {
         },
       },
     }),
-    [chartMotion]
+    [chartMotion, chartDates, selectedSeries.length]
   );
 
   const periodChange = periodTotals.length > 1
@@ -459,9 +446,8 @@ export default function AssetStatsPage() {
       return;
     }
 
-    chart.setActiveElements([]);
-    chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
-    chart.update();
+    clearAssetTrend(chart);
+    chart.update('none');
   };
 
   return (
@@ -550,7 +536,7 @@ export default function AssetStatsPage() {
 
                 <div className="h-56 sm:h-72" onClick={(event) => event.stopPropagation()}>
                   {chartData.datasets.some((dataset) => dataset.data.some((value) => value !== null)) ? (
-                    <Line ref={trendChartRef} data={chartData} options={chartOptions} />
+                    <Line ref={trendChartRef} aria-label="자산 추이" plugins={trendPlugins} data={chartData} options={chartOptions} />
                   ) : (
                     <div className="flex h-full items-center justify-center text-slate-400">
                       표시할 자산 데이터가 없습니다.

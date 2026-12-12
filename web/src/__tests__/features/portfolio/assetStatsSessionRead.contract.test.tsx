@@ -59,7 +59,8 @@ describe('actual asset statistics page', () => {
     render(<AssetStatsPage />);
     await screen.findByText('432,000,000');
     const label = mockTrendOptions.mock.calls.at(-1)![0].scales.y.ticks.callback;
-    expect([430_000_000, 431_000_000, 432_000_000].map(value => label(value))).toEqual(['4.3', '4.31', '4.32']);
+    expect([430_000_000, 431_000_000, 432_000_000].map(value => label(value))).toEqual(['4.3억', '4.31억', '4.32억']);
+    expect([-12_345_000, 0, 9_500, 10_000].map(value => label(value))).toEqual(['-1,234.5만', '0', '9,500원', '1만']);
   });
   it('waits for restored session, reads again on household change and discards old replies', async () => {
     let oldResolve!: (rows: AssetHistoryEntry[]) => void;

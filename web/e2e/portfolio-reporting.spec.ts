@@ -37,6 +37,25 @@ test('[T-STAT-AST-001][AST-004][AST-005][STAT-AST-001][STAT-AST-002][STAT-AST-00
   await expect(page.getByText('+400,000원 (+66.67%)', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '주식', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '공동', exact: true })).toHaveCount(0);
+  // 첫 3개월의 가운데 기록은 지난달 1일의 0원입니다. 실제 캔버스에 그린 한 프레임만 관찰합니다.
+  const trend = page.locator('canvas[aria-label="자산 추이"]');
+  const frame = await trend.evaluateHandle((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')!;
+    const text: string[] = [];
+    const clear = context.clearRect.bind(context);
+    const draw = context.fillText.bind(context);
+    context.clearRect = (...args) => { text.length = 0; clear(...args); };
+    context.fillText = (label, ...args) => { text.push(label); draw(label, ...args); };
+    return text;
+  });
+  const [year, month, day] = monthsAgo(1).split('-').map(Number);
+  const title = `${year}년 ${month}월 ${day}일`;
+  const selectMiddle = () => test.info().project.use.hasTouch ? trend.tap() : trend.click();
+  await selectMiddle();
+  await expect.poll(() => frame.jsonValue()).toEqual(expect.arrayContaining([title, expect.stringMatching(/^전체\s+0원$/)]));
+  await selectMiddle();
+  await expect.poll(() => frame.jsonValue()).not.toContain(title);
+  await frame.dispose();
   // 응답을 만들어 주지 않고 실제 SDK 요청 수와 화면 전환을 관찰합니다.
   const historyReads: string[] = [];
   page.on('request', request => {
