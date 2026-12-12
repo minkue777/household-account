@@ -284,17 +284,25 @@ jobs:
         if: steps.scope.outputs.required == 'true'
         run: ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
         working-directory: android
+      - name: Android WebView 검사용 가상 디스플레이 준비
+        if: steps.scope.outputs.required == 'true'
+        run: Xvfb :99 -screen 0 1080x2400x24 -nolisten tcp > "$RUNNER_TEMP/android-xvfb.log" 2>&1 &
       - uses: reactivecircus/android-emulator-runner@v2
         if: steps.scope.outputs.required == 'true'
         env:
           PERFORMANCE_PROFILE: 'github-hosted-v2'
+          DISPLAY: ':99'
+          LIBGL_ALWAYS_SOFTWARE: 'true'
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
           profile: pixel_6
+          # Quick Edit 연동 중 장치가 종료되던 SwiftShader GLES 경로를 호스트 Mesa로 전환합니다.
+          emulator-options: -no-window -gpu host -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
+            adb shell dumpsys SurfaceFlinger | grep 'GLES:'
             adb shell svc power stayon true
             adb shell settings put system screen_off_timeout 2147483647
             adb shell input keyevent KEYCODE_WAKEUP

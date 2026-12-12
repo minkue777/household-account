@@ -51,7 +51,8 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toContain(message.replaceAll('\n', '\\n'));
   expect(first.headers['cache-control']).toContain('no-store');
   await page.goto(`/expenses/${encodeURIComponent(saved[0].id)}/edit`);
-  await expect(page.getByRole('dialog', { name: '지출 수정', exact: true }).getByRole('group')).toContainText('· 국민(1234)');
+  const editor = page.getByRole('dialog', { name: '지출 수정', exact: true });
+  await expect(editor.getByText(/· 국민\(1234\)$/)).toBeVisible();
 });
 
 test('[IOS-001][IOS-010][IOS-012][SYS-007] Shortcut HTTP는 method·content type·credential·스키마를 실제 ingress에서 검증해 거래를 만들지 않는다', async ({ page, request }) => {
