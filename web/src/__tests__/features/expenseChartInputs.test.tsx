@@ -92,16 +92,37 @@ it('keeps empty trend months and includes inactive or unknown categories only in
   expect(labels).toEqual(['26.08', '26.09', '26.10']);
   expect(datasets).toEqual([
     { label: '전체', data: [120, 0, 20], borderColor: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.1)',
-      borderWidth: 3, fill: true, tension: 0.3, pointRadius: 4, pointHoverRadius: 6 },
+      borderWidth: 3, fill: true, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 6,
+      pointBackgroundColor: '#fff', pointHitRadius: 10 },
     { label: '식비', data: [100, 0, 0], borderColor: '#123456', backgroundColor: '#12345620',
-      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 3, pointHoverRadius: 5 },
+      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 5,
+      pointBackgroundColor: '#fff', pointHitRadius: 10 },
     { label: '간식', data: [0, 0, 20], borderColor: '#654321', backgroundColor: '#65432120',
-      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 3, pointHoverRadius: 5 },
+      borderWidth: 2, fill: false, tension: 0.3, pointRadius: 2.75, pointHoverRadius: 5,
+      pointBackgroundColor: '#fff', pointHitRadius: 10 },
   ]);
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['전체', '식비', '간식']);
-  expect(screen.getByRole('button', { name: '전체' })).toHaveClass('bg-blue-500');
-  expect(screen.getByRole('button', { name: '전체' }).querySelector('span')).toBeNull();
-  expect(screen.getByRole('button', { name: '식비' })).toHaveStyle({ backgroundColor: '#123456' });
+  for (const dataset of datasets) {
+    const button = screen.getByRole('button', { name: dataset.label });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: dataset.borderColor });
+    expect(button).not.toHaveStyle({ backgroundColor: dataset.borderColor });
+  }
+});
+
+it('긴 기간에 점을 숨겨도 모든 월의 금액을 유지하고 점을 정확히 누르지 않아도 조회할 수 있다', () => {
+  render(<MonthlyTrendChart expenses={rows} startDate="2026-08-01" endDate="2027-12-31"
+    enabledCategories={new Set(['all', 'food'])} onCategoryToggle={jest.fn()} />);
+  const { data, options } = mockLineInputs.at(-1)!;
+  expect(data.labels).toHaveLength(17);
+  expect(data.labels.at(-1)).toBe('27.12');
+  expect(data.datasets[0].data).toEqual([100, 20, ...Array(15).fill(0)]);
+  expect(data.datasets[1].data).toEqual([100, ...Array(16).fill(0)]);
+  for (const series of data.datasets) {
+    expect(series.pointRadius).toBe(0);
+    expect(series.pointHitRadius).toBe(10);
+  }
+  expect(options.interaction).toMatchObject({ mode: 'index', intersect: false });
 });
 
 it('uses the latest parent trend selection and callback without changing the supplied selection', () => {
