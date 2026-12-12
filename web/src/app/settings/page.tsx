@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { House, LogOut } from 'lucide-react';
 import WinterPageHeader from '@/components/WinterPageHeader';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
@@ -48,20 +49,22 @@ export default function SettingsPage() {
 
         <div className="space-y-4">
           {currentMember && (
-            <div className="winter-dialog-header flex items-center gap-3 rounded-2xl px-4 py-4 shadow-sm">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#fff4d9] text-lg font-bold text-[#12563f] ring-2 ring-white/75">
-                {currentMember.name[0]}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-lg font-semibold">{currentMember.name}</p>
-                <p className="truncate text-sm text-emerald-50">{household?.name || '가계부'}</p>
+            <div className="winter-postcard flex items-center gap-3 rounded-2xl px-4 pb-4 pt-3 shadow-sm">
+              <img src="/winter/robin-stamp.svg" alt="" width="54" height="58"
+                className="w-[clamp(44px,14vw,56px)] shrink-0 -rotate-6 drop-shadow-sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xl font-bold tracking-tight text-[#193650]">{currentMember.name}</p>
+                <p className="mt-0.5 flex items-center gap-1 text-sm text-[#546779]">
+                  <House aria-hidden size={14} className="shrink-0" strokeWidth={1.8} />
+                  <span className="truncate">{household?.name || '가계부'}</span>
+                </p>
               </div>
-              <div aria-hidden className="winter-dialog-ornaments" />
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="min-h-11 shrink-0 rounded-lg px-1 text-sm text-emerald-50 hover:bg-white/10"
+                className="-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[#546779] hover:bg-slate-100 active:bg-slate-200"
               >
+                <LogOut aria-hidden size={16} strokeWidth={1.8} />
                 로그아웃
               </button>
             </div>
