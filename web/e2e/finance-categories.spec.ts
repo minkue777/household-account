@@ -1,5 +1,5 @@
 import { devices, expect, test } from '@playwright/test';
-import { readFirestoreCollection, resetTestAccount } from './emulator';
+import { commitFixture, readFirestoreCollection, resetTestAccount } from './emulator';
 import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, dragCategoryByTouch, expectInsideViewport, expectStoredCategoryOrder, findExpense, integerField, openAddTransaction, openCategorySettings, openExpenseEdit, readStoredCategories, seoulDate, textField, waitForExpense } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
@@ -228,6 +228,29 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   const edit = page.getByRole('dialog', { name: '지출 수정', exact: true });
   await expect(edit.getByLabel('가맹점명', { exact: true })).toHaveValue('동네 마트');
   await expect(edit.locator('input[type="date"]')).toHaveValue(date);
+});
+
+test('[BUD-001] 카테고리 상세를 스크롤하면 날짜가 그날 첫 지출과 함께 넘어간다', async ({ page, request }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const householdId = await createFinanceHousehold(page, request);
+  const accountingDate = seoulDate();
+  await commitFixture(request, Array.from({ length: 10 }, (_, index) => ({
+    path: `households/${householdId}/ledgerTransactions/day-${index}`,
+    value: { householdId, accountingDate, merchant: `가게 ${index}`, amountInWon: 1000, categoryId: 'etc',
+      transactionType: 'expense', lifecycleState: 'active', aggregateVersion: 1 },
+  })));
+  await page.goto('/');
+  await page.getByRole('button', { name: /^기타.*10,000원/ }).click();
+  const details = page.getByRole('dialog', { name: '기타', exact: true });
+  const date = details.locator('time');
+  const entries = details.getByRole('button', { name: /가게/ });
+  await expect(entries).toHaveCount(10);
+  await expect(date).toBeInViewport();
+  await entries.last().scrollIntoViewIfNeeded();
+  await expect(entries.first()).not.toBeInViewport();
+  await expect(date).not.toBeInViewport();
+  await entries.first().scrollIntoViewIfNeeded();
+  await expect(date).toBeInViewport();
 });
 
 test('[CAT-002][CAT-003] 기본 카테고리 삭제와 음수 예산은 실제 서버에서 거부되어 카탈로그가 보존된다', async ({ page, request }) => {

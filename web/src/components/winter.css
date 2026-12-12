@@ -414,10 +414,10 @@ button.balance-card-glass:active { background: #f0f6fc; }
 .winter-calendar .calendar-glass::after {
   content: '';
   display: block;
-  height: 28px;
+  height: 36px;
   pointer-events: none;
   background:
-    url('/winter/pines.svg') left 9px bottom 1px / auto 25px no-repeat,
+    url('/winter/pines.svg') left 10px bottom / auto 36px no-repeat,
     url('/winter/gifts.svg') right 16px bottom 1px / auto 27px no-repeat,
     url('/winter/drift.svg') center bottom / 100% 17px no-repeat;
 }

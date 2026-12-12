@@ -106,7 +106,7 @@ export default function CategoryDetailModal({
 
               return (
                 <div key={date} className="flex items-start gap-3 py-1">
-                  <time dateTime={date} className={`sticky top-2 mt-2 w-10 shrink-0 rounded-[10px] py-1 text-center ${dayColor}`}>
+                  <time dateTime={date} className={`mt-2 w-10 shrink-0 rounded-[10px] py-1 text-center ${dayColor}`}>
                     <span className="block text-[17px] font-bold leading-5 tabular-nums">{day.getUTCDate()}</span>
                     <span className="block text-[11px] font-medium leading-4">{'일월화수목금토'[weekday]}요일</span>
                   </time>
