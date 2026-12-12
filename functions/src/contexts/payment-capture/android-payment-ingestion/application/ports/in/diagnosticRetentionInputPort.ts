@@ -38,7 +38,8 @@ export type DiagnosticCollectionResult =
     }
   | {
       readonly kind: "Skipped";
-      readonly reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED";
+      readonly reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "NOT_PARSED";
+      readonly parserCode?: string;
       readonly businessOutcome: DiagnosticBusinessOutcome;
     }
   | {
@@ -50,8 +51,7 @@ export type DiagnosticCollectionResult =
 export interface DiagnosticRetentionInputPort {
   collect(input: {
     readonly actor?: DiagnosticActor;
-    readonly sourceRegistered: boolean;
-    readonly notification: DiagnosticNotification;
+    readonly notification: Omit<DiagnosticNotification, "sourceType" | "fullText">;
     readonly businessOutcome: DiagnosticBusinessOutcome;
   }): Promise<DiagnosticCollectionResult>;
 }

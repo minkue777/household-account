@@ -1,3 +1,5 @@
+import { createAndroidProviderParserApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
+import { resolvePaymentOccurrenceYear } from "../../../src/contexts/payment-capture/intake/public";
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -30,11 +32,11 @@ async function clearEmulator(): Promise<void> {
 function payload() {
   return {
     packageName: "com.kbcard.cxh.appcard",
-    title: "승인",
-    text: "12,000원",
-    bigText: "KB국민카드 승인 12,000원",
-    textLines: ["KB국민카드", "12,000원"],
-    fullText: "승인\nKB국민카드 승인 12,000원",
+    title: "KB국민카드",
+    text: "후불교통(신용)",
+    bigText: "후불교통(신용)\n22건 30,550원\n10/14 결제예정",
+    textLines: ["후불교통(신용)", "22건 30,550원", "10/14 결제예정"],
+    fullText: "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
     postedAtMillis: 1_768_879_800_000,
   };
 }
@@ -78,6 +80,7 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
       memberships: new FirebaseCaptureMembershipResolver(database),
       diagnostics: createDiagnosticRetentionApplication(
         new FirebaseDiagnosticDocumentStore(database),
+        createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }),
       ),
       now: () => "2026-07-21T01:02:03.000Z",
     });
@@ -88,6 +91,10 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
     expect(first.result.kind).toBe("Collected");
     expect(second.result.kind).toBe("Collected");
 
+    const ignored = await handler.handle({ principalUid, data: {
+      ...payload(), title: "이벤트", text: "안내", bigText: "", textLines: [], captureFailure,
+    } });
+    expect(ignored.result).toMatchObject({ kind: "Skipped", reason: "NOT_PARSED" });
     const logs = await database.collection("notification_debug_logs").get();
     expect(logs.size).toBe(2);
     expect(logs.docs[0].id).not.toBe(logs.docs[1].id);
@@ -115,6 +122,7 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
       memberships: new FirebaseCaptureMembershipResolver(database),
       diagnostics: createDiagnosticRetentionApplication(
         new FirebaseDiagnosticDocumentStore(database),
+        createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }),
       ),
     });
 

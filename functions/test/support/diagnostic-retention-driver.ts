@@ -1,3 +1,5 @@
+import { createAndroidProviderParserApplication } from "../../src/contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
+import { resolvePaymentOccurrenceYear } from "../../src/contexts/payment-capture/intake/public";
 import { createDiagnosticRetentionApplication } from "../../src/contexts/payment-capture/android-payment-ingestion/application/diagnosticRetentionApplication";
 import type {
   DiagnosticActor,
@@ -11,7 +13,6 @@ import type { DiagnosticDocumentStore } from "../../src/contexts/payment-capture
 export interface DiagnosticRetentionDriver {
   collect(input: {
     readonly actor?: DiagnosticActor;
-    readonly sourceRegistered: boolean;
     readonly notification: DiagnosticNotification;
     readonly businessOutcome: DiagnosticBusinessOutcome;
     readonly storageOutcome?: "success" | "failure";
@@ -77,7 +78,7 @@ class InMemoryDiagnosticDocumentStore implements DiagnosticDocumentStore {
 
 export function createDiagnosticRetentionDriver(): DiagnosticRetentionDriver {
   const store = new InMemoryDiagnosticDocumentStore();
-  const application = createDiagnosticRetentionApplication(store);
+  const application = createDiagnosticRetentionApplication(store, createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }));
   return {
     collect: ({ storageOutcome, ...input }) => {
       if (storageOutcome === "failure") store.failOnce();

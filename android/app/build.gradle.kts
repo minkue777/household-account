@@ -25,6 +25,8 @@ val webAppUrl = providers.gradleProperty("WEB_APP_URL")
     .getOrElse("https://household-account-app-demo-v1.vercel.app/")
 require(webEnvironmentVersion.matches(Regex("[A-Za-z0-9._-]{1,64}")))
 val webAppUri = URI(webAppUrl)
+val notificationDiagnostics = providers.gradleProperty("notificationDiagnostics")
+    .map(String::toBooleanStrict).getOrElse(false)
 val firebaseEmulatorE2e = providers.gradleProperty("firebaseE2e")
     .map(String::toBoolean).getOrElse(false)
 val firebaseWebEmulatorE2e = providers.gradleProperty("firebaseWebE2e")
@@ -43,8 +45,8 @@ android {
         applicationId = "com.household.account"
         minSdk = 26
         targetSdk = 34
-        versionCode = 53
-        versionName = "2.0.15"
+        versionCode = 54
+        versionName = "2.0.16"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("String", "WEB_ENVIRONMENT_VERSION", "\"$webEnvironmentVersion\"")
@@ -86,7 +88,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", notificationDiagnostics.toString())
+        }
         release {
+            buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", "false")
             isMinifyEnabled = false
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")

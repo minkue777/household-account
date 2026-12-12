@@ -22,7 +22,7 @@ export type DiagnosticCollectionResult =
   | { kind: "Collected"; diagnosticId: string; businessOutcome: "Accepted" | "Ignored" }
   | {
       kind: "Skipped";
-      reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED";
+      reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "NOT_PARSED";
       businessOutcome: "Accepted" | "Ignored";
     }
   | {
@@ -44,7 +44,6 @@ export interface DiagnosticRetentionState {
 export interface DiagnosticRetentionContractSubject {
   collect(input: {
     actor?: DiagnosticActorFixture;
-    sourceRegistered: boolean;
     notification: DiagnosticNotificationFixture;
     businessOutcome: "Accepted" | "Ignored";
     storageOutcome?: "success" | "failure";
@@ -61,16 +60,14 @@ export function createSubject(): DiagnosticRetentionContractSubject {
   return createDiagnosticRetentionDriver();
 }
 
-const notification = (
-  suffix = "1",
-): DiagnosticNotificationFixture => ({
-  packageName: "com.example.card",
-  sourceType: "example-card",
-  title: `승인 ${suffix}`,
-  text: `본문 ${suffix}`,
-  bigText: `확장 본문 ${suffix}`,
-  textLines: [`첫 행 ${suffix}`, `둘째 행 ${suffix}`],
-  fullText: `승인 ${suffix}\n본문 ${suffix}`,
+const notification = (): DiagnosticNotificationFixture => ({
+  packageName: "com.kbcard.cxh.appcard",
+  sourceType: "kb-card",
+  title: "KB국민카드",
+  text: "후불교통(신용)",
+  bigText: "후불교통(신용)\n22건 30,550원\n10/14 결제예정",
+  textLines: ["후불교통(신용)", "22건 30,550원", "10/14 결제예정"],
+  fullText: "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
   postedAtMillis: 1_768_879_800_000,
   collectedAt: "2026-07-20T10:00:00+09:00",
 });
@@ -82,35 +79,33 @@ const member = (): DiagnosticActorFixture => ({
 
 describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
   it.each([
-    { name: "actor 없음", actor: undefined, sourceRegistered: true, reason: "ACTOR_REQUIRED" },
+    { name: "actor 없음", actor: undefined, reason: "ACTOR_REQUIRED" },
     {
       name: "household 식별자 없음",
       actor: { ...member(), householdId: "   " },
-      sourceRegistered: true,
       reason: "ACTOR_REQUIRED",
     },
     {
       name: "member 식별자 없음",
       actor: { ...member(), memberId: "" },
-      sourceRegistered: true,
       reason: "ACTOR_REQUIRED",
     },
     {
       name: "미등록 source",
       actor: member(),
-      sourceRegistered: false,
       reason: "SOURCE_NOT_REGISTERED",
     },
   ] as const)(
     "[T-DIAG-001][ING-005] $name 입력은 진단 문서를 만들지 않는다",
-    async ({ actor, sourceRegistered, reason }) => {
+    async ({ actor, reason }) => {
       const subject = createSubject();
 
       expect(
         await subject.collect({
           actor,
-          sourceRegistered,
-          notification: notification(),
+          notification: reason === "SOURCE_NOT_REGISTERED"
+            ? { ...notification(), packageName: "com.example.unregistered" }
+            : notification(),
           businessOutcome: "Accepted",
         }),
       ).toEqual({
@@ -126,7 +121,6 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
     const subject = createSubject();
     const input = {
       actor: member(),
-      sourceRegistered: true,
       notification: notification(),
       businessOutcome: "Accepted" as const,
     };
@@ -148,7 +142,6 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
 
       const result = await subject.collect({
         actor: member(),
-        sourceRegistered: true,
         notification: notification(),
         businessOutcome,
         storageOutcome: "failure",
@@ -167,8 +160,7 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
     const subject = createSubject();
     const result = await subject.collect({
       actor: member(),
-      sourceRegistered: true,
-      notification: notification("allowed"),
+      notification: notification(),
       businessOutcome: "Ignored",
     });
     if (result.kind !== "Collected") throw new Error("진단 문서가 필요합니다.");
@@ -178,7 +170,7 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
         diagnosticId: result.diagnosticId,
         householdId: "household-1",
         memberId: "member-1",
-        ...notification("allowed"),
+        ...notification(),
       },
     ]);
   });
@@ -187,7 +179,6 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
     const subject = createSubject();
     await subject.collect({
       actor: member(),
-      sourceRegistered: true,
       notification: notification(),
       businessOutcome: "Accepted",
       unrelatedSecrets: {

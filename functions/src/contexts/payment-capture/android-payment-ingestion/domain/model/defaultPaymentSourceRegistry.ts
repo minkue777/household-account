@@ -118,3 +118,16 @@ export const ANDROID_PAYMENT_SOURCE_REGISTRY: readonly AndroidPaymentSourceRegis
       { supportsCityGasBill: true },
     ),
   ]);
+
+export function resolveActivePaymentSource(
+  packageName: string,
+  registry: readonly AndroidPaymentSourceRegistryEntry[] = ANDROID_PAYMENT_SOURCE_REGISTRY,
+): AndroidPaymentSourceRegistryEntry | undefined {
+  const matches = registry.filter(
+    (candidate) =>
+      candidate.packageName === packageName &&
+      candidate.sourceState === "active" &&
+      candidate.parserState === "active",
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}

@@ -15,10 +15,8 @@ import type {
   DiagnosticCollectionResult,
   DiagnosticRetentionInputPort,
 } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/diagnosticRetentionInputPort";
-import {
-  resolveRegisteredDiagnosticSource,
-  type RegisteredDiagnosticSource,
-} from "../contexts/payment-capture/android-payment-ingestion/domain/policies/resolveDiagnosticSource";
+import { createAndroidProviderParserApplication } from "../contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
+import { resolvePaymentOccurrenceYear } from "../contexts/payment-capture/intake/public";
 import { db, REGION } from "../config";
 
 export type NotificationDiagnosticCallableErrorCode =
@@ -56,9 +54,6 @@ export function createNotificationDiagnosticCallableHandler(input: {
   readonly diagnostics: DiagnosticRetentionInputPort;
   readonly now?: () => string;
   readonly decode?: (data: unknown) => NotificationDiagnosticWireInput;
-  readonly resolveSource?: (
-    candidate: NotificationDiagnosticWireInput,
-  ) => RegisteredDiagnosticSource | undefined;
 }): NotificationDiagnosticCallableHandler {
   return {
     async handle(request): Promise<NotificationDiagnosticWireResponse> {
@@ -90,23 +85,17 @@ export function createNotificationDiagnosticCallableHandler(input: {
         throw error;
       }
 
-      const source = (input.resolveSource ?? resolveRegisteredDiagnosticSource)(
-        diagnostic,
-      );
       const result = await input.diagnostics.collect({
         actor: {
           householdId: membership.householdId,
           memberId: membership.memberId,
         },
-        sourceRegistered: source !== undefined,
         notification: {
           packageName: diagnostic.packageName,
-          sourceType: source?.sourceType ?? "",
           title: diagnostic.title,
           text: diagnostic.text,
           bigText: diagnostic.bigText,
           textLines: [...diagnostic.textLines],
-          fullText: diagnostic.fullText,
           postedAtMillis: diagnostic.postedAtMillis,
           collectedAt: (input.now ?? (() => new Date().toISOString()))(),
           ...(diagnostic.captureFailure === undefined ? {} : { captureFailure: diagnostic.captureFailure }),
@@ -126,6 +115,7 @@ const diagnosticHandler = createNotificationDiagnosticCallableHandler({
   memberships: new FirebaseCaptureMembershipResolver(db),
   diagnostics: createDiagnosticRetentionApplication(
     new FirebaseDiagnosticDocumentStore(db),
+    createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }),
   ),
 });
 

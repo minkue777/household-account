@@ -1,10 +1,10 @@
-import { parseCityGasBill } from "../domain/policies/parseCityGasBill";
+import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import type { AndroidProviderParseResult } from "../domain/model/androidProviderParser";
 import type { ForeignPayment } from "../../../household-finance/ledger/public";
 import type { PaymentExchangeRatePort } from "./ports/out/paymentExchangeRatePort";
-import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
 import {
   ANDROID_PAYMENT_SOURCE_REGISTRY,
+  resolveActivePaymentSource,
   type AndroidPaymentSourceRegistryEntry,
 } from "../domain/model/defaultPaymentSourceRegistry";
 import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
@@ -37,19 +37,6 @@ function terminalIgnored(observationId: string): CaptureSubmissionOutcome {
     kind: "success",
     value: { observationId, completion: "terminal" },
   };
-}
-
-function sourceFor(
-  packageName: string,
-  registry: readonly AndroidPaymentSourceRegistryEntry[],
-): AndroidPaymentSourceRegistryEntry | undefined {
-  const matches = registry.filter(
-    (candidate) =>
-      candidate.packageName === packageName &&
-      candidate.sourceState === "active" &&
-      candidate.parserState === "active",
-  );
-  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function seoulParts(instant: string): {
@@ -101,21 +88,8 @@ function acceptsCurrency(
 function cityGasPayment(
   input: AndroidRawNotificationInput,
 ): { payment: CapturePaymentObservation; memo: string } | undefined {
-  const envelope = buildNotificationEnvelope({
-    packageName: input.packageName,
-    postedAt: input.notification.postedAt,
-    title: input.notification.title,
-    text: input.notification.text,
-    bigText: input.notification.bigText,
-    textLines: input.notification.textLines,
-  });
-  if (envelope.kind === "Ignored") return undefined;
-  const result = parseCityGasBill({
-    observedAtSeoul: input.notification.postedAt,
-    title: input.notification.title,
-    body: envelope.envelope.selectedBody,
-  });
-  if (result.kind !== "Parsed" || result.amountInWon <= 0) return undefined;
+  const result = parseCityGasNotification({ packageName: input.packageName, ...input.notification });
+  if (result === undefined) return undefined;
   const received = seoulParts(input.notification.postedAt);
   return {
     memo: result.memoPolicy === "BillingTitle"
@@ -270,7 +244,7 @@ class DefaultAndroidRawNotificationSubmissionApplication
   async submit(
     command: SubmitAndroidRawNotificationCommand,
   ): Promise<CaptureSubmissionOutcome> {
-    const source = sourceFor(command.input.packageName, this.registry);
+    const source = resolveActivePaymentSource(command.input.packageName, this.registry);
     if (source === undefined) {
       return terminalIgnored(command.input.observationId);
     }

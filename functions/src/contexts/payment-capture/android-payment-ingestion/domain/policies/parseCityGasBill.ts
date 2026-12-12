@@ -1,3 +1,5 @@
+import type { RawNotificationInput } from "../model/notificationIngress";
+import { buildNotificationEnvelope } from "./buildNotificationEnvelope";
 import type {
   CityGasNotificationInput,
   CityGasParseResult,
@@ -125,4 +127,15 @@ export function parseCityGasBill(
     accountingDateSource:
       dueDate === undefined ? "ObservedDateFallback" : "DueDate",
   };
+}
+
+export function parseCityGasNotification(input: RawNotificationInput) {
+  const envelope = buildNotificationEnvelope(input);
+  if (envelope.kind === "Ignored") return undefined;
+  const result = parseCityGasBill({
+    observedAtSeoul: input.postedAt,
+    title: input.title ?? "",
+    body: envelope.envelope.selectedBody,
+  });
+  return result.kind === "Parsed" && result.amountInWon > 0 ? result : undefined;
 }

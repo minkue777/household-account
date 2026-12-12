@@ -1,3 +1,5 @@
+import { createAndroidProviderParserApplication } from "../../src/contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
+import { resolvePaymentOccurrenceYear } from "../../src/contexts/payment-capture/intake/public";
 import { describe, expect, it } from "vitest";
 
 import type { Firestore } from "firebase-admin/firestore";
@@ -8,11 +10,10 @@ import {
   NotificationDiagnosticCallableRejection,
   createNotificationDiagnosticCallableHandler,
 } from "../../src/bootstrap/firebaseNotificationDiagnostic";
-import type {
-  DiagnosticCollectionResult,
-  DiagnosticRetentionInputPort,
-} from "../../src/contexts/payment-capture/android-payment-ingestion/application/ports/in/diagnosticRetentionInputPort";
-import { resolveRegisteredDiagnosticSource } from "../../src/contexts/payment-capture/android-payment-ingestion/domain/policies/resolveDiagnosticSource";
+import { createDiagnosticRetentionApplication } from "../../src/contexts/payment-capture/android-payment-ingestion/application/diagnosticRetentionApplication";
+import type { DiagnosticDocumentStore } from "../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/diagnosticDocumentStore";
+
+type Write = Parameters<DiagnosticDocumentStore["write"]>[0];
 
 function activeMembership(): CaptureMembershipResolver {
   return {
@@ -31,39 +32,27 @@ function activeMembership(): CaptureMembershipResolver {
 function payload(packageName = "com.kbcard.cxh.appcard") {
   return {
     packageName,
-    title: "승인",
-    text: "12,000원",
-    bigText: "KB국민카드 12,000원 승인",
-    textLines: ["KB국민카드", "12,000원 승인"],
-    fullText: "승인\nKB국민카드 12,000원 승인",
+    title: "KB국민카드",
+    text: "후불교통(신용)",
+    bigText: "후불교통(신용)\n22건 30,550원\n10/14 결제예정",
+    textLines: ["후불교통(신용)", "22건 30,550원", "10/14 결제예정"],
+    fullText: "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
     postedAtMillis: 1_768_879_800_000,
   };
 }
 
-function recordingDiagnostics(
-  record: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]>,
-): DiagnosticRetentionInputPort {
-  return {
-    collect: async (input): Promise<DiagnosticCollectionResult> => {
+function recordingDiagnostics(record: Write[]) {
+  return createDiagnosticRetentionApplication({
+    async write(input) {
       record.push(input);
-      return input.sourceRegistered
-        ? {
-            kind: "Collected",
-            diagnosticId: "diagnostic-1",
-            businessOutcome: input.businessOutcome,
-          }
-        : {
-            kind: "Skipped",
-            reason: "SOURCE_NOT_REGISTERED",
-            businessOutcome: input.businessOutcome,
-          };
+      return { kind: "Written", diagnosticId: "diagnostic-1" };
     },
-  };
+  }, createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }));
 }
 
 describe("submitNotificationDiagnostic callable wire", () => {
   it("[ING-005] 가구가 바뀌면 기존 Native 세션의 원문을 새 가구에 저장하지 않는다", async () => {
-    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const collected: Write[] = [];
     const memory = new InMemoryFirestore();
     const principalUid = "uid";
     memory.seed(`principalMembershipClaims/${principalClaimId(principalUid)}`, {
@@ -82,7 +71,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
   const captureFailure = { observationId: "observation.android.failure-1", stage: "SUBMIT", code: "CALLABLE_UNAVAILABLE" };
 
   it("선택적 전송 실패를 원문에 연결하고 기존 APK의 payload도 계속 허용한다", async () => {
-    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
     });
@@ -102,7 +91,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
     { ...captureFailure, stage: "UNKNOWN" },
     { ...captureFailure, code: "arbitrary exception message" },
   ])("실패 진단의 잘못된 값과 임의 정보는 저장하지 않는다: %j", async (failure) => {
-    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
     });
@@ -112,7 +101,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
   });
 
   it("인증 UID의 활성 membership과 서버 source registry로 actor와 source를 확정한다", async () => {
-    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(),
       diagnostics: recordingDiagnostics(collected),
@@ -135,7 +124,6 @@ describe("submitNotificationDiagnostic callable wire", () => {
           householdId: "server-household",
           memberId: "server-member",
         },
-        sourceRegistered: true,
         notification: expect.objectContaining({
           packageName: "com.kbcard.cxh.appcard",
           sourceType: "kb-card",
@@ -179,7 +167,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
   });
 
   it("미등록 package는 저장 대상으로 승격하지 않는다", async () => {
-    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(),
       diagnostics: recordingDiagnostics(collected),
@@ -193,44 +181,57 @@ describe("submitNotificationDiagnostic callable wire", () => {
       kind: "Skipped",
       reason: "SOURCE_NOT_REGISTERED",
     });
-    expect(collected[0]).toMatchObject({ sourceRegistered: false });
+    expect(collected).toHaveLength(0);
   });
 
-  it("진단 전용 package는 허용하되 Toss 걷기와 일반 카카오톡은 제외한다", () => {
-    expect(
-      resolveRegisteredDiagnosticSource(payload("com.hyundaicard.appcard")),
-    ).toEqual({
-      packageName: "com.hyundaicard.appcard",
-      sourceType: "HYUNDAI_CARD",
+  it.each([
+    ["com.hyundaicard.appcard", "결제 완료", "12,000원", "SOURCE_NOT_REGISTERED"],
+    ["viva.republica.toss", "12,345 걸음", "걸음 달성", "NOT_PARSED"],
+    ["com.kakao.talk", "친구", "일반 대화", "NOT_PARSED"],
+    ["com.kakao.talk", "도시가스", "요금 청구 안내", "NOT_PARSED"],
+    ["com.kbcard.cxh.appcard", "승인", "12,000원", "NOT_PARSED"],
+  ])("파싱할 수 없는 %s %s의 원문은 전송 실패가 있어도 저장하지 않는다", async (packageName, title, text, reason) => {
+    const collected: Write[] = [];
+    const handler = createNotificationDiagnosticCallableHandler({
+      memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
     });
-    expect(
-      resolveRegisteredDiagnosticSource({
-        ...payload("viva.republica.toss"),
-        title: "12,345 걸음",
-      }),
-    ).toBeUndefined();
-    expect(
-      resolveRegisteredDiagnosticSource({
-        ...payload("com.kakao.talk"),
-        fullText: "친구와 나눈 일반 대화",
-      }),
-    ).toBeUndefined();
-    expect(
-      resolveRegisteredDiagnosticSource({
-        ...payload("com.kakao.talk"),
-        fullText:
-          "삼성8481승인 이*규\n78,120원 일시불\n08/08 13:33 신세계사우스시티",
-      }),
-    ).toBeUndefined();
-    expect(
-      resolveRegisteredDiagnosticSource({
-        ...payload("com.kakao.talk"),
-        fullText: "도시가스 요금 청구 안내",
-      }),
-    ).toEqual({
-      packageName: "com.kakao.talk",
-      sourceType: "kakao-talk-financial-message",
+    const response = await handler.handle({ principalUid: "firebase-uid", data: {
+      ...payload(packageName), title, text, bigText: "", textLines: [], captureFailure,
+    } });
+    expect(response.result).toMatchObject({ kind: "Skipped", reason });
+    expect(collected).toHaveLength(0);
+  });
+
+  it.each([
+    ["viva.republica.toss", "1,250 JPY 결제\n토스뱅크 체크카드 | TEST STORE"],
+    ["com.kakao.talk", "삼성8481승인 이*규\n78,120원 일시불\n08/08 13:33 테스트매장"],
+    ["com.kakao.talk", "도시가스요금 청구서\n납부하실 총 금액은 48,210원\n납부마감일은 2026년 8월 15일"],
+    ["gov.gyeonggi.ggcard", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원"],
+  ])("실제 파서에 성공한 %s 원문만 재구성한다", async (packageName, text) => {
+    const collected: Write[] = [];
+    const handler = createNotificationDiagnosticCallableHandler({
+      memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
     });
+    const response = await handler.handle({ principalUid: "firebase-uid", data: {
+      ...payload(packageName), title: "", text, bigText: "", textLines: [], fullText: "다른 내용",
+      postedAtMillis: Date.parse("2026-08-08T13:35:00+09:00"),
+    } });
+    expect(response.result.kind).toBe("Collected");
+    expect(collected[0]?.notification.fullText).toBe(text);
+  });
+
+  it("선택되지 않은 본문에 인증번호가 섞여도 저장하지 않고 진단 플래그 주입도 거부한다", async () => {
+    const collected: Write[] = [];
+    const handler = createNotificationDiagnosticCallableHandler({
+      memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
+    });
+    const request = { principalUid: "firebase-uid", data: { ...payload(), text: "인증 번호 123456" } };
+    await expect(handler.handle(request)).resolves.toMatchObject({
+      result: { kind: "Skipped", parserCode: "SENSITIVE_CONTENT" },
+    });
+    await expect(handler.handle({ ...request, data: { ...request.data, notificationDiagnostics: true } }))
+      .rejects.toMatchObject({ domainCode: "UNKNOWN_FIELD" });
+    expect(collected).toHaveLength(0);
   });
 
   it("validation 오류는 callable invalid-argument로 보존한다", async () => {

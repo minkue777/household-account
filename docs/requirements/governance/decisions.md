@@ -45,7 +45,7 @@ notification_debug_logs는 파서 개선을 위한 임시 진단 기능으로만
 전환 조건:
 
 - 목표 아키텍처에서는 Diagnostic Adapter로 격리한다.
-- 제거 전까지 접근 권한, 마스킹, 짧은 보관 기간을 적용한다.
+- 제거 전까지 서버 원문은 [DEC-047](#dec-047)의 수집·접근·보존 기준을 적용한다. Android의 전체 앱 진단은 사용자가 시작한 기기 내 10분 세션에 한정하며 기기 진단 DB에는 원문을 남기지 않는다.
 - 필요한 parser fixture와 회귀 테스트가 확보되면 수집 코드와 컬렉션을 함께 제거한다.
 
 영향 요구사항: ING-005.
@@ -1098,7 +1098,7 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 
 - `notification_debug_logs`에는 시간 기반 TTL과 자동 개별 삭제를 적용하지 않는다. 기존 문서와 앞으로 수집되는 진단 문서는 진단 기능 자체를 제거할 때까지 전부 보존한다.
 - 파서 개선에 필요한 현재 진단 필드인 package·source·title·text·bigText·textLines·fullText·발생 시각과 actor scope를 유지한다. 중복이라는 이유만으로 기존 문서를 축약·표본화·삭제하지 않는다.
-- 수집은 인증된 household·member와 등록된 진단 대상 source에만 허용하고 읽기는 관리자·진단 역할로 제한한다. 인증 token, FCM FID, 가구 접근 자격 같은 별도 Secret을 진단 문서에 추가하지 않는다.
+- Android 서버 원문 수집은 인증된 household·member가 있고 등록된 전용 파서로 결제·취소·잔액·청구를 읽은 경우에만 허용하고 읽기는 관리자·진단 역할로 제한한다. 인증 token, FCM FID, 가구 접근 자격 같은 별도 Secret을 진단 문서에 추가하지 않는다.
 - 진단 저장은 계속 best-effort이며 실패가 결제·잔액·QuickEdit 결과를 바꾸지 않는다. 원문은 Domain, Queue, receipt, Outbox, 영구 감사 모델로 전달하지 않는다.
 - 파서가 안정되어 [DEC-002](#dec-002)의 제거 조건이 충족되면 Android Writer, Rules, index와 `notification_debug_logs` 컬렉션 전체를 한 제거 작업 범위로 정리한다. 일부 문서만 먼저 TTL 삭제하는 중간 단계는 두지 않는다.
 - 이 기록은 DEC-046의 일반 terminal 운영 기록 30일 TTL에 포함되지 않는 임시 기능 단위 예외다. 장기 제품 데이터로 승격된다는 뜻은 아니다.

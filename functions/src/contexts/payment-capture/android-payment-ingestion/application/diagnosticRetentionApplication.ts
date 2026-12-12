@@ -1,3 +1,7 @@
+import { resolveActivePaymentSource } from "../domain/model/defaultPaymentSourceRegistry";
+import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
+import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
+import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
 import type {
   DiagnosticActor,
   DiagnosticCollectionResult,
@@ -16,7 +20,10 @@ function actorIsAuthenticated(actor: DiagnosticActor | undefined): actor is Diag
 class DefaultDiagnosticRetentionApplication
   implements DiagnosticRetentionInputPort
 {
-  constructor(private readonly store: DiagnosticDocumentStore) {}
+  constructor(
+    private readonly store: DiagnosticDocumentStore,
+    private readonly parser: AndroidProviderParserInputPort,
+  ) {}
 
   async collect(
     input: Parameters<DiagnosticRetentionInputPort["collect"]>[0],
@@ -28,11 +35,41 @@ class DefaultDiagnosticRetentionApplication
         businessOutcome: input.businessOutcome,
       };
     }
-    if (!input.sourceRegistered) {
+    const { notification, businessOutcome } = input;
+    const source = resolveActivePaymentSource(notification.packageName);
+    if (!source) {
       return {
         kind: "Skipped",
         reason: "SOURCE_NOT_REGISTERED",
         businessOutcome: input.businessOutcome,
+      };
+    }
+
+    // 같은 서버 파서로 판정하되 환율 조회·카드 매칭·원장 반영은 실행하지 않는다.
+    const raw = {
+      packageName: notification.packageName,
+      postedAt: new Date(notification.postedAtMillis).toISOString(),
+      title: notification.title,
+      text: notification.text,
+      bigText: notification.bigText,
+      textLines: notification.textLines,
+    };
+    // 다른 표시 필드에 인증 정보가 섞인 알림도 원문 전체를 제외한다.
+    if ([raw.title, raw.text, raw.bigText, ...raw.textLines].some(value =>
+      /인증\s*(?:번호|코드)|비밀번호|일회용\s*암호|\b(?:OTP|passcode|verification code)\b/iu.test(value))) {
+      return { kind: "Skipped", reason: "NOT_PARSED", parserCode: "SENSITIVE_CONTENT", businessOutcome };
+    }
+    const envelope = buildNotificationEnvelope(raw);
+    if (envelope.kind === "Ignored") {
+      return { kind: "Skipped", reason: "NOT_PARSED", parserCode: envelope.code, businessOutcome };
+    }
+    const parsed = this.parser.parse({ source, notification: raw, clockNow: notification.collectedAt });
+    const matched = parsed.kind === "Parsed" &&
+      (parsed.payment || parsed.balance || parsed.foreignCurrencyPayment);
+    if (!matched && !(source.supportsCityGasBill && parseCityGasNotification(raw))) {
+      return {
+        kind: "Skipped", reason: "NOT_PARSED", businessOutcome,
+        parserCode: parsed.kind === "Parsed" ? "NO_PAYMENT_DATA" : parsed.code,
       };
     }
 
@@ -44,17 +81,17 @@ class DefaultDiagnosticRetentionApplication
           memberId: input.actor.memberId,
         },
         notification: {
-          packageName: input.notification.packageName,
-          sourceType: input.notification.sourceType,
-          title: input.notification.title,
-          text: input.notification.text,
-          bigText: input.notification.bigText,
-          textLines: [...input.notification.textLines],
-          fullText: input.notification.fullText,
-          postedAtMillis: input.notification.postedAtMillis,
-          collectedAt: input.notification.collectedAt,
-          ...(input.notification.captureFailure === undefined ? {} : {
-            captureFailure: input.notification.captureFailure,
+          packageName: notification.packageName,
+          sourceType: source.sourceType,
+          title: notification.title,
+          text: notification.text,
+          bigText: notification.bigText,
+          textLines: [...notification.textLines],
+          fullText: envelope.envelope.parseText,
+          postedAtMillis: notification.postedAtMillis,
+          collectedAt: notification.collectedAt,
+          ...(notification.captureFailure === undefined ? {} : {
+            captureFailure: notification.captureFailure,
           }),
         },
       });
@@ -73,12 +110,11 @@ class DefaultDiagnosticRetentionApplication
           businessOutcome: input.businessOutcome,
         };
   }
-
-
 }
 
 export function createDiagnosticRetentionApplication(
   store: DiagnosticDocumentStore,
+  parser: AndroidProviderParserInputPort,
 ): DiagnosticRetentionInputPort {
-  return new DefaultDiagnosticRetentionApplication(store);
+  return new DefaultDiagnosticRetentionApplication(store, parser);
 }

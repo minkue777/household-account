@@ -12,6 +12,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class NotificationDebugLogRepositoryTest {
+    @Test fun `서버 파서 사유 코드만 표시하고 원문과 임의 오류 메시지는 제외한다`() = runTest {
+        var code = "INVALID_DATE"
+        val repository = NotificationDebugLogRepository(object : AuthenticatedCallableGateway {
+            override suspend fun call(functionName: String, payload: Map<String, Any?>) =
+                mapOf("result" to mapOf("kind" to "Skipped", "reason" to "NOT_PARSED", "parserCode" to code))
+        })
+        suspend fun result() = repository.saveRawLog("example.card", "제목", "본문", "", emptyList(), "본문", 1L)
+        assertEquals("저장 제외 · INVALID_DATE", result())
+        code = "임의의 오류 메시지"
+        assertFalse(result().contains(code))
+    }
+
     @Test
     fun `진단 지연 중 계정이나 가구 세션이 바뀌면 원문을 전송하지 않는다`() = runTest {
         val original = DiagnosticSession("uid", CaptureSessionScope("house", "member", 1L))

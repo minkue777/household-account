@@ -97,6 +97,9 @@ class MainActivity : AppCompatActivity() {
             it.getString("webEnvironmentVersion") == TrustedWebOrigin.ENVIRONMENT_VERSION &&
                 TrustedWebOrigin.contains(it.getString("webNavigationUrl"))
         }?.getBundle("webNavigation")
+        if (BuildConfig.NOTIFICATION_DIAGNOSTICS) {
+            com.household.account.service.NotificationDiagnostics.attach(this)
+        }
         setupPermissionButtons()
         checkPermissionAndShowContent()
         lifecycleScope.launch {
