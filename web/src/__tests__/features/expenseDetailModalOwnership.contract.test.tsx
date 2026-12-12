@@ -474,6 +474,28 @@ describe('ExpenseDetail 모달 소유권 계약', () => {
     }
   });
 
+  test('두 번째 손가락이 다른 행에 닿으면 지출을 합치지 않고 스크롤을 돌려준다', () => {
+    jest.useFakeTimers();
+    try {
+      const onMergeExpenses = jest.fn();
+      render(<ExpenseDetail {...defaultProps} onMergeExpenses={onMergeExpenses} />);
+      const source = getExpenseRow('첫째 상점');
+      const target = getExpenseRow('둘째 상점');
+      const overflow = document.body.style.overflow;
+      mockExpenseRowRect(target, { left: 0, top: 100, right: 200, bottom: 200 });
+      fireEvent.touchStart(source, { touches: [touchPoint(10, 10)] });
+      act(() => jest.advanceTimersByTime(500));
+      fireEvent.touchMove(source, { touches: [touchPoint(50, 150)] });
+      fireEvent.touchStart(target, { touches: [touchPoint(50, 150), touchPoint(80, 160)] });
+      expect(document.body.style.overflow).toBe(overflow);
+      fireEvent.touchEnd(source);
+      expect(onMergeExpenses).not.toHaveBeenCalled();
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
   test('롱프레스 전에 16px 임계값을 넘으면 합치기 모드를 시작하지 않는다', () => {
     jest.useFakeTimers();
     try {

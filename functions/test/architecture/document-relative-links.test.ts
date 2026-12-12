@@ -27,7 +27,9 @@ function localLinkTargets(markdown: string): string[] {
 
 describe("문서 상대 링크 배포 gate", () => {
   it("[T-REL-001][REL-001] docs의 모든 로컬 Markdown 링크는 존재하는 파일을 가리킨다", () => {
-    const broken = markdownFiles(docsRoot).flatMap((file) =>
+    const files = markdownFiles(docsRoot);
+    const verified = new Set<string>();
+    const broken = files.flatMap((file) =>
       localLinkTargets(readFileSync(file, "utf8")).flatMap((target) => {
         const withoutFragment = target.split("#", 1)[0].split("?", 1)[0];
         if (!withoutFragment) return [];
@@ -42,11 +44,12 @@ describe("문서 상대 링크 배포 gate", () => {
         }
 
         const resolved = resolve(dirname(file), decoded);
-        return existsSync(resolved)
-          ? []
-          : [
-              `${relative(workspaceRoot, file).replace(/\\/g, "/")}: ${target}`,
-            ];
+        if (verified.has(resolved)) return [];
+        if (!existsSync(resolved)) {
+          return [`${relative(workspaceRoot, file).replace(/\\/g, "/")}: ${target}`];
+        }
+        verified.add(resolved);
+        return [];
       }),
     );
 

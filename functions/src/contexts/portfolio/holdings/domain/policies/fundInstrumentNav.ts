@@ -67,7 +67,7 @@ export interface ValueFundPositionInput {
   nav: FundNavObservation;
 }
 
-const GROWTH_FUND_CE: FundInstrumentView = {
+export const GROWTH_FUND_CE: Readonly<FundInstrumentView> = Object.freeze({
   market: "KOFIA_FUND",
   instrumentType: "FUND",
   name: "미래에셋국민참여형국민성장혼합자산투자신탁(사모투자재간접형) 종류 C-e",
@@ -76,7 +76,14 @@ const GROWTH_FUND_CE: FundInstrumentView = {
   providerClassCode: "539502",
   provider: "miraeasset",
   priceScale: 1_000,
-};
+});
+
+export function isGrowthFundCode(code: string): boolean {
+  const normalized = code.toLocaleUpperCase("en-US");
+  return normalized === GROWTH_FUND_CE.shortCode ||
+    normalized === GROWTH_FUND_CE.standardCode ||
+    normalized === `FUND:${GROWTH_FUND_CE.standardCode}`;
+}
 
 function copyInstrument(instrument: FundInstrumentView): FundInstrumentView {
   return { ...instrument };

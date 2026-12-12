@@ -1,6 +1,5 @@
 import {
   calculateAccountValuation,
-  type PositionKind,
   type ValuationPosition,
 } from "../../holdings/public";
 import type {
@@ -54,23 +53,9 @@ export function replaceAsset(
 }
 
 function valuationPosition(position: PortfolioRuntimePosition): ValuationPosition {
-  const kind: PositionKind =
-    position.instrumentType === "crypto"
-      ? "crypto"
-      : position.instrumentType === "fund"
-        ? "fund"
-        : position.instrumentType === "etf"
-          ? "etf"
-          : position.instrumentType === "etn"
-            ? "etn"
-            : position.instrumentType === "cash"
-              ? "cash"
-              : position.instrumentType === "manual"
-                ? "manual"
-                : "stock";
   return {
     positionId: position.positionId,
-    kind,
+    kind: position.instrumentType,
     quantity: position.quantity,
     averagePrice: position.averagePriceInWon,
     ...(position.lastQuote === undefined

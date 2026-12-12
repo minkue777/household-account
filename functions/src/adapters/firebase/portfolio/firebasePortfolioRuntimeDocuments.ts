@@ -85,6 +85,8 @@ export function canonicalPositionDocument(
     quantity: position.quantity,
     averagePriceInWon: position.averagePriceInWon,
     priceScale: position.priceScale,
+    // 구형 현재가도 읽을 때 lastQuote로 옮기므로 종목 교체 후 재사용되지 않게 제거합니다.
+    ...(created ? {} : { currentPrice: FieldValue.delete() }),
     ...optionalWriteField(created, "lastQuote", position.lastQuote),
     ...optionalWriteField(created, "quoteAsOf", position.quoteAsOf),
     lifecycleState: position.lifecycleState,

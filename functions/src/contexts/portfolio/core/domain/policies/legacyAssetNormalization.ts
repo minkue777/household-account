@@ -1,4 +1,4 @@
-import type { AssetType } from "../model/assetCreation";
+import { SUB_TYPES, type AssetType } from "../model/assetCreation";
 
 export interface NormalizedAssetSubType {
   readonly canonical?: string;
@@ -26,15 +26,6 @@ const SUB_TYPE_ALIASES: Readonly<Record<string, string>> = {
   전세대출: "jeonse",
 };
 
-const ALLOWED_SUB_TYPES: Readonly<Record<AssetType, ReadonlySet<string>>> = {
-  savings: new Set(["deposit", "installment", "insurance"]),
-  stock: new Set(),
-  crypto: new Set(),
-  property: new Set(),
-  gold: new Set(["physical", "stock"]),
-  loan: new Set(["credit", "mortgage", "jeonse"]),
-};
-
 export function normalizeCanonicalAssetSubType(
   type: AssetType,
   value: unknown,
@@ -44,7 +35,7 @@ export function normalizeCanonicalAssetSubType(
   const legacy = value.trim();
   const token = legacy.toLocaleLowerCase("ko-KR").replace(/\s+/gu, "");
   const canonical = SUB_TYPE_ALIASES[token];
-  return canonical !== undefined && ALLOWED_SUB_TYPES[type].has(canonical)
+  return canonical !== undefined && SUB_TYPES[type].has(canonical)
     ? { canonical, legacy }
     : undefined;
 }

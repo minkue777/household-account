@@ -30,6 +30,16 @@ const input = {
 };
 
 describe("[T-CAT-004][MER-007] 가맹점 규칙 카테고리 이전", () => {
+  it("대소문자가 섞인 ID도 다음 페이지에서 빠지거나 두 번 변경되지 않는다", () => {
+    const first = remapMerchantRulePage([rule("a1"), rule("Z2", { active: false })], input);
+    const second = remapMerchantRulePage(first.rules, { ...input, cursor: first.result.nextCursor });
+    expect(second.result.completed).toBe(true);
+    for (const item of second.rules) {
+      expect(item.mapping.categoryId).toBe(input.defaultCategoryId);
+      expect(item.version).toBe(2);
+    }
+  });
+
   it("ruleId 순서로 활성·비활성 규칙을 나눠 이전하고 나머지 필드와 다른 가구는 보존한다", () => {
     const second = rule("rule-2", { active: false });
     const first = rule("rule-1");

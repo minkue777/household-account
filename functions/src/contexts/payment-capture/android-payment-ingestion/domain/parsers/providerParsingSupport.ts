@@ -96,9 +96,9 @@ export function flattenedBody(body: string): string {
 }
 
 export function amountInWon(value: string): number | undefined {
-  const normalized = value.replace(/,/gu, "").trim();
-  if (!/^\d+$/u.test(normalized)) return undefined;
-  const amount = Number(normalized);
+  const normalized = value.trim();
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/u.test(normalized)) return undefined;
+  const amount = Number(normalized.replace(/,/gu, ""));
   return Number.isSafeInteger(amount) && amount <= 2_147_483_647
     ? amount
     : undefined;

@@ -278,8 +278,8 @@ Provider `NoData`는 Event를 삭제하지 않습니다. retryable·contract·in
 2. Event가 `fixed`이면 저장된 최신 성공 paymentDate와 `asOf`를 비교해 due Event를 paid로 전이합니다. 사전 공시 재확인이 실패하더라도 Holding·Asset lifecycle·Provider 성공을 전이 조건으로 요구하지 않습니다.
 3. Event가 `announced`이고 `asOf >= recordDate`면 source Asset lifecycle과 무관하게 Holdings의 공개 Position history Query를 transaction 밖에서 호출해 기준일 주변의 모든 보존 후보 page를 결정적으로 수집합니다. 모든 source가 deleted·purging이어도 같은 절차를 사용합니다.
 4. recovery policy가 정확한 snapshot 또는 최근접 snapshot을 `Eligible`로 선택하면 수량과 totalAmount를 고정합니다. 같은 실행에서 이미 지급일도 지났으면 이어서 paid로 전이할 수 있습니다.
-5. Event 변경, receipt, 전이별 Outbox를 한 transaction으로 commit합니다.
-6. commit 뒤에만 운영 결과를 기록하고 Projection 갱신은 durable Event consumer가 수행합니다.
+5. 각 전이에서 Event 변경, receipt, Outbox를 한 transaction으로 commit합니다. 기준일과 지급일이 모두 지난 공시는 확정과 지급 처리를 차례로 저장합니다.
+6. commit 뒤에만 운영 결과를 기록합니다. 현재 예약 실행은 전이 대상 처리를 끝낸 뒤 연간 Projection을 재구축합니다.
 
 Position history 후보 없음이나 Query 실패를 수량 0으로 바꾸지 않습니다. 이 경우 Event는 announced에 남고 `NoData` 또는 retryable/contract failure를 반환합니다.
 
@@ -356,7 +356,7 @@ DividendEvent는 내부적으로 공시를 발견한 `sourceAssetIds`와 fixed �
 
 ### 7.2 Projection 재구축
 
-Rebuild는 해당 household·year의 Canonical fixed/paid Event를 결정적 page로 읽어 event map과 monthly amounts를 새로 만들고 최종 checkpoint에서 Projection 전체를 교체합니다. 기존 Projection map과 merge하여 사라진 Event를 보존하지 않습니다. 중간 실패는 이전 완성 Projection을 유지하고 staging/checkpoint에서 재개합니다.
+현재 예약 실행은 Canonical fixed/paid Event를 읽어 가구·연도별 event map과 월 합계를 새로 만들고 `dividend_snapshots` 문서를 통째로 교체합니다. 사라진 Event가 남지 않도록 기존 문서만 있는 연도도 빈 결과로 교체합니다. 개별 쓰기가 실패하면 그 문서는 이전 결과를 유지하고 성공한 다른 문서는 보존합니다. 모든 쓰기 결과를 확인한 후 실패가 하나라도 있으면 예약 실행에 재시도 가능한 오류를 반환합니다.
 
 ### 7.3 legacy 전환
 
@@ -502,4 +502,4 @@ Domain은 Firebase, node-fetch, HTML parser와 Holdings Entity를 import하지 �
 
 ### 계약별 단순화 검토 (2026-10-05)
 
-실제 수집·전이는 `dividendScheduledRuntimeApplication`, 확정 Event와 연간 projection의 원자 저장은 `FirebaseDividendEventRuntimeRepository`, 조회는 실제 projection reader와 Web read model이 소유한다. 소비자 없는 병행 연간 합계·예상 배당·적격 수량 wrapper를 제거했다. source Asset별 수량 증거, 정정/명시 취소와 paid 불변, NoData/실패 구분, 이관 자료 조회 호환은 유지한다. 승인된 자료 backfill 없이 이관 fallback을 삭제하지 않는다. 공개 계약과 검증 근거는 [Portfolio 검토](../../../../../verification/contract-simplicity-2026-10-05/portfolio.md)에 있다.
+실제 수집·전이는 `dividendScheduledRuntimeApplication`, 개별 Event 저장과 이후 연간 projection 재구축은 `FirebaseDividendEventRuntimeRepository`, 조회는 실제 projection reader와 Web read model이 소유한다. source Asset별 수량 증거, 정정/명시 취소와 paid 불변, NoData/실패 구분, 이관 자료 조회 호환은 유지한다. 승인된 자료 backfill 없이 이관 fallback을 삭제하지 않는다. 공개 계약과 검증 근거는 [Portfolio 검토](../../../../../verification/contract-simplicity-2026-10-05/portfolio.md)에 있다.

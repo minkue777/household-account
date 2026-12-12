@@ -15,6 +15,8 @@ import type {
   AssetLifecycleRecord,
   AssetLifecycleView,
 } from "../../../contexts/portfolio/core/domain/model/assetLifecycle";
+import { nextActiveDueDate } from "../../../contexts/portfolio/automation/domain/policies/assetAutomationRestoration";
+import { readAutomationRestorationHistory } from "./firebasePortfolioRuntimeValues";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import {
   ACCESS_SCHEMA_VERSION,
@@ -96,18 +98,6 @@ function commandReceipts(
     : {};
 }
 
-function stringRecords<T extends Readonly<Record<string, unknown>>>(
-  value: unknown,
-  validate: (entry: Readonly<Record<string, unknown>>) => T | undefined,
-): readonly T[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((raw) => {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
-    const mapped = validate(raw as Readonly<Record<string, unknown>>);
-    return mapped === undefined ? [] : [mapped];
-  });
-}
-
 function participantState(
   assetId: string,
   plan: firestore.QueryDocumentSnapshot | undefined,
@@ -123,31 +113,11 @@ function participantState(
   ) {
     return undefined;
   }
-  const suspensionIntervals = stringRecords(
-    data.restorationSuspensionIntervals,
-    (entry) =>
-      typeof entry.startsOn === "string" && typeof entry.endsBefore === "string"
-        ? { startsOn: entry.startsOn, endsBefore: entry.endsBefore }
-        : undefined,
-  );
-  const resumeRevisions = stringRecords(data.restorationResumeRevisions, (entry) =>
-    typeof entry.revision === "number" &&
-    Number.isSafeInteger(entry.revision) &&
-    typeof entry.restoredOn === "string" &&
-    typeof entry.resumeFromDate === "string"
-      ? {
-          revision: entry.revision,
-          restoredOn: entry.restoredOn,
-          resumeFromDate: entry.resumeFromDate,
-        }
-      : undefined,
-  );
   return {
     assetId,
     configuredDay,
     pendingMonths: stringArrayField(data, "pendingMonths"),
-    suspensionIntervals,
-    resumeRevisions,
+    ...readAutomationRestorationHistory(data),
   };
 }
 
@@ -182,6 +152,7 @@ export class FirebaseAssetLifecycleUnitOfWork
     ]);
     if (plans.size > 1) throw new Error("MULTIPLE_AUTOMATION_PLANS_FOR_ASSET");
     const plan = plans.docs[0];
+    const state = participantState(assetId, plan);
     const asset = mapAsset(
       this.input.householdId,
       assetId,
@@ -194,9 +165,7 @@ export class FirebaseAssetLifecycleUnitOfWork
       },
       canonical,
       ...(plan === undefined ? {} : { plan }),
-      ...(participantState(assetId, plan) === undefined
-        ? {}
-        : { participantState: participantState(assetId, plan) }),
+      ...(state === undefined ? {} : { participantState: state }),
       receiptReference,
       receiptExists: receipt.exists,
     };
@@ -277,20 +246,23 @@ export class FirebaseAssetLifecycleUnitOfWork
     if (decision.nextParticipantState !== undefined && loaded.plan !== undefined) {
       const next = decision.nextParticipantState as AssetAutomationRestorationState;
       const latest = next.resumeRevisions[next.resumeRevisions.length - 1];
+      const plan = loaded.plan.data();
+      const previousDue = stringField(plan, "nextDueDate");
+      const nextDueDate = previousDue === undefined
+        ? latest?.resumeFromDate
+        : nextActiveDueDate(previousDue, next);
+      if (!nextDueDate) throw new Error("INVALID_AUTOMATION_RESTORATION_STATE");
       transaction.set(
         loaded.plan.ref,
         {
-          status: "active",
-          pendingMonths: [...next.pendingMonths],
-          restorationSuspensionIntervals: next.suspensionIntervals.map((entry) => ({
-            ...entry,
-          })),
-          restorationResumeRevisions: next.resumeRevisions.map((entry) => ({
-            ...entry,
-          })),
-          ...(latest === undefined ? {} : { nextDueDate: latest.resumeFromDate }),
-          aggregateVersion:
-            numberField(loaded.plan.data(), "aggregateVersion", 1) + 1,
+          // 자산 삭제는 계획을 수정하지 않습니다. 실행일이 없던 구형 계획만 초기화합니다.
+          ...(previousDue === undefined && plan.status === "suspended" && !plan.stopEffectiveAt
+            ? { status: "active" }
+            : {}),
+          restorationSuspensionIntervals: next.suspensionIntervals,
+          restorationResumeRevisions: next.resumeRevisions,
+          nextDueDate,
+          aggregateVersion: numberField(plan, "aggregateVersion", 1) + 1,
           schemaVersion: 1,
           updatedAt: FieldValue.serverTimestamp(),
         },

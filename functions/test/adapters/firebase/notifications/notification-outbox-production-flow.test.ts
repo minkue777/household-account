@@ -35,6 +35,47 @@ function event(eventType = "TransactionRecorded.v1") {
 }
 
 describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", () => {
+  it("[PUSH-004][PUSH-010] 수신 대상이 없는 이벤트를 재전달해도 최초 결과를 돌려준다", async () => {
+    const subject = setup();
+    const input = { ...event(), payload: { ...event().payload, originChannel: "android-notification" } };
+    const first = await subject.dispatcher.consume(input);
+    expect(first).toMatchObject({ kind: "NoTarget", status: "rejected" });
+    expect(await subject.dispatcher.consume(input)).toEqual(first);
+    expect(subject.send).not.toHaveBeenCalled();
+  });
+
+  it("[PUSH-004] 지정 카드 수신과 관계없는 기기의 멤버 조회 장애가 아이폰 전송을 막지 않는다", async () => {
+    const subject = setup();
+    subject.memory.seed("notificationEndpoints/unrelated", { ...subject.endpoint, memberId: "other" });
+    const status = subject.membership.status.bind(subject.membership);
+    vi.spyOn(subject.membership, "status").mockImplementation((household, member) =>
+      member === "other" ? Promise.resolve("unavailable") : status(household, member));
+    const result = await subject.dispatcher.consume({ ...event(), payload: {
+      transactionId: "transaction", originChannel: "android-notification", creatorMemberId: "sender", cardRecipientMemberId: "member",
+    } });
+    expect(result).toMatchObject({ kind: "Completed", status: "succeeded" });
+    expect(subject.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fid: "fid" }));
+  });
+
+  it.each([
+    [404, "UNREGISTERED", "inactive", "permanent-failure"],
+    [404, "NOT_FOUND", "active", "contract-failure"],
+    [503, "UNREGISTERED", "active", "failed"],
+  ])("[PUSH-008] FCM %i %s에서 실제 오류 근거로만 설치 상태를 결정한다", async (status, errorCode, state, delivery) => {
+    const subject = setup();
+    subject.send.mockRejectedValueOnce({
+      code: "messaging/installation-id-not-registered",
+      message: "UNREGISTERED",
+      httpResponse: { status, data: { error: { details: [
+        { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode },
+      ] } } },
+    });
+    await subject.dispatcher.consume(event());
+    expect(subject.memory.document("notificationEndpoints/endpoint")?.status).toBe(state);
+    expect(subject.memory.documentsInCollection("notificationDeliveries")[0].value.status).toBe(delivery);
+    expect(subject.send).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["지정 카드", "국민", "1234", "sender", true],
     ["다른 번호", "국민", "5678", "sender", false],
@@ -88,6 +129,7 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     const memberships = vi.spyOn(subject.membership, "status");
     subject.memory.seed("households/house/categoryCatalog/current", categoryCatalogDocument("house", [{ categoryId: "etc" }]));
     if (mode === "recurring") {
+      subject.memory.seed("households/house", { lifecycleState: "active" });
       subject.memory.seed("households/house/recurringPlans/plan", {
         householdId: "house", planId: "plan", merchant: "정기", categoryId: "etc",
         amountInWon: 1000, dayOfMonth: 1, creatorMemberId: "member",

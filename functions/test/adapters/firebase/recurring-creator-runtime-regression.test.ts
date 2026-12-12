@@ -21,6 +21,7 @@ function scheduler(memory: InMemoryFirestore) {
 describe('[REC-006][T-REC-007] 실제 등록 handler와 Firebase scheduler creator', () => {
   it('payload의 creator를 받지 않고 다른 가구원의 일반 수정 뒤에도 최초 creator로 거래를 만든다', async () => {
     const memory = new InMemoryFirestore();
+    memory.seed('households/house', { lifecycleState: 'active' });
     memory.seed('households/house/categoryCatalog/current', categoryCatalogDocument('house', [{ categoryId: 'fixed', name: '고정비', color: '#112233' }]));
     const handlers = createRecurringHouseholdCommandHandlers(memory as unknown as Firestore);
     const execute = (command: string, id: string, member: string, payload: Record<string, unknown>) => handlers.get(command)!.execute({
@@ -36,6 +37,43 @@ describe('[REC-006][T-REC-007] 실제 등록 handler와 Firebase scheduler creat
     expect(memory.documentsInCollection('households/house/ledgerTransactions').map(document => document.value)).toEqual([
       expect.objectContaining({ creatorMemberId: 'first-member', amountInWon: 1200 }),
     ]);
+  });
+
+  it.each(['deleted', 'purging', 'missing'])('[REC-002] %s 가구에는 원장·처리 월·이벤트를 쓰지 않고 복원 뒤 누락 월만 한 번 처리한다', async lifecycleState => {
+    const memory = new InMemoryFirestore();
+    if (lifecycleState !== 'missing') memory.seed('households/house', { lifecycleState });
+    memory.seed('recurring_expenses/legacy', {
+      householdId: 'house', merchant: '통신비', category: 'fixed', amount: 1000, dayOfMonth: 1,
+      firstApplicableMonth: '2026-09', creatorMemberId: 'member', isActive: true,
+    });
+    const before = memory.paths('');
+    const app = scheduler(memory);
+    const input = { actor: { kind: 'system' as const, capabilities: ['recurring.process' as const] },
+      asOfDate: '2026-10-06', householdZoneId: 'Asia/Seoul' as const, limit: 10 };
+    expect(await app.processDue(input)).toMatchObject({
+      kind: 'success', results: [{ kind: 'no-data', reason: 'INACTIVE_HOUSEHOLD' }],
+    });
+    expect(memory.paths('')).toEqual(before);
+    expect(memory.document('recurring_expenses/legacy')).not.toHaveProperty('processedThroughMonth');
+    if (lifecycleState !== 'deleted') return;
+    memory.seed('households/house', { lifecycleState: 'active' });
+    await app.processDue(input);
+    await app.processDue(input);
+    expect(memory.documentsInCollection('households/house/ledgerTransactions')
+      .map(doc => doc.value.recurringTargetMonth).sort()).toEqual(['2026-09', '2026-10']);
+    expect(memory.paths('outboxEvents/')).toHaveLength(4);
+  });
+
+  it('[REC-003] 정상·이관 계획을 섞은 페이지의 다음 커서에서 대문자 계획을 건너뛰지 않는다', async () => {
+    const memory = new InMemoryFirestore();
+    const plan = { householdId: 'house', merchant: '통신비', category: 'fixed', amount: 1000,
+      dayOfMonth: 1, firstApplicableMonth: '2026-09', creatorMemberId: 'member', isActive: true };
+    memory.seed('households/house/recurringPlans/Z', { ...plan, planId: 'Z' });
+    memory.seed('recurring_expenses/a', plan);
+    const unit = new FirebaseRecurringFinanceUnitOfWork(memory as unknown as Firestore);
+    const first = await unit.readPlanPage({ limit: 1 });
+    const second = await unit.readPlanPage({ limit: 1, afterPlanId: first.nextCursor });
+    expect([...first.plans, ...second.plans].map(item => item.planId)).toEqual(['Z', 'a']);
   });
 
   it('creator 없는 실제 legacy Plan은 현재 actor를 추정하지 않고 자동 거래를 만들지 않는다', async () => {

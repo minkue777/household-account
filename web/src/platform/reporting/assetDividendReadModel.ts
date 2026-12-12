@@ -1,11 +1,11 @@
 import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { getAllStockHoldings } from '@/lib/assetService';
 import {
-  getAllStockHoldings,
   getDividendEventsByYear,
   getDividendSnapshot,
   type DividendEventRecord,
   type DividendSnapshotData,
-} from '@/lib/assetService';
+} from './dividendRecords';
 import type { StockHolding } from '@/types/asset';
 import { assetStatisticsSessionKey } from './assetStatisticsQueryCache';
 

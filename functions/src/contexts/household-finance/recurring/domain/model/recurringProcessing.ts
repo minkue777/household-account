@@ -66,7 +66,7 @@ export type ProcessRecurringTargetResult =
       readonly kind: "no-data";
       readonly planId: string;
       readonly targetMonth?: string;
-      readonly reason: "INACTIVE_PLAN" | "NOT_DUE" | "NON_POSITIVE_PLAN_AMOUNT";
+      readonly reason: "INACTIVE_HOUSEHOLD" | "INACTIVE_PLAN" | "NOT_DUE" | "NON_POSITIVE_PLAN_AMOUNT";
     }
   | {
       readonly kind: "retryable-failure";

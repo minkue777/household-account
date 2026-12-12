@@ -2,10 +2,11 @@ import type { StockHolding } from '../../types/asset';
 
 type HoldingValuationInput = Pick<
   StockHolding,
-  'quantity' | 'currentPrice' | 'avgPrice' | 'priceScale'
+  'quantity' | 'currentPrice' | 'avgPrice' | 'priceScale' | 'instrumentType'
 >;
 
-export function getHoldingPriceScale(holding: Pick<StockHolding, 'priceScale'>) {
+export function getHoldingPriceScale(holding: Pick<StockHolding, 'priceScale' | 'instrumentType'>) {
+  if (holding.instrumentType === 'fund') return 1_000;
   const priceScale = holding.priceScale;
   return typeof priceScale === 'number' && Number.isFinite(priceScale) && priceScale > 0
     ? priceScale

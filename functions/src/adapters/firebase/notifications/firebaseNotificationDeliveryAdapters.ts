@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { FirebaseError } from "firebase-admin/app";
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Messaging } from "firebase-admin/messaging";
@@ -235,20 +236,6 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
     return this.database.runTransaction(async (transaction) => {
       const deliverySnapshot = await transaction.get(deliveryReference);
       const initialDelivery = mapDelivery(deliverySnapshot);
-      const endpointReference =
-        initialDelivery === null
-          ? undefined
-          : this.database.collection(ENDPOINTS).doc(initialDelivery.endpointId);
-      const endpointSnapshot =
-        endpointReference === undefined
-          ? undefined
-          : await transaction.get(endpointReference);
-      const loadedEndpoint = endpointSnapshot === undefined ? null : mapFirebaseMobileEndpoint(endpointSnapshot);
-      const recipient = loadedEndpoint === null ? undefined : this.database.collection("households").doc(loadedEndpoint.householdId);
-      const [memberSnapshot, preferenceSnapshot] = recipient === undefined || loadedEndpoint === null ? [undefined, undefined] : await Promise.all([
-        transaction.get(recipient.collection("members").doc(loadedEndpoint.memberId)),
-        transaction.get(recipient.collection(RECIPIENT_PREFERENCES).doc(loadedEndpoint.memberId)),
-      ]);
       let nextDelivery: StoredAssuredDelivery | undefined;
       let nextEndpoint: MobileNotificationEndpoint | undefined;
       const result = await operation({
@@ -257,15 +244,18 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
           nextDelivery = record;
         },
         readEndpoint: async (endpointId) => {
-          if (
-            endpointReference === undefined ||
-            endpointReference.id !== endpointId ||
-            endpointSnapshot === undefined
-          ) {
-            return null;
-          }
-          const member = memberSnapshot?.data();
-          return loadedEndpoint !== null && memberSnapshot?.exists && member?.status !== "removed" && member?.lifecycleState !== "removed" && pushDeliveryFrom(preferenceSnapshot?.data()) !== "disabled" && registeredAfterRemoval(loadedEndpoint, member) ? loadedEndpoint : null;
+          if (initialDelivery?.endpointId !== endpointId) return null;
+          const endpoint = mapFirebaseMobileEndpoint(await transaction.get(this.database.collection(ENDPOINTS).doc(endpointId)));
+          if (endpoint === null || endpoint.householdId !== initialDelivery.householdId ||
+              endpoint.memberId !== initialDelivery.recipientMemberId) return null;
+          const household = this.database.collection("households").doc(endpoint.householdId);
+          const [member, preference] = await Promise.all([
+            transaction.get(household.collection("members").doc(endpoint.memberId)),
+            transaction.get(household.collection(RECIPIENT_PREFERENCES).doc(endpoint.memberId)),
+          ]);
+          if (!member.exists || member.get("status") === "removed" || member.get("lifecycleState") === "removed" ||
+              pushDeliveryFrom(preference.data()) === "disabled" || !registeredAfterRemoval(endpoint, member.data())) return null;
+          return endpoint;
         },
         saveEndpoint: async (endpoint) => {
           nextEndpoint = endpoint;
@@ -386,12 +376,19 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
 function providerError(error: unknown): NotificationProviderOutcome {
   const record =
     typeof error === "object" && error !== null
-      ? (error as Record<string, unknown>)
+      ? (error as Partial<FirebaseError>)
       : {};
   const code = String(record.code ?? "").toUpperCase();
   const message = String(record.message ?? "").toUpperCase();
-  if (code.includes("UNREGISTERED") || code.includes("NOT-REGISTERED") || message.includes("UNREGISTERED")) {
-    return { kind: "http-error", httpStatus: 404, code: "UNREGISTERED" };
+  const response = record.httpResponse;
+  if (response?.status === 404) {
+    // Admin SDK는 NOT_FOUND도 같은 installation-id-not-registered 코드로 변환합니다.
+    const data = response.data as { error?: { details?: unknown } } | undefined;
+    const details = data?.error?.details;
+    const unregistered = Array.isArray(details) && details.some(detail =>
+      detail?.["@type"] === "type.googleapis.com/google.firebase.fcm.v1.FcmError" &&
+      detail.errorCode === "UNREGISTERED");
+    return { kind: "http-error", httpStatus: 404, code: unregistered ? "UNREGISTERED" : "NOT_FOUND" };
   }
   if (code.includes("QUOTA") || code.includes("RATE-EXCEEDED")) {
     return { kind: "quota" };
@@ -402,6 +399,7 @@ function providerError(error: unknown): NotificationProviderOutcome {
   if (code.includes("TIMEOUT") || message.includes("TIMEOUT")) {
     return { kind: "timeout" };
   }
+  if (typeof response?.status === "number") return { kind: "http-error", httpStatus: response.status, code };
   return { kind: "network-error" };
 }
 

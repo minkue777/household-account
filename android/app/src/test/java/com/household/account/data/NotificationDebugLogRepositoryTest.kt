@@ -1,12 +1,46 @@
 package com.household.account.data
 
+import com.household.account.paymentcapture.CaptureSessionScope
+import com.household.account.paymentcapture.RawNotificationCandidate
+import com.household.account.paymentcapture.RawNotificationCandidateOrigin
 import com.household.account.server.AuthenticatedCallableGateway
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class NotificationDebugLogRepositoryTest {
+    @Test
+    fun `진단 지연 중 계정이나 가구 세션이 바뀌면 원문을 전송하지 않는다`() = runTest {
+        val original = DiagnosticSession("uid", CaptureSessionScope("house", "member", 1L))
+        val sent = mutableListOf<String>()
+        val repository = NotificationDebugLogRepository(object : AuthenticatedCallableGateway {
+            override suspend fun call(functionName: String, payload: Map<String, Any?>): Map<String, Any?> {
+                sent += payload["text"].toString()
+                return emptyMap()
+            }
+        })
+        val candidate = RawNotificationCandidate(
+            1_768_879_800_000, RawNotificationCandidateOrigin.STANDARD, "카드", "승인", "",
+            emptyList(), "승인", "카드 승인"
+        )
+        for (next in listOf(
+            null,
+            original.copy(uid = "other"),
+            original.copy(scope = original.scope.copy(householdId = "other")),
+            original.copy(scope = original.scope.copy(memberId = "other")),
+            original.copy(scope = original.scope.copy(sessionGeneration = 3L))
+        )) {
+            var current: DiagnosticSession? = original
+            launch { delay(1_000L); current = next }
+            repository.saveIfCurrent(original, { current }, "com.example.card", candidate)
+        }
+        assertEquals(emptyList<String>(), sent)
+        repository.saveIfCurrent(original, { original }, "com.example.card", candidate)
+        assertEquals(listOf("승인"), sent)
+    }
 
     @Test
     fun `actor와 source를 클라이언트가 주장하지 않고 서버 진단 callable로 원문을 보낸다`() = runTest {

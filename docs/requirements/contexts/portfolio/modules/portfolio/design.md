@@ -521,10 +521,14 @@ Domain은 Firebase·React와 다른 기능 Entity를 import하지 않습니다. 
 ### 12.3 삭제 자산 운영 복구 런타임
 
 - 삭제 자산 목록과 복구는 일반 Portfolio command/query manifest에 넣지 않고 `systemAdmin` 전용 `admin-access.v1` operation으로만 제공합니다.
-- `FirebaseAssetLifecycleUnitOfWork`는 canonical Asset, 레거시 Asset projection, 자동화 재개 상태, receipt, 감사 기록, `AssetLifecycleChanged.v1` Outbox를 한 Firestore transaction에서 변경합니다.
+- `FirebaseAssetLifecycleUnitOfWork`는 canonical Asset, 자동화 재개 상태, receipt, 감사 기록, `AssetLifecycleChanged.v1` Outbox를 한 Firestore transaction에서 변경합니다. 구형 Asset 문서에는 이중 기록하지 않습니다.
 - 복구에는 공백이 아닌 감사 사유와 정확한 `expectedVersion`이 필요합니다. `purging` 자산과 stale version은 변경 없이 거부합니다.
-- 자동화 Plan이 있으면 복구일과 납입일 정책으로 `resumeFromDate`를 계산해 별도 resume revision을 기록합니다. 삭제 전 overdue는 유지하고 삭제 기간은 소급 생성하지 않습니다.
+- 자동화 Plan이 있으면 복구일과 납입일 정책으로 `resumeFromDate`를 계산해 별도 resume revision을 기록합니다. 삭제 전 미처리 실행일은 유지하고 삭제 기간에 속한 실행일만 건너뜁니다. 사용자가 중지한 계획을 복구만으로 다시 켜지 않습니다.
 - 일반 자산 UI에는 삭제 자산 목록과 복구 버튼을 제공하지 않으며, 영구 purge도 관리자 일반 UI/API 범위에 포함하지 않습니다.
+
+### 현재 생성·순서 변경·이력 조회 경로
+
+자산 추가와 순서 변경은 `portfolioAssetCommandApplication`이 판단하고 `FirebasePortfolioRuntimeStore`가 저장합니다. 두 명령은 같은 `PortfolioRuntimeStorePort`를 사용합니다. 이력 차원 목록은 Web의 `assetStatisticsReadModel`과 `assetBalanceHistory`가 실제 조회 구간과 기준점에서 구성합니다. 위의 `AssetHistoryViewV1`은 목표 조회 형식이며 같은 계산을 수행하는 별도 Functions Query는 없습니다.
 
 ### 조회 실패 표시
 

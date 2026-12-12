@@ -9,7 +9,7 @@ import {
   addStockHolding,
   refreshAssetMarketValues,
 } from '@/lib/assetService';
-import { calculateHoldingValue } from '@/lib/assets/holdingValuation';
+import { calculateHoldingValue, getHoldingPriceScale } from '@/lib/assets/holdingValuation';
 import { useInstrumentSearch } from './useInstrumentSearch';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
 
@@ -123,7 +123,7 @@ export function useStockHoldingManager({
       currentPrice: currentPriceInfo?.price ?? currentPrice ?? undefined,
       instrumentType:
         currentPriceInfo?.instrumentType || selectedStock.instrumentType || 'stock',
-      priceScale: currentPriceInfo?.priceScale || selectedStock.priceScale || 1,
+      priceScale: getHoldingPriceScale(selectedStock),
       quoteAsOf: currentPriceInfo?.quoteAsOf,
     });
     try {

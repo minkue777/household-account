@@ -78,10 +78,14 @@ function publishEndpointState(state: PwaFidEndpointRegistrationState): void {
 function eligibleRuntime(): boolean { return Platform.isIOSPWA() && Platform.supportsPushNotification(); }
 function sameScope(a: ClientSessionScope | undefined, b: ClientSessionScope): boolean {
   return !!a && a.principalUid === b.principalUid && a.householdId === b.householdId
-    && a.memberId === b.memberId && a.sessionGeneration === b.sessionGeneration;
+    && a.memberId === b.memberId && a.sessionGeneration === b.sessionGeneration
+    && (a.accessMode ?? 'member') === (b.accessMode ?? 'member');
 }
 function cleanupPending(): boolean {
   return cleanupStarted || localStorage.getItem(CLEANUP_KEY) !== null;
+}
+function assertRegistrationScope(scope: ClientSessionScope): void {
+  if (cleanupPending() || !sameScope(getClientSessionScope(), scope)) throw new Error('PWA_ENDPOINT_SCOPE_CHANGED');
 }
 function detachListeners(): void {
   listenerEpoch++;
@@ -161,8 +165,7 @@ export async function activatePwaFidEndpoint(): Promise<boolean> {
   if (activationTask && sameScope(activationTask.scope, scope)) return activationTask.promise;
   if (activationTask) {
     await activationTask.promise.catch(() => undefined);
-    // SDK unregister() has no shared queue with register(); serialize actor
-    // replacement too, then take a fresh scope and cleanup-barrier snapshot.
+    assertRegistrationScope(scope);
     return activatePwaFidEndpoint();
   }
   const promise = (async () => {
@@ -173,9 +176,7 @@ export async function activatePwaFidEndpoint(): Promise<boolean> {
     };
     setPhase('worker');
     let messaging: Messaging | null | undefined;
-    const assertScope = () => {
-      if (cleanupPending() || !sameScope(getClientSessionScope(), scope)) throw new Error('PWA_ENDPOINT_SCOPE_CHANGED');
-    };
+    const assertScope = () => assertRegistrationScope(scope);
     try {
       detachListeners();
       await drainEndpointTasks();
@@ -273,9 +274,11 @@ export async function activatePwaFidEndpoint(): Promise<boolean> {
 
 export async function requestAndActivatePwaFidEndpoint(): Promise<boolean> {
   if (!eligibleRuntime()) { publishEndpointState({ status: 'unsupported' }); return false; }
-  requireClientSessionScope();
+  const scope = { ...requireClientSessionScope() };
+  if (scope.accessMode === 'administrator-readonly') return false;
   if (cleanupPending()) throw new Error('PWA_SESSION_CLEANUP_REQUIRED');
   const permission = await Notification.requestPermission();
+  assertRegistrationScope(scope);
   if (permission !== 'granted') {
     publishEndpointState({ status: permission === 'denied' ? 'permission-denied' : 'permission-required' });
     return false;

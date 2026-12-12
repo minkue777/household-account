@@ -1,6 +1,6 @@
-export type InstrumentMarket = "KRX" | "US" | "UPBIT_KRW" | "UPBIT_BTC";
+export type InstrumentMarket = "KRX" | "US" | "KOFIA_FUND" | "UPBIT_KRW" | "UPBIT_BTC";
 
-export type InstrumentType = "STOCK" | "ETF" | "ETN" | "CRYPTO";
+export type InstrumentType = "STOCK" | "ETF" | "ETN" | "FUND" | "CRYPTO";
 
 export interface SearchInstrument {
   market: InstrumentMarket;

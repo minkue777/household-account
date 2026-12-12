@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { GROWTH_FUND_CE } from "../../../contexts/portfolio/holdings/public";
 
 import {
   normalizeCanonicalAssetSubType,
@@ -286,7 +287,7 @@ export function mapPosition(input: {
     : undefined;
   const rawCurrency =
     optionalText(merged, "currency") ?? optionalText(instrument, "currency");
-  const currency = rawCurrency === "USD" ? "USD" : "KRW";
+  const currency = rawCurrency === "USD" || (rawCurrency === undefined && market === "US") ? "USD" : "KRW";
   const quote = mapQuote(merged);
   const quoteAsOf = optionalText(merged, "quoteAsOf");
   return {
@@ -306,7 +307,7 @@ export function mapPosition(input: {
       0,
       finite(merged, "averagePriceInWon", finite(merged, "avgPrice", 0)),
     ),
-    priceScale: Math.max(1, finite(merged, "priceScale", 1)),
+    priceScale: instrumentType === "fund" ? GROWTH_FUND_CE.priceScale : Math.max(1, finite(merged, "priceScale", 1)),
     ...(quote === undefined ? {} : { lastQuote: quote }),
     ...(quoteAsOf === undefined ? {} : { quoteAsOf }),
     aggregateVersion: safeVersion(merged),

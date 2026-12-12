@@ -70,7 +70,6 @@ export function activeCategories(
 ): readonly CategoryEntity[] {
   return categories
     .filter((category) => category.state === "active")
-    .slice()
     .sort(
       (left, right) =>
         left.sortOrder - right.sortOrder ||

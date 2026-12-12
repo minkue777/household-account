@@ -36,6 +36,7 @@ class QuickEditCommandDeliveryLifecycleTest {
                 reserveDelivery = { scheduled = true }
             )
             assertTrue(result is QuickEditCommandEnqueueResult.Rejected)
+            assertTrue((result as QuickEditCommandEnqueueResult.Rejected).message.contains("저장하지 못했습니다"))
             assertFalse(scheduled)
         }
     }
@@ -159,6 +160,9 @@ class QuickEditCommandDeliveryLifecycleTest {
             QuickEditCommandEnqueueResult.Rejected("QUICK_EDIT_WORK_SCHEDULE_FAILED"),
             failed
         )
+        val message = (failed as QuickEditCommandEnqueueResult.Rejected).message
+        assertTrue(message.contains("기기에 저장"))
+        assertTrue(message.contains("전송 예약에 실패"))
         assertEquals(QuickEditCommandEnqueueResult.Accepted, retried)
         assertEquals(2, persistCalls)
         assertEquals(2, scheduleCalls)

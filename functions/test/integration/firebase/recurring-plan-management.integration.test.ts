@@ -18,6 +18,7 @@ withEmulator('[REC-001][REC-006][T-REC-003] 정기 계획 실제 단건 transact
   afterAll(() => deleteApp(app));
   async function fixture(id: string) {
     const house = db.doc(`households/${id}`);
+    await house.set({ lifecycleState: 'active' });
     await house.collection('categoryCatalog').doc('current').set(categoryCatalogDocument(id, [{ categoryId: 'food', name: '식비', color: '#112233' }]));
     const store = new FirebaseRecurringPlanManagementStore(db, { householdId: id, requestedAt: now });
     const application = createRecurringPlanManagementApplication({ store, clock: { now: () => now, localDate: () => '2026-10-05' }, identities: { planId: command => `${id}-${command}` } });
@@ -116,6 +117,31 @@ withEmulator('[REC-001][REC-006][T-REC-003] 정기 계획 실제 단건 transact
     expect(await f.application.list({ actor: f.actor, householdId: 'legacy', limit: 10 })).toMatchObject({ kind: 'success', items: [{ amountInWon: 1000, creatorMemberId: 'creator' }] });
     expect(reads).toEqual(['households/legacy/recurringPlans', 'query']);
     expect((await db.doc('recurring_expenses/without-creator').get()).data()).not.toHaveProperty('creatorMemberId');
+  });
+
+  it('[REC-002][REC-003] 가구 삭제 중에는 거래와 처리 이력을 쓰지 않고 복원하면 같은 월을 한 번 처리한다', async () => {
+    const f = await fixture('deleted');
+    const scheduler = createRecurringSchedulerWorkflowApplication({
+      unitOfWork: new FirebaseRecurringFinanceUnitOfWork(db),
+      clock: { now: () => '2026-10-20T01:00:00Z', localDate: () => '2026-10-20' },
+      ids: { transactionId: key => `tx-${key}`, eventId: (key, type) => `${key}-${type}` },
+    });
+    const process = () => scheduler.processMonth({
+      actor: { kind: 'system', capabilities: ['recurring.process'] },
+      householdId: f.house.id, planId: f.plan.planId, targetMonth: '2026-10',
+    });
+    const events = db.collection('outboxEvents').where('householdId', '==', f.house.id);
+    await f.house.set({ lifecycleState: 'deleted', deletedAt: now });
+    expect(await process()).toMatchObject({ kind: 'no-data', reason: 'INACTIVE_HOUSEHOLD' });
+    expect((await f.house.collection('ledgerTransactions').get()).size).toBe(0);
+    expect((await f.ref.get()).get('processedThroughMonth')).toBeUndefined();
+    expect((await events.get()).size).toBe(1);
+    await f.house.set({ lifecycleState: 'active' });
+    expect(await process()).toMatchObject({ kind: 'created' });
+    expect(await process()).toMatchObject({ kind: 'already-processed' });
+    expect((await f.house.collection('ledgerTransactions').get()).size).toBe(1);
+    expect((await f.ref.get()).get('processedThroughMonth')).toBe('2026-10');
+    expect((await events.get()).size).toBe(3);
   });
 
   it('[REC-002][REC-003] 실제 1건 페이지와 월별 checkpoint를 이어 실행해 거래·Outbox를 한 번씩 저장한다', async () => {

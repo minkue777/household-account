@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { CaptureMembershipResolver } from "../../src/adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
+import type { Firestore } from "firebase-admin/firestore";
+import { principalClaimId } from "../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
+import { FirebaseCaptureMembershipResolver, type CaptureMembershipResolver } from "../../src/adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
+import { InMemoryFirestore } from "../support/in-memory-firestore";
 import {
   NotificationDiagnosticCallableRejection,
   createNotificationDiagnosticCallableHandler,
@@ -59,6 +62,23 @@ function recordingDiagnostics(
 }
 
 describe("submitNotificationDiagnostic callable wire", () => {
+  it("[ING-005] 가구가 바뀌면 기존 Native 세션의 원문을 새 가구에 저장하지 않는다", async () => {
+    const collected: Array<Parameters<DiagnosticRetentionInputPort["collect"]>[0]> = [];
+    const memory = new InMemoryFirestore();
+    const principalUid = "uid";
+    memory.seed(`principalMembershipClaims/${principalClaimId(principalUid)}`, {
+      principalUid, householdId: "new-house", memberId: "member", lifecycleState: "active",
+    });
+    const handler = createNotificationDiagnosticCallableHandler({
+      memberships: new FirebaseCaptureMembershipResolver(memory as unknown as Firestore),
+      diagnostics: recordingDiagnostics(collected),
+    });
+    const authToken = { hcaClient: "native", hcaCaptureHouseholdId: "old-house", hcaCaptureMemberId: "member" };
+    await expect(handler.handle({ principalUid, authToken, data: payload() }))
+      .rejects.toMatchObject({ callableCode: "permission-denied" });
+    expect(collected).toHaveLength(0);
+  });
+
   const captureFailure = { observationId: "observation.android.failure-1", stage: "SUBMIT", code: "CALLABLE_UNAVAILABLE" };
 
   it("선택적 전송 실패를 원문에 연결하고 기존 APK의 payload도 계속 허용한다", async () => {

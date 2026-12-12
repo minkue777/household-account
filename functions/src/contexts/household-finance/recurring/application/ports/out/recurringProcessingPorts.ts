@@ -5,9 +5,15 @@ import type {
   RecurringProcessPlan,
 } from "../../../domain/model/recurringProcessing";
 
+export interface RecurringTarget {
+  readonly householdId: string;
+  readonly planId: string;
+  readonly targetMonth: string;
+}
+
 export interface RecurringFinanceUnitOfWork {
   transact(
-    executionKey: string,
+    target: RecurringTarget,
     decide: (state: RecurringProcessingState) => RecurringProcessingDecision,
   ): Promise<ProcessRecurringTargetResult>;
   readPlanPage(input: { readonly afterPlanId?: string; readonly limit: number }): Promise<{

@@ -45,11 +45,7 @@ const SMS_PAYMENT_PARSERS: readonly ProviderParserDefinition[] = [
 
 function smsCandidates(value: string): readonly string[] {
   const lines = bodyLines(value);
-  const candidates = new Set<string>();
-  if (lines.length > 0) candidates.add(lines.join("\n"));
-  if (lines.length >= 2) candidates.add(lines.slice(1).join("\n"));
-  if (lines.length >= 3) candidates.add(lines.slice(2).join("\n"));
-  return [...candidates].map((candidate) => candidate.trim()).filter(Boolean);
+  return lines.slice(0, 3).map((_, index) => lines.slice(index).join("\n"));
 }
 
 function parseNhBill(
@@ -90,7 +86,7 @@ function parseNhBill(
 
 function smsLocalCurrencyParser(context: ProviderParserContext): ProviderParserDefinition | undefined {
   // 거래 상대가 발신명처럼 한 줄에 표시되더라도 입출금 금액은 은행 계좌의 거래입니다.
-  if (/(?:입금|출금)\s*[:：]?\s*\d/u.test(context.body)) return undefined;
+  if (/(?:입금|출금|이체)\s*[:：]?\s*\d|\d원\s*(?:입금|출금|이체)/u.test(context.body)) return undefined;
   const lines = bodyLines(context.body);
   const firstBodyLine = lines.find(line => line !== context.title && line !== "[Web발신]");
   // 일부 경기 문자는 발신명 대신 마지막 줄에 지갑 이름과 총 보유 잔액을 붙입니다.

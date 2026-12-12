@@ -161,6 +161,9 @@ class DefaultLocalCurrencyBalanceApplication
     try {
       if (localCurrencyType === "legacy-unknown") {
         const legacy = await this.store.readLegacyBalance(householdId);
+        if (legacy === "duplicate") {
+          return { kind: "migration-required", code: "DUPLICATE_LEGACY_BALANCE" };
+        }
         return legacy === null
           ? { kind: "no-data", code: "BALANCE_NOT_OBSERVED" }
           : { kind: "success", value: toLegacyBalanceView(legacy) };

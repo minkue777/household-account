@@ -15,8 +15,6 @@ interface YearMonth {
   month: number;
 }
 
-const DAY_IN_MILLISECONDS = 86_400_000;
-
 export function isValidRecurringRequestedDay(requestedDay: number): boolean {
   return (
     Number.isInteger(requestedDay) && requestedDay >= 1 && requestedDay <= 31
@@ -59,6 +57,11 @@ function shiftMonth(value: YearMonth, amount: number): YearMonth {
     year: Math.floor(zeroBased / 12),
     month: (zeroBased % 12) + 1,
   };
+}
+
+export function nextRecurringMonth(value: string): string {
+  const month = parseYearMonth(value);
+  return month ? formatYearMonth(shiftMonth(month, 1)) : value;
 }
 
 function compareMonth(left: YearMonth, right: YearMonth): number {
@@ -142,24 +145,11 @@ export function findDueRecurringMonths(input: {
     year: asOfDate.getUTCFullYear(),
     month: asOfDate.getUTCMonth() + 1,
   };
-  const currentEffectiveDate = resolveRecurringEffectiveDate(
-    formatYearMonth(asOfMonth),
-    input.plan.requestedDay,
-  );
-  if (currentEffectiveDate.kind !== "success") return currentEffectiveDate;
-
-  const effectiveInstant = parseLocalDate(currentEffectiveDate.localDate);
-  if (effectiveInstant === undefined) {
-    return { kind: "validation-error", code: "INVALID_SCHEDULE_DATE" };
-  }
+  const effectiveDay = Math.min(input.plan.requestedDay, monthEndDay(asOfMonth));
   const latestDueMonth =
-    asOfDate.getTime() + DAY_IN_MILLISECONDS > effectiveInstant.getTime()
+    asOfDate.getUTCDate() >= effectiveDay
       ? asOfMonth
       : shiftMonth(asOfMonth, -1);
-
-  if (compareMonth(first, latestDueMonth) > 0) {
-    return { kind: "success", months: [], hasMore: false };
-  }
 
   const completed = new Set(input.completedMonths);
   const due: string[] = [];
@@ -169,12 +159,10 @@ export function findDueRecurringMonths(input: {
     month = shiftMonth(month, 1)
   ) {
     const value = formatYearMonth(month);
-    if (!completed.has(value)) due.push(value);
+    if (completed.has(value)) continue;
+    if (due.length === input.limit) return { kind: "success", months: due, hasMore: true };
+    due.push(value);
   }
 
-  return {
-    kind: "success",
-    months: due.slice(0, input.limit),
-    hasMore: due.length > input.limit,
-  };
+  return { kind: "success", months: due, hasMore: false };
 }

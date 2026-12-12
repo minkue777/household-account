@@ -1,14 +1,8 @@
+import type { PositionKind } from "../model/holdingValuation";
+
 export interface ValuationPosition {
   positionId: string;
-  kind:
-    | "stock"
-    | "etf"
-    | "etn"
-    | "fund"
-    | "cash"
-    | "manual"
-    | "crypto"
-    | "physical-gold";
+  kind: PositionKind;
   quantity: number;
   averagePrice: number;
   currentPrice?: number;

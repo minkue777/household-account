@@ -216,7 +216,7 @@ Automation 설정을 다시 바꾸어도 이미 존재하는 월 execution claim
 
 월별 실행 트랜잭션은 가구와 계획을 함께 읽습니다. 가구가 삭제·영구 삭제 중이면 잔액, 다음 실행일, 실행 기록을 보존하고 조회를 다음 계획으로 이어갑니다. 가구를 복원하면 기존 다음 실행일부터 누락 월을 당시 유효했던 revision으로 처리합니다. 개별 자산을 삭제·복원한 경우에는 해당 자산의 중지 구간과 복구 revision을 적용합니다.
 
-설정 변경은 기존 revision을 덮어쓰지 않고 server effective 시각을 가진 새 revision을 추가합니다. 이미 overdue인 `nextDueDate`는 새 revision 때문에 건너뛰지 않으며 당시 revision으로 먼저 처리합니다. 아직 due가 아니면 변경 이후 처음 도래하는 유효 납입일로 `nextDueDate`를 다시 계산합니다. 비활성·논리 삭제 시점 이전에 overdue가 있으면 `recovering-before-stop`과 `stopEffectiveAt`을 저장해 그 범위만 마친 뒤 inactive·deleted로 전이하고, 이후 due는 만들지 않습니다.
+설정 변경은 기존 revision을 덮어쓰지 않고 server effective 시각을 가진 새 revision을 추가합니다. 이미 overdue인 `nextDueDate`는 새 revision 때문에 건너뛰지 않으며 당시 revision으로 먼저 처리합니다. 납입 설정이 그대로면 다음 실행일도 유지합니다. 계획을 끄기 전 미처리 월이 있으면 `recovering-before-stop`과 `stopEffectiveAt`을 저장해 그 범위만 마칩니다. 자산 논리 삭제는 계획을 끄지 않고 자산 상태로 실행을 차단합니다.
 
 ### 5.2 평가
 
@@ -243,6 +243,8 @@ participant는 직접 commit하지 않으며 transaction callback 안에서 Cloc
 3. `[deletedAt, restoredOn)`에 effective date가 들어간 월은 suspension interval로 제외하여 이후 due scan이 소급 생성하지 않게 합니다.
 4. 복구일이 당월 유효 실행일 이전·당일이면 그 실행일, 이후이면 다음 달 유효 실행일을 `resumeFromDate`로 정한 revision intent를 반환합니다.
 5. Core의 active 전환 intent와 Automation resume intent를 같은 `RestoreAssetWorkflow` UoW로 commit합니다. Plan이 없으면 no-op intent를 반환하며, Asset만 먼저 active가 되는 중간 상태를 만들지 않습니다.
+
+삭제일과 복구일은 서울 날짜입니다. 복구 시점과 매월 처리 직후 모두 `nextActiveDueDate`로 다음 실행일이 삭제 기간 안에 있을 때만 해당 복구 revision의 재개일로 이동합니다. 계획 상태는 보존합니다. 실행일과 중지 시점이 모두 없는 구형 suspended 계획만 복구 시 초기화합니다. 이 규칙은 개별 자산 삭제에만 적용하며 가구 삭제 후 복원 시에는 중지 기간의 미처리 월을 반영합니다.
 
 ### 5.5 일일 due-plan job
 

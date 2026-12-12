@@ -6,8 +6,10 @@ describe("Firebase FID provider outcome classification", () => {
   it("404 UNREGISTERED만 영구 endpoint 실패로 분류할 수 있게 보존한다", () => {
     expect(
       classifyFirebaseMessagingError({
-        code: "messaging/registration-token-not-registered",
-        message: "UNREGISTERED",
+        code: "messaging/installation-id-not-registered",
+        httpResponse: { status: 404, data: { error: { details: [
+          { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode: "UNREGISTERED" },
+        ] } } },
       }),
     ).toEqual({ kind: "http-error", httpStatus: 404, code: "UNREGISTERED" });
   });

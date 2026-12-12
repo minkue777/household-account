@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import { FirebaseAssetAutomationRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore";
+import { createAdminAssetAccessHandlers } from "../../../src/bootstrap/admin/handlers/adminAssetAccessHandlers";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
 
 const householdPath = "households/house-1";
@@ -16,7 +17,7 @@ function fixture() {
   memory.seed(householdPath, { lifecycleState: "active" });
   memory.seed(planPath, {
     planId: "plan-1", householdId: "house-1", assetId: "asset-1", operation: "loan-repayment",
-    status: "active", nextDueDate: "2026-03-18", currentRevision: 1, aggregateVersion: 1,
+    status: "active", nextDueDate: "2026-03-18", configuredDay: 18, currentRevision: 1, aggregateVersion: 1,
     firstApplicableMonth: "2026-01", activationMonthDisposition: "applicable",
   });
   memory.seed(assetPath, {
@@ -35,6 +36,7 @@ const cases: Array<{ code: string; path: string; changes: Record<string, unknown
   { code: "AUTOMATION_PLAN_IDENTITY_INVALID", path: planPath, changes: { operation: "invalid" }, unresolvedIdentity: true },
   { code: "PLAN_ASSET_TYPE_MISMATCH", path: assetPath, changes: { type: "stock" } },
   { code: "INVALID_ASSET_BALANCE", path: assetPath, changes: { currentBalance: Number.NaN } },
+  { code: "INVALID_ASSET_BALANCE", path: assetPath, changes: { currentBalance: 100_000.5 } },
   { code: "AUTOMATION_REVISION_INVALID", path: revisionPath, changes: { householdId: "other-household" } },
   { code: "AUTOMATION_REVISION_NOT_FOUND", path: revisionPath, changes: { effectiveFrom: "2027-01-01T00:00:00Z" } },
   { code: "AUTOMATION_NEXT_DUE_DATE_MISMATCH", path: revisionPath, changes: { configuredDay: 19 } },
@@ -42,6 +44,55 @@ const cases: Array<{ code: string; path: string; changes: Record<string, unknown
   { code: "INVALID_INTEREST_RATE", path: revisionPath, changes: { annualInterestRate: -1 } },
   { code: "AUTOMATION_RECEIPT_WITHOUT_EXECUTION", path: `${householdPath}/assetAutomationExecutionReceipts/${executionHash}`, changes: {}, unresolvedIdentity: true },
 ];
+
+async function restoreAsset(memory: InMemoryFirestore, restoredOn: string) {
+  const database = memory as unknown as firestore.Firestore;
+  memory.seed(assetPath, {
+    ...memory.document(assetPath), lifecycleState: "deleted",
+    deletedAt: "2026-03-18T16:30:00Z", // 서울 3월 19일, 18일분 미처리
+  });
+  const restore = new Map(createAdminAssetAccessHandlers(database)).get("restore-deleted-asset")!;
+  await restore.execute({
+    administrator: { principalRef: "admin", capabilities: ["portfolio.asset.restore.deleted"] },
+    requestedAt: `${restoredOn}T09:00:00+09:00`,
+    envelope: {
+      operation: "restore-deleted-asset", contractVersion: "admin-access.v1",
+      requestId: "restore", idempotencyKey: "restore",
+      payload: { householdId: "house-1", assetId: "asset-1", expectedVersion: 1, auditReason: "오삭제 복구" },
+    },
+  });
+  return new FirebaseAssetAutomationRuntimeStore(database);
+}
+
+describe("관리자 자산 복원 후 실제 월별 자동 처리", () => {
+  it.each(["suspended", "recovering-before-stop", "needs-attention"])(
+    "[T-AUTO-003] 자산 복원으로 기존 중지·격리 상태 %s를 해제하지 않는다", async status => {
+      const memory = fixture();
+      memory.seed(planPath, { ...memory.document(planPath), status, stopEffectiveAt: "2026-03-18T02:00:00Z" });
+      await restoreAsset(memory, "2026-05-19");
+      expect(memory.document(assetPath)?.lifecycleState).toBe("active");
+      expect(memory.document(planPath)?.status).toBe(status);
+    },
+  );
+
+  it.each([
+    ["2026-05-17", "2026-05-18"],
+    ["2026-05-18", "2026-05-18"],
+    ["2026-05-19", "2026-06-18"],
+  ])("[T-AST-006][T-AUTO-003] %s 복원 시 삭제 전 미납을 처리하고 휴지 기간을 건너뛰어 %s부터 재개한다", async (restoredOn, resumeFrom) => {
+    const memory = fixture();
+    const store = await restoreAsset(memory, restoredOn);
+    expect(memory.document(planPath)?.nextDueDate).toBe("2026-03-18");
+    const apply = (nextDueDate: string) => store.applyNextDue({
+      plan: { householdId: "house-1", planId: "plan-1", documentPath: planPath, nextDueDate },
+      asOfDate: "2026-06-20", occurrenceId: "catch-up", processedAt: "2026-06-20T00:00:00Z",
+    });
+    await expect(apply("2026-03-18")).resolves.toMatchObject({ kind: "applied", nextDueDate: resumeFrom });
+    await expect(apply("2026-03-18")).resolves.toMatchObject({ kind: "already-processed" });
+    await expect(apply(resumeFrom)).resolves.toMatchObject({ kind: "applied", targetMonth: resumeFrom.slice(0, 7) });
+    expect(memory.paths(`${householdPath}/assetAutomationExecutions/`)).toHaveLength(2);
+  });
+});
 
 describe("자동화 실패 격리 저장 계약", () => {
   it("[T-AUTO-003] 완료된 월은 revision 조회 장애에도 추가 저장 없이 기존 execution을 재생한다", async () => {

@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Profiler } from 'react';
 import AssetStatsPage from '@/app/assets/stats/page';
 import { peekAssetStatisticsHistory, readAssetStatisticsHistory } from '@/platform/reporting/assetStatisticsReadModel';
-import { subscribeToAssets, getAllStockHoldings, getDividendSnapshot, getDividendEventsByYear, type DividendSnapshotData } from '@/lib/assetService';
+import { subscribeToAssets, getAllStockHoldings } from '@/lib/assetService';
+import { getDividendSnapshot, getDividendEventsByYear, type DividendSnapshotData } from '@/platform/reporting/dividendRecords';
 import type { Asset, AssetHistoryEntry } from '@/types/asset';
 import { getTodayLocalDate } from '@/lib/utils/date';
 import { invalidateAssetStatisticsCache } from '@/platform/reporting/assetStatisticsQueryCache';
@@ -18,6 +19,8 @@ jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ themeConfig: { 
 jest.mock('@/lib/assetService', () => ({
   subscribeToAssets: jest.fn(() => () => {}),
   getAllStockHoldings: jest.fn(async () => []),
+}));
+jest.mock('@/platform/reporting/dividendRecords', () => ({
   getDividendSnapshot: jest.fn(async () => null),
   getDividendEventsByYear: jest.fn(async () => []),
 }));

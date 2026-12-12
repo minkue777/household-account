@@ -12,7 +12,7 @@ export interface MerchantRuleRemapPage {
 export function remapMerchantRulePage<T extends RemappableMerchantRule>(rules: readonly T[], input: MerchantRuleRemapPage) {
   const candidates = rules.filter(rule => rule.householdId === input.householdId
     && rule.mapping.categoryId === input.archivedCategoryId && (input.cursor === null || rule.ruleId > input.cursor))
-    .sort((left, right) => left.ruleId.localeCompare(right.ruleId));
+    .sort((left, right) => left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0);
   const page = candidates.slice(0, Math.max(0, input.limit));
   const selected = new Set(page);
   const completed = candidates.length <= page.length;

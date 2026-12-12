@@ -26,6 +26,7 @@ describe("Finance production query boundaries", () => {
 
   it("pages missing months and advances only a contiguous completion checkpoint", async () => {
     const memory = new InMemoryFirestore();
+    memory.seed("households/house", { lifecycleState: "active" });
     const plan = { householdId: "house", planId: "plan", merchant: "Recurring", categoryId: "fixed", amountInWon: 1000, dayOfMonth: 1, creatorMemberId: "member", firstApplicableMonth: "2026-07", active: true, lifecycleState: "active", version: 1 };
     memory.seed("households/house/recurringPlans/plan", plan);
     const unitOfWork = new FirebaseRecurringFinanceUnitOfWork(memory as unknown as Firestore);

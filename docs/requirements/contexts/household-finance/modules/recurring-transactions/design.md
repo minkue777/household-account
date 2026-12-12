@@ -57,7 +57,7 @@ Web 설정의 저장 중 입력을 잠그는 `fieldset`은 `min-width: 0`으로 
 | 이름·종류 | 호출자 | 입력 DTO | 결과 | 권한 | 일관성 | 멱등성 |
 |---|---|---|---|---|---|---|
 | `ManageRecurringPlan` Command v1 | Web 설정 | create/update/delete operation | `Success<RecurringPlanView>` 또는 `Success<Deleted>`, `ValidationError`, `NotFound`, `Conflict`, `Forbidden` | `recurring.manage` | Plan·receipt·Outbox 한 UoW | envelope key + planVersion |
-| `ListRecurringPlans` Query | Web, Scheduler page source | active filter, cursor, limit | `Success<RecurringPlanPage>`, `NoData`, `RetryableFailure` | `recurring.read` 또는 `recurring.process` | `day ASC, merchant ASC, planId ASC` | 해당 없음 |
+| `ListRecurringPlans` Query | Web | active filter, cursor, limit | `Success<RecurringPlanPage>`, `NoData`, `RetryableFailure` | `recurring.read` | `day ASC, merchant ASC, planId ASC` | 해당 없음 |
 | `CalculateEffectiveDay` Query/Domain service | Web preview, Workflow | yearMonth, dayOfMonth | `Success<LocalDate>`, `ValidationError` | 읽기 가능 Actor 또는 내부 호출 | 순수 계산 | 해당 없음 |
 | `ProcessRecurringMonth` Context Workflow Command v1 | Scheduler, 운영 재시도 | planId, targetMonth | `Success<RecurringMonthProcessed>`, `AlreadyProcessed(existingId)`, `NoData(reason)`, `Conflict`, `RetryableFailure` | `recurring.process` SystemActor 또는 허용된 사용자 | Recurring execution/checkpoint + Ledger Transaction + receipt + Outbox 한 Finance UoW | `planId:YYYY-MM` |
 | `ProcessDueRecurringPlans` Scheduled Command v1 | 일일 Scheduler, 운영 재개 | asOfDate, householdZoneId, cursor, limit | `Success<RecurringBatchResult>`, `PartialFailure`, `RetryableFailure` | `recurring.process` SystemActor | 각 plan/month는 독립 Finance UoW, page checkpoint는 Operations 소유 | `recurring-daily:asOfDate:pageKey` + plan/month |
@@ -90,6 +90,10 @@ Web 설정의 저장 중 입력을 잠그는 `fieldset`은 `min-width: 0`으로 
 ### 3.3 Batch Scheduler 계약
 
 Scheduler Adapter는 `Asia/Seoul` timezone의 cron `0 0 * * *`로 매일 `ProcessDueRecurringPlans`를 호출합니다. Recurring Application이 page별 계획과 `firstApplicableMonth` 이후 미처리 due month를 오래된 순서로 반환하고, Adapter는 각 `planId + month`에 `ProcessRecurringMonth`을 호출합니다. 가구 전체나 여러 월을 한 transaction으로 묶지 않습니다. batch 결과는 Adapter/Operations가 `succeeded, alreadyProcessed, notDue, retryableFailed`로 집계하며, page 한도를 넘으면 checkpoint를 저장하고 자동 재개합니다. 개별 Finance UoW의 typed 결과를 성공으로 덮어쓰지 않습니다.
+
+예약 작업은 화면 목록과 별개로 `recurringPlans`와 `recurring_expenses`를 읽습니다. 두 페이지를 Firestore 커서와 같은 UTF-8 순서로 합치며 같은 ID는 정식 계획을 우선합니다. 누락 월은 페이지에 담을 수 있는 범위와 다음 페이지 여부만 계산합니다.
+
+월별 처리에는 가구 ID, 계획 ID와 대상 월을 전달합니다. 거래를 기록하는 트랜잭션에서 해당 가구와 계획, 실행 결과를 함께 확인합니다. 가구가 없거나 삭제·영구 삭제 중이면 `INACTIVE_HOUSEHOLD`로 해당 계획 처리를 멈추고 거래, 처리 월, 실행 기록, 이벤트를 변경하지 않습니다. 복원 후 다음 예약 작업이 미처리 월을 오래된 순서로 한 번씩 반영합니다.
 
 ## 4. Domain 모델과 불변식
 

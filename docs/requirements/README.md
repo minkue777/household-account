@@ -35,7 +35,7 @@ System Contract
 | [모듈 상세 설계 규약](governance/module-design-standard.md) | 공개 API, Domain·Port·저장 경계, 요구사항별 테스트 설계 형식 |
 | [시스템 컨텍스트](system/context.md) | 행위자, 공통 용어, SYS-* 공통 계약 |
 | [공통 시스템 계약 상세 설계](system/design.md) | tenant·Money·날짜·호환 mapper·Unit of Work의 SYS-* 테스트 기준 |
-| [제품 결정 기록](governance/decisions.md) | DEC-001~075의 단일 정책 소유 Context와 영향 모듈 |
+| [제품 결정 기록](governance/decisions.md) | DEC-001~076의 정책 소유 Context와 영향 모듈 |
 | [데이터 소유권](cross-cutting/data-ownership.md) | 논리 데이터·컬렉션·필드별 Context와 최종 Writer |
 | [Context 간 종단 흐름](system/flows.md) | 둘 이상 Context 또는 Context+지원 계층의 현재 흐름과 교정 불변식 |
 | [보안과 개인정보](cross-cutting/security-privacy.md) | 가구 격리, 서버 권한, 민감 데이터, 기기 경계 |
@@ -193,13 +193,19 @@ Portfolio ──valuation·dividend Outbox Event──▶ Read Side
 | [DEC-061](governance/decisions.md#dec-061) | 지원 플랫폼 | 모든 활성 가구원이 홈의 서로 다른 두 요약 카드 유형을 가구 공통 설정으로 변경하며 기존 중복 구성은 읽기만 호환한다. |
 | [DEC-062](governance/decisions.md#dec-062) | Portfolio·지원 플랫폼 | 배당 공시 discovery와 lifecycle sweep을 한국 시간 평일(월~금) 19:00에 1회 실행하고 토·일에는 실행하지 않으며, 19:00 이후 공시는 다음 평일 19:00에, 금요일 19:00 이후와 주말 공시는 월요일 19:00에 반영한다. |
 | [DEC-063](governance/decisions.md#dec-063) | Household Finance | 정기 거래 Plan의 최초 등록자를 immutable creator로 보존하고 Scheduler 거래에 사용하며 creator 없는 legacy Plan은 명시 mapping 전 처리하지 않는다. |
-| [DEC-064](governance/decisions.md#dec-064) | 지원·플랫폼 | 필수 release gate 실패는 waiver나 긴급 권한으로 우회하지 않고, 전체 gate를 통과한 후보에만 deploy authorization을 발급한다. |
+| [DEC-064](governance/decisions.md#dec-064) | 지원·플랫폼 | 검증 실패를 성공으로 처리하지 않는다. 전체 CI 선행 조건은 DEC-074에서 대체했다. |
 | [DEC-065](governance/decisions.md#dec-065) | Household Finance | 일반 거래 삭제는 복구 가능한 논리 삭제로 처리하고 사용자 복구 UI 없이 운영자/Agent의 명시 작업으로만 복구·영구 정리한다. |
 | [DEC-066](governance/decisions.md#dec-066) | Payment Capture | Android는 raw 알림을 암호화 journal에 선기록한 뒤 전달하고 Functions parser를 단일 정본으로 사용하며, created snapshot을 QuickEdit FIFO에 내구화한 뒤 journal을 ack한다. |
 | [DEC-067](governance/decisions.md#dec-067) | 지원·플랫폼 | QuickEdit은 일반 Ledger Command의 Android Adapter이며, Keystore 암호화 outbox commit과 WorkManager 영속 예약 뒤 화면에서 분리하고 고정 멱등 key로 비동기 전달한다. |
 | [DEC-068](governance/decisions.md#dec-068) | 공통 시스템·Payment Capture·지원 플랫폼 | 현재 두 가구와 향후 소수 가구의 대화형 경로는 첫 paint·결제·QuickEdit 저지연을 우선하고 대규모 분산 장치를 배제합니다. 공용 경로는 Auth·Membership·가구 격리·중복 방지·72시간 실패 복구를 유지하고, Native 결제 수집·세션 교환에는 App Check를 추가 유지합니다. |
-
+| [DEC-069](governance/decisions.md#dec-069) | Access & Household·Notifications | 알림 수집 전용 멤버는 일반 표시와 푸시 수신에서 분리한다. |
+| [DEC-070](governance/decisions.md#dec-070) | Payment Capture | 기존 토스 거래의 취소 근거와 재전송 결과를 보존한다. 신규 금액 규칙은 DEC-076을 따른다. |
+| [DEC-071](governance/decisions.md#dec-071) | Payment Capture·Household Finance | 분할 취소는 원승인 근거와 연결된 거래 전체에 적용한다. |
+| [DEC-072](governance/decisions.md#dec-072) | Android Host | 알림 표시 권한은 가계부 최초 진입 때 한 번 요청한다. |
+| [DEC-073](governance/decisions.md#dec-073) | Android Host | Android에서 Web으로 로그인할 때 Firebase custom token을 직접 전달한다. |
+| [DEC-074](governance/decisions.md#dec-074) | Delivery Assurance | 배포와 전체 품질 CI를 독립 실행하고 각각의 결과를 확인한다. |
 | [DEC-075](governance/decisions.md#dec-075) | Household Finance | 지출의 여행·행사 목적 태그를 선택 필드로 저장하고 기존 검색과 합계를 재사용한다. |
+| [DEC-076](governance/decisions.md#dec-076) | Payment Capture | 새 토스 승인은 캐시백을 빼지 않고 결제금액을 기록한다. |
 
 기존 Q-001~006은 결정 기록에 반영되어 있습니다. 추가 감사에서 발견한 정책 충돌은 [미결정 사항 단일 목록](governance/pending-decisions.md)에서 추적하며, 사용자 확인 전에 요구사항의 의미를 변경하지 않습니다.
 

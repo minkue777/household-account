@@ -261,7 +261,7 @@ Position에 Quote가 한 번도 없으면 평가가는 평균단가를 사용합
 ### 4.2 평가 Policy
 
 - 주식·ETF·ETN·채권·수동·현금: `quantity × (lastQuote.price ?? averagePrice)`
-- 펀드: `quantity × (lastQuote.price ?? averagePrice) ÷ priceScale`; 국민성장펀드 C-e의 `priceScale`은 기준가 공시 단위인 1,000좌입니다.
+- 펀드: `quantity × (lastQuote.price ?? averagePrice) ÷ priceScale`. 국민성장펀드 C-e는 검색부터 저장까지 `KOFIA_FUND` 시장의 펀드로 구분합니다. 등록 코드는 `FUND:K55301EW0012`, `K55301EW0012`, `EW001`이며 운용사 클래스 번호 `539502`는 검색과 기준가 조회에 사용합니다. 구형 자료에 기준가 단위가 없으면 1,000좌를 적용합니다. 다른 단위의 신규 입력과 별개 클래스인 `539500`을 C-e로 등록하는 요청은 거부합니다.
 - 코인: 같은 식을 적용하되 Position 중간값의 정밀도를 보존합니다.
 - 실물 금: 정규화한 돈 단위 수량 × 원/돈 금 시세입니다.
 - KRX 금현물 Position(`KRXGOLD1KG`, `KRXGOLD100G`): g 단위 수량 × Naver KRX 금시장 원/g 종가입니다. 같은 원천을 쓰더라도 실물 금의 돈 환산 배수 3.75를 적용하지 않습니다.
@@ -294,6 +294,8 @@ Position에 Quote가 한 번도 없으면 평가가는 평균단가를 사용합
 
 participant는 Firestore transaction handle을 받거나 직접 commit하지 않습니다. version 경합이면 최신 상태로 intent를 다시 계산하되, 수동 mutation payload와 이미 수집한 Quote만 재사용합니다.
 
+현재 수량만 수정할 때 같은 시장·종목의 새 가격 입력이 없으면 마지막 Quote의 가격, 출처, 관측 시각을 보존합니다. `FirebasePortfolioRuntimeMutationWriter`는 신규 등록, 수량 변경, 삭제 시 Position과 같은 transaction에서 `positionHistory`를 기록합니다.
+
 Position 수정 patch에서 wire payload에 없는 필드는 “변경하지 않음”입니다. Web Command Adapter는 Firebase Callable이 직렬화할 수 없는 `undefined` 필드를 전송 전에 제거하고, 숫자 값을 의도적으로 비울 때는 Domain이 허용하는 `0`을 명시합니다. 따라서 `undefined`를 필드 삭제 신호로 사용하지 않습니다. 코드·`instrumentType`이 없던 레거시 `bond`·`cash`·`manual` Position은 읽기 Adapter가 `holdingType`과 positionId로 안정적인 내부 code를 만들고 instrument type을 복원한 뒤 같은 `ManagePosition` 경로로 수정합니다. 이 정규화는 사용자에게 보이는 이름을 바꾸지 않습니다.
 
 Position write가 성공하고 Asset write가 실패한 상태, 또는 그 반대 상태는 성공 결과가 될 수 없습니다. 두 Aggregate 중 하나의 version mismatch도 전체 `Conflict(REVALUATION_VERSION_MISMATCH)`이며 write set을 적용하지 않습니다.
@@ -321,9 +323,9 @@ transaction callback 재실행은 Provider를 다시 호출하지 않습니다. 
 1. Scheduler Adapter는 매일 23:55 `Asia/Seoul`에 runId, asOf, page cursor만 전달합니다.
 2. Application은 Portfolio의 active Asset page를 조회합니다. Portfolio Mapper는 레거시 `isActive` 누락·true를 active, false를 deleted로 변환하므로 Web과 job이 같아지고 deleted는 평가 대상에서 제외됩니다.
 3. 국내·미국 주식·ETF·ETN, 지원 펀드, KRW 코인, 실물 금의 서로 다른 Quote target을 결정적으로 정렬해 50개씩 page 처리하고, 각 page에서 최대 5개 Provider 호출로 5.2 절을 실행합니다.
-4. 각 자산 commit은 독립적이며 결과를 `succeeded/noData/retryable/permanent`로 집계합니다.
+4. 조회 결과는 종목별로 집계합니다. 저장은 가구별로 Position과 부모 Asset의 version을 확인하고 한 transaction으로 처리합니다. 경합이 있으면 해당 가구의 일부 자산만 반영하지 않습니다.
 5. 마지막 page까지 모든 target이 success·NoData·permanent failure·retry 소진 중 하나의 terminal 결과에 도달한 뒤 context-private `AssetSnapshotProjectorInput`에 해당 날짜 projection을 요청합니다. Projector는 최신 성공 Quote와 실패 target의 마지막 성공 Quote가 반영된 Portfolio Query를 읽고 현재·직전 owner/type의 합집합을 upsert하며, 사라진 scope와 자산 0개 가구에는 명시적 0원을 기록합니다.
-6. 실패한 자산만 고유 child idempotency key로 재시도하고 완료된 자산은 receipt 결과를 재생합니다.
+6. 외부 조회는 재시도 가능한 대상만 다시 요청합니다. 이미 완료한 가구의 갱신 명령은 receipt 결과를 재생합니다.
 
 전체 가구를 하나의 transaction으로 묶지 않습니다. Snapshot 결과는 성공 자산만이 아니라 해당 시점의 모든 Canonical Asset을 읽으므로 부분 성공 뒤에도 내부적으로 일관된 합계를 가집니다.
 

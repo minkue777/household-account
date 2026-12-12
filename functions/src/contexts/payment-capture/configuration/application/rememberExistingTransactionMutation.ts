@@ -1,6 +1,7 @@
 import { createMerchantRuleMutation, unchangedMerchantRules, updateMerchantRuleMutation } from "./merchantRuleMutation";
 import type { MerchantRuleCommandState } from "./ports/in/merchantRuleCommandInputPort";
-import { normalizeRememberedMerchant, rememberedExactRuleId } from "../domain/policies/rememberMerchantRule";
+import { rememberedExactRuleId } from "../domain/policies/rememberMerchantRule";
+import { normalizeMerchantText } from "../domain/value-objects/merchantKeyword";
 
 /** Save the chosen category in the same transaction as the expense edit. */
 export function rememberExistingTransactionMutation(input: {
@@ -10,7 +11,7 @@ export function rememberExistingTransactionMutation(input: {
   originalMerchant: string;
   categoryId: string;
 }) {
-  const keyword = normalizeRememberedMerchant(input.originalMerchant);
+  const keyword = normalizeMerchantText(input.originalMerchant);
   const actor = { householdId: input.householdId, memberId: input.memberId, capability: "paymentConfiguration:manage" } as const;
   const existing = input.current.rules.find((rule) => rule.householdId === input.householdId && rule.matchType === "exact" && rule.normalizedKeywords.includes(keyword));
   if (existing !== undefined) {

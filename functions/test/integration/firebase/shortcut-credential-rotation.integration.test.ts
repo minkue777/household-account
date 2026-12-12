@@ -30,6 +30,8 @@ emulator('실제 SDK 단축어 인증정보 교체', () => {
     try {
       const first = await application.issue({ session, requestedAt, idempotencyKey: 'issue', issuanceMode: 'if-absent' });
       if (first.kind !== 'issued') throw new Error(`ISSUE_FAILED:${first.kind}`);
+      expect(await application.issue({ session, requestedAt, idempotencyKey: 'second-session', issuanceMode: 'if-absent' }))
+        .toEqual({ kind: 'alreadyIssued', credentialId: first.credentialId, credentialVersion: first.credentialVersion });
       const command = { session, requestedAt, currentCredentialId: first.credentialId, expectedVersion: first.credentialVersion };
       const commands = ['rotate-a', 'rotate-b'].map(idempotencyKey => ({ ...command, idempotencyKey }));
       const results = await Promise.all(commands.map(value => application.reissue(value)));
@@ -67,4 +69,10 @@ emulator('실제 SDK 단축어 인증정보 교체', () => {
       expect(await application.authorize({ bearerCredential: winner.rawCredential, requestedAt })).toMatchObject({ kind: 'authorized' });
     } finally { logs.forEach(log => log.mockRestore()); }
   }, 30_000);
+
+  it('[IOS-013] 영구 삭제 뒤에 도착한 마지막 사용 시각 기록은 인증정보를 복원하지 않는다', async () => {
+    const store = new FirebaseShortcutCredentialStoreAdapter(db);
+    await expect(store.markUsed({ householdId: 'house', credentialId: 'purged', requestedAt })).rejects.toMatchObject({ code: 5 });
+    expect((await db.doc('households/house/shortcutCredentials/purged').get()).exists).toBe(false);
+  });
 });

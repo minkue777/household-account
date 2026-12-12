@@ -61,11 +61,11 @@ Household Finance Context는 **가구의 일상적인 금전 기록과 분류·�
 | Ledger | Transaction | 양의 원 단위 금액, 가구·유형·source·creator, 선택 tags | `households/{householdId}/ledgerTransactions/{transactionId}` |
 | Ledger | MonthlySplitGroup | DEC-001, 그룹 전체 재구성·취소 원자성 | `ledgerTransactions` 분할 문서 |
 | Ledger | MergedTransaction | 합계 거래와 원본별 태그를 포함하는 복원 snapshot | `ledgerTransactions.mergedFrom` 및 보존 원본 |
-| Ledger | Capture Dedup Claim | Payment fingerprint 한 번 | 목표 `ledgerDedupKeys` |
-| Category/Budget | CategoryCatalog | 안정 ID, 순서, 기본 참조, 예산 값 | `categories`, 현재 household 일부 필드 |
+| Ledger | Capture Dedup Claim | Payment fingerprint 한 번 | `households/{householdId}/ledgerDedupKeys` |
+| Category/Budget | CategoryCatalog | 안정 ID, 순서, 기본 참조, 예산 값 | `households/{householdId}/categoryCatalog/current` |
 | Category/Budget | MonthlyBudgetView | 원천 수정 권한 없는 요청 단위 계산 결과이며 영속 저장하지 않음 | 현재 클라이언트 계산 |
-| Recurring | RecurringPlan | plan/month 한 번, 월말 보정 | `recurring_expenses` |
-| Local Currency | LocalCurrencyBalance | 원 단위 정수, 관찰 시각, 없음·오류 구분 | `balances` |
+| Recurring | RecurringPlan | plan/month 한 번, 월말 보정 | `households/{householdId}/recurringPlans`, 이전 문서 호환용 `recurring_expenses` |
+| Local Currency | LocalCurrencyBalance | 원 단위 정수, 관찰 시각, 없음·오류 구분 | `households/{householdId}/localCurrencyBalances/{localCurrencyType}`, 이전 문서 호환용 `balances` |
 
 거래 본문·태그·분할·합치기는 Ledger Application이 `ledgerTransactions`의 단일 최종 Writer다. 나머지 데이터의 Writer와 실제 저장 경계는 각 소유 기능의 상세 설계를 따른다.
 

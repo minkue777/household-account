@@ -60,7 +60,7 @@ export function decideRecurringCategoryRemap(input: {
         plan.categoryId === input.fromCategoryId &&
         (input.cursor === undefined || plan.planId > input.cursor),
     )
-    .sort((left, right) => left.planId.localeCompare(right.planId));
+    .sort((left, right) => left.planId < right.planId ? -1 : left.planId > right.planId ? 1 : 0);
   const selected = candidates.slice(0, input.limit);
   const hasMore = candidates.length > selected.length;
   const nextCursor = hasMore ? selected.at(-1)?.planId ?? null : null;
@@ -72,7 +72,8 @@ export function decideRecurringCategoryRemap(input: {
     nextCursor,
     completed: !hasMore,
   };
-  const selectedIds = new Set(selected.map((plan) => plan.planId));
+  const selectedPlanIds = selected.map((plan) => plan.planId);
+  const selectedIds = new Set(selectedPlanIds);
   const plans = input.state.plans.map((plan) =>
     selectedIds.has(plan.planId)
       ? {
@@ -98,13 +99,13 @@ export function decideRecurringCategoryRemap(input: {
         {
           receiptKey,
           payloadHash: input.payloadHash,
-          changedPlanIds: selected.map((plan) => plan.planId),
+          changedPlanIds: selectedPlanIds,
           page,
         },
       ],
       events: [...input.state.events, ...events],
     },
     result: { kind: "success", page },
-    selectedPlanIds: selected.map((plan) => plan.planId),
+    selectedPlanIds,
   };
 }

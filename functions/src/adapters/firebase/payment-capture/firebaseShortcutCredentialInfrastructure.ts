@@ -234,12 +234,6 @@ export class HmacShortcutCredentialSecretAdapter
   }
 }
 
-interface SubjectPointer {
-  readonly credentialId?: unknown;
-  readonly credentialVersion?: unknown;
-  readonly status?: unknown;
-}
-
 export class FirebaseShortcutCredentialStoreAdapter
   implements ShortcutCredentialStorePort
 {
@@ -277,20 +271,23 @@ export class FirebaseShortcutCredentialStoreAdapter
             : ({ kind: "unavailable" } as const);
         }
 
-        const pointer = pointerSnapshot.data() as SubjectPointer | undefined;
-        const activeCredentialId =
-          pointer?.status === "active" && typeof pointer.credentialId === "string"
-            ? pointer.credentialId
-            : undefined;
-        const activeVersion =
-          typeof pointer?.credentialVersion === "number" &&
-          Number.isSafeInteger(pointer.credentialVersion)
-            ? pointer.credentialVersion
-            : 0;
-        if (input.issuanceMode === "if-absent" && activeCredentialId !== undefined) {
+        const pointer = pointerSnapshot.data();
+        const currentId = text(pointer, "credentialId");
+        const activeVersion = integer(pointer, "credentialVersion") ?? 0;
+        const activeId = pointer?.status === "active" ? currentId : undefined;
+        if (pointerSnapshot.exists && (currentId === undefined || activeVersion === 0)) {
+          return { kind: "unavailable" as const };
+        }
+
+        const condition = input.condition;
+        const useExisting = condition.mode === "reissue"
+          ? activeId !== condition.currentCredentialId || activeVersion !== condition.expectedVersion
+          : condition.mode === "if-absent" && activeId !== undefined;
+        if (useExisting) {
+          if (currentId === undefined) return { kind: "unavailable" as const };
           transaction.create(receipt, {
-            operation: "issue",
-            credentialId: activeCredentialId,
+            operation: condition.mode === "reissue" ? "reissue-converged" : "issue",
+            credentialId: currentId,
             credentialVersion: activeVersion,
             requestedAt: input.requestedAt,
             schemaVersion: 1,
@@ -298,30 +295,22 @@ export class FirebaseShortcutCredentialStoreAdapter
           });
           return {
             kind: "already-issued" as const,
-            credentialId: activeCredentialId,
+            credentialId: currentId,
             credentialVersion: activeVersion,
           };
         }
 
         const credentialVersion = activeVersion + 1;
-        if (activeCredentialId !== undefined) {
-          transaction.set(
-            this.household(input.subject)
-              .collection(CREDENTIALS)
-              .doc(activeCredentialId),
-            {
-              status: "revoked",
-              revokedAt: input.requestedAt,
-              replacedByCredentialId: input.credentialId,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true },
-          );
+        const credentials = this.household(input.subject).collection(CREDENTIALS);
+        if (activeId !== undefined) {
+          transaction.update(credentials.doc(activeId), {
+            status: "revoked",
+            revokedAt: input.requestedAt,
+            replacedByCredentialId: input.credentialId,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
         }
-        const credential = this.household(input.subject)
-          .collection(CREDENTIALS)
-          .doc(input.credentialId);
-        transaction.create(credential, {
+        transaction.create(credentials.doc(input.credentialId), {
           credentialId: input.credentialId,
           credentialVersion,
           subjectUid: input.subject.subjectUid,
@@ -345,120 +334,7 @@ export class FirebaseShortcutCredentialStoreAdapter
           schemaVersion: 1,
         });
         transaction.create(receipt, {
-          operation: "issue",
-          credentialId: input.credentialId,
-          credentialVersion,
-          requestedAt: input.requestedAt,
-          schemaVersion: 1,
-          createdAt: FieldValue.serverTimestamp(),
-        });
-        return {
-          kind: "issued" as const,
-          credentialId: input.credentialId,
-          credentialVersion,
-        };
-      });
-    } catch {
-      return { kind: "unavailable" as const };
-    }
-  }
-
-  async reissueAndRotate(
-    input: Parameters<ShortcutCredentialStorePort["reissueAndRotate"]>[0],
-  ) {
-    const subject = this.subject(input.subject);
-    const receipt = subject
-      .collection("operationReceipts")
-      .doc(operationReceiptId(input.idempotencyKey));
-    try {
-      return await this.database.runTransaction(async (transaction) => {
-        const [receiptSnapshot, pointerSnapshot] = await Promise.all([
-          transaction.get(receipt),
-          transaction.get(subject),
-        ]);
-        if (receiptSnapshot.exists) {
-          const data = receiptSnapshot.data();
-          const credentialId = text(data, "credentialId");
-          const credentialVersion = integer(data, "credentialVersion");
-          return credentialId !== undefined && credentialVersion !== undefined
-            ? ({ kind: "already-issued", credentialId, credentialVersion } as const)
-            : ({ kind: "unavailable" } as const);
-        }
-        const pointer = pointerSnapshot.data() as SubjectPointer | undefined;
-        const activeCredentialId =
-          pointer?.status === "active" && typeof pointer.credentialId === "string"
-            ? pointer.credentialId
-            : undefined;
-        const activeVersion =
-          typeof pointer?.credentialVersion === "number" &&
-          Number.isSafeInteger(pointer.credentialVersion)
-            ? pointer.credentialVersion
-            : 0;
-        if (
-          activeCredentialId !== input.currentCredentialId ||
-          activeVersion !== input.expectedVersion
-        ) {
-          if (typeof pointer?.credentialId !== "string" || activeVersion < 1) {
-            return { kind: "unavailable" as const };
-          }
-          transaction.create(receipt, {
-            operation: "reissue-converged",
-            credentialId: pointer.credentialId,
-            credentialVersion: activeVersion,
-            requestedAt: input.requestedAt,
-            schemaVersion: 1,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-          return {
-            kind: "already-issued" as const,
-            credentialId: pointer.credentialId,
-            credentialVersion: activeVersion,
-          };
-        }
-
-        const credentialVersion = activeVersion + 1;
-        transaction.set(
-          this.household(input.subject)
-            .collection(CREDENTIALS)
-            .doc(activeCredentialId),
-          {
-            status: "revoked",
-            revokedAt: input.requestedAt,
-            replacedByCredentialId: input.credentialId,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true },
-        );
-        transaction.create(
-          this.household(input.subject)
-            .collection(CREDENTIALS)
-            .doc(input.credentialId),
-          {
-            credentialId: input.credentialId,
-            credentialVersion,
-            subjectUid: input.subject.subjectUid,
-            householdId: input.subject.householdId,
-            memberId: input.subject.memberId,
-            capabilities: [CAPABILITY],
-            issuedAt: input.requestedAt,
-            keyVersion: input.keyVersion,
-            secretHash: input.secretHash,
-            status: "active",
-            schemaVersion: 1,
-            createdAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-        );
-        transaction.set(subject, {
-          ...input.subject,
-          credentialId: input.credentialId,
-          credentialVersion,
-          status: "active",
-          updatedAt: FieldValue.serverTimestamp(),
-          schemaVersion: 1,
-        });
-        transaction.create(receipt, {
-          operation: "reissue",
+          operation: condition.mode === "reissue" ? "reissue" : "issue",
           credentialId: input.credentialId,
           credentialVersion,
           requestedAt: input.requestedAt,
@@ -519,13 +395,10 @@ export class FirebaseShortcutCredentialStoreAdapter
       .doc(input.householdId)
       .collection(CREDENTIALS)
       .doc(input.credentialId)
-      .set(
-        {
-          lastUsedAt: input.requestedAt,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
+      .update({
+        lastUsedAt: input.requestedAt,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
   }
 
   async revokeOwned(

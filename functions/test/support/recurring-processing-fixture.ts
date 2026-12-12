@@ -1,6 +1,7 @@
 import { createRecurringSchedulerWorkflowApplication } from "../../src/contexts/household-finance/recurring/application/recurringSchedulerWorkflowApplication";
 import type {
   RecurringFinanceUnitOfWork,
+  RecurringTarget,
 } from "../../src/contexts/household-finance/recurring/application/ports/out/recurringProcessingPorts";
 import type {
   ProcessRecurringTargetResult,
@@ -53,13 +54,13 @@ class FixtureRecurringFinanceUnitOfWork implements RecurringFinanceUnitOfWork {
     }
   }
 
-  transact(executionKey: string, decide: (state: RecurringProcessingState) => RecurringProcessingDecision): Promise<ProcessRecurringTargetResult> {
+  transact(target: RecurringTarget, decide: (state: RecurringProcessingState) => RecurringProcessingDecision): Promise<ProcessRecurringTargetResult> {
     const pending = this.queue.then(() => {
       const decision = decide(cloneState(this.stateValue));
       if (decision.kind === "return") return decision.result;
-      const failure = this.targetFailures.get(executionKey) ?? this.globalFailure;
+      const failure = this.targetFailures.get(`${target.planId}:${target.targetMonth}`) ?? this.globalFailure;
       if (failure !== undefined) return { kind: "retryable-failure" as const, planId: decision.result.planId,
-        targetMonth: executionKey.slice(-7), code: failureCode(failure) };
+        targetMonth: target.targetMonth, code: failureCode(failure) };
       this.stateValue = cloneState(decision.nextState);
       return structuredClone(decision.result);
     });

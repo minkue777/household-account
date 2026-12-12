@@ -5,7 +5,7 @@ import type { ChartOptions } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { StockHolding } from '@/types/asset';
-import type { DividendSnapshotEventRecord } from '@/lib/assetService';
+import type { DividendSnapshotEventRecord } from '@/platform/reporting/dividendRecords';
 import {
   readAssetDividendStatistics,
   type AssetDividendStatistics,

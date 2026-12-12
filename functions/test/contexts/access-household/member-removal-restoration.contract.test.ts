@@ -49,6 +49,23 @@ const removeInput = (memberId: string, idempotencyKey: string) => ({
 });
 
 describe("관리자 가구원 제거·복구 공개 계약", () => {
+  it.each(["mismatched-principal", "duplicate-membership"] as const)(
+    "[T-HH-007][HH-012] %s 상태에서 복구해도 다른 계정에 가구 접근권을 부여하지 않는다",
+    async (fixture) => {
+      const subject = createSubject(fixture);
+      const before = await subject.snapshot();
+      const result = await subject.restoreRemovedHouseholdMember(administrator, {
+        householdId: "house-1",
+        memberId: "member-removed",
+        expectedMembershipVersion: 4,
+        idempotencyKey: "restore-with-invalid-membership",
+      });
+      expect(result).toEqual({ kind: "conflict", code: "CLAIM_INVARIANT_BROKEN" });
+      expect(await subject.snapshot()).toEqual(before);
+      expect(await subject.publishedEvents()).toEqual([]);
+    },
+  );
+
   it.each(["member-creator", "member-invitee"])(
     "[T-HH-007][HH-012/DEC-038/DEC-039] 일반 사용자는 %s 제거를 요청해도 어떤 상태도 바꾸지 못한다",
     async (memberId) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ProcessDueRecurringPlansResult, ProcessRecurringTargetResult } from "../../../../src/contexts/household-finance/recurring/public";
 import { createRecurringSchedulerWorkflowFixture } from "../../../support/recurring-processing-fixture";
 
 interface RecurringPlanSeed {
@@ -40,49 +41,6 @@ interface RecurringLedgerTransactionView {
   memo: string;
   accountingDate: string;
 }
-
-type ProcessRecurringTargetResult =
-  | {
-      kind: "created";
-      planId: string;
-      targetMonth: string;
-      effectiveDate: string;
-      ledgerTransactionId: string;
-    }
-  | {
-      kind: "already-processed";
-      planId: string;
-      targetMonth: string;
-      ledgerTransactionId: string;
-    }
-  | {
-      kind: "no-data";
-      planId: string;
-      targetMonth?: string;
-      reason: "INACTIVE_PLAN" | "NOT_DUE" | "NON_POSITIVE_PLAN_AMOUNT";
-    }
-  | {
-      kind: "retryable-failure";
-      planId: string;
-      targetMonth: string;
-      code: string;
-    };
-
-type ProcessDueRecurringPlansResult =
-  | {
-      kind: "success";
-      results: readonly ProcessRecurringTargetResult[];
-      nextCheckpoint?: string;
-      completed: boolean;
-    }
-  | {
-      kind: "partial-failure";
-      results: readonly ProcessRecurringTargetResult[];
-      retryFromCheckpoint: string;
-      completed: false;
-    }
-  | { kind: "validation-error"; code: string }
-  | { kind: "retryable-failure"; code: string; checkpoint?: string };
 
 interface RecurringSchedulerSnapshot {
   executions: readonly RecurringExecutionView[];

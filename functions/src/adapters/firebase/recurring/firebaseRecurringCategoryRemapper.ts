@@ -16,7 +16,6 @@ export function createFirebaseRecurringCategoryRemapper(database: firestore.Fire
         const application = createRecurringCategoryRemapApplication({
           hash: { hash },
           unitOfWork: {
-            async read() { throw new Error("REMAP_READ_NOT_USED"); },
             async transact(retryCursor, decide) {
               return database.runTransaction(async transaction => {
                 const receipt = household.collection("categoryRecurringRemapReceipts").doc(hash(`${request.processId}:${retryCursor ?? "START"}`));

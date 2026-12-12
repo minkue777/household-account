@@ -21,6 +21,10 @@ export type LoanPrincipalPaymentResult =
 export function calculateLoanPrincipalPaymentPolicy(
   input: LoanPrincipalPaymentInput,
 ): LoanPrincipalPaymentResult {
+  if (input.method === "bullet") {
+    return { kind: "unsupported-method", method: "bullet" };
+  }
+
   if (
     !Number.isSafeInteger(input.balance) ||
     input.balance < 0 ||
@@ -32,10 +36,6 @@ export function calculateLoanPrincipalPaymentPolicy(
 
   if (!Number.isFinite(input.annualInterestRate) || input.annualInterestRate < 0) {
     return { kind: "validation-error", code: "INVALID_INTEREST_RATE" };
-  }
-
-  if (input.method === "bullet") {
-    return { kind: "unsupported-method", method: "bullet" };
   }
 
   const calculatedPrincipal =

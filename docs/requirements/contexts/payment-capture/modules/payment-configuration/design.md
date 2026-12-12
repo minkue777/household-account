@@ -182,7 +182,7 @@ Web 설정 목록에는 수정·삭제 버튼 두 개만 제공합니다. 순서
 1. Category Archive Process 전용 SystemActor와 processId, from/to category가 서로 다른지 검증합니다.
 2. `fromCategoryId`를 mapping하는 규칙을 active 여부와 무관하게 안정적인 ruleId 순서로 한 page 읽습니다.
 3. category mapping만 `toDefaultCategoryId`로 바꾸고 merchant·memo mapping, match 조건, priority, active 상태는 유지합니다.
-4. 변경 page와 process receipt를 같은 UoW에 저장하며 같은 processId·cursor 재호출은 저장된 결과를 재생합니다.
+4. 규칙 ID의 정렬과 다음 페이지의 `ruleId > cursor`는 같은 문자열 비교 순서를 사용합니다. 변경 page와 process receipt를 같은 UoW에 저장하며 같은 processId·cursor 재호출은 저장된 결과를 재생합니다.
 5. 이미 변경된 규칙은 성공으로 수렴하고 Repository 실패는 다음 cursor를 포함한 `RetryableFailure`로 반환합니다.
 
 ## 6. Port 설계

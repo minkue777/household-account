@@ -336,11 +336,12 @@ export function createDividendScheduledRuntimeApplication(
               observation.snapshotDate === event.recordDate ? "exact" : "nearest",
           }),
         );
+        const eligibleQuantity = evidence.reduce((sum, item) => sum + item.quantity, 0);
         const fixed = await dependencies.events.transition({
           event,
           targetStatus: "fixed",
           observedAt: input.observedAt,
-          eligibleQuantity: evidence.reduce((sum, item) => sum + item.quantity, 0),
+          eligibleQuantity,
           evidence,
           idempotencyKey: `${input.executionKey}:fixed:${event.eventId}`,
         });
@@ -360,11 +361,8 @@ export function createDividendScheduledRuntimeApplication(
           event: {
             ...event,
             status: "fixed",
-            eligibleQuantity: evidence.reduce((sum, item) => sum + item.quantity, 0),
-            totalAmount: Math.round(
-              evidence.reduce((sum, item) => sum + item.quantity, 0) *
-                event.perShareAmount,
-            ),
+            eligibleQuantity,
+            totalAmount: Math.round(eligibleQuantity * event.perShareAmount),
             aggregateVersion: fixed.aggregateVersion,
           },
           targetStatus: "paid",

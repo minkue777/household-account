@@ -12,24 +12,6 @@ export type AssetOwnerRef =
 
 export type AssetCurrency = "KRW" | "USD";
 
-export interface AssetView {
-  readonly schemaVersion: 1;
-  readonly assetId: string;
-  readonly householdId: string;
-  readonly name: string;
-  readonly type: AssetType;
-  readonly subType?: string;
-  readonly ownerRef: AssetOwnerRef;
-  readonly currency: AssetCurrency;
-  readonly currentBalance: number;
-  readonly memo: string;
-  readonly order: number;
-  readonly lifecycleState: "active";
-  readonly aggregateVersion: 1;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
 export interface CreateAssetCommand {
   readonly householdId: string;
   readonly name: unknown;
@@ -50,26 +32,6 @@ export type CreateAssetValidationCode =
   | "INVALID_OWNER_REF"
   | "INVALID_CURRENCY"
   | "INVALID_ORDER_SET";
-
-export type CreateAssetResult =
-  | { readonly kind: "success"; readonly value: AssetView }
-  | {
-      readonly kind: "validation-error";
-      readonly code: CreateAssetValidationCode;
-    };
-
-export interface AssetValuationChangedEvent {
-  readonly eventType: "AssetValuationChanged.v1";
-  readonly assetId: string;
-  readonly assetType: AssetType;
-  readonly ownerRef: AssetOwnerRef;
-  readonly lifecycleState: "active";
-  readonly previousSignedBalance: 0;
-  readonly currentSignedBalance: number;
-  readonly valuationAsOf: string;
-  readonly reason: "asset-created";
-  readonly aggregateVersion: 1;
-}
 
 export interface ValidatedAssetCreation {
   readonly householdId: string;
@@ -99,7 +61,7 @@ const ASSET_TYPES = new Set<AssetType>([
   "loan",
 ]);
 
-const SUB_TYPES: Readonly<Record<AssetType, ReadonlySet<string>>> = {
+export const SUB_TYPES: Readonly<Record<AssetType, ReadonlySet<string>>> = {
   savings: new Set(["deposit", "installment", "insurance"]),
   stock: new Set(),
   crypto: new Set(),

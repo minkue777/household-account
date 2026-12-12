@@ -66,6 +66,8 @@ describe("Firestore 운영 인덱스 계약", () => {
     ["recurringPlans", "planId"],
     ["positionHistory", "householdId"],
     ["shortcutCredentials", "secretHash"],
+    ["householdMembershipViews", "householdId"],
+    ["receipts", "householdId"],
   ] as const)(
     "%s collection-group의 %s equality query 인덱스를 배포 설정에 포함한다",
     (collectionGroup, fieldPath) => {

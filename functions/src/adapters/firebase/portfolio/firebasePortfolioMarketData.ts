@@ -10,15 +10,10 @@ import type {
   SafeExternalTextHttpRequest,
   SafeExternalTextHttpResult,
 } from "../../../platform/external-operations/application/ports/in/safeExternalTextHttpInputPort";
-import { isKrxGoldSpotCode, parseFrankfurterRate, type ExchangeRateObservation } from "../../../contexts/portfolio/holdings/public";
+import { isGrowthFundCode, isKrxGoldSpotCode, parseFrankfurterRate, type ExchangeRateObservation } from "../../../contexts/portfolio/holdings/public";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { FirebasePortfolioQuoteObservations, type SourceMarketObservation } from "./firebasePortfolioQuoteObservations";
 
-const NATIONAL_GROWTH_FUND_CODES = new Set([
-  "FUND:K55301EW0012",
-  "K55301EW0012",
-  "EW001",
-]);
 const NAVER_GOLD_URL = "https://m.stock.naver.com/marketindex/metals/M04020000";
 const FRANKFURTER_USD_KRW_URL =
   "https://api.frankfurter.dev/v2/rate/USD/KRW";
@@ -308,7 +303,7 @@ export class FirebasePortfolioMarketData implements PortfolioMarketQuotePort {
   }
 
   private async fund(code: string): Promise<PortfolioMarketQuoteResult> {
-    if (!NATIONAL_GROWTH_FUND_CODES.has(code.toLocaleUpperCase("en-US"))) {
+    if (!isGrowthFundCode(code)) {
       return failure("INSTRUMENT_NOT_FOUND", false, "miraeasset-fund-nav");
     }
     if (this.fundRelay.kind === "invalid") {

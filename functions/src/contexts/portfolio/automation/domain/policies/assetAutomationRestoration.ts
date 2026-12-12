@@ -3,13 +3,15 @@ import type {
   AssetAutomationRestorationState,
   DueMonthsResult,
 } from "../model/assetAutomationRestoration";
-import { parseLocalDate } from "../value-objects/localDate";
+import { parseLocalDate, seoulDate } from "../value-objects/localDate";
 import { nextYearMonth, parseYearMonth } from "../value-objects/yearMonth";
 import { calculateEffectivePaymentDatePolicy } from "./effectivePaymentDate";
 
 function normalizedLocalDate(value: string): string | undefined {
-  const candidate = value.length >= 10 ? value.slice(0, 10) : value;
-  return parseLocalDate(candidate)?.value;
+  if (value.length === 10) return parseLocalDate(value)?.value;
+  return value[10] === "T" && parseLocalDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value))
+    ? seoulDate(value)
+    : undefined;
 }
 
 function effectiveDate(
@@ -97,14 +99,19 @@ export function prepareAssetAutomationRestorationPolicy(input: {
   };
 }
 
-function isSuspended(
-  state: AssetAutomationRestorationState,
-  effectiveOn: string,
-): boolean {
-  return state.suspensionIntervals.some(
-    ({ startsOn, endsBefore }) =>
-      startsOn <= effectiveOn && effectiveOn < endsBefore,
-  );
+/** 삭제 전 미처리분은 보존하고 삭제 중 도래한 실행일만 해당 복원일의 재개일로 넘깁니다. */
+export function nextActiveDueDate(
+  candidate: string,
+  state: Pick<AssetAutomationRestorationState, "suspensionIntervals" | "resumeRevisions">,
+): string | undefined {
+  let dueDate = candidate;
+  for (const { startsOn, endsBefore } of state.suspensionIntervals) {
+    if (dueDate < startsOn || dueDate >= endsBefore) continue;
+    const revision = state.resumeRevisions.find(entry => entry.restoredOn === endsBefore);
+    if (!revision || revision.resumeFromDate < endsBefore) return undefined;
+    dueDate = revision.resumeFromDate;
+  }
+  return dueDate;
 }
 
 export function listDueMonthsPolicy(input: {
@@ -126,7 +133,7 @@ export function listDueMonthsPolicy(input: {
     if (
       dueDate !== undefined &&
       dueDate <= asOfDate &&
-      !isSuspended(input.state, dueDate)
+      nextActiveDueDate(dueDate, input.state) === dueDate
     ) {
       dueMonths.add(month);
     }
@@ -148,7 +155,7 @@ export function listDueMonthsPolicy(input: {
     if (dueDate === undefined) {
       return { kind: "validation-error", code: "INVALID_PAYMENT_DAY" };
     }
-    if (dueDate <= asOfDate && !isSuspended(input.state, dueDate)) {
+    if (dueDate <= asOfDate && nextActiveDueDate(dueDate, input.state) === dueDate) {
       dueMonths.add(month);
     }
     const parsed = parseYearMonth(month);

@@ -17,7 +17,7 @@ export const NATIONAL_GROWTH_FUND: StockCatalogInstrument = {
   instrumentType: 'FUND',
   code: 'FUND:K55301EW0012',
   name: '미래에셋국민참여형국민성장혼합자산투자신탁(사모투자재간접형) 종류 C-e',
-  aliases: ['국민성장펀드', '국민성장', 'EW001', '539500', '539502'],
+  aliases: ['국민성장펀드', '국민성장', 'EW001', '539502'],
   priceScale: 1_000,
 };
 

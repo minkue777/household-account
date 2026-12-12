@@ -194,6 +194,11 @@ describe("정기 거래 Plan 관리 공개 계약", () => {
       code: "AMOUNT_NOT_POSITIVE_INTEGER",
     },
     {
+      name: "원 단위 정밀도를 보장할 수 없는 금액",
+      patch: { amountInWon: Number.MAX_SAFE_INTEGER + 1 },
+      code: "AMOUNT_NOT_POSITIVE_INTEGER",
+    },
+    {
       name: "0일",
       patch: { dayOfMonth: 0 },
       code: "DAY_OUT_OF_RANGE",

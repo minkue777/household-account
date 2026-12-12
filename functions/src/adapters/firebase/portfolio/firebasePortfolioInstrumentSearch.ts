@@ -1,4 +1,5 @@
 import { createInstrumentSearchApplication } from "../../../contexts/portfolio/holdings/application/instrumentSearchApplication";
+import { GROWTH_FUND_CE } from "../../../contexts/portfolio/holdings/public";
 import type { InstrumentCatalog } from "../../../contexts/portfolio/holdings/application/ports/in/instrumentCatalog";
 import type { InstrumentCatalogReader } from "../../../contexts/portfolio/holdings/application/ports/out/instrumentCatalogReader";
 import type {
@@ -13,12 +14,12 @@ const UPBIT_MARKETS_URL =
   "https://api.upbit.com/v1/market/all?isDetails=false";
 const CRYPTO_CACHE_MILLISECONDS = 10 * 60 * 1_000;
 const NATIONAL_GROWTH_FUND: SearchInstrument = {
-  market: "KRX",
-  instrumentType: "ETF",
-  code: "FUND:K55301EW0012",
-  name: "미래에셋국민참여형국민성장혼합자산투자신탁(사모투자재간접형) 종류 C-e",
-  aliases: ["국민성장펀드", "국민성장", "EW001", "539500", "539502"],
-  priceScale: 1_000,
+  market: GROWTH_FUND_CE.market,
+  instrumentType: GROWTH_FUND_CE.instrumentType,
+  code: `FUND:${GROWTH_FUND_CE.standardCode}`,
+  name: GROWTH_FUND_CE.name,
+  aliases: ["국민성장펀드", "국민성장", GROWTH_FUND_CE.shortCode, GROWTH_FUND_CE.providerClassCode],
+  priceScale: GROWTH_FUND_CE.priceScale,
 };
 
 interface CryptoCache {
@@ -47,12 +48,14 @@ function defaultHttp(): SafeExternalTextHttpInputPort {
 
 function lowerInstrumentType(
   value: SearchInstrument["instrumentType"],
-): "stock" | "etf" | "etn" | "crypto" {
+): "stock" | "etf" | "etn" | "fund" | "crypto" {
   switch (value) {
     case "ETF":
       return "etf";
     case "ETN":
       return "etn";
+    case "FUND":
+      return "fund";
     case "CRYPTO":
       return "crypto";
     default:
@@ -64,15 +67,9 @@ function queryView(item: SearchInstrument) {
   if (item.market === "UPBIT_BTC") {
     throw new Error("UNSUPPORTED_QUERY_MARKET");
   }
-  const isNationalGrowthFund = item.code === NATIONAL_GROWTH_FUND.code;
-  const market = isNationalGrowthFund
-    ? "KOFIA_FUND" as const
-    : item.market;
   return {
-    market,
-    instrumentType: isNationalGrowthFund
-      ? "fund" as const
-      : lowerInstrumentType(item.instrumentType),
+    market: item.market,
+    instrumentType: lowerInstrumentType(item.instrumentType),
     code:
       item.market === "US" && !item.code.startsWith("US:")
         ? `US:${item.code}`

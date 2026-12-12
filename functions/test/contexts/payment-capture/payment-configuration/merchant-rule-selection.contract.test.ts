@@ -68,6 +68,13 @@ function rule(
 }
 
 describe("가맹점 규칙 선택 공개 계약", () => {
+  it("[MER-001] 손상된 OR 키워드는 빈 값을 지워 임의로 적용하지 않는다", () => {
+    const result = createSubject().resolve({
+      merchant: "카페", memo: "", rules: [rule("damaged", "contains", "카페, ,식당", 1)],
+    });
+    expect(result).toEqual({ kind: "contractFailure", code: "MERCHANT_RULE_CONFLICT" });
+  });
+
   it("[T-MER-001][MER-002] priority와 무관하게 exact를 가장 먼저 선택한다", () => {
     const result = createSubject().resolve({
       merchant: "Starbucks",

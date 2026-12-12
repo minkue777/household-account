@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
-import { prepareFirstLocalCurrencySelection } from "../home-preferences/firebaseHomePreferenceAtomicStore";
+import { selectFirstLocalCurrency } from "../home-preferences/firebaseHomePreferenceAtomicStore";
 
 import type {
   BalanceObservationReceipt,
@@ -10,10 +10,11 @@ import type {
   LocalCurrencyBalanceStore,
   LocalCurrencyBalanceTransaction,
 } from "../../../contexts/household-finance/local-currency/application/ports/outbound/localCurrencyBalanceStore";
-import type {
-  LegacyLocalCurrencyBalanceState,
-  LocalCurrencyBalanceState,
-  SupportedLocalCurrencyType,
+import {
+  SUPPORTED_LOCAL_CURRENCY_TYPES,
+  type LegacyLocalCurrencyBalanceState,
+  type LocalCurrencyBalanceState,
+  type SupportedLocalCurrencyType,
 } from "../../../contexts/household-finance/local-currency/domain/model/localCurrencyBalance";
 
 function hash(value: string): string {
@@ -85,11 +86,6 @@ function legacyState(
     balanceId:
       typeof data.balanceId === "string" ? data.balanceId : snapshot.id,
     householdId: data.householdId,
-    ...(typeof data.displayName === "string"
-      ? { displayName: data.displayName }
-      : typeof data.currencyType === "string"
-        ? { displayName: data.currencyType }
-        : {}),
     balanceInWon: Number(data.balanceInWon ?? data.balance),
     observedAt,
     updatedAt: instant(data.updatedAt) ?? observedAt,
@@ -110,7 +106,6 @@ export class FirebaseLocalCurrencyBalanceStore
   ): Promise<T> {
     const household = this.database.collection("households").doc(householdId);
     return this.database.runTransaction(async (unitOfWork) => {
-      let firstSelection: ReturnType<typeof prepareFirstLocalCurrencySelection> | undefined;
       const adapter: LocalCurrencyBalanceTransaction = {
         readBalance: async (scope, localCurrencyType) => {
           if (scope !== householdId) return null;
@@ -134,10 +129,9 @@ export class FirebaseLocalCurrencyBalanceStore
         saveBalance: async (balance) => {
           // Replay and stale observations do not need Home data. Prepare it only
           // for a balance write, still before any writes in this transaction.
-          const selectFirstType = await (firstSelection ??= prepareFirstLocalCurrencySelection(
-            this.database, unitOfWork, householdId,
-          ));
-          selectFirstType(balance.localCurrencyType, balance.observedAt);
+          await selectFirstLocalCurrency(
+            this.database, unitOfWork, householdId, balance.localCurrencyType, balance.observedAt,
+          );
           const canonical = household
             .collection("localCurrencyBalances")
             .doc(balance.localCurrencyType);
@@ -228,13 +222,24 @@ export class FirebaseLocalCurrencyBalanceStore
 
   async readLegacyBalance(
     householdId: string,
-  ): Promise<LegacyLocalCurrencyBalanceState | null> {
+  ): Promise<LegacyLocalCurrencyBalanceState | "duplicate" | null> {
+    // 지원 유형별 호환 문서와 유형 미상 한 건, 중복 확인용 한 건까지만 읽습니다.
+    const limit = SUPPORTED_LOCAL_CURRENCY_TYPES.length + 2;
     const snapshot = await this.database
       .collection("balances")
       .where("householdId", "==", householdId)
       .where("type", "==", "localCurrency")
-      .limit(1)
+      .limit(limit)
       .get();
-    return snapshot.empty ? null : legacyState(snapshot.docs[0]);
+    const unknown = snapshot.docs.filter(doc => {
+      const { localCurrencyType, currencyType } = doc.data();
+      return [localCurrencyType, currencyType].every(type =>
+        type == null || type === "legacy-unknown" || (typeof type === "string" && type.trim() === ""));
+    });
+    if (unknown.length > 1 || snapshot.size === limit) {
+      console.warn("DUPLICATE_LEGACY_BALANCE");
+      return "duplicate";
+    }
+    return unknown.length ? legacyState(unknown[0]) : null;
   }
 }

@@ -33,6 +33,7 @@ export type RecordBalanceResult =
 export type GetBalanceResult =
   | { kind: "success"; value: BalanceView }
   | { kind: "no-data"; code: "BALANCE_NOT_OBSERVED" }
+  | { kind: "migration-required"; code: "DUPLICATE_LEGACY_BALANCE" }
   | {
       kind: "retryable-failure";
       code: "BALANCE_REPOSITORY_UNAVAILABLE";

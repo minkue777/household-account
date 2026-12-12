@@ -1,3 +1,4 @@
+import { GROWTH_FUND_CE, isGrowthFundCode } from "../../holdings/public";
 import type {
   PortfolioCommandMetadata,
   PortfolioPositionKind,
@@ -133,12 +134,13 @@ export function createPositionFromRaw(input: {
   if (averagePrice.kind === "error") return averagePrice;
   if (currentPrice.kind === "error") return currentPrice;
   if (instrumentType === undefined) return { kind: "error", code: "INVALID_INSTRUMENT" };
-  const defaultScale = instrumentType === "fund" ? 1_000 : 1;
+  const defaultScale = instrumentType === "fund" ? GROWTH_FUND_CE.priceScale : 1;
   const priceScale = raw.priceScale ?? defaultScale;
   if (
     typeof priceScale !== "number" ||
     !Number.isFinite(priceScale) ||
-    priceScale <= 0
+    priceScale <= 0 ||
+    (instrumentType === "fund" && priceScale !== defaultScale)
   ) {
     return { kind: "error", code: "INVALID_PRICE_SCALE" };
   }
@@ -165,9 +167,12 @@ export function createPositionFromRaw(input: {
     (input.positionKind === "crypto" &&
       explicitMarket !== undefined &&
       explicitMarket !== "UPBIT_KRW") ||
-    (instrumentType === "fund" && market !== "KOFIA_FUND")
+    (instrumentType === "fund") !== (market === "KOFIA_FUND")
   ) {
     return { kind: "error", code: "INVALID_INSTRUMENT_MARKET" };
+  }
+  if (instrumentType === "fund" && !isGrowthFundCode(code.value)) {
+    return { kind: "error", code: "FUND_CLASS_CODE_MISMATCH" };
   }
   if (
     input.positionKind === "stock" &&

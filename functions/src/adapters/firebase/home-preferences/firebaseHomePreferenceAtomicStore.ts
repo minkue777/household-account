@@ -17,6 +17,7 @@ import {
 } from "../../../platform/home-preferences/domain/homeSummary";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { SUPPORTED_LOCAL_CURRENCY_TYPES } from "../../../contexts/household-finance/local-currency/domain/model/localCurrencyBalance";
 import { autoSelectFirstLocalCurrency } from "../../../platform/home-preferences/application/homePreferenceRuntimeApplication";
 
 const RECEIPT_CONTEXT = "home-preferences";
@@ -102,7 +103,7 @@ function currentState(input: {
 function currencyTypes(
   canonical: readonly firestore.DocumentSnapshot[],
   legacy: readonly firestore.DocumentSnapshot[],
-): ReadonlySet<string> {
+): Set<string> {
   const types = new Set<string>();
   for (const snapshots of [canonical, legacy]) {
     for (const snapshot of snapshots) {
@@ -132,37 +133,40 @@ function expiry(occurredAt: string) {
   );
 }
 
-/** Prepare all Home reads before the source balance transaction starts writing. */
-export async function prepareFirstLocalCurrencySelection(database: firestore.Firestore, transaction: firestore.Transaction, householdId: string) {
+/** 잔액과 홈 선택을 한 번에 기록한다. 이미 선택한 가구는 잔액 목록을 읽지 않는다. */
+export async function selectFirstLocalCurrency(
+  database: firestore.Firestore,
+  transaction: firestore.Transaction,
+  householdId: string,
+  type: string,
+  occurredAt: string,
+) {
   const household = database.collection("households").doc(householdId);
   const preference = household.collection("homePreferences").doc("home");
   const [householdSnapshot, canonical] = await transaction.getAll(household, preference);
+  if (!householdSnapshot.exists) return;
   const current = currentState({ householdId, canonical, household: householdSnapshot });
-  // Existing selections are never changed by balance updates, regardless of the inventory.
-  if (current.selectedLocalCurrencyType !== undefined) return () => {};
-  // Keep query reads in this transaction sequential. If one read loses a lock
-  // conflict, another in-flight query may report INVALID_ARGUMENT for the now
-  // closed transaction and hide the retryable ABORTED result from Firestore.
-  const balances = await transaction.get(household.collection("localCurrencyBalances"));
+  if (current.selectedLocalCurrencyType !== undefined) return;
+
+  // 임의 ID인 구형 자료만 범위 조회한다. 새 잔액은 유형이 문서 ID이고 이번 유형은 이미 안다.
   const legacy = await transaction.get(database.collection("balances").where("householdId", "==", householdId));
-  const available = new Set(currencyTypes(balances.docs, legacy.docs));
-  return (type: string, occurredAt: string) => {
-    if (!householdSnapshot.exists) return;
-    available.add(type);
-    const selection = autoSelectFirstLocalCurrency(current, available);
-    if (!selection.changed || selection.selectedType === undefined) return;
-    const version = current.aggregateVersion + 1;
-    transaction.set(preference, { householdId, left: current.left, right: current.right,
-      selectedLocalCurrencyType: selection.selectedType, aggregateVersion: version, schemaVersion: 2,
-      updatedAt: FieldValue.serverTimestamp(), ...(!canonical.exists ? { createdAt: FieldValue.serverTimestamp() } : {}) }, { merge: true });
-    transaction.set(household, { selectedLocalCurrencyType: selection.selectedType, homeSummaryConfigVersion: version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    new FirebaseTransactionalOutbox(database).append(transaction, {
-      eventId: `${hash(`${householdId}\u0000home-auto-select\u0000${version}`)}-home-preference`, eventType: "HomeConfigurationChanged.v1",
-      householdId, aggregateId: `home-preferences:${householdId}`, aggregateVersion: version, occurredAt,
-      correlationId: `home-auto-select:${householdId}`, causationId: `local-currency:${type}`,
-      payload: { changedField: "local-currency", left: current.left, right: current.right, selectedLocalCurrencyType: selection.selectedType },
-    });
-  };
+  const balances = household.collection("localCurrencyBalances");
+  const others = SUPPORTED_LOCAL_CURRENCY_TYPES.filter(id => id !== type).map(id => balances.doc(id));
+  const available = currencyTypes(await transaction.getAll(...others), legacy.docs);
+  available.add(type);
+  const selection = autoSelectFirstLocalCurrency(current, available);
+  if (!selection.changed || selection.selectedType === undefined) return;
+  const version = current.aggregateVersion + 1;
+  transaction.set(preference, { householdId, left: current.left, right: current.right,
+    selectedLocalCurrencyType: selection.selectedType, aggregateVersion: version, schemaVersion: 2,
+    updatedAt: FieldValue.serverTimestamp(), ...(!canonical.exists ? { createdAt: FieldValue.serverTimestamp() } : {}) }, { merge: true });
+  transaction.set(household, { selectedLocalCurrencyType: selection.selectedType, homeSummaryConfigVersion: version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  new FirebaseTransactionalOutbox(database).append(transaction, {
+    eventId: `${hash(`${householdId}\u0000home-auto-select\u0000${version}`)}-home-preference`, eventType: "HomeConfigurationChanged.v1",
+    householdId, aggregateId: `home-preferences:${householdId}`, aggregateVersion: version, occurredAt,
+    correlationId: `home-auto-select:${householdId}`, causationId: `local-currency:${type}`,
+    payload: { changedField: "local-currency", left: current.left, right: current.right, selectedLocalCurrencyType: selection.selectedType },
+  });
 }
 
 export class FirebaseHomePreferenceAtomicStore

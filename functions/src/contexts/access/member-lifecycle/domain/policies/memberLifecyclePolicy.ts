@@ -1,8 +1,4 @@
-import type {
-  HouseholdMemberLifecycleEvent,
-  LifecycleMembership,
-  MemberLifecycleAggregate,
-} from "../model/memberLifecycle";
+import type { HouseholdMemberLifecycleEvent } from "../model/memberLifecycle";
 
 export function hasLifecycleCapability(
   capabilities: readonly string[],
@@ -25,17 +21,6 @@ export function memberLifecyclePayloadFingerprint(input: {
     input.expectedMembershipVersion,
     input.reason?.trim() ?? null,
   ]);
-}
-
-export function lifecycleMembership(
-  state: MemberLifecycleAggregate,
-  memberId: string,
-): LifecycleMembership | undefined {
-  return state.memberships.find(
-    (membership) =>
-      membership.householdId === state.household.householdId &&
-      membership.memberId === memberId,
-  );
 }
 
 export function memberLifecycleEvent(input: {

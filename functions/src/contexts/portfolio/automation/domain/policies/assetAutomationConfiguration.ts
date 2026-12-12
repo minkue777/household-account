@@ -1,4 +1,5 @@
 import { parseYearMonth, nextYearMonth } from "../value-objects/yearMonth";
+import { seoulDate } from "../value-objects/localDate";
 import type { AssetAutomationSubject, AssetAutomationPlan } from "../model/assetAutomationConfiguration";
 import { normalizeLoanRepaymentMethod } from "../value-objects/loanRepaymentMethod";
 import { calculateEffectivePaymentDatePolicy } from "./effectivePaymentDate";
@@ -7,17 +8,6 @@ import { firstMonthForInitialActivationPolicy } from "./firstAutomationMonth";
 function followingMonth(value: string): string | undefined {
   const parsed = parseYearMonth(value);
   return parsed === undefined ? undefined : nextYearMonth(parsed);
-}
-
-function seoulDate(instant: string): string {
-  const parsed = new Date(instant);
-  if (!Number.isFinite(parsed.getTime())) return instant.slice(0, 10);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(parsed);
 }
 
 export function validateAutomationConfiguration(
@@ -164,10 +154,16 @@ function syncAutomationPlan(input: {
     previous.repaymentMethod !== repaymentMethod ||
     previous.annualInterestRate !==
       (savings ? undefined : asset.automation.loanInterestRate);
+  if (
+    previous?.status === "active" &&
+    !configurationChanged &&
+    previous.lastAppliedMonth === (lastAppliedMonth || undefined)
+  ) {
+    return previous;
+  }
   const previousDueIsOverdue =
     previous !== undefined &&
-    (previous.status === "active" || previous.status === "recovering-before-stop" ||
-      previous.status === "needs-attention") &&
+    previous.status !== "suspended" &&
     previous.nextDueDate <= seoulDate(occurredAt);
   const previousDueMonth = previous?.nextDueDate.slice(0, 7);
   const rescheduleFromMonth =
@@ -180,18 +176,6 @@ function syncAutomationPlan(input: {
       ? firstDueDateAfter(rescheduleFromMonth, day, occurredAt)
       : effectiveDate(nextMonth, day);
   if (nextDueDate === undefined) return undefined;
-  const checkpointChanged =
-    previous?.lastAppliedMonth !==
-      (lastAppliedMonth === "" ? undefined : lastAppliedMonth) ||
-    previous?.nextDueDate !== nextDueDate;
-  if (
-    previous !== undefined &&
-    previous.status === "active" &&
-    !configurationChanged &&
-    !checkpointChanged
-  ) {
-    return previous;
-  }
   const planId = `${asset.assetId}_${operation}`;
   return {
     planId,

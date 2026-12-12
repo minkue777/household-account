@@ -243,7 +243,7 @@ Web Shell 준비에서는 Native 인증 객체를 미리 만들지 않습니다.
 1. 누락 transaction ID면 Command를 보내지 않고 `InvalidInput` 상태로 종료한다.
 2. 표시 snapshot과 입력값을 비교해 실제 변경 필드만 Command payload에 넣는다. 빈 memo와 명시한 빈 tags 배열은 삭제 값으로 포함하고 변경이 없으면 표시 head만 완료한다. 태그만 변경해도 Update 대상이며 변경 없는 tags는 생략한다. 저장 시 입력 중인 태그를 합친 뒤 LED-011 한도를 검증하며 오류면 화면과 초안을 유지한다.
 3. 현재 Actor는 인증 세션 Adapter에서 얻고, 일반 Ledger use case의 고정 commandId·idempotencyKey envelope를 별도 Keystore command outbox에 원자 commit한다.
-4. outbox commit 뒤 unique WorkManager 요청의 영속 예약 완료를 확인한다. 둘 중 하나라도 실패하면 기존 화면을 유지하고 오류 code를 표시하며, 둘 다 성공하면 업무 성공 Toast 없이 Activity와 표시 head를 완료한다.
+4. outbox commit 뒤 unique WorkManager 요청의 영속 예약 완료를 확인한다. 둘 중 하나라도 실패하면 기존 화면을 유지한다. 저장 실패는 다시 시도하도록 안내하고, 예약만 실패하면 기기에 저장한 요청이 나중에 전송될 수 있음을 알린다. 둘 다 성공하면 업무 성공 Toast 없이 Activity와 표시 head를 완료한다.
 5. process 내 전송과 WorkManager가 저장된 동일 envelope로 서버 Command를 호출한다. retryable 결과는 접수 후 정확히 72시간 전까지 재시도한다. process 시작 복구는 `KEEP`으로 기존 work를 재사용하고 network backoff를 우회하는 중복 flush를 만들지 않는다.
 6. `Success`·`AlreadyProcessed`는 entry를 즉시 삭제한다. `Conflict`, 영구 거부, 계약 실패, 만료는 자동 payload 변경·재전송 없이 민감값 없는 로컬 실패 알림 전까지만 `needs-attention`으로 보존하고, 알림 전달 성공 뒤 payload를 삭제한다.
 

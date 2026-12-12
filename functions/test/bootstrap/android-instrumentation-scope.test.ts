@@ -8,6 +8,7 @@ const push = { before, after };
 describe('Android 에뮬레이터 검증의 변경 범위', () => {
   it.each([
     'web/src/components/settings/CategorySettings.tsx',
+    'web/src/components/admin/AdminAndroidAppVersions.tsx',
     'web/src/components/common/ColorPicker.tsx',
     'web/src/components/settings/useCategoryReorder.ts',
     'web/src/app/globals.css',
@@ -25,6 +26,14 @@ describe('Android 에뮬레이터 검증의 변경 범위', () => {
     'android/gradle/wrapper/gradle-wrapper.properties',
     'contracts/schemas/system/household-command.v1.schema.json',
     'web/src/platform/android-host/androidHostBridge.ts',
+    'web/src/components/AppProviders.tsx',
+    'web/src/components/settings/QuickEditOverlaySettings.tsx',
+    'web/src/composition/androidQuickEditUpdates.ts',
+    'web/src/contexts/HouseholdContext.tsx',
+    'web/src/contexts/LedgerReadModelContext.tsx',
+    'web/src/features/ledger/application/quickEditLedgerFeedback.ts',
+    'web/src/platform/functions-api/firebaseCallableRecovery.ts',
+    'web/src/platform/performance/clientStartupObservation.ts',
     'web/src/lib/bridges/androidBridge.ts',
     'web/src/lib/authService.ts',
     'web/src/lib/firebase.ts',

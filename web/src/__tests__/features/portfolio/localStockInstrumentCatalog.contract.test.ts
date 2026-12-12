@@ -149,5 +149,6 @@ describe('local stock instrument catalog contract', () => {
         priceScale: 1_000,
       },
     ]);
+    await expect(subject.search('539500')).resolves.toEqual([]);
   });
 });

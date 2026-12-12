@@ -21,7 +21,7 @@ interface BalanceCardsProps {
   sourceErrors?: Partial<Record<HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome', boolean>>;
   localCurrencyReady?: boolean;
   className?: string;
-  onLocalCurrencyClick?: (expenses: Expense[]) => void;
+  onLocalCurrencyClick?: (currencyType: string) => void;
   onMonthlyIncomeClick?: (expenses: Expense[]) => void;
   onYearlyIncomeClick?: () => void;
 }
@@ -62,18 +62,7 @@ export default function BalanceCards({
   );
 
   const handleLocalCurrencyClick = () => {
-    if (!onLocalCurrencyClick) {
-      return;
-    }
-
-    const selectedLocalCurrencyType = localCurrencyBalance?.currencyType;
-    const localCurrencyExpenses = selectedLocalCurrencyType === undefined
-      || selectedLocalCurrencyType === 'legacy-unknown'
-      ? []
-      : expenses.filter(
-          (expense) => expense.localCurrencyType === selectedLocalCurrencyType
-        );
-    onLocalCurrencyClick(localCurrencyExpenses);
+    if (localCurrencyBalance) onLocalCurrencyClick?.(localCurrencyBalance.currencyType);
   };
 
   const handleMonthlyIncomeClick = () => {

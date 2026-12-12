@@ -57,6 +57,8 @@ type WorkerMessageV1 =
 
 Firebase `register(messaging, { serviceWorkerRegistration, vapidKey })`에는 이미 등록된 root worker registration을 전달한다. Web과 worker의 Firebase public config는 같은 typed build source에서 생성하며 worker 파일에 설정 값을 hardcode하거나 compat SDK·deprecated `getToken`을 남기지 않는다. build는 생성된 실제 `/sw.js` artifact와 app SDK·worker Messaging SDK의 지원 matrix를 검사하고 맞지 않으면 배포 artifact 생성을 실패시킨다. 로그인한 iPhone 홈 화면 standalone PWA에서만 `onRegistered`로 받은 FID를 Notifications의 `RegisterEndpoint`로 전달한다. 로그아웃은 같은 설치의 `RemoveEndpoint`와 이전 session purge가 모두 성공해야 완료되며, 어느 하나라도 실패하면 이전 session을 격리하고 새 endpoint 등록을 차단한다. 다른 멤버 로그인은 두 정리가 성공한 뒤 현재 FID를 새 등록으로 전달한다. 별도 endpoint 멤버 전환 API는 호출하지 않는다. 인증되지 않은 iPhone, 홈 화면 밖 browser mode와 데스크톱에서는 messaging 권한 요청·등록을 시작하지 않으며 `firebase-messaging-sw.js`를 별도 root registration으로 만들지 않는다.
 
+알림 권한을 요청하기 전과 응답을 받은 직후에 사용자 UID, 가구, 멤버, 세션 세대, 접근 모드를 비교한다. 요청 도중 계정이나 가구가 바뀌면 이전 응답으로 등록하지 않는다. 관리자 조회 전용 세션에서는 권한 요청도 시작하지 않는다.
+
 ## 4. 플랫폼 상태와 불변식
 
 | 상태·Policy | 불변식 |

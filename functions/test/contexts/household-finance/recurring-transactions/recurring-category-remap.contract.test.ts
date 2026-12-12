@@ -1,78 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createRecurringCategoryRemapFixture } from "../../../support/recurring-category-remap-fixture";
-
-interface RecurringCategoryPlanState {
-  planId: string;
-  categoryId: string;
-  active: boolean;
-  lifecycleState: "active" | "deleted";
-  version: number;
-}
-
-interface HistoricalLedgerCategoryState {
-  transactionId: string;
-  recurringPlanId: string;
-  categoryId: string;
-}
-
-interface CategoryRemapPage {
-  processId: string;
-  fromCategoryId: string;
-  toDefaultCategoryId: string;
-  changedCount: number;
-  nextCursor: string | null;
-  completed: boolean;
-}
-
-type CategoryRemapResult =
-  | { kind: "success"; page: CategoryRemapPage }
-  | { kind: "already-processed"; page: CategoryRemapPage }
-  | { kind: "validation-error"; code: string }
-  | { kind: "conflict"; code: string }
-  | { kind: "retryable-failure"; code: string; retryCursor?: string };
-
-interface CategoryRemapSnapshot {
-  plans: readonly RecurringCategoryPlanState[];
-  historicalLedgerTransactions: readonly HistoricalLedgerCategoryState[];
-  receipts: readonly {
-    receiptKey: string;
-    payloadHash: string;
-    changedPlanIds: readonly string[];
-    nextCursor: string | null;
-  }[];
-  events: readonly {
-    eventType: "RecurringPlanChanged.v1";
-    planId: string;
-    changeKind: "category-remapped";
-    planVersion: number;
-  }[];
-}
-
-interface CategoryRemapActor {
-  kind: "system";
-  capabilities: readonly "category-reference-remap"[];
-}
-
-export interface RecurringCategoryRemapSubject {
-  remap(input: {
-    actor: CategoryRemapActor;
-    processId: string;
-    fromCategoryId: string;
-    toDefaultCategoryId: string;
-    cursor?: string;
-    limit: number;
-  }): Promise<CategoryRemapResult>;
-  clearPlanFailureForTest(planId: string): void;
-  snapshot(): Promise<CategoryRemapSnapshot>;
-}
-
-export function createSubject(_fixture: {
-  plans: readonly RecurringCategoryPlanState[];
-  historicalLedgerTransactions?: readonly HistoricalLedgerCategoryState[];
-  failPlanIds?: readonly string[];
-}): RecurringCategoryRemapSubject {
-  return createRecurringCategoryRemapFixture(_fixture);
-}
+import type { CategoryRemapActor } from "../../../../src/contexts/household-finance/recurring/application/ports/in/recurringCategoryRemapInputPort";
+import {
+  createRecurringCategoryRemapFixture as createSubject,
+  type RecurringCategoryPlanState,
+} from "../../../support/recurring-category-remap-fixture";
 
 const actor: CategoryRemapActor = {
   kind: "system",
@@ -95,6 +26,16 @@ function plan(
 }
 
 describe("정기 거래 카테고리 참조 page remap 공개 계약", () => {
+  it("[T-CAT-004][REC-005] 대소문자가 섞인 계획 ID가 다음 페이지에서 누락되지 않는다", async () => {
+    const subject = createSubject({ plans: [plan("a", "old"), plan("Z", "old")] });
+    const request = { actor, processId: "mixed", fromCategoryId: "old", toDefaultCategoryId: "default", limit: 1 };
+    const first = await subject.remap(request);
+    if (first.kind !== "success" || !first.page.nextCursor) throw new Error("첫 페이지 커서 누락");
+    expect(await subject.remap({ ...request, cursor: first.page.nextCursor }))
+      .toMatchObject({ kind: "success", page: { changedCount: 1, completed: true } });
+    expect((await subject.snapshot()).plans.map(item => item.categoryId)).toEqual(["default", "default"]);
+  });
+
   it("[T-CAT-004][REC-005] active·inactive Plan을 page별 기본 카테고리로 수렴시키고 과거 Ledger는 보존한다", async () => {
     const historicalLedgerTransactions = [
       {

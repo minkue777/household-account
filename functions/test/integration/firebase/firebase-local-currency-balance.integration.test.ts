@@ -64,14 +64,10 @@ async function forceFirstCommitRace(requests: BalanceObservation[], record: Reco
   const runTransaction = database.runTransaction.bind(database);
   const attempts: number[] = [];
   const firstResults: unknown[] = [];
-  const sdkLog: string[] = [];
   let release!: () => void;
   const bothPrepared = new Promise<void>(resolve => { release = resolve; });
   let finishFirstRequest!: () => void;
   const firstRequestFinished = new Promise<void>(resolve => { finishFirstRequest = resolve; });
-  setLogFunction(message => {
-    if (/error|retrying|rolling back/i.test(message)) sdkLog.push(message.split("\n")[0]);
-  });
   const observed = vi.spyOn(database, "runTransaction").mockImplementation(operation => {
     const index = attempts.push(0) - 1;
     return runTransaction(async transaction => {
@@ -103,12 +99,11 @@ async function forceFirstCommitRace(requests: BalanceObservation[], record: Reco
     expect(attempts.some(count => count > 1)).toBe(true);
     return results;
   } catch (error) {
-    console.error({ attempts, firstResults, sdkLog });
+    console.error({ attempts, firstResults });
     throw error;
   } finally {
     release();
     observed.mockRestore();
-    setLogFunction(null);
   }
 }
 
@@ -129,6 +124,37 @@ describeWithFirestoreEmulator("Firebase Local Currency balance transactions", ()
     if (app !== undefined) await deleteApp(app);
   });
 
+  it("[T-BAL-003][BAL-003] 이전 잔액은 유형별 호환 문서를 제외하고 유형 누락 문서가 중복되면 이관을 요청한다", async () => {
+    const application = createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(database), { now: () => NOW });
+    const balances = database.collection("balances");
+    const legacy = { householdId: HOUSEHOLD_ID, type: "localCurrency", balance: -100 };
+    const readLegacy = () => application.get(HOUSEHOLD_ID, "legacy-unknown");
+    await application.record(observation());
+    await balances.doc("before-type-rename").set({ ...legacy, currencyType: "sejong", balance: 500 });
+    expect(await readLegacy()).toEqual({ kind: "no-data", code: "BALANCE_NOT_OBSERVED" });
+
+    await balances.doc("without-type").set(legacy);
+    expect(await readLegacy()).toMatchObject({
+      kind: "success", value: { localCurrencyType: "legacy-unknown", displayName: "지역화폐", balanceInWon: -100 },
+    });
+    await balances.doc("without-type-duplicate").set({ ...legacy, balance: 300 });
+    expect(await readLegacy()).toEqual({ kind: "migration-required", code: "DUPLICATE_LEGACY_BALANCE" });
+    expect(await application.get(HOUSEHOLD_ID, "gyeonggi")).toMatchObject({ kind: "success", value: { balanceInWon: 0 } });
+  });
+
+  it("[HOME-002] 다른 유형의 보유 기록이 한쪽 저장소에만 있어도 자동 선택하지 않는다", async () => {
+    const household = database.collection("households").doc(HOUSEHOLD_ID);
+    const application = createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(database), { now: () => NOW });
+    const existing = household.collection("localCurrencyBalances").doc("sejong");
+    await existing.set({ householdId: HOUSEHOLD_ID, localCurrencyType: "sejong", balanceInWon: 0 });
+    expect(await application.record(observation())).toMatchObject({ kind: "success", status: "created" });
+    const committed = await state();
+    expect(committed.balances).toHaveLength(2);
+    expect(committed.preference).toBeUndefined();
+    expect(committed.household?.selectedLocalCurrencyType).toBeUndefined();
+    expect(committed.events.map(event => event.eventType)).toEqual(["LocalCurrencyBalanceChanged"]);
+  });
+
   it.each(["SDK scheduling", "forced first commit race"])("[HOME-002][BAL-002][BAL-005] concurrent first types select once and preserve balances on replay and stale input (%s)", async mode => {
     const application = createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(database), { now: () => NOW });
     const requests = [
@@ -137,9 +163,18 @@ describeWithFirestoreEmulator("Firebase Local Currency balance transactions", ()
     ];
 
     const record = (request: BalanceObservation) => application.record(request);
-    const results = mode === "SDK scheduling"
-      ? await recordTogether(requests, record)
-      : await forceFirstCommitRace(requests, record);
+    const sdkLog: string[] = [];
+    setLogFunction(message => {
+      if (/error|retrying|rolling back/i.test(message)) sdkLog.push(message.split("\n")[0]);
+    });
+    const results = await (mode === "SDK scheduling"
+      ? recordTogether(requests, record)
+      : forceFirstCommitRace(requests, record))
+      .catch(error => {
+        console.error({ mode, sdkLog });
+        throw error;
+      })
+      .finally(() => setLogFunction(null));
 
     expect(results).toEqual([
       expect.objectContaining({ kind: "success", status: "created" }),

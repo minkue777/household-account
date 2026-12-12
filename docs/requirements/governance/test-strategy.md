@@ -116,7 +116,9 @@ Architecture traceability gate가 Canonical ID의 중복 선언, 요구사항 �
 9. 관련 Context contract test와 Cross-cutting 보안 test가 준비되어 있다.
 10. client scope, migration/repair, 외부 HTTP 또는 공유 wire contract를 바꾸면 해당 release compatibility·security gate가 준비되어 있다.
 
-## 8. CI 순서
+## 8. 검증 범위와 실행 방식
+
+아래 번호는 검증 항목을 구분한다. GitHub Actions는 `functions`, `web`, `web-e2e`, `android`, `android-instrumentation`을 각 작업의 조건에 따라 실행하고 결과를 요약한다. Android 실기능 검사는 변경 범위 판정 결과를 함께 확인한다. 운영 배포와 배포 후 smoke는 CI와 독립적으로 실행한다(DEC-074).
 
 1. Domain unit test
 2. Application use case test

@@ -87,6 +87,7 @@ jest.mock('@/lib/utils/platform', () => ({
 
 let {
   activatePwaFidEndpoint,
+  requestAndActivatePwaFidEndpoint,
   getPwaFidEndpointRegistrationState,
   subscribePwaFidEndpointRegistrationState,
   removePwaFidEndpointForLogout,
@@ -122,13 +123,13 @@ describe('iPhone PWA FID endpoint 등록 계약', () => {
 
   beforeEach(() => {
     jest.resetModules();
-    ({ activatePwaFidEndpoint, getPwaFidEndpointRegistrationState,
+    ({ activatePwaFidEndpoint, requestAndActivatePwaFidEndpoint, getPwaFidEndpointRegistrationState,
       subscribePwaFidEndpointRegistrationState, removePwaFidEndpointForLogout,
       completePwaSessionCleanup } = require('@/platform/pwa/fidEndpointLifecycle'));
     mockRegisteredHandler = undefined;
     mockUnregisteredHandler = undefined;
     mockForegroundHandler = undefined;
-    Object.assign(mockSessionScope, { sessionGeneration: 7, principalUid: 'uid-1', householdId: 'household-1', memberId: 'member-1' });
+    Object.assign(mockSessionScope, { sessionGeneration: 7, principalUid: 'uid-1', householdId: 'household-1', memberId: 'member-1', accessMode: 'member' });
     jest.clearAllMocks();
     completePwaSessionCleanup();
     localStorage.removeItem('pwa-fid-root-binding.v1');
@@ -136,6 +137,23 @@ describe('iPhone PWA FID endpoint 등록 계약', () => {
     mockRegisterEndpoint.mockResolvedValue({ registrationVersion: 99 });
     Object.assign(Notification, { permission: 'granted' });
   });
+
+  it('[T-PUSH-008] 관리자 조회는 알림 권한 창을 열지 않는다', async () => {
+    Object.assign(mockSessionScope, { accessMode: 'administrator-readonly' });
+    await expect(requestAndActivatePwaFidEndpoint()).resolves.toBe(false);
+    expect(Notification.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it.each([{ memberId: 'other' }, { sessionGeneration: 8 }, { accessMode: 'administrator-readonly' }])(
+    '[T-PUSH-008] 권한 응답 전에 세션이 %j로 바뀌면 이전 요청을 등록하지 않는다',
+    async change => {
+      const result = requestAndActivatePwaFidEndpoint();
+      Object.assign(mockSessionScope, change);
+      await expect(result).rejects.toThrow('PWA_ENDPOINT_SCOPE_CHANGED');
+      expect(mockRegister).not.toHaveBeenCalled();
+      expect(mockRegisterEndpoint).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['브라우저', '권한 거부', '로그인 전'])('[T-PUSH-008] %s이면 실제 PWA 등록 경로가 SDK·서버 호출 전에 거부한다', async mode => {
     if (mode === '브라우저') {

@@ -1,5 +1,5 @@
 import { decideRecurringTarget } from "../domain/policies/recurringProcessingPolicy";
-import { findDueRecurringMonths } from "../domain/policies/recurringSchedule";
+import { findDueRecurringMonths, nextRecurringMonth } from "../domain/policies/recurringSchedule";
 import type {
   ProcessDueRecurringPlansResult,
   RecurringSchedulerWorkflowInputPort,
@@ -21,11 +21,6 @@ function checkpoint(cursor: PageCursor): string {
   return `recurring:v2:${encodeURIComponent(JSON.stringify(cursor))}`;
 }
 
-function nextMonth(value: string): string {
-  const [year, month] = value.split("-").map(Number);
-  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
-}
-
 export function createRecurringSchedulerWorkflowApplication(dependencies: {
   unitOfWork: RecurringFinanceUnitOfWork;
   clock: RecurringProcessingClock;
@@ -39,7 +34,7 @@ export function createRecurringSchedulerWorkflowApplication(dependencies: {
   }) => {
     const executionKey = `${input.planId}:${input.targetMonth}`;
     return dependencies.unitOfWork.transact(
-      executionKey,
+      input,
       (state) =>
         decideRecurringTarget({
           state,
@@ -93,8 +88,8 @@ export function createRecurringSchedulerWorkflowApplication(dependencies: {
         }
         const afterMonth = cursor.resumePlanId === plan.planId ? cursor.afterMonth : undefined;
         const firstApplicableMonth = [plan.firstApplicableMonth,
-          ...(plan.processedThroughMonth === undefined ? [] : [nextMonth(plan.processedThroughMonth)]),
-          ...(afterMonth === undefined ? [] : [nextMonth(afterMonth)]),
+          ...(plan.processedThroughMonth === undefined ? [] : [nextRecurringMonth(plan.processedThroughMonth)]),
+          ...(afterMonth === undefined ? [] : [nextRecurringMonth(afterMonth)]),
         ].sort().at(-1)!;
         const due = findDueRecurringMonths({
           plan: { planId: plan.planId, createdOn: `${plan.firstApplicableMonth}-01`, requestedDay: plan.dayOfMonth, firstApplicableMonth, active: true },
@@ -111,6 +106,7 @@ export function createRecurringSchedulerWorkflowApplication(dependencies: {
             retryFromCheckpoint: checkpoint(resume), completed: false,
           };
           results.push(result);
+          if (result.kind === "no-data" && result.reason === "INACTIVE_HOUSEHOLD") break;
           previousMonth = targetMonth;
         }
         afterPlanId = plan.planId;

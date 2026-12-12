@@ -157,7 +157,7 @@ Payment Capture가 Ledger write와 이 Port를 함께 조정하더라도 두 tra
 3. 문서 없음은 `NoData(BALANCE_NOT_OBSERVED)`입니다.
 4. Repository timeout/permission/index 오류는 `RetryableFailure` 또는 `ContractFailure`입니다.
 5. legacy 문서의 currencyType 누락은 호환 Mapper가 `legacy-unknown/지역화폐`로 반환합니다.
-6. 중복 legacy 문서가 발견되면 임의 first를 성공으로 확정하지 않고 관측 경고와 migration-required 상태를 남깁니다.
+6. 유형 미상 조회에서는 `localCurrencyType`이나 `currencyType`이 있는 유형별 호환 문서를 제외합니다. 유형 미상 문서가 중복되거나 지원 유형별 한 건과 유형 미상 한 건을 합한 한도를 넘으면 경고와 `migration-required(DUPLICATE_LEGACY_BALANCE)`를 반환합니다. 정식 유형별 잔액과 홈 조회에는 영향이 없습니다.
 
 ### 5.4 SubscribeBalance
 
@@ -166,6 +166,8 @@ Read Adapter는 Membership-protected 공개 schema만 구독합니다. snapshot�
 ### 5.5 Purge participant
 
 Finance purge Workflow에 Local Currency 소유 identity 문서의 결정적 page와 precondition을 제공합니다. 같은 processId/checkpoint 재호출은 같은 결과 replay 또는 안전한 no-op이며, 완료 page에서만 checkpoint를 전진합니다.
+
+가구 논리 삭제는 잔액을 보존합니다. 별도로 승인된 영구 삭제에서만 가구 하위 `localCurrencyBalances`와 최상위 `balances` 중 해당 가구의 `householdId`가 확인된 문서를 삭제합니다. 다른 가구와 가구 ID가 없는 호환 문서는 보존합니다. 기존 체크포인트 순서를 유지하기 위해 `balances`를 재무 처리 순서의 끝에 둡니다.
 
 ## 6. Port 설계
 
@@ -213,7 +215,7 @@ Balance persistence DTO는 identityPolicyVersion, localCurrencyType, balanceInWo
 - staleIgnored: receipt만, Balance/Event 없음.
 - replay: 기존 receipt read, write 없음.
 
-Home 최초 유형 자동 선택(`HOME-002`)에 필요한 설정·유형 목록 조회는 created/updated의 실제 Balance 저장 직전에만 수행합니다. replay·hash 충돌·staleIgnored에서는 이 준비를 생략합니다. 준비는 같은 transaction의 첫 write 이전에 완료하며 transaction 재시도마다 새 snapshot을 사용합니다. 자동 선택 정책은 Home Preferences가 소유하고 잔액 저장과 같은 UoW로 합성합니다.
+Home 최초 유형 자동 선택(`HOME-002`)에 필요한 설정·유형 목록 조회는 created/updated의 실제 Balance 저장 직전에만 수행합니다. replay·hash 충돌·staleIgnored에서는 이 준비를 생략합니다. 준비는 같은 transaction의 첫 write 이전에 완료하며 transaction 재시도마다 새 snapshot을 사용합니다. 자동 선택 정책은 Home Preferences가 소유하고 잔액 저장과 같은 UoW로 합성합니다. 선택이 없을 때만 임의 ID를 쓰던 구형 잔액을 가구별로 조회합니다. 현재 유형은 이번 관측으로 확정되므로 나머지 지원 유형의 문서만 ID로 묶어 읽습니다. 두 저장소 중 어느 한쪽에라도 다른 유형이 있으면 임의 선택하지 않습니다.
 - purge: Finance Workflow가 정한 page + checkpoint.
 
 같은 identity에 동시 observation이 오면 Firestore transaction이 재실행되고 `ObservationOrder`가 최종 최신값을 다시 계산합니다. 도착 순서가 달라도 더 최신인 `observedAt, observationId` 값으로 수렴합니다. 같은 identity 문서 create 경합은 한 문서로 수렴합니다.
@@ -226,7 +228,7 @@ Home 최초 유형 자동 선택(`HOME-002`)에 필요한 설정·유형 목록 
 4. `BalanceIdentityPolicy`와 V2 유형별 결정 key를 활성화합니다.
 5. backfill 결과의 문서 수·최신 금액·시각을 legacy와 비교합니다.
 6. **완료:** Web read를 V2 Read Contract로 전환하고 root direct read와 first-document 동작을 제거했습니다.
-7. Legacy root는 migration·reconciliation 도구에서만 읽고, 정리 검증 후 운영 Agent가 별도로 삭제합니다.
+7. 홈은 정식 경로만 구독합니다. 호환 기간 동안 서버는 유형별 잔액을 최상위 `balances`에도 기록합니다. 호환 경로의 전체 정리는 이관·대조 검증 후 별도로 진행합니다.
 
 Web read 전환은 완료됐지만 V2 physical migration 전체는 유형별 backfill·중복 reconciliation 검증이 끝난 뒤에만 완료된 것으로 간주합니다.
 

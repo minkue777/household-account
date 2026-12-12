@@ -1,5 +1,5 @@
 import { requireClientSessionScope } from '@/composition/clientSessionScope';
-import { collection, db, getDocs, query, where, type DocumentData, type QueryDocumentSnapshot } from '@/platform/read-model/firestoreReadModel';
+import { collection, db, getDocsFromServer, query, where, type DocumentData, type QueryDocumentSnapshot } from '@/platform/read-model/firestoreServerReadModel';
 
 const DIVIDEND_COLLECTION = 'dividend_snapshots';
 const DIVIDEND_EVENTS_COLLECTION = 'dividend_events';
@@ -83,11 +83,11 @@ export async function getDividendSnapshot(year: number): Promise<DividendSnapsho
   const { householdId } = requireClientSessionScope();
   const docId = `${householdId}_${year}`;
 
-  // 없는 flat 문서의 get은 householdId를 확인할 수 없어 Rules가 거절합니다.
-  // 가구 조건을 가진 조회는 실제 0건과 접근/통신 실패를 구분합니다.
-  const snapshot = await getDocs(query(
+  // 문서 ID 일치 조건은 해당 연도가 없으면 Rules가 403을 반환합니다.
+  // 가구 범위로만 읽어야 빈 연도와 실제 권한 오류를 구분할 수 있습니다.
+  const snapshot = await getDocsFromServer(query(
     collection(db, DIVIDEND_COLLECTION),
-    where('householdId', '==', householdId)
+    where('householdId', '==', householdId),
   ));
   const yearlySnapshot = snapshot.docs.find(document => document.id === docId);
   return yearlySnapshot ? normalizeDividendSnapshotData(yearlySnapshot.data()) : null;
@@ -100,7 +100,7 @@ export async function getDividendEventsByYear(year: number): Promise<DividendEve
     collection(db, DIVIDEND_EVENTS_COLLECTION),
     where('householdId', '==', householdId)
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(q);
 
   return snapshot.docs
     .map(mapDocToDividendEvent)

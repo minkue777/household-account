@@ -3,6 +3,8 @@ package com.household.account.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.google.firebase.auth.FirebaseAuth
+import com.household.account.data.DiagnosticSession
 import com.household.account.data.NotificationDebugLogRepository
 import com.household.account.paymentcapture.AndroidCaptureDelivery
 import com.household.account.paymentcapture.AndroidCaptureLatencyTelemetry
@@ -17,47 +19,40 @@ import com.household.account.paymentcapture.RawNotificationGroupSummaryPolicy
 import com.household.account.paymentcapture.RawNotificationObservationId
 import com.household.account.paymentcapture.RawNotificationSnapshot
 import com.household.account.paymentcapture.RegisteredNotificationSource
+import com.household.account.util.HouseholdPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class CardNotificationListenerService : NotificationListenerService() {
 
     companion object {
-        private val debugOnlyNotificationPackages = mapOf(
-            "com.shcard.smartpay" to "SHINHAN_CARD",
-            "kr.co.samsungcard.mpocket" to "SAMSUNG_CARD",
-            "com.hyundaicard.appcard" to "HYUNDAI_CARD",
-            "com.lcacApp" to "LOTTE_CARD",
-            "com.hanaskcard.paycla" to "HANA_CARD",
-            "com.wooricard.smartapp" to "WOORI_CARD",
-            "com.ibk.cdp" to "IBK_CARD",
-            "kr.co.citibank.citimobile" to "CITI_CARD",
-            "com.epost.psf.sdsi" to "EPOST_BANKING",
-            "com.epost.psf.ss" to "EPOST_PAY",
-            "com.kakaobank.channel" to "KAKAO_BANK",
-            "com.kbankwith.smartbank" to "K_BANK",
-            "com.scbank.ma30" to "SC_BANK",
-            "co.kr.kdb.android.smartkdb" to "KDB_BANK",
-            "kr.co.dgb.dgbm" to "IM_BANK",
-            "kr.co.busanbank.mbp" to "BUSAN_BANK",
-            "com.knb.psb" to "KYONGNAM_BANK",
-            "com.kjbank.asb.pbanking" to "GWANGJU_BANK",
-            "kr.co.jbbank.privatebank" to "JEONBUK_BANK",
-            "com.jejubank.smartnew" to "JEJU_BANK",
-            "com.suhyup.pesmb" to "SUHYUP_BANK",
-            "com.suhyup.psmb" to "SUHYUP_PARTNER_BANK",
-            "kr.co.cu.onbank" to "CU_BANK",
-            "com.smg.spbs" to "MG_BANK"
+        private val debugOnlyNotificationPackages = setOf(
+            "com.shcard.smartpay",
+            "com.hyundaicard.appcard",
+            "com.hanaskcard.paycla",
+            "com.wooricard.smartapp",
+            "com.ibk.cdp",
+            "kr.co.citibank.citimobile",
+            "com.epost.psf.sdsi",
+            "com.epost.psf.ss",
+            "com.kakaobank.channel",
+            "com.kbankwith.smartbank",
+            "com.scbank.ma30",
+            "co.kr.kdb.android.smartkdb",
+            "kr.co.dgb.dgbm",
+            "kr.co.busanbank.mbp",
+            "com.knb.psb",
+            "com.kjbank.asb.pbanking",
+            "kr.co.jbbank.privatebank",
+            "com.jejubank.smartnew",
+            "com.suhyup.pesmb",
+            "com.suhyup.psmb",
+            "kr.co.cu.onbank",
+            "com.smg.spbs"
         )
-
-        private val tossWalkingTitlePattern = Regex("""^\d[\d,]*\s*걸음$""")
-
-        const val ACTION_NOTIFICATION_RECEIVED = "com.household.account.NOTIFICATION_RECEIVED"
-        const val EXTRA_EXPENSE_JSON = "expense_json"
-        private const val DIAGNOSTIC_DELIVERY_DELAY_MILLIS = 5_000L
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,7 +65,8 @@ class CardNotificationListenerService : NotificationListenerService() {
 
         try {
             val packageName = sbn.packageName
-            val source = detectSource(packageName)
+            val source = PaymentSourceRegistry.resolve(packageName)
+            if (source == null && packageName !in debugOnlyNotificationPackages) return
             if (
                 RawNotificationGroupSummaryPolicy.shouldSkip(
                     source = source,
@@ -106,10 +102,11 @@ class CardNotificationListenerService : NotificationListenerService() {
                 )
             )
             if (candidates.isEmpty()) return
+            val receivedBy = runCatching { currentDiagnosticSession() }.getOrNull()
 
             if (source == null) {
                 candidates.forEach { candidate ->
-                    saveRawNotificationLogIfNeeded(packageName, candidate)
+                    saveDiagnostic(receivedBy, packageName, candidate)
                 }
                 return
             }
@@ -154,27 +151,13 @@ class CardNotificationListenerService : NotificationListenerService() {
                     // 임시 parser 진단은 QuickEdit 표시가 끝난 뒤 보내 네트워크와
                     // App Check token을 결제 저장의 빠른 경로와 경쟁시키지 않습니다.
                     if (envelope.observationId in journaled || envelope.observationId in failures) {
-                        saveRawNotificationLogIfNeeded(packageName, candidate, failures[envelope.observationId])
+                        saveDiagnostic(receivedBy, packageName, candidate, failures[envelope.observationId])
                     }
                 }
             }
         } catch (_: Exception) {
         }
     }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-    }
-
-    override fun onListenerConnected() {
-        super.onListenerConnected()
-    }
-
-    override fun onListenerDisconnected() {
-        super.onListenerDisconnected()
-    }
-
-    private fun detectSource(packageName: String): RegisteredNotificationSource? =
-        PaymentSourceRegistry.resolve(packageName)
 
     private fun forwardingCandidateText(
         source: RegisteredNotificationSource,
@@ -207,84 +190,29 @@ class CardNotificationListenerService : NotificationListenerService() {
         )
     }
 
-    private fun saveRawNotificationLogIfNeeded(
-        packageName: String,
-        candidate: RawNotificationCandidate,
-        captureFailure: CaptureDeliveryFailure? = null
-    ) = saveRawNotificationLogIfNeeded(
-        packageName = packageName,
-        title = candidate.title,
-        text = candidate.text,
-        bigText = candidate.bigText,
-        textLines = candidate.textLines,
-        bodyText = candidate.bodyText,
-        fullText = candidate.fullText,
-        postedAtMillis = candidate.postedAtMillis,
-        captureFailure = captureFailure
-    )
-
-    private fun saveRawNotificationLogIfNeeded(
-        packageName: String,
-        title: String,
-        text: String,
-        bigText: String,
-        textLines: List<String>,
-        bodyText: String,
-        fullText: String,
-        postedAtMillis: Long,
-        captureFailure: CaptureDeliveryFailure?
-    ) {
-        val source = resolveDebugLogSource(packageName, title, bodyText, fullText) ?: return
-        val normalizedTitle = title.trim()
-
-        if (
-            source == RegisteredNotificationSource.TOSS_BANK.name &&
-            normalizedTitle.isNotEmpty() &&
-            tossWalkingTitlePattern.matches(normalizedTitle)
-        ) {
-            return
-        }
-
-        serviceScope.launch {
-            try {
-                // 임시 진단 전송이 결제 저장과 App Check token·네트워크 연결을
-                // 경쟁하지 않도록 정상 결제 경로가 끝난 뒤에 best-effort로 보냅니다.
-                delay(DIAGNOSTIC_DELIVERY_DELAY_MILLIS)
-                notificationDebugLogRepository.saveRawLog(
-                    packageName = packageName,
-                    title = title,
-                    text = text,
-                    bigText = bigText,
-                    textLines = textLines,
-                    fullText = fullText,
-                    postedAtMillis = postedAtMillis,
-                    captureFailure = captureFailure
-                )
-            } catch (_: Exception) {
-            }
-        }
+    private fun currentDiagnosticSession(): DiagnosticSession? {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return null
+        val scope = HouseholdPreferences.currentScope(applicationContext)
+        return if (scope.isUsable) DiagnosticSession(uid, scope) else null
     }
 
-    private fun resolveDebugLogSource(
+    private fun saveDiagnostic(
+        receivedBy: DiagnosticSession?,
         packageName: String,
-        title: String,
-        bodyText: String,
-        fullText: String
-    ): String? {
-        val source = detectSource(packageName)
-        if (
-            source != null &&
-            !RawNotificationForwardingPolicy.shouldForward(
-                source,
-                title,
-                if (source == RegisteredNotificationSource.KAKAO_TALK_FINANCIAL) {
-                    bodyText
-                } else {
-                    fullText
-                }
-            )
-        ) return null
-        return source?.name
-            ?: debugOnlyNotificationPackages[packageName]
+        candidate: RawNotificationCandidate,
+        failure: CaptureDeliveryFailure? = null
+    ) {
+        if (receivedBy == null) return
+        serviceScope.launch {
+            try {
+                notificationDebugLogRepository.saveIfCurrent(
+                    receivedBy, ::currentDiagnosticSession, packageName, candidate, failure
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 진단 실패로 결제 전송을 재시도하지 않습니다.
+            }
+        }
     }
 }

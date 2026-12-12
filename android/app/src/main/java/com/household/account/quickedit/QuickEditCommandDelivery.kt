@@ -38,7 +38,14 @@ import kotlinx.coroutines.flow.StateFlow
 
 sealed interface QuickEditCommandEnqueueResult {
     data object Accepted : QuickEditCommandEnqueueResult
-    data class Rejected(val code: String) : QuickEditCommandEnqueueResult
+    data class Rejected(val code: String) : QuickEditCommandEnqueueResult {
+        val message: String
+            get() = if (code == "QUICK_EDIT_WORK_SCHEDULE_FAILED") {
+                "요청을 기기에 저장했습니다. 전송 예약에 실패했지만 나중에 자동으로 전송될 수 있습니다."
+            } else {
+                "빠른 편집을 안전하게 저장하지 못했습니다. 다시 시도해 주세요"
+            }
+    }
 }
 
 object QuickEditCommandDelivery {

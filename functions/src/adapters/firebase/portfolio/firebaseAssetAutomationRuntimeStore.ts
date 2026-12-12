@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import type * as firestore from "firebase-admin/firestore";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 
@@ -16,6 +14,9 @@ import {
   parseYearMonth,
 } from "../../../contexts/portfolio/automation/domain/value-objects/yearMonth";
 import { normalizeLoanRepaymentMethod } from "../../../contexts/portfolio/automation/public";
+import { nextActiveDueDate } from "../../../contexts/portfolio/automation/domain/policies/assetAutomationRestoration";
+import { parseLocalDate, seoulDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
+import { hash, optionalText as text, readAutomationRestorationHistory, record, safeVersion } from "./firebasePortfolioRuntimeValues";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 
 const PLAN_COLLECTION = "assetAutomationPlans";
@@ -37,36 +38,6 @@ interface RuntimeRevision {
   readonly repaymentMethod?: string;
 }
 
-function hash(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function text(
-  data: FirebaseFirestore.DocumentData | undefined,
-  field: string,
-): string | undefined {
-  const value = data?.[field];
-  return typeof value === "string" && value.trim() !== ""
-    ? value.trim()
-    : undefined;
-}
-
-function safeVersion(
-  data: FirebaseFirestore.DocumentData | undefined,
-  field = "aggregateVersion",
-): number {
-  const value = data?.[field];
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1
-    ? value
-    : 1;
-}
-
 function timestampIso(value: unknown): string | undefined {
   if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
     return new Date(value).toISOString();
@@ -83,30 +54,10 @@ function timestampIso(value: unknown): string | undefined {
   return undefined;
 }
 
-function seoulDate(value: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(value));
-}
-
 function operation(value: unknown): AssetAutomationOperation | undefined {
   return value === "savings-contribution" || value === "loan-repayment"
     ? value
     : undefined;
-}
-
-function validLocalDate(value: string): boolean {
-  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u.exec(value);
-  if (match === null) return false;
-  const candidate = new Date(`${value}T00:00:00.000Z`);
-  return (
-    candidate.getUTCFullYear() === Number(match[1]) &&
-    candidate.getUTCMonth() + 1 === Number(match[2]) &&
-    candidate.getUTCDate() === Number(match[3])
-  );
 }
 
 function encodeCursor(cursor: PlanCursor): string {
@@ -262,7 +213,7 @@ export class FirebaseAssetAutomationRuntimeStore
     readonly cursor?: string;
     readonly limit: number;
   }) {
-    if (!validLocalDate(input.asOfDate)) {
+    if (!parseLocalDate(input.asOfDate)) {
       throw new Error("INVALID_AUTOMATION_AS_OF_DATE");
     }
     if (!Number.isSafeInteger(input.limit) || input.limit <= 0) {
@@ -308,7 +259,7 @@ export class FirebaseAssetAutomationRuntimeStore
     readonly processedAt: string;
   }): Promise<AssetAutomationTargetResult> {
     if (
-      !validLocalDate(input.asOfDate) ||
+      !parseLocalDate(input.asOfDate) ||
       !Number.isFinite(Date.parse(input.processedAt)) ||
       input.plan.documentPath !==
         `households/${input.plan.householdId}/${PLAN_COLLECTION}/${input.plan.planId}`
@@ -346,7 +297,7 @@ export class FirebaseAssetAutomationRuntimeStore
           } as const;
         }
         const planData = planSnapshot.data()!;
-        if (!validLocalDate(input.plan.nextDueDate)) {
+        if (!parseLocalDate(input.plan.nextDueDate)) {
           if (planData.nextDueDate !== input.plan.nextDueDate) {
             return { kind: "skipped", targetId: executionTargetId(input.plan), code: "PLAN_NOT_DUE" } as const;
           }
@@ -464,11 +415,10 @@ export class FirebaseAssetAutomationRuntimeStore
           return markNeedsAttention("PLAN_ASSET_TYPE_MISMATCH", executionKey);
         }
 
-        const rawBalance = assetData.currentBalance;
-        if (typeof rawBalance !== "number" || !Number.isFinite(rawBalance)) {
+        const currentBalance = assetData.currentBalance;
+        if (typeof currentBalance !== "number" || !Number.isSafeInteger(currentBalance) || currentBalance < 0) {
           return markNeedsAttention("INVALID_ASSET_BALANCE", executionKey);
         }
-        const currentBalance = Math.max(0, Math.round(Math.abs(rawBalance)));
         const revisionSnapshot = await transaction.get(household
           .collection("assetAutomationPlanRevisions")
           .where("planId", "==", input.plan.planId));
@@ -527,17 +477,7 @@ export class FirebaseAssetAutomationRuntimeStore
           const method = normalizeLoanRepaymentMethod(
             selected.revision.repaymentMethod ?? "",
           );
-          if (method === "bullet") {
-            return {
-              kind: "skipped",
-              targetId: executionKey,
-              code: "UNSUPPORTED_LOAN_REPAYMENT_METHOD",
-            } as const;
-          }
-          if (
-            method !== "equal-principal" &&
-            method !== "equal-principal-and-interest"
-          ) {
+          if (method === undefined) {
             return markNeedsAttention("UNSUPPORTED_LOAN_REPAYMENT_METHOD", executionKey);
           }
           const repayment = calculateLoanPrincipalPaymentPolicy({
@@ -560,13 +500,20 @@ export class FirebaseAssetAutomationRuntimeStore
           resultingBalance = repayment.resultingBalance;
         }
 
+        if (!Number.isSafeInteger(resultingBalance)) {
+          return markNeedsAttention("INVALID_ASSET_BALANCE", executionKey);
+        }
+
         const parsedTargetMonth = parseYearMonth(targetMonth)!;
         const followingMonth = nextYearMonth(parsedTargetMonth);
         const nextRevision = effectiveRevision(revisions, followingMonth, activation);
         if (nextRevision === undefined) {
           return markNeedsAttention("AUTOMATION_REVISION_NOT_FOUND", executionKey);
         }
-        const nextDueDate = nextRevision.effectiveDate;
+        const nextDueDate = nextActiveDueDate(nextRevision.effectiveDate, readAutomationRestorationHistory(planData));
+        if (!nextDueDate) {
+          return markNeedsAttention("INVALID_AUTOMATION_RESTORATION_STATE", executionKey);
+        }
         const planVersion = safeVersion(planData) + 1;
         const assetVersion = safeVersion(assetData) + 1;
         const executionId = `automation-execution-${executionHash}`;

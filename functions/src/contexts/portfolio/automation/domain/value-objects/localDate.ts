@@ -5,6 +5,18 @@ export interface LocalDate {
   readonly yearMonth: YearMonth;
 }
 
+const seoulCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function seoulDate(instant: string): string {
+  const parsed = new Date(instant);
+  return Number.isFinite(parsed.getTime()) ? seoulCalendar.format(parsed) : instant.slice(0, 10);
+}
+
 const LOCAL_DATE_PATTERN = /^(\d{4}-(?:0[1-9]|1[0-2]))-(0[1-9]|[12]\d|3[01])$/;
 
 export function parseLocalDate(value: string): LocalDate | undefined {

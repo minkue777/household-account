@@ -1,17 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Expense, TransactionType } from '@/types/expense';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import ExpenseTags from './ExpenseTags';
-import {
-  lockDocumentTouchScroll,
-  LONG_PRESS_CLICK_SUPPRESSION_MS,
-  LONG_PRESS_DELAY_MS,
-  movedBeyondLongPressTolerance,
-  type GesturePoint,
-} from '@/platform/interaction/longPressGesture';
+import { useLongPressDrag } from '@/platform/interaction/longPressGesture';
 
 interface ExpenseItemProps {
   expense: Expense;
@@ -58,19 +52,6 @@ export default function ExpenseItem({
   const { getCategoryLabel, getCategoryColor } = useCategoryContext();
 
   const [isDragOver, setIsDragOver] = useState(false);
-  const [touchGestureActive, setTouchGestureActive] = useState(false);
-
-  interface TouchGesture {
-    readonly start: GesturePoint;
-    active: boolean;
-    targetId: string | null;
-  }
-
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clickSuppressionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchGesture = useRef<TouchGesture | null>(null);
-  const releaseScrollLock = useRef<(() => void) | null>(null);
-  const suppressNextClick = useRef(false);
   const isDragging = draggingExpenseId === expense.id;
   const isDropTarget = dragOverExpenseId === expense.id && draggingExpenseId !== expense.id;
 
@@ -79,47 +60,20 @@ export default function ExpenseItem({
   const primaryText = getLedgerPrimaryText(expense, transactionType);
   const secondaryText = getLedgerSecondaryText(expense, transactionType);
 
-  const clearLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  const clearClickSuppressionTimer = () => {
-    if (clickSuppressionTimer.current) {
-      clearTimeout(clickSuppressionTimer.current);
-      clickSuppressionTimer.current = null;
-    }
-  };
-
-  const releaseGestureResources = () => {
-    clearLongPress();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-    touchGesture.current = null;
-    setTouchGestureActive(false);
-  };
-
-  const suppressFollowingClick = () => {
-    suppressNextClick.current = true;
-    clearClickSuppressionTimer();
-    clickSuppressionTimer.current = setTimeout(() => {
-      suppressNextClick.current = false;
-      clickSuppressionTimer.current = null;
-    }, LONG_PRESS_CLICK_SUPPRESSION_MS);
-  };
-
-  useEffect(() => () => {
-    clearLongPress();
-    clearClickSuppressionTimer();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-  }, []);
+  const touch = useLongPressDrag({
+    disabled: mergeDisabled,
+    onStart: setDraggingExpenseId,
+    onHover: setDragOverExpenseId,
+    findTarget: findItemAtPosition,
+    onCancel: cancelTouchDrag,
+    onDrop(sourceId, targetId) {
+      void handleTouchDragEnd(sourceId, targetId).catch(cancelTouchDrag);
+    },
+  });
 
   // 데스크톱 드래그 앤 드롭 핸들러
   const handleDragStart = (e: React.DragEvent) => {
-    if (mergeDisabled || touchGesture.current !== null) {
+    if (mergeDisabled || touch.isTouching()) {
       e.preventDefault();
       return;
     }
@@ -158,84 +112,8 @@ export default function ExpenseItem({
     }
   };
 
-  // 모바일 터치 핸들러
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (mergeDisabled || e.touches.length !== 1) return;
-    clearLongPress();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-
-    const touch = e.touches[0];
-    const gesture: TouchGesture = {
-      start: { x: touch.clientX, y: touch.clientY },
-      active: false,
-      targetId: null,
-    };
-    touchGesture.current = gesture;
-    setTouchGestureActive(true);
-
-    longPressTimer.current = setTimeout(() => {
-      if (touchGesture.current !== gesture) return;
-      longPressTimer.current = null;
-      gesture.active = true;
-      releaseScrollLock.current = lockDocumentTouchScroll();
-      suppressNextClick.current = true;
-      setDraggingExpenseId(expense.id);
-      if (navigator.vibrate) {
-        navigator.vibrate(50);
-      }
-    }, LONG_PRESS_DELAY_MS);
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    const gesture = touchGesture.current;
-    if (!gesture || e.touches.length !== 1) return;
-
-    const touch = e.touches[0];
-    if (!gesture.active) {
-      if (movedBeyondLongPressTolerance(gesture.start, {
-        x: touch.clientX,
-        y: touch.clientY,
-      })) {
-        clearLongPress();
-      }
-      return;
-    }
-
-    e.preventDefault();
-    const candidateId = findItemAtPosition(touch.clientX, touch.clientY);
-    const targetId = candidateId === expense.id ? null : candidateId;
-    gesture.targetId = targetId;
-    setDragOverExpenseId(targetId);
-  };
-
-  const handleTouchEnd = async () => {
-    const gesture = touchGesture.current;
-    const activated = gesture?.active === true;
-    const targetId = gesture?.targetId ?? null;
-    releaseGestureResources();
-
-    if (activated) {
-      suppressFollowingClick();
-      try {
-        await handleTouchDragEnd(expense.id, targetId);
-      } catch {
-        cancelTouchDrag();
-      }
-    }
-  };
-
-  const handleTouchCancel = () => {
-    const activated = touchGesture.current?.active === true;
-    releaseGestureResources();
-    if (activated) suppressFollowingClick();
-    cancelTouchDrag();
-  };
-
   const handleClick = (event: React.MouseEvent) => {
-    if (suppressNextClick.current) {
-      suppressNextClick.current = false;
-      clearClickSuppressionTimer();
+    if (touch.suppressClick()) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -247,18 +125,18 @@ export default function ExpenseItem({
     <div className="relative" ref={(el) => registerItemRef(expense.id, el)}>
       <div
         data-testid="expense-item"
-        draggable={!mergeDisabled && !touchGestureActive}
+        draggable={!mergeDisabled && !touch.touching}
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
+        onTouchStart={(event) => touch.start(event, expense.id)}
+        onTouchMove={touch.move}
+        onTouchEnd={touch.end}
+        onTouchCancel={touch.cancel}
         onClick={handleClick}
         onContextMenu={(event) => {
-          if (touchGesture.current !== null) event.preventDefault();
+          if (touch.isTouching()) event.preventDefault();
         }}
         style={{ touchAction: isDragging || draggingExpenseId ? 'none' : 'pan-y' }}
         className={`flex items-center justify-between p-3 rounded-xl transition-all cursor-pointer select-none ${

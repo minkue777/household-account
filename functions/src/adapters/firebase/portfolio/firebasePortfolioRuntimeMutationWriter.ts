@@ -5,6 +5,7 @@ import type {
   PortfolioCommandMetadata,
   PortfolioRuntimeMutation,
 } from "../../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
+import { seoulDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import {
   canonicalAssetDocument,
@@ -13,17 +14,6 @@ import {
 } from "./firebasePortfolioRuntimeDocuments";
 import { hash, stable } from "./firebasePortfolioRuntimeValues";
 import type { LoadedState } from "./firebasePortfolioRuntimeStateLoader";
-
-function seoulLocalDate(instant: string): string {
-  const parsed = new Date(instant);
-  if (!Number.isFinite(parsed.getTime())) return instant.slice(0, 10);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(parsed);
-}
 
 export class FirebasePortfolioRuntimeMutationWriter {
   constructor(private readonly database: firestore.Firestore) {}
@@ -78,11 +68,8 @@ export class FirebasePortfolioRuntimeMutationWriter {
           canonicalPositionDocument(position, true),
         );
       } else {
-        transaction.set(
-          canonicalReference,
-          canonicalPositionDocument(position, false),
-          { merge: true },
-        );
+        // 종목과 시세는 한 묶음으로 교체해야 이전 달러 가격·환율 정보가 섞이지 않습니다.
+        transaction.update(canonicalReference, canonicalPositionDocument(position, false));
       }
       if (
         previous === undefined ||
@@ -112,7 +99,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
               code: position.instrumentCode,
               currency: position.currency,
             },
-            snapshotDate: seoulLocalDate(metadata.occurredAt),
+            snapshotDate: seoulDate(metadata.occurredAt),
             quantity:
               position.lifecycleState === "deleted" ? 0 : position.quantity,
             observedAt: metadata.occurredAt,

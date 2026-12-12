@@ -21,7 +21,6 @@ import type {
   ClassifiedDeliveryOutcome,
   NotificationProviderOutcome,
 } from "../domain/model/deliveryAssurance";
-import type { MobileNotificationEndpoint } from "../domain/model/mobileNotificationEndpoint";
 import {
   aggregateDeliveryStatuses,
   classifyProviderOutcome,
@@ -36,7 +35,7 @@ import type { NotificationTargetPlanner } from "./planNotificationTargets";
 import { decideTransactionCreatedRecipients } from "../domain/policies/transactionCreatedNotificationPolicy";
 
 type DeliveryClaim =
-  | { kind: "claimed"; delivery: StoredAssuredDelivery; endpoint: MobileNotificationEndpoint }
+  | { kind: "claimed"; delivery: StoredAssuredDelivery }
   | { kind: "in-progress" }
   | { kind: "terminal"; delivery: StoredAssuredDelivery };
 
@@ -111,6 +110,7 @@ function replayAcceptedInbox(
     (inbox.status === "accepted" || inbox.status === "terminal") &&
     inbox.intentId !== undefined
   ) {
+    if (inbox.code === "NO_TARGET") return { kind: "NoTarget", intentId: inbox.intentId };
     return {
       kind: "AlreadyProcessed",
       intentId: inbox.intentId,
@@ -200,23 +200,20 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       ? undefined : decideTransactionCreatedRecipients(event);
     const needsRecipients = channelDecision === undefined || channelDecision.kind === "RecipientMembers";
     const endpoints = needsRecipients ? await this.store.listEndpoints(event.householdId) : [];
-    const creatorMemberId = event.eventType === "HouseholdNotificationRequested.v1"
-      ? event.requesterMemberId : event.creatorMemberId;
-    const memberIds = Array.from(
-      new Set([
-        ...(!needsRecipients || creatorMemberId === undefined ? [] : [creatorMemberId]),
-        ...endpoints
-          .filter((endpoint) => endpoint.status === "active")
-          .map((endpoint) => endpoint.memberId),
-      ]),
-    ).sort();
+    const memberIds = new Set<string>();
+    for (const endpoint of endpoints) {
+      if (endpoint.status !== "active" || endpoint.householdId !== event.householdId) continue;
+      if (event.eventType === "HouseholdNotificationRequested.v1" && endpoint.memberId === event.requesterMemberId) continue;
+      if (channelDecision?.kind === "RecipientMembers" &&
+          !channelDecision.recipientMemberIds.includes(endpoint.memberId)) continue;
+      memberIds.add(endpoint.memberId);
+    }
     const membershipEntries = await Promise.all(
-      memberIds.map(async (memberId) => [
+      Array.from(memberIds, async (memberId) => [
         memberId,
         await this.memberships.status(event.householdId, memberId),
       ] as const),
     );
-    const membershipByMemberId = new Map(membershipEntries);
 
     if (
       membershipEntries.some(([, status]) => status === "unavailable")
@@ -246,18 +243,11 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       eventId: event.eventId,
       householdId: event.householdId,
       transactionId: event.transactionId,
-      members: memberIds.map((memberId) => ({
+      members: membershipEntries.map(([memberId, status]) => ({
         householdId: event.householdId,
         memberId,
-        status:
-          membershipByMemberId.get(memberId) === "active" ||
-          membershipByMemberId.get(memberId) === "push-disabled"
-            ? "active" as const
-            : "removed" as const,
-        pushDelivery:
-          membershipByMemberId.get(memberId) === "push-disabled"
-            ? "disabled" as const
-            : "enabled" as const,
+        status: status === "removed" ? "removed" as const : "active" as const,
+        pushDelivery: status === "push-disabled" ? "disabled" as const : "enabled" as const,
       })),
       endpoints: endpoints.map((endpoint) => ({
         endpointId: endpoint.endpointId,
@@ -390,7 +380,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
 
         const sending = { ...delivery, status: "sending" as const, providerAttemptStartedAt: this.clock.now() };
         await transaction.saveDelivery(sending);
-        return { kind: "claimed", delivery: sending, endpoint };
+        return { kind: "claimed", delivery: sending };
       },
     );
 
@@ -407,41 +397,13 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       claim.delivery.householdId,
       claim.delivery.recipientMemberId,
     );
-    if (membershipStatus === "removed") {
-      return toDeliveryResult(
-        await this.completeDelivery(
-          claim.delivery,
-          {
-            status: "stale-target",
-            errorCode: "RECIPIENT_MEMBERSHIP_INACTIVE",
-          },
-          0,
-        ),
-      );
-    }
-    if (membershipStatus === "push-disabled") {
-      return toDeliveryResult(
-        await this.completeDelivery(
-          claim.delivery,
-          {
-            status: "stale-target",
-            errorCode: "RECIPIENT_PUSH_DISABLED",
-          },
-          0,
-        ),
-      );
-    }
-    if (membershipStatus === "unavailable") {
-      return toDeliveryResult(
-        await this.completeDelivery(
-          claim.delivery,
-          {
-            status: "failed",
-            errorCode: "MEMBERSHIP_CHECK_UNAVAILABLE",
-          },
-          0,
-        ),
-      );
+    if (membershipStatus !== "active") {
+      const outcome = {
+        removed: { status: "stale-target", errorCode: "RECIPIENT_MEMBERSHIP_INACTIVE" },
+        "push-disabled": { status: "stale-target", errorCode: "RECIPIENT_PUSH_DISABLED" },
+        unavailable: { status: "failed", errorCode: "MEMBERSHIP_CHECK_UNAVAILABLE" },
+      } as const;
+      return toDeliveryResult(await this.completeDelivery(claim.delivery, outcome[membershipStatus], 0));
     }
 
     const currentEndpoint = await this.store.runForDelivery(deliveryId, async (transaction) => {
@@ -619,6 +581,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
     outcome: Extract<NotificationProviderOutcome, { kind: "http-error" }>,
   ): Promise<void> {
     const current = await transaction.readEndpoint(delivery.endpointId);
+    if (current?.householdId !== delivery.householdId || current.memberId !== delivery.recipientMemberId) return;
     const decision = decideEndpointInactivation({
       current,
       expectedRegistrationVersion: delivery.expectedRegistrationVersion,

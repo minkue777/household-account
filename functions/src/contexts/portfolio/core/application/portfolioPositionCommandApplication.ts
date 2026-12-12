@@ -175,13 +175,7 @@ export function createPortfolioPositionCommands(
               }),
           quantity: current.quantity,
           avgPrice: current.averagePriceInWon,
-          ...(current.lastQuote === undefined
-            ? {}
-            : { currentPrice: current.lastQuote.priceInWon }),
           priceScale: current.priceScale,
-          ...(current.quoteAsOf === undefined
-            ? {}
-            : { quoteAsOf: current.quoteAsOf }),
           ...raw,
         };
         const parsed = createPositionFromRaw({
@@ -193,8 +187,12 @@ export function createPortfolioPositionCommands(
           positionId,
         });
         if (parsed.kind === "error") return noWrite(state, error(parsed.code));
+        const keepQuote = raw.currentPrice === undefined &&
+          parsed.value.instrumentCode === current.instrumentCode && parsed.value.market === current.market;
         const updated: PortfolioRuntimePosition = {
           ...parsed.value,
+          ...(keepQuote && current.lastQuote ? { lastQuote: current.lastQuote } : {}),
+          ...(keepQuote && current.quoteAsOf && raw.quoteAsOf === undefined ? { quoteAsOf: current.quoteAsOf } : {}),
           aggregateVersion: current.aggregateVersion + 1,
           createdAt: current.createdAt,
           updatedAt: metadata.occurredAt,

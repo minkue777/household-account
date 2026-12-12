@@ -46,6 +46,7 @@ export interface NotificationDiagnosticWireResponse {
 export interface NotificationDiagnosticCallableHandler {
   handle(input: {
     readonly principalUid?: string;
+    readonly authToken?: Readonly<Record<string, unknown>>;
     readonly data: unknown;
   }): Promise<NotificationDiagnosticWireResponse>;
 }
@@ -61,7 +62,7 @@ export function createNotificationDiagnosticCallableHandler(input: {
 }): NotificationDiagnosticCallableHandler {
   return {
     async handle(request): Promise<NotificationDiagnosticWireResponse> {
-      const membership = await input.memberships.resolve(request.principalUid);
+      const membership = await input.memberships.resolve(request.principalUid, request.authToken);
       if (membership.kind === "unauthenticated") {
         throw new NotificationDiagnosticCallableRejection(
           "unauthenticated",
@@ -137,7 +138,7 @@ export const submitNotificationDiagnostic = functions
         return await diagnosticHandler.handle({
           ...(context.auth?.uid === undefined
             ? {}
-            : { principalUid: context.auth.uid }),
+            : { principalUid: context.auth.uid, authToken: context.auth.token }),
           data,
         });
       } catch (error) {

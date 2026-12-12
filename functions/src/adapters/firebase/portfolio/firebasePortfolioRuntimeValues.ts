@@ -81,3 +81,38 @@ export function iso(
   }
   return fallback;
 }
+
+function stringRecords<T extends Readonly<Record<string, unknown>>>(
+  value: unknown,
+  validate: (entry: Readonly<Record<string, unknown>>) => T | undefined,
+): readonly T[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+    const mapped = validate(raw as Readonly<Record<string, unknown>>);
+    return mapped === undefined ? [] : [mapped];
+  });
+}
+
+export function readAutomationRestorationHistory(data: FirebaseFirestore.DocumentData) {
+  const suspensionIntervals = stringRecords(
+    data.restorationSuspensionIntervals,
+    (entry) =>
+      typeof entry.startsOn === "string" && typeof entry.endsBefore === "string"
+        ? { startsOn: entry.startsOn, endsBefore: entry.endsBefore }
+        : undefined,
+  );
+  const resumeRevisions = stringRecords(data.restorationResumeRevisions, (entry) =>
+    typeof entry.revision === "number" &&
+    Number.isSafeInteger(entry.revision) &&
+    typeof entry.restoredOn === "string" &&
+    typeof entry.resumeFromDate === "string"
+      ? {
+          revision: entry.revision,
+          restoredOn: entry.restoredOn,
+          resumeFromDate: entry.resumeFromDate,
+        }
+      : undefined,
+  );
+  return { suspensionIntervals, resumeRevisions };
+}

@@ -6,7 +6,7 @@ import {
   query,
   where,
   onSnapshot,
-  getDocs,
+  getDocsFromServer,
   DocumentData,
   db,
   timestampToDate,
@@ -1521,18 +1521,11 @@ export function subscribeToHouseholdCryptoHoldings(
   };
 }
 
-export { getDividendSnapshot, getDividendEventsByYear } from '@/platform/reporting/dividendRecords';
-export type { DividendEventRecord, DividendSnapshotData, DividendSnapshotEventRecord } from '@/platform/reporting/dividendRecords';
-
 /**
  * 모든 주식 보유 종목 조회 (배당금 계산용)
  */
 export async function getAllStockHoldings(): Promise<StockHolding[]> {
-  const householdId = getHouseholdId();
-
-  const q = householdPositions(householdId, 'stock');
-
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(householdPositions(getHouseholdId(), 'stock'));
   return snapshot.docs.map(document => mapStockData(document.id, document.data()));
 }
 

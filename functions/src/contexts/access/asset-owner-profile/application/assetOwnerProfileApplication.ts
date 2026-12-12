@@ -141,67 +141,7 @@ export async function renameAssetOwnerProfile(
     return { kind: "validation-error", code: name.code };
   }
 
-  return store.transact<AssetOwnerProfileCommandResult>(
-    (current) => {
-      if (!canWriteProfile(current, actor)) {
-        return {
-          state: current,
-          value: { kind: "forbidden", code: "PROFILE_WRITE_FORBIDDEN" },
-        };
-      }
-      const profile = current.profiles.find(
-        (candidate) => candidate.profileId === input.profileId,
-      );
-      if (profile === undefined || profile.householdId !== actor.householdId) {
-        return {
-          state: current,
-          value: {
-            kind: "not-found",
-            resource: "AssetOwnerProfile",
-            id: input.profileId,
-          },
-        };
-      }
-      if (profile.profileType === "member") {
-        return {
-          state: current,
-          value: { kind: "conflict", code: "MEMBER_PROFILE_IMMUTABLE" },
-        };
-      }
-      if (profile.lifecycleState === "archived") {
-        return {
-          state: current,
-          value: { kind: "conflict", code: "OWNER_PROFILE_ARCHIVED" },
-        };
-      }
-      if (profile.aggregateVersion !== input.expectedVersion) {
-        return {
-          state: current,
-          value: {
-            kind: "conflict",
-            code: "OWNER_PROFILE_VERSION_MISMATCH",
-            currentVersion: profile.aggregateVersion,
-          },
-        };
-      }
-
-      const renamed: AssetOwnerProfile = {
-        ...profile,
-        displayName: name.displayName,
-        aggregateVersion: profile.aggregateVersion + 1,
-      };
-      return {
-        state: {
-          ...current,
-          profiles: current.profiles.map((candidate) =>
-            candidate.profileId === renamed.profileId ? renamed : candidate,
-          ),
-          events: [...current.events, profileChangedEvent(renamed, true)],
-        },
-        value: { kind: "success", profile: toView(renamed) },
-      };
-    },
-  );
+  return updateDependentProfile(store, actor, input, { displayName: name.displayName });
 }
 
 export async function archiveAssetOwnerProfile(
@@ -213,70 +153,58 @@ export async function archiveAssetOwnerProfile(
     idempotencyKey: string;
   },
 ): Promise<AssetOwnerProfileCommandResult> {
-  return store.transact<AssetOwnerProfileCommandResult>(
-    (current) => {
-      if (
-        actor.householdId !== current.householdId ||
-        !hasCapability(actor, "admin.asset-owner-profile.archive")
-      ) {
-        return {
-          state: current,
-          value: { kind: "forbidden", code: "PROFILE_ARCHIVE_FORBIDDEN" },
-        };
-      }
-      const profile = current.profiles.find(
-        (candidate) => candidate.profileId === input.profileId,
-      );
-      if (profile === undefined) {
-        return {
-          state: current,
-          value: {
-            kind: "not-found",
-            resource: "AssetOwnerProfile",
-            id: input.profileId,
-          },
-        };
-      }
-      if (profile.profileType === "member") {
-        return {
-          state: current,
-          value: { kind: "conflict", code: "MEMBER_PROFILE_IMMUTABLE" },
-        };
-      }
-      if (profile.lifecycleState === "archived") {
-        return {
-          state: current,
-          value: { kind: "conflict", code: "OWNER_PROFILE_ARCHIVED" },
-        };
-      }
-      if (profile.aggregateVersion !== input.expectedVersion) {
-        return {
-          state: current,
-          value: {
-            kind: "conflict",
-            code: "OWNER_PROFILE_VERSION_MISMATCH",
-            currentVersion: profile.aggregateVersion,
-          },
-        };
-      }
+  return updateDependentProfile(store, actor, input, { lifecycleState: "archived" });
+}
 
-      const archived: AssetOwnerProfile = {
-        ...profile,
-        lifecycleState: "archived",
-        aggregateVersion: profile.aggregateVersion + 1,
-      };
+function updateDependentProfile(
+  store: AssetOwnerProfileStorePort,
+  actor: VerifiedProfileActor,
+  input: { profileId: string; expectedVersion: number },
+  change: { displayName: string } | { lifecycleState: "archived" },
+): Promise<AssetOwnerProfileCommandResult> {
+  return store.transact<AssetOwnerProfileCommandResult>((state) => {
+    const archiving = "lifecycleState" in change;
+    const permitted = archiving
+      ? state.householdId === actor.householdId && hasCapability(actor, "admin.asset-owner-profile.archive")
+      : canWriteProfile(state, actor);
+    if (!permitted) {
+      const code = archiving ? "PROFILE_ARCHIVE_FORBIDDEN" : "PROFILE_WRITE_FORBIDDEN";
+      return { state, value: { kind: "forbidden", code } };
+    }
+
+    const profile = state.profiles.find(
+      (item) => item.householdId === actor.householdId && item.profileId === input.profileId,
+    );
+    if (!profile) {
+      return { state, value: { kind: "not-found", resource: "AssetOwnerProfile", id: input.profileId } };
+    }
+    if (profile.profileType === "member") {
+      return { state, value: { kind: "conflict", code: "MEMBER_PROFILE_IMMUTABLE" } };
+    }
+    if (profile.lifecycleState === "archived") {
+      return { state, value: { kind: "conflict", code: "OWNER_PROFILE_ARCHIVED" } };
+    }
+    if (profile.aggregateVersion !== input.expectedVersion) {
       return {
-        state: {
-          ...current,
-          profiles: current.profiles.map((candidate) =>
-            candidate.profileId === archived.profileId ? archived : candidate,
-          ),
-          events: [...current.events, profileChangedEvent(archived, false)],
+        state,
+        value: {
+          kind: "conflict",
+          code: "OWNER_PROFILE_VERSION_MISMATCH",
+          currentVersion: profile.aggregateVersion,
         },
-        value: { kind: "success", profile: toView(archived) },
       };
-    },
-  );
+    }
+
+    const updated = { ...profile, ...change, aggregateVersion: profile.aggregateVersion + 1 };
+    return {
+      state: {
+        ...state,
+        profiles: state.profiles.map((item) => item === profile ? updated : item),
+        events: [...state.events, profileChangedEvent(updated, !archiving)],
+      },
+      value: { kind: "success", profile: toView(updated) },
+    };
+  });
 }
 
 export async function listAssetOwnerProfiles(

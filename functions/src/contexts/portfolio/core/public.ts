@@ -4,22 +4,6 @@ export {
   type AssetHistoryQuery,
   type AssetHistoryQueryResult,
 } from "./application/queries/assetHistory";
-export type {
-  AssetHistoryInputPort,
-  QueryDimensionedAssetHistory,
-} from "./application/ports/in/assetHistoryInputPort";
-export type {
-  AssetHistoryPointV1,
-  AssetHistoryViewV1,
-  AssetOwnerRefKey,
-  QueryDimensionedAssetHistoryResult,
-} from "./domain/model/dimensionedAssetHistory";
-export type {
-  AssetOrderInputPort,
-  OrderedAssetView,
-  ReorderAssetsCommand,
-  ReorderAssetsResult,
-} from "./application/ports/in/assetOrderInputPort";
 export {
   calculatePortfolioTotalsPolicy as calculatePortfolioTotals,
   type PortfolioAssetFact,
@@ -46,16 +30,12 @@ export {
 } from "./domain/policies/legacyAssetNormalization";
 
 export type {
-  AssetCreationInputPort,
   AssetCurrency,
   AssetOwnerRef,
   AssetType,
-  AssetValuationChangedEvent,
-  AssetView,
   CreateAssetCommand,
-  CreateAssetResult,
   CreateAssetValidationCode,
-} from "./application/ports/in/assetCreationInputPort";
+} from "./domain/model/assetCreation";
 
 export type {
   ApplyPermanentAssetPurgePageCommand,

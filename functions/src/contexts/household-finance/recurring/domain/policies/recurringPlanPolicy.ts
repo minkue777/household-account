@@ -17,7 +17,7 @@ export interface NormalizedRecurringPlanFields {
   active: boolean;
 }
 
-function containsCreatorField(value: object): boolean {
+export function rejectsCreatorInjection(value: object): boolean {
   return (
     Object.prototype.hasOwnProperty.call(value, "creatorMemberId") ||
     ("patch" in value &&
@@ -27,17 +27,13 @@ function containsCreatorField(value: object): boolean {
   );
 }
 
-export function rejectsCreatorInjection(operation: object): boolean {
-  return containsCreatorField(operation);
-}
-
 function validateFields(
   fields: NormalizedRecurringPlanFields,
 ): RecurringPlanValidationResult<NormalizedRecurringPlanFields> {
   if (fields.merchant.length === 0) {
     return { kind: "validation-error", code: "MERCHANT_REQUIRED" };
   }
-  if (!Number.isInteger(fields.amountInWon) || fields.amountInWon <= 0) {
+  if (!Number.isSafeInteger(fields.amountInWon) || fields.amountInWon <= 0) {
     return {
       kind: "validation-error",
       code: "AMOUNT_NOT_POSITIVE_INTEGER",

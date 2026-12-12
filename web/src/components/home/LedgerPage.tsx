@@ -72,8 +72,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
-  const [showLocalCurrencyModal, setShowLocalCurrencyModal] = useState(false);
-  const [localCurrencyExpenses, setLocalCurrencyExpenses] = useState<Expense[]>([]);
+  const [selectedCurrencyType, setSelectedCurrencyType] = useState<string | null>(null);
   const [autoEditExpenseId, setAutoEditExpenseId] = useState<string | null>(null);
   const [incomeSummaryMode, setIncomeSummaryMode] = useState<'monthly' | 'yearly' | null>(null);
   const {
@@ -198,10 +197,12 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     setSelectedCategory(category);
   };
 
-  const handleLocalCurrencyClick = (items: Expense[]) => {
-    setLocalCurrencyExpenses([...items].sort((a, b) => b.date.localeCompare(a.date)));
-    setShowLocalCurrencyModal(true);
-  };
+  const localCurrencyExpenses = useMemo(() => {
+    if (!selectedCurrencyType || selectedCurrencyType === 'legacy-unknown') return [];
+    return expenses
+      .filter(expense => expense.localCurrencyType === selectedCurrencyType)
+      .sort((left, right) => right.date.localeCompare(left.date));
+  }, [expenses, selectedCurrencyType]);
 
   const handleMonthlyIncomeClick = () => {
     if (!isIncome) {
@@ -349,7 +350,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             className={isIncome
               ? 'order-1'
               : 'order-1 lg:col-span-3 lg:col-start-2 lg:row-start-1'}
-            onLocalCurrencyClick={isIncome ? undefined : handleLocalCurrencyClick}
+            onLocalCurrencyClick={isIncome ? undefined : setSelectedCurrencyType}
             onMonthlyIncomeClick={isIncome ? handleMonthlyIncomeClick : undefined}
             onYearlyIncomeClick={isIncome ? handleYearlyIncomeClick : undefined}
           />
@@ -435,13 +436,13 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         />
       )}
 
-      {!isIncome && showLocalCurrencyModal && (
+      {!isIncome && selectedCurrencyType && (
         <LocalCurrencyModal
           expenses={localCurrencyExpenses}
           currentMonth={currentMonth}
-          onClose={() => setShowLocalCurrencyModal(false)}
+          onClose={() => setSelectedCurrencyType(null)}
           onExpenseClick={(expense) => {
-            setShowLocalCurrencyModal(false);
+            setSelectedCurrencyType(null);
             openExpense(expense);
           }}
         />

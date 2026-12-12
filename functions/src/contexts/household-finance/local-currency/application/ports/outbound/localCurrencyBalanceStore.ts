@@ -45,7 +45,7 @@ export interface LocalCurrencyBalanceStore {
   ): Promise<LocalCurrencyBalanceState | null>;
   readLegacyBalance(
     householdId: string,
-  ): Promise<LegacyLocalCurrencyBalanceState | null>;
+  ): Promise<LegacyLocalCurrencyBalanceState | "duplicate" | null>;
 }
 
 export interface LocalCurrencyBalanceClock {

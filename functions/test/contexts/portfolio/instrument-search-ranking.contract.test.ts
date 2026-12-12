@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createInstrumentSearchRankingFixture } from "../../support/instrument-search-ranking-fixture";
 
 interface SearchInstrument {
-  market: "KRX" | "US" | "UPBIT_KRW" | "UPBIT_BTC";
-  instrumentType: "STOCK" | "ETF" | "ETN" | "CRYPTO";
+  market: "KRX" | "US" | "KOFIA_FUND" | "UPBIT_KRW" | "UPBIT_BTC";
+  instrumentType: "STOCK" | "ETF" | "ETN" | "FUND" | "CRYPTO";
   code: string;
   name: string;
 }
@@ -42,6 +42,13 @@ const stock = (
 });
 
 describe("종목 검색 관련도·시장 filter 계약", () => {
+  it("[FUND-001] 국내 펀드와 ETF는 코드가 같아도 다른 시장과 유형으로 검색한다", () => {
+    const fund = stock(1, { market: "KOFIA_FUND", instrumentType: "FUND" });
+    const etf = stock(1, { instrumentType: "ETF" });
+    const subject = createSubject({ domestic: [etf, fund], us: [], crypto: [] });
+    expect(subject.searchStocks("A001")).toEqual({ kind: "success", items: [fund, etf], truncated: false });
+  });
+
   it("[T-MARKET-005][MARKET-003] 국내·미국 결과를 결정적 관련도순 최대 10개로 합치고 exact code를 우선한다", () => {
     const domestic = Array.from({ length: 7 }, (_, index) => stock(index + 1));
     const us = Array.from({ length: 6 }, (_, index) =>

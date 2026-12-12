@@ -124,6 +124,9 @@ describe("Firebase portfolio runtime store", () => {
     [{ avgPrice: -1, currentPrice: -1 }, "INVALID_AVERAGE_PRICE"],
     [{ currentPrice: -1, instrumentType: "invalid" }, "INVALID_CURRENT_PRICE"],
     [{ instrumentType: "invalid" }, "INVALID_INSTRUMENT"],
+    [{ instrumentType: "fund", stockCode: "FUND:K55301EW0012", priceScale: 1 }, "INVALID_PRICE_SCALE"],
+    [{ instrumentType: "fund", stockCode: "539500" }, "FUND_CLASS_CODE_MISMATCH"],
+    [{ market: "KOFIA_FUND", stockCode: "FUND:K55301EW0012", instrumentType: "stock" }, "INVALID_INSTRUMENT_MARKET"],
   ])("보유종목 입력은 먼저 검사하던 실패 %s를 반환하고 계좌도 변경하지 않는다", async (changes, code) => {
     const memory = new InMemoryFirestore();
     const runtime = application(memory);
@@ -527,6 +530,30 @@ describe("Firebase portfolio runtime store", () => {
     ).toHaveLength(2);
   });
 
+  it("[T-FUND-001] C-e를 추가하고 가격 단위 없는 기존 보유분을 수정해도 1,000좌당 기준가를 적용한다", async () => {
+    const memory = new InMemoryFirestore();
+    const runtime = application(memory);
+    const assetId = await createStockAsset(memory);
+    const added = await runtime.addPosition({
+      metadata: command(2, "portfolio.add-position.v1"), assetId, positionKind: "stock",
+      position: { stockCode: "EW001", stockName: "국민성장펀드", instrumentType: "fund", market: "KOFIA_FUND",
+        quantity: 30_000_000, avgPrice: 1000, currentPrice: 1001.19 },
+    });
+    if (added.kind !== "success") throw new Error(added.code);
+    const assetPath = `households/house-1/assets/${assetId}`;
+    expect(memory.document(assetPath)).toMatchObject({ currentBalance: 30_035_700, costBasis: 30_000_000 });
+    const positionId = String(added.value.positionId);
+    const positionPath = `${assetPath}/positions/${positionId}`;
+    const legacy = { ...memory.document(positionPath) };
+    delete legacy.priceScale;
+    memory.seed(positionPath, legacy);
+    await expect(runtime.updatePosition({
+      metadata: command(3, "portfolio.update-position.v1"), assetId, positionKind: "stock", positionId,
+      expectedVersion: 1, changes: { quantity: 10_000_000 },
+    })).resolves.toMatchObject({ kind: "success" });
+    expect(memory.document(assetPath)).toMatchObject({ currentBalance: 10_011_900, costBasis: 10_000_000 });
+  });
+
   it("requires an explicit external stock market and never infers it from a code or holding type", async () => {
     const memory = new InMemoryFirestore();
     const runtime = application(memory);
@@ -785,6 +812,62 @@ describe("Firebase portfolio runtime store", () => {
       currentBalance: 0,
       costBasis: 0,
     });
+  });
+
+  it.each([
+    { code: "000660", price: 1_000 },
+    { code: "005930", price: 90_000 },
+  ])("[HOLD-001] 구형 현재가는 같은 종목에만 남고 $code 수량을 다시 바꿔도 평가 기준이 유지된다", async ({ code, price }) => {
+    const memory = new InMemoryFirestore();
+    const assetId = await createStockAsset(memory);
+    const path = `households/house-1/assets/${assetId}`;
+    const positionPath = `${path}/positions/legacy`;
+    memory.seed(positionPath, {
+      householdId: "house-1", assetId, positionKind: "stock", instrumentType: "stock", market: "KRX",
+      instrumentCode: "005930", instrumentName: "삼성전자", quantity: 1, averagePriceInWon: 500,
+      currentPrice: 90_000, lifecycleState: "active", aggregateVersion: 1,
+    });
+
+    const position = { assetId, positionKind: "stock" as const, positionId: "legacy" };
+    await expect(application(memory).updatePosition({
+      ...position, metadata: command(2, "portfolio.update-position.v1"), expectedVersion: 1,
+      changes: { stockCode: code, avgPrice: 1_000 },
+    })).resolves.toMatchObject({ kind: "success" });
+    expect(memory.document(path)?.currentBalance).toBe(price);
+
+    await expect(application(memory).updatePosition({
+      ...position, metadata: command(3, "portfolio.update-position.v1"), expectedVersion: 2,
+      changes: { quantity: 3 },
+    })).resolves.toMatchObject({ kind: "success" });
+    expect(memory.document(path)?.currentBalance).toBe(3 * price);
+    expect(memory.document(positionPath)).not.toHaveProperty("currentPrice");
+  });
+
+  it("[HOLD-001] 미국 종목을 교체하면서 새 원화 시세를 주면 이전 달러 가격과 환율 출처가 섞이지 않는다", async () => {
+    const memory = new InMemoryFirestore();
+    const assetId = await createStockAsset(memory);
+    const path = `households/house-1/assets/${assetId}/positions/us`;
+    memory.seed(path, {
+      householdId: "house-1", assetId, positionKind: "stock", instrumentType: "stock",
+      instrumentCode: "US:AAPL", instrumentName: "Apple", market: "US", exchange: "NASDAQ",
+      currency: "USD", quantity: 1, averagePriceInWon: 100_000, lifecycleState: "active",
+      aggregateVersion: 1, lastQuote: {
+        priceInWon: 140_000, provider: "market", observedAt: "2026-07-01T00:00:00.000Z",
+        sourcePrice: 100, sourceCurrency: "USD", exchangeRateDate: "2026-07-01",
+        exchangeRateProvider: "frankfurter-v2",
+      },
+    });
+    await expect(application(memory).updatePosition({
+      metadata: command(2, "portfolio.update-position.v1"), assetId, positionId: "us",
+      positionKind: "stock", expectedVersion: 1,
+      changes: { stockCode: "US:MSFT", stockName: "Microsoft", currentPrice: 200_000 },
+    })).resolves.toMatchObject({ kind: "success" });
+    const quote = memory.document(path)?.lastQuote;
+    expect(quote).toMatchObject({ priceInWon: 200_000, provider: "client-observed" });
+    expect(quote).not.toHaveProperty("sourcePrice");
+    expect(quote).not.toHaveProperty("sourceCurrency");
+    expect(quote).not.toHaveProperty("exchangeRateDate");
+    expect(quote).not.toHaveProperty("exchangeRateProvider");
   });
 
   it("[T-HOLD-001][HOLD-001] updates a migrated cash position with a stable generated instrument code", async () => {

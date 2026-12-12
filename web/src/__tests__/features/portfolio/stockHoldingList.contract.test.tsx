@@ -96,6 +96,16 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     expect(mockedUpdateStockHolding.mock.calls.at(-1)?.[2]).toMatchObject({ quantity: 1.2, avgPrice: 1200.05 });
   });
 
+  test('[HOLD-005] 코드에 접두사가 없는 펀드와 미국 주식도 국내 배당 조회에서 제외한다', () => {
+    const holdings: StockHolding[] = [
+      { ...stockHolding(), instrumentType: 'fund', market: 'KOFIA_FUND', stockCode: 'EW001' },
+      { ...stockHolding(), id: 'us', market: 'US', stockCode: 'SPY' },
+    ];
+    render(<StockHoldingList holdings={holdings} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+    expect(mockedGetDividendProjection).not.toHaveBeenCalled();
+    expect(screen.queryByText('배당 정보를 불러오는 중입니다.')).not.toBeInTheDocument();
+  });
+
   test('주식과 코인 목록은 정상 0원 시세의 평가액과 100% 손실을 표시한다', () => {
     const stock = { ...stockHolding(), currentPrice: 0 };
     const { unmount } = render(<StockHoldingList holdings={[stock]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);

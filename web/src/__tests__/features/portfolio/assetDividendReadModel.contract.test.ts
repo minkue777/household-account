@@ -3,11 +3,13 @@ import {
   setClientSessionScope,
   type ClientSessionScope,
 } from '@/composition/clientSessionScope';
-import { getAllStockHoldings, getDividendEventsByYear, getDividendSnapshot } from '@/lib/assetService';
+import { getAllStockHoldings } from '@/lib/assetService';
+import { getDividendEventsByYear, getDividendSnapshot } from '@/platform/reporting/dividendRecords';
 import { readAssetDividendStatistics } from '@/platform/reporting/assetDividendReadModel';
 
-jest.mock('@/lib/assetService', () => ({
-  getAllStockHoldings: jest.fn(), getDividendEventsByYear: jest.fn(), getDividendSnapshot: jest.fn(),
+jest.mock('@/lib/assetService', () => ({ getAllStockHoldings: jest.fn() }));
+jest.mock('@/platform/reporting/dividendRecords', () => ({
+  getDividendEventsByYear: jest.fn(), getDividendSnapshot: jest.fn(),
 }));
 
 const scope: ClientSessionScope = { principalUid: 'uid', householdId: 'house', memberId: 'member', sessionGeneration: 1, accessMode: 'member' };

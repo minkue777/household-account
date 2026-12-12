@@ -38,17 +38,17 @@ export type MerchantRuleSelectionResult =
   | { kind: "unmatched" }
   | { kind: "contractFailure"; code: "MERCHANT_RULE_CONFLICT" };
 
-const MATCH_TYPE_ORDER: readonly MerchantMatchType[] = [
-  "exact",
-  "startsWith",
-  "endsWith",
-  "contains",
-];
+const MATCH_TYPE_ORDER: Record<MerchantMatchType, number> = {
+  exact: 0,
+  startsWith: 1,
+  endsWith: 2,
+  contains: 3,
+};
 
-function keywordTokens(keyword: string): readonly string[] {
-  return normalizedMerchantKeywordTokens(keyword).filter(
-    (token) => token.length > 0,
-  );
+function precedes(rule: MerchantRuleCandidate, selected: MerchantRuleCandidate): boolean {
+  return rule.matchType === selected.matchType
+    ? (rule.priority ?? 0) > (selected.priority ?? 0)
+    : MATCH_TYPE_ORDER[rule.matchType] < MATCH_TYPE_ORDER[selected.matchType];
 }
 
 function matches(
@@ -68,34 +68,6 @@ function matches(
   }
 }
 
-function hasCanonicalConflict(
-  rules: readonly MerchantRuleCandidate[],
-): boolean {
-  const claims = new Map<string, string>();
-
-  for (const rule of rules) {
-    if (rule.matchType === "exact") {
-      for (const token of keywordTokens(rule.keyword)) {
-        const claim = `exact:${token}`;
-        const owner = claims.get(claim);
-        if (owner !== undefined && owner !== rule.ruleId) return true;
-        claims.set(claim, rule.ruleId);
-      }
-      continue;
-    }
-
-    if (!Number.isInteger(rule.priority) || (rule.priority as number) <= 0) {
-      return true;
-    }
-    const claim = `${rule.matchType}:${rule.priority as number}`;
-    const owner = claims.get(claim);
-    if (owner !== undefined && owner !== rule.ruleId) return true;
-    claims.set(claim, rule.ruleId);
-  }
-
-  return false;
-}
-
 function replacement<TName extends string>(
   name: TName,
   value: string | undefined,
@@ -112,36 +84,28 @@ export function selectMerchantRule(input: {
   memo: string;
   rules: readonly MerchantRuleCandidate[];
 }): MerchantRuleSelectionResult {
-  if (hasCanonicalConflict(input.rules)) {
-    return { kind: "contractFailure", code: "MERCHANT_RULE_CONFLICT" };
-  }
-
   const merchant = normalizeMerchantText(input.merchant);
-  const activeMatches = input.rules.filter(
-    (rule) =>
-      rule.active &&
-      keywordTokens(rule.keyword).some((token) =>
-        matches(merchant, rule.matchType, token),
-      ),
-  );
-
+  const claims = new Map<string, string>();
+  const conflict = { kind: "contractFailure", code: "MERCHANT_RULE_CONFLICT" } as const;
   let selected: MerchantRuleCandidate | undefined;
-  for (const matchType of MATCH_TYPE_ORDER) {
-    const candidates = activeMatches.filter(
-      (rule) => rule.matchType === matchType,
-    );
-    if (candidates.length === 0) continue;
 
-    selected =
-      matchType === "exact"
-        ? candidates[0]
-        : candidates
-            .slice()
-            .sort(
-              (left, right) =>
-                (right.priority as number) - (left.priority as number),
-            )[0];
-    break;
+  for (const rule of input.rules) {
+    const tokens = normalizedMerchantKeywordTokens(rule.keyword);
+    if (tokens.includes("")) return conflict;
+    if (rule.matchType !== "exact" &&
+        (!Number.isSafeInteger(rule.priority) || (rule.priority ?? 0) <= 0)) return conflict;
+
+    // 비활성 규칙도 키워드 또는 순위를 점유하므로 일치 여부와 별개로 확인합니다.
+    const keys = rule.matchType === "exact" ? tokens : [rule.priority];
+    for (const key of keys) {
+      const claim = `${rule.matchType}:${key}`;
+      const owner = claims.get(claim);
+      if (owner !== undefined && owner !== rule.ruleId) return conflict;
+      claims.set(claim, rule.ruleId);
+    }
+
+    if (!rule.active || (selected !== undefined && !precedes(rule, selected))) continue;
+    if (tokens.some((token) => matches(merchant, rule.matchType, token))) selected = rule;
   }
 
   if (selected === undefined) return { kind: "unmatched" };

@@ -15,79 +15,56 @@ export interface ShortcutCredentialLifecycleDependencies {
 export function createShortcutCredentialLifecycleApplication(
   dependencies: ShortcutCredentialLifecycleDependencies,
 ): ShortcutCredentialLifecycleInputPort {
-  function issueFromCommit(
-    generated: ReturnType<ShortcutCredentialSecretPort["generate"]>,
-    installUrl: string,
-    requestedAt: string,
-    committed: Awaited<ReturnType<ShortcutCredentialStorePort["issueAndRotate"]>>,
-  ) {
+  async function issue(
+    input: Parameters<ShortcutCredentialLifecycleInputPort["issue"]>[0]
+      | Parameters<ShortcutCredentialLifecycleInputPort["reissue"]>[0],
+  ): ReturnType<ShortcutCredentialLifecycleInputPort["issue"]> {
+    const access = await dependencies.access.resolveSession(input.session);
+    if (access.kind === "forbidden") {
+      return { kind: "forbidden", code: "HOUSEHOLD_FORBIDDEN" };
+    }
+
+    const installUrl = dependencies.secrets.installUrl();
+    const generated = dependencies.secrets.generate();
+    const committed = await dependencies.store.issueAndRotate({
+      subject: access.subject,
+      idempotencyKey: input.idempotencyKey,
+      requestedAt: input.requestedAt,
+      credentialId: generated.credentialId,
+      secretHash: generated.secretHash,
+      keyVersion: dependencies.secrets.activeKeyVersion(),
+      condition: "currentCredentialId" in input
+        ? { mode: "reissue", currentCredentialId: input.currentCredentialId, expectedVersion: input.expectedVersion }
+        : { mode: input.issuanceMode ?? "rotate" },
+    });
+
     if (committed.kind === "unavailable") {
       return {
-        kind: "retryableFailure" as const,
+        kind: "retryableFailure",
         code: "CREDENTIAL_COMMIT_UNAVAILABLE",
       };
     }
     if (committed.kind === "already-issued") {
       return {
-        kind: "alreadyIssued" as const,
+        kind: "alreadyIssued",
         credentialId: committed.credentialId,
         credentialVersion: committed.credentialVersion,
       };
     }
 
     return {
-      kind: "issued" as const,
+      kind: "issued",
       credentialId: committed.credentialId,
       credentialVersion: committed.credentialVersion,
       rawCredential: generated.rawCredential,
       installUrl,
-      issuedAt: requestedAt,
+      issuedAt: input.requestedAt,
     };
   }
 
   return {
-    async issue(input) {
-      const access = await dependencies.access.resolveSession(input.session);
-      if (access.kind === "forbidden") {
-        return { kind: "forbidden", code: "HOUSEHOLD_FORBIDDEN" };
-      }
-
-      const installUrl = dependencies.secrets.installUrl();
-      const generated = dependencies.secrets.generate();
-      const committed = await dependencies.store.issueAndRotate({
-        subject: access.subject,
-        idempotencyKey: input.idempotencyKey,
-        requestedAt: input.requestedAt,
-        credentialId: generated.credentialId,
-        secretHash: generated.secretHash,
-        keyVersion: dependencies.secrets.activeKeyVersion(),
-        ...(input.issuanceMode === undefined
-          ? {}
-          : { issuanceMode: input.issuanceMode }),
-      });
-      return issueFromCommit(generated, installUrl, input.requestedAt, committed);
-    },
-
-    async reissue(input) {
-      const access = await dependencies.access.resolveSession(input.session);
-      if (access.kind === "forbidden") {
-        return { kind: "forbidden", code: "HOUSEHOLD_FORBIDDEN" };
-      }
-
-      const installUrl = dependencies.secrets.installUrl();
-      const generated = dependencies.secrets.generate();
-      const committed = await dependencies.store.reissueAndRotate({
-        subject: access.subject,
-        currentCredentialId: input.currentCredentialId,
-        expectedVersion: input.expectedVersion,
-        idempotencyKey: input.idempotencyKey,
-        requestedAt: input.requestedAt,
-        credentialId: generated.credentialId,
-        secretHash: generated.secretHash,
-        keyVersion: dependencies.secrets.activeKeyVersion(),
-      });
-      return issueFromCommit(generated, installUrl, input.requestedAt, committed);
-    },
+    issue,
+    reissue: issue,
 
     async authorize(input) {
       if (input.bearerCredential === null || input.bearerCredential === "") {

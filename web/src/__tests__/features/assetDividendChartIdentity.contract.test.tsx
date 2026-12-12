@@ -1,10 +1,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
-import { getAllStockHoldings, getDividendEventsByYear, getDividendSnapshot } from '@/lib/assetService';
+import { getAllStockHoldings } from '@/lib/assetService';
+import { getDividendEventsByYear, getDividendSnapshot } from '@/platform/reporting/dividendRecords';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { getSeoulCalendarParts, getTodayLocalDate } from '@/lib/utils/date';
 
-jest.mock('@/lib/assetService', () => ({ getAllStockHoldings: jest.fn(), getDividendEventsByYear: jest.fn(), getDividendSnapshot: jest.fn() }));
+jest.mock('@/lib/assetService', () => ({ getAllStockHoldings: jest.fn() }));
+jest.mock('@/platform/reporting/dividendRecords', () => ({ getDividendEventsByYear: jest.fn(), getDividendSnapshot: jest.fn() }));
 jest.mock('@/lib/utils/date', () => ({ getSeoulCalendarParts: jest.fn(() => ({ year: 2026, month: 9, day: 6 })), getTodayLocalDate: jest.fn(() => '2026-09-06') }));
 const mockDividendOptions = jest.fn();
 jest.mock('react-chartjs-2', () => ({ Bar: ({ data, options }: { data: unknown; options: unknown }) => {

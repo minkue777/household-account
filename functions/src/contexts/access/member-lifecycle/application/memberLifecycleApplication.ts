@@ -6,13 +6,9 @@ import type {
   RestoreRemovedHouseholdMemberCommand,
 } from "./ports/in/memberLifecycleInputPort";
 import type { MemberLifecycleUnitOfWorkPort } from "./ports/out/memberLifecycleUnitOfWorkPort";
-import type {
-  MemberLifecycleReceipt,
-  StoredMemberLifecycleResult,
-} from "../domain/model/memberLifecycle";
+import type { StoredMemberLifecycleResult } from "../domain/model/memberLifecycle";
 import {
   hasLifecycleCapability,
-  lifecycleMembership,
   memberLifecycleEvent,
   memberLifecyclePayloadFingerprint,
 } from "../domain/policies/memberLifecyclePolicy";
@@ -21,295 +17,112 @@ export interface MemberLifecycleApplicationDependencies {
   unitOfWork: MemberLifecycleUnitOfWorkPort;
 }
 
-class DefaultMemberLifecycleApplication implements MemberLifecycleInputPort {
-  constructor(
-    private readonly dependencies: MemberLifecycleApplicationDependencies,
-  ) {}
-
-  async removeHouseholdMember(
+export function createMemberLifecycleApplication({
+  unitOfWork,
+}: MemberLifecycleApplicationDependencies): MemberLifecycleInputPort {
+  async function changeMembership(
     actor: HouseholdMemberAdminActor,
-    input: RemoveHouseholdMemberCommand,
+    operation: "remove" | "restore",
+    input: RemoveHouseholdMemberCommand | RestoreRemovedHouseholdMemberCommand,
   ): Promise<MemberLifecycleCommandResult> {
-    if (!hasLifecycleCapability(actor.capabilities, "remove")) {
-      return { kind: "forbidden", code: "ADMIN_MEMBER_REMOVE_REQUIRED" };
+    const removing = operation === "remove";
+    if (!hasLifecycleCapability(actor.capabilities, operation)) {
+      return {
+        kind: "forbidden",
+        code: removing ? "ADMIN_MEMBER_REMOVE_REQUIRED" : "ADMIN_MEMBER_RESTORE_REQUIRED",
+      };
     }
+
+    const { householdId, memberId, expectedMembershipVersion, idempotencyKey } = input;
     const payloadFingerprint = memberLifecyclePayloadFingerprint({
-      operation: "remove",
-      householdId: input.householdId,
-      memberId: input.memberId,
-      expectedMembershipVersion: input.expectedMembershipVersion,
-      reason: input.reason,
+      operation, householdId, memberId, expectedMembershipVersion,
+      reason: removing && "reason" in input ? input.reason : undefined,
     });
+    const receipt = { idempotencyKey, payloadFingerprint };
+    const status = removing ? "removed" : "active";
 
-    return this.dependencies.unitOfWork.transact<MemberLifecycleCommandResult>(
-      (state) => {
-        if (state.household.householdId !== input.householdId) {
-          return {
-            state,
-            value: { kind: "conflict", code: "HOUSEHOLD_SCOPE_MISMATCH" },
-          };
-        }
-        const prior = state.receipts.find(
-          (receipt) => receipt.idempotencyKey === input.idempotencyKey,
-        );
-        if (prior !== undefined) {
-          return {
-            state,
-            value:
-              prior.payloadFingerprint === payloadFingerprint
-                ? prior.result
-                : {
-                    kind: "conflict",
-                    code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
-                  },
-          };
-        }
-
-        const membership = lifecycleMembership(state, input.memberId);
-        const member = state.members.find(
-          (candidate) => candidate.memberId === input.memberId,
-        );
-        const profile = state.memberOwnerProfiles.find(
-          (candidate) => candidate.linkedMemberId === input.memberId,
-        );
-        if (membership === undefined || member === undefined || profile === undefined) {
-          return {
-            state,
-            value: { kind: "conflict", code: "MEMBER_NOT_FOUND" },
-          };
-        }
-        if (membership.status === "removed") {
-          const result: StoredMemberLifecycleResult = {
-            kind: "already-processed",
-            memberId: input.memberId,
-            membershipVersion: membership.version,
-          };
-          const receipt: MemberLifecycleReceipt = {
-            idempotencyKey: input.idempotencyKey,
-            payloadFingerprint,
-            result,
-          };
-          return {
-            state: { ...state, receipts: [...state.receipts, receipt] },
-            value: result,
-          };
-        }
-        if (membership.version !== input.expectedMembershipVersion) {
-          return {
-            state,
-            value: { kind: "conflict", code: "VERSION_MISMATCH" },
-          };
-        }
-        const matchingClaim = state.principalClaims.find(
-          (claim) => claim.principalUid === membership.principalUid,
-        );
-        if (
-          matchingClaim === undefined ||
-          matchingClaim.householdId !== input.householdId ||
-          matchingClaim.memberId !== input.memberId
-        ) {
-          return {
-            state,
-            value: { kind: "conflict", code: "CLAIM_INVARIANT_BROKEN" },
-          };
-        }
-
-        const nextVersion = membership.version + 1;
-        const result: StoredMemberLifecycleResult = {
-          kind: "success",
-          memberId: input.memberId,
-          membershipStatus: "removed",
-          membershipVersion: nextVersion,
+    return unitOfWork.transact<MemberLifecycleCommandResult>((state) => {
+      if (state.household.householdId !== householdId) {
+        return { state, value: { kind: "conflict", code: "HOUSEHOLD_SCOPE_MISMATCH" } };
+      }
+      const prior = state.receipts.find((item) => item.idempotencyKey === idempotencyKey);
+      if (prior) {
+        return {
+          state,
+          value: prior.payloadFingerprint === payloadFingerprint
+            ? prior.result
+            : { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" },
         };
-        const receipt: MemberLifecycleReceipt = {
-          idempotencyKey: input.idempotencyKey,
-          payloadFingerprint,
-          result,
+      }
+
+      const member = state.members.find((item) => item.memberId === memberId);
+      const memberships = state.memberships.filter(
+        (item) => item.householdId === householdId && item.memberId === memberId,
+      );
+      const [membership] = memberships;
+      const profile = state.memberOwnerProfiles.find((item) => item.linkedMemberId === memberId);
+      if (!member || !membership || !profile) {
+        return { state, value: { kind: "conflict", code: "MEMBER_NOT_FOUND" } };
+      }
+      const { principalUid, version } = membership;
+      if (memberships.length !== 1 || member.principalUid !== principalUid) {
+        return { state, value: { kind: "conflict", code: "CLAIM_INVARIANT_BROKEN" } };
+      }
+      if (membership.status === status) {
+        const result: StoredMemberLifecycleResult = {
+          kind: "already-processed", memberId, membershipVersion: version,
         };
         return {
-          state: {
-            ...state,
-            members: state.members.map((candidate) =>
-              candidate.memberId === input.memberId
-                ? { ...candidate, status: "removed", version: candidate.version + 1 }
-                : candidate,
-            ),
-            memberships: state.memberships.map((candidate) =>
-              candidate.memberId === input.memberId &&
-              candidate.householdId === input.householdId
-                ? { ...candidate, status: "removed", version: nextVersion }
-                : candidate,
-            ),
-            memberOwnerProfiles: state.memberOwnerProfiles.map((candidate) =>
-              candidate.linkedMemberId === input.memberId
-                ? { ...candidate, lifecycleState: "archived" }
-                : candidate,
-            ),
-            principalClaims: state.principalClaims.filter(
-              (claim) => claim.principalUid !== membership.principalUid,
-            ),
-            receipts: [...state.receipts, receipt],
-            events: [
-              ...state.events,
-              memberLifecycleEvent({
-                operation: "remove",
-                householdId: input.householdId,
-                memberId: input.memberId,
-                membershipVersion: nextVersion,
-              }),
-            ],
-          },
+          state: { ...state, receipts: [...state.receipts, { ...receipt, result }] },
           value: result,
         };
-      },
-    );
-  }
+      }
+      if (version !== expectedMembershipVersion) {
+        return { state, value: { kind: "conflict", code: "VERSION_MISMATCH" } };
+      }
 
-  async restoreRemovedHouseholdMember(
-    actor: HouseholdMemberAdminActor,
-    input: RestoreRemovedHouseholdMemberCommand,
-  ): Promise<MemberLifecycleCommandResult> {
-    if (!hasLifecycleCapability(actor.capabilities, "restore")) {
-      return { kind: "forbidden", code: "ADMIN_MEMBER_RESTORE_REQUIRED" };
-    }
-    const payloadFingerprint = memberLifecyclePayloadFingerprint({
-      operation: "restore",
-      householdId: input.householdId,
-      memberId: input.memberId,
-      expectedMembershipVersion: input.expectedMembershipVersion,
+      const claim = state.principalClaims.find((item) => item.principalUid === principalUid);
+      if (removing && (claim?.householdId !== householdId || claim.memberId !== memberId)) {
+        return { state, value: { kind: "conflict", code: "CLAIM_INVARIANT_BROKEN" } };
+      }
+      if (!removing && claim) {
+        return { state, value: { kind: "conflict", code: "PRINCIPAL_ALREADY_JOINED" } };
+      }
+
+      const membershipVersion = version + 1;
+      const result: StoredMemberLifecycleResult = {
+        kind: "success", memberId, membershipStatus: status, membershipVersion,
+      };
+      return {
+        state: {
+          ...state,
+          members: state.members.map((item) =>
+            item === member ? { ...member, status, version: member.version + 1 } : item,
+          ),
+          memberships: state.memberships.map((item) =>
+            item === membership ? { ...membership, status, version: membershipVersion } : item,
+          ),
+          memberOwnerProfiles: state.memberOwnerProfiles.map((item) =>
+            item.linkedMemberId === memberId
+              ? { ...item, lifecycleState: removing ? "archived" : "active" }
+              : item,
+          ),
+          principalClaims: removing
+            ? state.principalClaims.filter((item) => item !== claim)
+            : [...state.principalClaims, { principalUid, householdId, memberId }],
+          receipts: [...state.receipts, { ...receipt, result }],
+          events: [
+            ...state.events,
+            memberLifecycleEvent({ operation, householdId, memberId, membershipVersion }),
+          ],
+        },
+        value: result,
+      };
     });
-
-    return this.dependencies.unitOfWork.transact<MemberLifecycleCommandResult>(
-      (state) => {
-        if (state.household.householdId !== input.householdId) {
-          return {
-            state,
-            value: { kind: "conflict", code: "HOUSEHOLD_SCOPE_MISMATCH" },
-          };
-        }
-        const prior = state.receipts.find(
-          (receipt) => receipt.idempotencyKey === input.idempotencyKey,
-        );
-        if (prior !== undefined) {
-          return {
-            state,
-            value:
-              prior.payloadFingerprint === payloadFingerprint
-                ? prior.result
-                : {
-                    kind: "conflict",
-                    code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
-                  },
-          };
-        }
-
-        const membership = lifecycleMembership(state, input.memberId);
-        const member = state.members.find(
-          (candidate) => candidate.memberId === input.memberId,
-        );
-        const profile = state.memberOwnerProfiles.find(
-          (candidate) => candidate.linkedMemberId === input.memberId,
-        );
-        if (membership === undefined || member === undefined || profile === undefined) {
-          return {
-            state,
-            value: { kind: "conflict", code: "MEMBER_NOT_FOUND" },
-          };
-        }
-        if (membership.status === "active") {
-          const result: StoredMemberLifecycleResult = {
-            kind: "already-processed",
-            memberId: input.memberId,
-            membershipVersion: membership.version,
-          };
-          return {
-            state: {
-              ...state,
-              receipts: [
-                ...state.receipts,
-                { idempotencyKey: input.idempotencyKey, payloadFingerprint, result },
-              ],
-            },
-            value: result,
-          };
-        }
-        if (membership.version !== input.expectedMembershipVersion) {
-          return {
-            state,
-            value: { kind: "conflict", code: "VERSION_MISMATCH" },
-          };
-        }
-        const existingClaim = state.principalClaims.find(
-          (claim) => claim.principalUid === membership.principalUid,
-        );
-        if (existingClaim !== undefined) {
-          return {
-            state,
-            value: { kind: "conflict", code: "PRINCIPAL_ALREADY_JOINED" },
-          };
-        }
-
-        const nextVersion = membership.version + 1;
-        const result: StoredMemberLifecycleResult = {
-          kind: "success",
-          memberId: input.memberId,
-          membershipStatus: "active",
-          membershipVersion: nextVersion,
-        };
-        const receipt: MemberLifecycleReceipt = {
-          idempotencyKey: input.idempotencyKey,
-          payloadFingerprint,
-          result,
-        };
-        return {
-          state: {
-            ...state,
-            members: state.members.map((candidate) =>
-              candidate.memberId === input.memberId
-                ? { ...candidate, status: "active", version: candidate.version + 1 }
-                : candidate,
-            ),
-            memberships: state.memberships.map((candidate) =>
-              candidate.memberId === input.memberId &&
-              candidate.householdId === input.householdId
-                ? { ...candidate, status: "active", version: nextVersion }
-                : candidate,
-            ),
-            memberOwnerProfiles: state.memberOwnerProfiles.map((candidate) =>
-              candidate.linkedMemberId === input.memberId
-                ? { ...candidate, lifecycleState: "active" }
-                : candidate,
-            ),
-            principalClaims: [
-              ...state.principalClaims,
-              {
-                principalUid: membership.principalUid,
-                householdId: input.householdId,
-                memberId: input.memberId,
-              },
-            ],
-            receipts: [...state.receipts, receipt],
-            events: [
-              ...state.events,
-              memberLifecycleEvent({
-                operation: "restore",
-                householdId: input.householdId,
-                memberId: input.memberId,
-                membershipVersion: nextVersion,
-              }),
-            ],
-          },
-          value: result,
-        };
-      },
-    );
   }
 
-
-}
-
-export function createMemberLifecycleApplication(
-  dependencies: MemberLifecycleApplicationDependencies,
-): MemberLifecycleInputPort {
-  return new DefaultMemberLifecycleApplication(dependencies);
+  return {
+    removeHouseholdMember: (actor, input) => changeMembership(actor, "remove", input),
+    restoreRemovedHouseholdMember: (actor, input) => changeMembership(actor, "restore", input),
+  };
 }

@@ -28,7 +28,7 @@ import {
 import StockSearchForm, { StockSearchState } from './StockSearchForm';
 import CryptoSearchForm, { CryptoSearchState } from './CryptoSearchForm';
 import { HOUSEHOLD_OWNER_OPTION } from '@/lib/assets/memberOptions';
-import { calculateHoldingValue } from '@/lib/assets/holdingValuation';
+import { calculateHoldingValue, getHoldingPriceScale } from '@/lib/assets/holdingValuation';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { getGoldPricePerDon, type GoldPriceData } from '@/lib/utils/useGoldHolding';
@@ -234,7 +234,7 @@ function AssetAddForm({
         currentPrice: currentPrice ?? undefined,
         instrumentType:
           currentPriceInfo?.instrumentType || selectedStock.instrumentType || 'stock',
-        priceScale: currentPriceInfo?.priceScale || selectedStock.priceScale || 1,
+        priceScale: getHoldingPriceScale(selectedStock),
         quoteAsOf: currentPriceInfo?.quoteAsOf,
       },
     ]);

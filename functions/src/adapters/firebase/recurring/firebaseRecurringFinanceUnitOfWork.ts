@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 
-import type { RecurringFinanceUnitOfWork } from "../../../contexts/household-finance/recurring/application/ports/out/recurringProcessingPorts";
+import type { RecurringFinanceUnitOfWork, RecurringTarget } from "../../../contexts/household-finance/recurring/application/ports/out/recurringProcessingPorts";
+import { nextRecurringMonth } from "../../../contexts/household-finance/recurring/domain/policies/recurringSchedule";
 import type {
   RecurringExecution,
   RecurringProcessPlan,
@@ -78,11 +79,6 @@ function mapPlan(
   };
 }
 
-function nextMonth(value: string): string {
-  const [year, month] = value.split("-").map(Number);
-  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
-}
-
 function mapExecution(
   snapshot: firestore.DocumentSnapshot,
 ): RecurringExecution | undefined {
@@ -128,50 +124,10 @@ function mapReceipt(
     : undefined;
 }
 
-function emptyState(plans: readonly RecurringProcessPlan[] = []): RecurringProcessingState {
-  return {
-    plans,
-    executions: [],
-    ledgerTransactions: [],
-    receipts: [],
-    outboxEvents: [],
-  };
-}
-
-function executionParts(executionKey: string):
-  | { planId: string; targetMonth: string }
-  | undefined {
-  const match = /^(.*):(\d{4}-\d{2})$/u.exec(executionKey);
-  return match === null || match[1] === ""
-    ? undefined
-    : { planId: match[1], targetMonth: match[2] };
-}
-
-interface PlanLocation {
-  readonly householdId: string;
-  readonly planId: string;
-}
-
 export class FirebaseRecurringFinanceUnitOfWork
   implements RecurringFinanceUnitOfWork
 {
   constructor(private readonly database: firestore.Firestore) {}
-
-  private async locatePlan(planId: string): Promise<PlanLocation | undefined> {
-    const legacy = await this.database.collection("recurring_expenses").doc(planId).get();
-    const legacyHouseholdId = text(legacy.data(), "householdId");
-    if (legacyHouseholdId !== undefined) {
-      return { householdId: legacyHouseholdId, planId };
-    }
-    const canonical = await this.database
-      .collectionGroup("recurringPlans")
-      .where("planId", "==", planId)
-      .limit(2)
-      .get();
-    if (canonical.size !== 1) return undefined;
-    const householdId = text(canonical.docs[0].data(), "householdId");
-    return householdId === undefined ? undefined : { householdId, planId };
-  }
 
   async readPlanPage(input: { readonly afterPlanId?: string; readonly limit: number }) {
     let canonicalQuery = this.database.collectionGroup("recurringPlans").orderBy("planId").limit(input.limit);
@@ -188,7 +144,10 @@ export class FirebaseRecurringFinanceUnitOfWork
       const current = householdId === undefined ? undefined : await this.database.collection("households").doc(householdId).collection("recurringPlans").doc(document.id).get();
       documents.set(document.id, current?.exists ? current : document);
     }));
-    const page = [...documents].sort(([left], [right]) => left.localeCompare(right)).slice(0, input.limit);
+    // Firestore startAfter와 같은 UTF-8 순서로 두 페이지를 합칩니다.
+    const page = [...documents]
+      .sort(([left], [right]) => Buffer.compare(Buffer.from(left), Buffer.from(right)))
+      .slice(0, input.limit);
     return {
       plans: page.flatMap(([, document]) => { const plan = mapPlan(document); return plan === undefined ? [] : [plan]; }),
       ...(page.length === input.limit ? { nextCursor: page.at(-1)![0] } : {}),
@@ -196,36 +155,16 @@ export class FirebaseRecurringFinanceUnitOfWork
   }
 
   async transact(
-    executionKey: string,
+    { householdId, planId, targetMonth }: RecurringTarget,
     decide: (state: RecurringProcessingState) => RecurringProcessingDecision,
   ) {
-    const parts = executionParts(executionKey);
-    if (parts === undefined) {
-      return {
-        kind: "retryable-failure" as const,
-        planId: executionKey,
-        targetMonth: "",
-        code: "INVALID_RECURRING_EXECUTION_KEY",
-      };
+    if (!planId || !/^\d{4}-\d{2}$/u.test(targetMonth)) {
+      return { kind: "retryable-failure" as const, planId, targetMonth, code: "INVALID_RECURRING_EXECUTION_KEY" };
     }
-    let location: PlanLocation | undefined;
-    try {
-      location = await this.locatePlan(parts.planId);
-    } catch {
-      return {
-        kind: "retryable-failure" as const,
-        planId: parts.planId,
-        targetMonth: parts.targetMonth,
-        code: "RECURRING_PLAN_LOOKUP_FAILED",
-      };
-    }
-    if (location === undefined) {
-      const decision = decide(emptyState());
-      return decision.result;
-    }
-    const household = this.database.collection("households").doc(location.householdId);
-    const canonicalPlan = household.collection("recurringPlans").doc(location.planId);
-    const legacyPlan = this.database.collection("recurring_expenses").doc(location.planId);
+    const executionKey = `${planId}:${targetMonth}`;
+    const household = this.database.collection("households").doc(householdId);
+    const canonicalPlan = household.collection("recurringPlans").doc(planId);
+    const legacyPlan = this.database.collection("recurring_expenses").doc(planId);
     const execution = household
       .collection("recurringExecutions")
       .doc(hash(executionKey));
@@ -235,35 +174,39 @@ export class FirebaseRecurringFinanceUnitOfWork
 
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const [canonicalSnapshot, legacySnapshot, executionSnapshot, receiptSnapshot] =
-          await Promise.all([
-            transaction.get(canonicalPlan),
-            transaction.get(legacyPlan),
-            transaction.get(execution),
-            transaction.get(receipt),
-          ]);
+        const [home, canonicalSnapshot, legacySnapshot, executionSnapshot, receiptSnapshot] =
+          await transaction.getAll(household, canonicalPlan, legacyPlan, execution, receipt);
+        const data = home.data();
+        if (!data || (data.lifecycleState ?? "active") !== "active" || data.deletedAt != null) {
+          return { kind: "no-data" as const, planId, targetMonth, reason: "INACTIVE_HOUSEHOLD" as const };
+        }
+        if (legacySnapshot.exists && legacySnapshot.get("householdId") !== householdId) {
+          return { kind: "retryable-failure" as const, planId, targetMonth, code: "RECURRING_PLAN_SCOPE_MISMATCH" };
+        }
         const plan = canonicalSnapshot.exists ? mapPlan(canonicalSnapshot) : mapPlan(legacySnapshot);
         const priorExecution = mapExecution(executionSnapshot);
         const priorReceipt = mapReceipt(receiptSnapshot);
         const state: RecurringProcessingState = {
-          ...emptyState(plan === undefined ? [] : [plan]),
+          plans: plan === undefined ? [] : [plan],
+          ledgerTransactions: [],
+          outboxEvents: [],
           executions: priorExecution === undefined ? [] : [priorExecution],
           receipts: priorReceipt === undefined ? [] : [priorReceipt],
         };
         const decision = decide(state);
         const previousThrough = plan?.processedThroughMonth;
-        const expectedNext = previousThrough === undefined ? plan?.firstApplicableMonth : nextMonth(previousThrough);
-        const advancesThrough = plan !== undefined && parts.targetMonth === expectedNext && (decision.result.kind === "created" || decision.result.kind === "already-processed");
+        const expectedNext = previousThrough === undefined ? plan?.firstApplicableMonth : nextRecurringMonth(previousThrough);
+        const advancesThrough = plan !== undefined && targetMonth === expectedNext && (decision.result.kind === "created" || decision.result.kind === "already-processed");
         if (decision.kind === "return") {
           if (advancesThrough) {
-            if (canonicalSnapshot.exists) transaction.set(canonicalPlan, { processedThroughMonth: parts.targetMonth }, { merge: true });
-            if (legacySnapshot.exists) transaction.set(legacyPlan, { processedThroughMonth: parts.targetMonth }, { merge: true });
+            if (canonicalSnapshot.exists) transaction.set(canonicalPlan, { processedThroughMonth: targetMonth }, { merge: true });
+            if (legacySnapshot.exists) transaction.set(legacyPlan, { processedThroughMonth: targetMonth }, { merge: true });
           }
           return decision.result;
         }
         const createdLedger = decision.nextState.ledgerTransactions.find(
-          (value) => value.recurringPlanId === location.planId &&
-            value.recurringTargetMonth === parts.targetMonth,
+          (value) => value.recurringPlanId === planId &&
+            value.recurringTargetMonth === targetMonth,
         );
         const createdExecution = decision.nextState.executions.find(
           (value) => value.executionKey === executionKey,
@@ -279,8 +222,8 @@ export class FirebaseRecurringFinanceUnitOfWork
         ) {
           return {
             kind: "retryable-failure" as const,
-            planId: location.planId,
-            targetMonth: parts.targetMonth,
+            planId,
+            targetMonth,
             code: "RECURRING_UOW_DECISION_INCOMPLETE",
           };
         }
@@ -291,32 +234,32 @@ export class FirebaseRecurringFinanceUnitOfWork
         if (canonicalLedgerSnapshot.exists) {
           return {
             kind: "retryable-failure" as const,
-            planId: location.planId,
-            targetMonth: parts.targetMonth,
+            planId,
+            targetMonth,
             code: "RECURRING_LEDGER_ID_COLLISION",
           };
         }
         const ledgerDocument = recurringLedgerDocument(
-          location.householdId,
+          householdId,
           createdLedger,
         );
         transaction.create(canonicalLedger, ledgerDocument);
         transaction.create(execution, {
           ...createdExecution,
-          householdId: location.householdId,
+          householdId,
           schemaVersion: 1,
           createdAt: FieldValue.serverTimestamp(),
         });
         transaction.create(receipt, {
           ...createdReceipt,
-          householdId: location.householdId,
+          householdId,
           status: "completed",
           terminalAt: createdExecution.processedAt,
           schemaVersion: 1,
           createdAt: FieldValue.serverTimestamp(),
         });
         const latestMonth = [
-          parts.targetMonth,
+          targetMonth,
           text(canonicalSnapshot.data(), "lastProcessedMonth"),
           text(legacySnapshot.data(), "lastRegisteredMonth"),
         ]
@@ -340,7 +283,7 @@ export class FirebaseRecurringFinanceUnitOfWork
             version: plan.version,
             aggregateVersion: plan.version,
             lastProcessedMonth: latestMonth,
-            ...(advancesThrough ? { processedThroughMonth: parts.targetMonth } : {}),
+            ...(advancesThrough ? { processedThroughMonth: targetMonth } : {}),
             lastExecutionKey: executionKey,
             processingCheckpointVersion: FieldValue.increment(1),
             schemaVersion: 2,
@@ -366,7 +309,7 @@ export class FirebaseRecurringFinanceUnitOfWork
             lifecycleState: "active",
             aggregateVersion: plan.version,
             lastRegisteredMonth: latestMonth,
-            ...(advancesThrough ? { processedThroughMonth: parts.targetMonth } : {}),
+            ...(advancesThrough ? { processedThroughMonth: targetMonth } : {}),
             lastExecutionKey: executionKey,
             schemaVersion: 1,
             updatedAt: FieldValue.serverTimestamp(),
@@ -381,7 +324,7 @@ export class FirebaseRecurringFinanceUnitOfWork
           outbox.append(transaction, {
             eventId: event.eventId,
             eventType: event.eventType,
-            householdId: location.householdId,
+            householdId,
             aggregateId:
               event.eventType === "TransactionRecorded.v1"
                 ? event.transactionId
@@ -408,8 +351,8 @@ export class FirebaseRecurringFinanceUnitOfWork
     } catch {
       return {
         kind: "retryable-failure" as const,
-        planId: parts.planId,
-        targetMonth: parts.targetMonth,
+        planId,
+        targetMonth,
         code: "RECURRING_UOW_COMMIT_FAILED",
       };
     }

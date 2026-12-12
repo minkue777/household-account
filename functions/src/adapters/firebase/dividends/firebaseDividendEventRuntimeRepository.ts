@@ -628,6 +628,7 @@ export class FirebaseDividendEventRuntimeRepository
     }
 
     const writer = this.database.bulkWriter();
+    const writes: Promise<firestore.WriteResult>[] = [];
     for (const value of grouped.values()) {
       const monthlyData = Array.from({ length: 12 }, () => 0);
       for (const event of Object.values(value.events)) {
@@ -638,7 +639,8 @@ export class FirebaseDividendEventRuntimeRepository
         }
       }
       const sortedEventIds = Object.keys(value.events).sort();
-      writer.set(
+      const amounts = monthlyData.map(Math.round);
+      writes.push(writer.set(
         this.database
           .collection(PROJECTIONS)
           .doc(`${value.householdId}_${value.year}`),
@@ -646,8 +648,8 @@ export class FirebaseDividendEventRuntimeRepository
           schemaVersion: 1,
           householdId: value.householdId,
           year: value.year,
-          monthlyData: monthlyData.map(Math.round),
-          monthlyAmounts: monthlyData.map(Math.round),
+          monthlyData: amounts,
+          monthlyAmounts: amounts,
           events: value.events,
           sourceCheckpoint: input.sourceCheckpoint,
           ...(sortedEventIds.length === 0
@@ -657,9 +659,12 @@ export class FirebaseDividendEventRuntimeRepository
           updatedAt: input.observedAt,
           persistedAt: FieldValue.serverTimestamp(),
         },
-      );
+      ));
     }
-    await writer.close();
+    // BulkWriter.close()는 개별 문서 실패가 있어도 정상 완료됩니다.
+    const results = await Promise.allSettled([...writes, writer.close()]);
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
     return { projectionCount: grouped.size };
   }
 }

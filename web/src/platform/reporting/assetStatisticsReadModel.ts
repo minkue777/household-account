@@ -1,10 +1,8 @@
-import { collection, db, documentId, getDocsFromServer, limit, orderBy, query, startAfter, where, type QueryDocumentSnapshot, type DocumentData } from '@/platform/read-model/firestoreServerReadModel';
+import { collection, db, orderBy, where, type DocumentData, type QueryDocumentSnapshot } from '@/platform/read-model/firestoreServerReadModel';
+import { readStatisticsPages } from './readStatisticsPages';
 import { getClientSessionScope, requireClientSessionScope } from '@/composition/clientSessionScope';
 import type { AssetHistoryEntry } from '@/types/asset';
 import { assetStatisticsSessionKey, peekCachedAssetStatistics, readCachedAssetStatistics, type AssetStatisticsReadOptions } from './assetStatisticsQueryCache';
-
-const PAGE_SIZE = 5_000;
-const MAX_PAGES = 10; // Preserve the existing 50,000-document safety bound for daily snapshots.
 
 export function peekAssetStatisticsHistory(endDate: string, options?: AssetStatisticsReadOptions): AssetHistoryEntry[] | undefined {
   return peekCachedAssetStatistics(endDate, options)
@@ -46,23 +44,12 @@ export async function readAssetStatisticsHistory(endDate: string, options?: Asse
         });
       }
     };
-    let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
-    assertCurrent();
-    const source = collection(db, 'households', scope.householdId, 'assetSnapshots');
-    for (let page = 0; ; page++) {
-      if (page >= MAX_PAGES) throw new Error('STATISTICS_PAGE_LIMIT_EXCEEDED');
-      assertCurrent();
-      const snapshot: { readonly docs: readonly QueryDocumentSnapshot<DocumentData>[] } = await getDocsFromServer(query(source,
-        where('localDate', '<=', endDate),
-        orderBy('localDate', 'asc'), orderBy(documentId(), 'asc'), ...(cursor ? [startAfter(cursor)] : []), limit(PAGE_SIZE)));
-      assertCurrent();
-      const documents = snapshot.docs;
-      documents.forEach(decode);
-      if (documents.length < PAGE_SIZE) break;
-      const next: QueryDocumentSnapshot<DocumentData> = documents[documents.length - 1];
-      if (cursor?.id === next.id) throw new Error('STATISTICS_CURSOR_REPEATED');
-      cursor = next;
-    }
+    await readStatisticsPages(
+      collection(db, 'households', scope.householdId, 'assetSnapshots'),
+      [where('localDate', '<=', endDate), orderBy('localDate', 'asc')],
+      assertCurrent,
+      decode,
+    );
     return canonical;
   }, options);
   assertScope();

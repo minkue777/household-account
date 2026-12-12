@@ -1,6 +1,6 @@
 # 푸시 알림 모듈 상세 설계
 
-> 설계 대상: [`PUSH-001~013`](requirements.md#5-요구사항) 13개  
+> 설계 대상: [`PUSH-001~014`](requirements.md#5-요구사항) 14개  
 > 상위 Context: [Notifications](../../requirements.md)  
 > 공통 형식: [모듈 상세 설계 규약](../../../../governance/module-design-standard.md)  
 > 데이터 경계: [데이터 소유권](../../../../cross-cutting/data-ownership.md)  
@@ -22,7 +22,7 @@ Ledger / Payment Intake Outbox Event
   → delivered | failed | unknown-provider-outcome | permanent-failure
 ```
 
-이 문서는 [DEC-013](../../../../governance/decisions.md#dec-013)의 채널별 수신 정책, [DEC-019](../../../../governance/decisions.md#dec-019)의 FID 직접 전송 정책, [DEC-020](../../../../governance/decisions.md#dec-020)의 멤버별 다중 endpoint 수명주기, [DEC-025](../../../../governance/decisions.md#dec-025)의 endpoint별 Admin send 단일 호출, [DEC-038](../../../../governance/decisions.md#dec-038)의 제거 가구원 수신 차단을 고정합니다. endpoint는 FID에서 결정적으로 만든 비가역 endpointId로 식별하고 현재 householdId·memberId에 연결합니다. FID는 FCM Adapter의 전달 주소로만 격리해 Firebase 식별자와 기기 정책이 Access·Ledger 모델로 전파되지 않게 합니다. 11절에서 13개 `PUSH-*` ID를 모두 테스트에 연결합니다.
+이 문서는 [DEC-013](../../../../governance/decisions.md#dec-013)의 채널별 수신 정책, [DEC-019](../../../../governance/decisions.md#dec-019)의 FID 직접 전송 정책, [DEC-020](../../../../governance/decisions.md#dec-020)의 멤버별 다중 endpoint 수명주기, [DEC-025](../../../../governance/decisions.md#dec-025)의 endpoint별 Admin send 단일 호출, [DEC-038](../../../../governance/decisions.md#dec-038)의 제거 가구원 수신 차단을 고정합니다. endpoint는 FID에서 결정적으로 만든 비가역 endpointId로 식별하고 현재 householdId·memberId에 연결합니다. FID는 FCM Adapter의 전달 주소로만 격리해 Firebase 식별자와 기기 정책이 Access·Ledger 모델로 전파되지 않게 합니다. 11절에서 14개 `PUSH-*` ID를 모두 테스트에 연결합니다.
 
 ## 2. 모듈 경계와 책임
 
@@ -165,7 +165,7 @@ Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `Notif
 - `HouseholdNotificationRequestPolicy` 입력은 필수 `requesterMemberId`와 현재 활성 household members입니다. requester를 제외한 모든 memberId를 반환하며 대상이 없으면 `NoTarget(NO_OTHER_HOUSEHOLD_MEMBER)`입니다. 거래 creator는 이 제외 기준을 바꾸지 않습니다.
 - DEC-026에 따라 두 Policy는 앱 내부 Subscription이나 알림 유형별 사용자 설정을 조회하지 않습니다. OS 알림 권한은 각 Delivery Adapter가 전체 표시를 허용·차단하는 local capability이며 QuickEdit preference와도 분리합니다.
 - 두 Policy 모두 `creatorMemberId` 누락을 알림 없음으로 해석하지 않습니다. 필수 Event 계약 위반으로 분류해 producer를 교정하며, 이미 저장된 거래의 성공을 되돌리지는 않습니다.
-- recipient memberId를 계산한 뒤 `pushDelivery=enabled`인 멤버의 허용 platform에 맞는 모든 active `NotificationEndpoint`로 확장합니다. Android 자동 등록은 endpoint 확장 전에 `NoTarget`이며, iPhone Shortcut은 수신 가능한 생성자의 모든 active `ios-pwa` endpoint, 명시 요청은 요청자 외 수신 가능한 멤버들의 모든 active Android·iPhone PWA endpoint로 fan-out합니다.
+- recipient memberId를 계산한 뒤 `pushDelivery=enabled`인 멤버의 허용 platform에 맞는 모든 active `NotificationEndpoint`로 확장합니다. Android 자동 등록은 지정 카드의 수신자, iPhone Shortcut은 생성자의 모든 active `ios-pwa` endpoint, 명시 요청은 요청자 외 수신 가능한 멤버들의 모든 active Android·iPhone PWA endpoint로 fan-out합니다.
 - recipient 계산 시 Access의 active Membership만 허용합니다. endpoint 정리 Event가 아직 도착하지 않았더라도 제거된 Membership은 recipient가 될 수 없으며, Delivery 직전에도 같은 Membership을 다시 확인합니다.
 
 ### 4.4 `NotificationIntent`와 `NotificationDelivery`
@@ -270,7 +270,7 @@ endpoint 정리는 Event 기반 비동기 cleanup이지만 접근·수신 차단
 | `OutboxAppendPort` | Notifications 결과 Event 기록 | 현재 UoW 참여, immutable envelope |
 | `Clock`, `IdGenerator`, `HashingPort`, `ObservabilityPort` | 시간·ID·claim hash·trace | FID와 민감 payload 비노출 |
 
-FCM 오류 분류는 Adapter contract fixture가 소유합니다. HTTP `404`와 `UNREGISTERED`가 함께 있을 때만 `PermanentFidFailure`, timeout은 `UnknownProviderOutcome`, quota·일시 network는 `Failed`, 404의 다른 code와 invalid payload·sender credential·payload schema 오류는 endpoint 상태 변경 없는 `ContractFailure`입니다. Adapter는 endpoint Repository를 알지 못하고 어떤 결과도 자동 provider 재호출을 예약하지 않습니다.
+FCM 오류 분류는 Adapter contract fixture가 소유합니다. Admin SDK가 `NOT_FOUND`도 같은 오류 코드로 변환하므로 원본 HTTP `404` 응답의 `FcmError.errorCode`가 `UNREGISTERED`일 때만 `PermanentFidFailure`, timeout은 `UnknownProviderOutcome`, quota·일시 network는 `Failed`, 404의 다른 code와 invalid payload·sender credential·payload schema 오류는 endpoint 상태 변경 없는 `ContractFailure`입니다. Adapter는 endpoint Repository를 알지 못하고 어떤 결과도 자동 provider 재호출을 예약하지 않습니다.
 
 ## 7. 저장·트랜잭션·동시성
 
@@ -392,7 +392,7 @@ Repository Fake와 Firestore Adapter는 같은 Conformance Suite를 사용하며
 | [PUSH-001](requirements.md#5-요구사항) | Client, E2E | 권한·FID capability controller | iOS 설치/미설치 PWA, desktop, Android 표시 권한 허용·거부 | 지원 환경만 FID 등록하며 registration token API 호출 없음 | `T-PUSH-004`, `T-PUSH-008` |
 | [PUSH-002](requirements.md#5-요구사항) | Contract, Emulator | endpoint 등록 Mapper·저장 | 멤버 선택 전/후, platform/model/SDK, 같은 FID·다른 FID | 설치별 endpoint, 멤버별 복수 저장, 선택 전 없음, FID 비노출 | `T-PUSH-004`, `T-PUSH-008`, `T-PUSH-SEC-001` |
 | [PUSH-003](requirements.md#5-요구사항) | Client, Integration | 등록·로그아웃 controller | PWA `register/onRegistered/onUnregistered`, Android `onRegistered`, 로그아웃·새 로그인, 원격·unregister·preference 실패와 timeout, process 재시작, 재설치·데이터 삭제, 권한 거부 | Android component 차단·알림 취소 선행, 정리 실패와 무관한 로그아웃, 세션 없는 시작 차단, stale unregister 뒤 재등록, 새 로그인 낡은 binding 복구, `onUnregistered` 조건부 inactive; `getToken/onNewToken` 미사용 | `T-PUSH-004`, `T-PUSH-008`, `T-PUSH-010` |
-| [PUSH-004](requirements.md#5-요구사항) | Domain, Application | TransactionCreatedNotificationPolicy | Android·iPhone Shortcut·web-manual·recurring·system·unknown, creator 있음·누락, endpoint 혼재 | Android·web·recurring·system `NoTarget`, iPhone creator의 모든 active iOS PWA endpoint, unknown/creator 누락은 계약 실패 | `T-PUSH-001`, `T-PUSH-002`, `T-PUSH-005` |
+| [PUSH-004](requirements.md#5-요구사항) | Domain, Application | TransactionCreatedNotificationPolicy | Android·iPhone Shortcut·web-manual·recurring·system·unknown, creator 있음·누락, endpoint 혼재 | 미지정 Android·web·recurring·system은 `NoTarget`, 지정 카드 수신자와 iPhone creator는 각각 자신의 모든 active iOS PWA endpoint, unknown/creator 누락은 계약 실패 | `T-PUSH-001`, `T-PUSH-002`, `T-PUSH-005` |
 | [PUSH-005](requirements.md#5-요구사항) | Domain, Application | HouseholdNotificationRequestPolicy | requester, creator≠requester, 가구원·endpoint 0·1·여러 개 | requester만 제외하고 다른 활성 가구원의 모든 모바일 endpoint, 없으면 `NoTarget` | `T-PUSH-005`, `T-PUSH-007` |
 | [PUSH-006](requirements.md#5-요구사항) | PWA E2E, Contract | worker click Adapter | expenseId 있음/없음, 같은/다른 origin 기존 창, dismiss | 유효 편집 URL만 같은 origin focus/open, dismiss no-op | `T-PUSH-SEC-002` |
 | [PUSH-007](requirements.md#5-요구사항) | Android UI, Contract | foreground Adapter·component gate | notification/data-only, Android 13 권한 허용/거부, 현재/다른/미확인 binding, 로그아웃·background payload | 현재 확인 binding의 notification만 지정 channel로 표시·MainActivity, 로그아웃 component 차단으로 foreground·background 모두 표시 0건 | `T-PUSH-009`, `T-PUSH-010` |
@@ -402,6 +402,7 @@ Repository Fake와 Firestore Adapter는 같은 Conformance Suite를 사용하며
 | [PUSH-011](requirements.md#5-요구사항) | Domain, PWA E2E, Security | safe click Policy·worker Adapter | 절대 URL, javascript scheme, 외부 client, unknown target/version, ID 길이·문자 경계 | 외부 이동 없음, 유효 enum+ID만 URL API로 같은 origin 편집 경로 | `T-PUSH-SEC-002` |
 | [PUSH-012](requirements.md#5-요구사항) | Application, Emulator, Concurrency, Security | 제거 Event cleanup·recipient/Delivery Membership gate | endpoint A·B, 다른 멤버 C, queued delivery, 지연·중복 제거 Event, 제거 뒤 복구 | A·B만 멱등 삭제, C·terminal 기록 유지, cleanup 전후 provider 호출 없음, 복구 시 endpoint 자동 부활 없음 | `T-PUSH-007` |
 | [PUSH-013](requirements.md#5-요구사항) | Contract, Emulator, Concurrency, Security | `PurgeHouseholdData` participant | 대상·타 가구의 endpoint·Intent·Delivery·Inbox, 같은 process/checkpoint 재전달, 비승인 actor·논리 삭제 | 대상 page와 receipt 원자 처리·결과 재생, 타 가구·provider side effect 보존, 비승인 호출 변경 0건 | `T-PUSH-PURGE-001` |
+| [PUSH-014](requirements.md#5-요구사항) | Application, Concurrency | 수신자별 푸시 설정 | 멤버별 미설정·수신 차단, 수락 후 차단 | 미설정은 수신 허용, 차단 멤버는 자동·명시 푸시 모두 전송 0회 | `T-PUSH-011` |
 | [IOS-009](../../../payment-capture/modules/shortcut-ingestion/requirements.md#5-요구사항) consumer | Application, Integration | `CaptureDuplicateNotificationHandler` | 생성자 iPhone endpoint 0·1, 중복 Event·delivery 재실행, provider 결과 | 새 거래 없이 기존 transaction 대상 intent, endpoint별 send 한 번, provider 실패가 원장을 변경하지 않음 | `T-IOS-NOTIFY-002` |
 
 Context contract suite는 대상 없음·전체 성공·failed·unknown·permanent, 같은 delivery/Event 재호출 시 provider 호출 한 번, active endpoint TTL 없음, inactive·terminal 기록의 30일 expiresAt, 만료 Event의 `ExpiredEvent`, member rename 후 memberId 유지, 같은 FID 재등록, 다른 설치의 순차·동시 추가, 로그아웃 component 선차단과 원격·unregister·preference 실패 독립성, 세션 없는 process 재시작 차단, 삭제 유실 뒤 stale unregister와 새 로그인 binding 복구, 한 endpoint 404가 나머지를 비활성화하지 않음, stale 404 무시, 데스크톱 제외, 가구원 제거 cleanup 전후의 active Membership gate, endpoint별 전송 DTO가 `fid` 하나만 사용하고 multicast를 호출하지 않음, 현재 v1 payload와 알 수 없는 future version 거부, 안전한 click target, 같은 purge page 재전달을 검증합니다. 전체 무인증 함수 행렬은 [`T-SEC-002`](../../../../cross-cutting/security-privacy.md#7-보안-테스트-행렬)가 소유하고 이 모듈은 `T-PUSH-SEC-001`, `T-PUSH-SEC-002`에서 endpoint·click 경계를 검증합니다.

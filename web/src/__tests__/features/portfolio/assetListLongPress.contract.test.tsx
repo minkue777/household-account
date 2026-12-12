@@ -211,6 +211,20 @@ describe('[T-AST-012][AST-003] AssetList 모바일 롱프레스 순서 변경 �
     expect(first).toHaveAttribute('draggable', 'true');
   });
 
+  test('다른 행을 두 번째 손가락으로 누르면 직전 대상으로 순서를 변경하지 않는다', () => {
+    const { first, second } = renderAssetList();
+    const overflow = document.body.style.overflow;
+    touchStart(first);
+    act(() => jest.advanceTimersByTime(500));
+    touchMove(first, 10, 80);
+    fireEvent.touchStart(second, {
+      touches: [{ clientX: 10, clientY: 80 }, { clientX: 20, clientY: 90 }],
+    });
+    fireEvent.touchEnd(first);
+    expect(mockedUpdateAssetOrders).not.toHaveBeenCalled();
+    expect(document.body.style.overflow).toBe(overflow);
+  });
+
   test('롱프레스 종료 직후 발생하는 합성 click 한 번만 억제한다', () => {
     const onAssetClick = jest.fn();
     const { first, firstButton } = renderAssetList(onAssetClick);

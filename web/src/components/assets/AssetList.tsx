@@ -1,18 +1,12 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Asset } from '@/types/asset';
 import { updateAssetOrders } from '@/lib/assetService';
 import AssetCard from './AssetCard';
 import { Plus } from 'lucide-react';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import {
-  lockDocumentTouchScroll,
-  LONG_PRESS_CLICK_SUPPRESSION_MS,
-  LONG_PRESS_DELAY_MS,
-  movedBeyondLongPressTolerance,
-  type GesturePoint,
-} from '@/platform/interaction/longPressGesture';
+import { useLongPressDrag } from '@/platform/interaction/longPressGesture';
 
 interface AssetListProps {
   assets: Asset[];
@@ -35,59 +29,7 @@ export default function AssetList({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [isReordering, setIsReordering] = useState(false);
-  const [touchGestureActive, setTouchGestureActive] = useState(false);
-
-  interface TouchGesture {
-    readonly sourceId: string;
-    readonly start: GesturePoint;
-    active: boolean;
-    targetId: string | null;
-  }
-
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clickSuppressionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchGesture = useRef<TouchGesture | null>(null);
-  const releaseScrollLock = useRef<(() => void) | null>(null);
-  const suppressNextClick = useRef(false);
   const reorderInFlightRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
-  const clearClickSuppressionTimer = () => {
-    if (clickSuppressionTimer.current) {
-      clearTimeout(clickSuppressionTimer.current);
-      clickSuppressionTimer.current = null;
-    }
-  };
-
-  const releaseGestureResources = () => {
-    clearLongPress();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-    touchGesture.current = null;
-    setTouchGestureActive(false);
-  };
-
-  const suppressFollowingClick = () => {
-    suppressNextClick.current = true;
-    clearClickSuppressionTimer();
-    clickSuppressionTimer.current = setTimeout(() => {
-      suppressNextClick.current = false;
-      clickSuppressionTimer.current = null;
-    }, LONG_PRESS_CLICK_SUPPRESSION_MS);
-  };
-
-  useEffect(() => () => {
-    clearLongPress();
-    clearClickSuppressionTimer();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-  }, []);
 
   // 순서 변경 적용
   const applyReorder = useCallback(async (fromId: string, toId: string) => {
@@ -125,9 +67,32 @@ export default function AssetList({
     }
   }, [activeAssets, showAlert]);
 
+  const clearDrag = useCallback(() => {
+    setDraggedId(null);
+    setDragOverId(null);
+  }, []);
+
+  const touch = useLongPressDrag({
+    disabled: isReordering,
+    onStart: setDraggedId,
+    onHover: setDragOverId,
+    onCancel: clearDrag,
+    findTarget(x, y, sourceId) {
+      for (const element of document.elementsFromPoint(x, y)) {
+        const id = element.closest<HTMLElement>('[data-asset-id]')?.dataset.assetId;
+        if (id && id !== sourceId) return id;
+      }
+      return null;
+    },
+    onDrop(sourceId, targetId) {
+      clearDrag();
+      if (targetId) void applyReorder(sourceId, targetId);
+    },
+  });
+
   // 데스크톱 드래그 시작
   const handleDragStart = (e: React.DragEvent, assetId: string) => {
-    if (reorderInFlightRef.current || touchGesture.current !== null) {
+    if (reorderInFlightRef.current || touch.isTouching()) {
       e.preventDefault();
       return;
     }
@@ -150,105 +115,11 @@ export default function AssetList({
     if (!reorderInFlightRef.current && draggedId && dragOverId) {
       void applyReorder(draggedId, dragOverId);
     }
-    setDraggedId(null);
-    setDragOverId(null);
-  };
-
-  // 모바일 터치 시작 (롱프레스 감지)
-  const handleTouchStart = (e: React.TouchEvent, assetId: string) => {
-    if (reorderInFlightRef.current || e.touches.length !== 1) return;
-    clearLongPress();
-    releaseScrollLock.current?.();
-    releaseScrollLock.current = null;
-
-    const touch = e.touches[0];
-    const gesture: TouchGesture = {
-      sourceId: assetId,
-      start: { x: touch.clientX, y: touch.clientY },
-      active: false,
-      targetId: null,
-    };
-    touchGesture.current = gesture;
-    setTouchGestureActive(true);
-
-    longPressTimer.current = setTimeout(() => {
-      if (reorderInFlightRef.current || touchGesture.current !== gesture) return;
-      longPressTimer.current = null;
-      gesture.active = true;
-      releaseScrollLock.current = lockDocumentTouchScroll();
-      suppressNextClick.current = true;
-      setDraggedId(assetId);
-      // 햅틱 피드백 (지원하는 경우)
-      if (navigator.vibrate) {
-        navigator.vibrate(50);
-      }
-    }, LONG_PRESS_DELAY_MS);
-  };
-
-  // 모바일 터치 이동
-  const handleTouchMove = (e: React.TouchEvent) => {
-    const gesture = touchGesture.current;
-    if (reorderInFlightRef.current || !gesture || e.touches.length !== 1) return;
-
-    const touch = e.touches[0];
-    if (!gesture.active) {
-      if (movedBeyondLongPressTolerance(gesture.start, {
-        x: touch.clientX,
-        y: touch.clientY,
-      })) {
-        clearLongPress();
-      }
-      return;
-    }
-
-    e.preventDefault();
-
-    const elements = document.elementsFromPoint(touch.clientX, touch.clientY);
-    let targetId: string | null = null;
-
-    for (const el of elements) {
-      const assetEl = el.closest('[data-asset-id]') as HTMLElement | null;
-      if (assetEl && assetEl.dataset.assetId !== gesture.sourceId) {
-        targetId = assetEl.dataset.assetId || null;
-        break;
-      }
-    }
-    gesture.targetId = targetId;
-    setDragOverId(targetId);
-  };
-
-  // 모바일 터치 종료
-  const handleTouchEnd = () => {
-    const gesture = touchGesture.current;
-    const activated = gesture?.active === true;
-    const sourceId = gesture?.sourceId ?? null;
-    const targetId = gesture?.targetId ?? null;
-    releaseGestureResources();
-
-    if (!reorderInFlightRef.current && activated && sourceId && targetId) {
-      void applyReorder(sourceId, targetId);
-    }
-
-    if (activated) suppressFollowingClick();
-    setDraggedId(null);
-    setDragOverId(null);
-  };
-
-  const handleTouchCancel = () => {
-    const activated = touchGesture.current?.active === true;
-    releaseGestureResources();
-    if (activated) suppressFollowingClick();
-    setDraggedId(null);
-    setDragOverId(null);
+    clearDrag();
   };
 
   const handleAssetClick = (asset: Asset) => {
-    if (suppressNextClick.current) {
-      suppressNextClick.current = false;
-      clearClickSuppressionTimer();
-      return;
-    }
-    onAssetClick(asset);
+    if (!touch.suppressClick()) onAssetClick(asset);
   };
 
   return (
@@ -284,9 +155,9 @@ export default function AssetList({
         <div
           className="divide-y divide-slate-50"
           aria-busy={isReordering}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchCancel}
+          onTouchMove={touch.move}
+          onTouchEnd={touch.end}
+          onTouchCancel={touch.cancel}
         >
           {activeAssets.map((asset) => {
             const isDragging = draggedId === asset.id;
@@ -296,14 +167,14 @@ export default function AssetList({
               <div
                 key={asset.id}
                 data-asset-id={asset.id}
-                draggable={!isReordering && !touchGestureActive}
+                draggable={!isReordering && !touch.touching}
                 onDragStart={(e) => handleDragStart(e, asset.id)}
                 onDragOver={(e) => handleDragOver(e, asset.id)}
                 onDragEnd={handleDragEnd}
                 onDragLeave={() => setDragOverId(null)}
-                onTouchStart={(e) => handleTouchStart(e, asset.id)}
+                onTouchStart={(e) => touch.start(e, asset.id)}
                 onContextMenu={(event) => {
-                  if (touchGesture.current !== null) event.preventDefault();
+                  if (touch.isTouching()) event.preventDefault();
                 }}
                 className={`relative transition-all select-none ${
                   isDragging ? 'opacity-50 scale-95' : ''

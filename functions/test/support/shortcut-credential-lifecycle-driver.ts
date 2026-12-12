@@ -311,56 +311,24 @@ class InMemoryShortcutCredentialStore implements ShortcutCredentialStorePort {
       return { kind: "already-issued", ...existingReceipt };
     }
     const active = this.latestActiveForSubject(input.subject);
-    if (input.issuanceMode === "if-absent" && active !== undefined) {
+    const condition = input.condition;
+    const isReissue = condition.mode === "reissue";
+    const useExisting = isReissue
+      ? active?.credentialId !== condition.currentCredentialId || active.credentialVersion !== condition.expectedVersion
+      : condition.mode === "if-absent" && active !== undefined;
+    if (useExisting) {
+      const current = active ?? await this.findLatestForSubject(input.subject);
+      if (current === undefined) return { kind: "unavailable" };
       const receipt = {
-        credentialId: active.credentialId,
-        credentialVersion: active.credentialVersion,
-      };
-      this.issueReceipts.set(receiptKey, receipt);
-      return { kind: "already-issued", ...receipt };
-    }
-    if (!this.issueAvailable) return { kind: "unavailable" };
-
-    const replacement = this.replaceActiveCredential(input);
-    this.issueReceipts.set(receiptKey, {
-      credentialId: replacement.credentialId,
-      credentialVersion: replacement.credentialVersion,
-    });
-    return replacement;
-  }
-
-  async reissueAndRotate(
-    input: Parameters<ShortcutCredentialStorePort["reissueAndRotate"]>[0],
-  ): ReturnType<ShortcutCredentialStorePort["reissueAndRotate"]> {
-    const receiptKey = this.receiptKey(input.subject, input.idempotencyKey);
-    const existingReceipt = this.issueReceipts.get(receiptKey);
-    if (existingReceipt !== undefined) {
-      return { kind: "already-issued", ...existingReceipt };
-    }
-
-    const requestedCurrent = this.records.get(input.currentCredentialId);
-    const currentMatches =
-      requestedCurrent !== undefined &&
-      sameSubject(requestedCurrent, input.subject) &&
-      requestedCurrent.status === "active" &&
-      requestedCurrent.credentialVersion === input.expectedVersion;
-    if (!currentMatches) {
-      const active = this.latestActiveForSubject(input.subject);
-      const convergence = active ?? requestedCurrent;
-      if (convergence === undefined || !sameSubject(convergence, input.subject)) {
-        return { kind: "unavailable" };
-      }
-      const receipt = {
-        credentialId: convergence.credentialId,
-        credentialVersion: convergence.credentialVersion,
+        credentialId: current.credentialId,
+        credentialVersion: current.credentialVersion,
       };
       this.issueReceipts.set(receiptKey, receipt);
       return { kind: "already-issued", ...receipt };
     }
 
-    const commitFails =
-      !this.issueAvailable || this.nextReissueOutcome === "failure";
-    this.nextReissueOutcome = "success";
+    const commitFails = !this.issueAvailable || (isReissue && this.nextReissueOutcome === "failure");
+    if (isReissue) this.nextReissueOutcome = "success";
     if (commitFails) return { kind: "unavailable" };
 
     const replacement = this.replaceActiveCredential(input);

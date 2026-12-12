@@ -120,7 +120,7 @@ request body에는 householdId·createdBy·memberName·deviceOwner·owner를 넣
 ### 3.1.1 반자동 발급·설치 계약
 
 1. Google 로그인과 활성 Membership을 검증한 설정 화면이 `IssueShortcutCredential`을 호출합니다.
-2. Application은 CSPRNG로 충분한 엔트로피의 원문을 만들고 강한 단방향 hash만 저장합니다. 같은 uid/member/household의 기존 활성 credential은 같은 원자적 경계에서 `revoked`로 바꿉니다.
+2. Application은 CSPRNG로 충분한 엔트로피의 원문을 만들고 강한 단방향 hash만 저장합니다. 최초 연결에서 활성 자격이 있으면 기존 발급 정보만 반환합니다. 명시적 재발급은 같은 uid/member/household의 현재 자격 ID와 버전이 일치할 때만 기존 자격 폐기와 신규 발급을 함께 처리합니다. 사용 시각은 기존 자격에만 기록하며 삭제된 자격을 다시 만들지 않습니다.
 3. 최초 발급 응답만 원문을 반환합니다. 동일 idempotency key가 재전송되면 발급 receipt의 credentialId·credentialVersion으로 `AlreadyIssued`를 반환하고 원문·설치 URL은 재생하지 않으며 새 credential도 만들지 않습니다. receipt에는 원문이나 복호화 가능한 값을 저장하지 않습니다.
 4. UI는 설정의 가구원 초대 바로 다음에 배치합니다. `iPhone 단축어 연결` 동작에서 최초 원문을 클립보드로 복사하고 고정된 공유 Shortcut 설치 URL을 엽니다. 최초 응답을 잃어 `AlreadyIssued`를 받으면 자동으로 새 자격을 만들지 않고 명시적 재발급 안내를 표시합니다. 활성 자격을 다시 조회한 화면에는 발급·최근 사용 시각, 상태 설명, 별도 폐기 버튼을 노출하지 않고 제목 오른쪽에 가구원 초대의 코드 생성 동작과 같은 크기의 재발급 버튼만 표시합니다.
 5. 공유 Shortcut은 안정된 endpoint, POST·JSON, contract version, Authorization header, Shortcut Input의 message 전달, 성공·오류 분기를 미리 포함합니다. 사용자는 Apple 가져오기 질문의 credential 칸에 한 번 붙여넣습니다.
@@ -135,7 +135,7 @@ HTTP response는 원문 message, 전체 token, 내부 parser stack을 포함하�
 
 | 이름·종류 | 호출자 | 입력 | 결과 | 권한 | 일관성·멱등성 |
 |---|---|---|---|---|---|
-| `IssueShortcutCredential` Command | Web 설정 | 현재 SessionScope | 최초 `Issued(원문, credentialId, credentialVersion, 설치 URL)` 또는 재전송 `AlreadyIssued(credentialId, credentialVersion)` | Google 인증+활성 Membership의 자기 member | 기존 활성 자격 폐기·새 hash·원문 없는 receipt를 한 transaction으로 처리; 같은 key 재전송은 receipt 메타데이터만 재생 |
+| `IssueShortcutCredential` Command | Web 설정 | 현재 SessionScope | 최초 `Issued(원문, credentialId, credentialVersion, 설치 URL)` 또는 재전송 `AlreadyIssued(credentialId, credentialVersion)` | Google 인증+활성 Membership의 자기 member | 활성 자격이 있으면 `AlreadyIssued`, 없으면 새 hash·원문 없는 receipt를 한 transaction으로 처리; 같은 key 재전송은 receipt 메타데이터만 재생 |
 | `GetShortcutCredentialStatus` Query | Web 설정 | 현재 SessionScope | credentialId, credentialVersion, masked status, issuedAt, lastUsedAt | 같은 자기 member | 원문 반환 없음 |
 | `RevokeShortcutCredential` Command | Web 설정 | credentialId, expectedVersion | `Revoked`·`AlreadyRevoked`·`NotFound` | 같은 자기 member | compare-and-set, 원문 불필요 |
 | `ProcessShortcutRequestV1` Application | HTTP Adapter | 정규화 전 wire DTO, credential context, command metadata | `ShortcutProcessResult` | scoped credential와 같은 가구 | 순수 parse 뒤 공통 Intake receipt 사용; 같은 key 결과 재생 |

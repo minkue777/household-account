@@ -1,28 +1,3 @@
-import { normalizeMerchantText } from "../value-objects/merchantKeyword";
-
-export interface RememberableExactRule {
-  readonly ruleId: string;
-  readonly householdId: string;
-  readonly normalizedKeyword: string;
-  readonly categoryId: string;
-}
-
-export function normalizeRememberedMerchant(merchant: string): string {
-  return normalizeMerchantText(merchant);
-}
-
-export function findRememberedExactRule(
-  rules: readonly RememberableExactRule[],
-  householdId: string,
-  normalizedKeyword: string,
-): RememberableExactRule | undefined {
-  return rules.find(
-    (rule) =>
-      rule.householdId === householdId &&
-      rule.normalizedKeyword === normalizedKeyword,
-  );
-}
-
 export function rememberedExactRuleId(
   householdId: string,
   normalizedKeyword: string,

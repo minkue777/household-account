@@ -29,6 +29,27 @@ function fixture(full: boolean, providerSuccess = true) {
   return { db, events, runtime, target, run };
 }
 describe("T-DIV-008 DIV-003 DIV-004 DIV-005 DIV-006 전체 계좌 수량 근거", () => {
+  it("[T-DIV-007] 연간 합계 저장 한 건이 실패하면 완료로 보고하지 않고 같은 원천에서 복구한다", async () => {
+    const { db, events } = fixture(true);
+    db.seed("dividend_events/other", { ...original, householdId: "other", eventId: "other" });
+    let fail = true;
+    Object.assign(db, { bulkWriter: () => ({
+      async set(ref: { path: string }, data: Record<string, unknown>) {
+        if (fail && ref.path === "dividend_snapshots/house_2026") throw new Error("WRITE_FAILED");
+        db.write(ref.path, data);
+      },
+      async close() {}, // 개별 쓰기 실패와 무관하게 완료합니다.
+    }) });
+    const request = { sourceCheckpoint: "run", observedAt: "2026-10-02T10:00:00Z" };
+    await expect(events.rebuildAllAnnualProjections(request)).rejects.toThrow("WRITE_FAILED");
+    expect(db.document("dividend_snapshots/other_2026")?.events).toHaveProperty("other");
+    fail = false;
+    await expect(events.rebuildAllAnnualProjections(request)).resolves.toEqual({ projectionCount: 2 });
+    expect(db.document("dividend_snapshots/house_2026")).toMatchObject({
+      monthlyData: [0, 0, 0, 0, 0, 0, 0, 0, 0, 102608, 0, 0],
+      events: { event: { totalAmount: 102608 } },
+    });
+  });
   it("일부 이력이 빠진 announced를 부분 합계로 확정하지 않는다", async () => {
     const { db, run } = fixture(false);
     db.seed("dividend_events/event", { ...original, status: "announced", aggregateVersion: 1, eligibleQuantity: undefined, totalAmount: undefined, eligibilityContributions: undefined });

@@ -31,7 +31,7 @@ describe("[T-PARSE-002][PARSE-GYEONGGI-001] 경기지역화폐 취소 계약", (
       balance: { amountInWon: 80000, localCurrencyType: "gyeonggi" } });
   });
 
-  it.each(["0", "-4,000", "4.5", "2,147,483,648", "4,000원 신청", "4,000원 실패"])(
+  it.each(["0", "-4,000", "4.5", "4,00", "4,,000", "2,147,483,648", "4,000원 신청", "4,000원 실패"])(
     "잘못된 취소 %s는 승인으로 전환하지 않고 잔액만 보존한다", amount => {
       const result = createSubject().parse({
         source: { packageName: packages[0], parserId: "gyeonggi-local-currency-parser" },

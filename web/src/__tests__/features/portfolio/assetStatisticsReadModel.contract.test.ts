@@ -201,6 +201,15 @@ it('rejects repeated pages rather than showing a truncated total', async () => {
   await expect(readAssetStatisticsHistory('2026-09-30')).rejects.toThrow('STATISTICS_CURSOR_REPEATED');
 });
 
+it('rejects an overlapping final page even if it is short and ends on a new date', async () => {
+  const page = Array.from({ length: 5_000 }, (_, index) =>
+    canonical(new Date(Date.UTC(2000, 0, index + 1)).toISOString().slice(0, 10), index));
+  read.mockResolvedValueOnce({ docs: page } as any)
+    .mockResolvedValueOnce({ docs: [page[123], canonical('2026-09-30', 10)] } as any);
+  await expect(readAssetStatisticsHistory('2026-09-30')).rejects.toThrow('STATISTICS_CURSOR_REPEATED');
+  expect(peekAssetStatisticsHistory('2026-09-30')).toBeUndefined();
+});
+
 it.each(['reset', 'actor round trip'] as const)('never revives an earlier pending request for the same actor after %s', async change => {
   const pending = deferred<any>();
   read.mockReturnValueOnce(pending.promise).mockResolvedValue({ docs: [] } as any);

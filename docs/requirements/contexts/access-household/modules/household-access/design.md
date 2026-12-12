@@ -18,6 +18,7 @@
 - 다른 Context는 검증된 `ActorContext`와 공개 Access Port만 사용합니다.
 - 로컬 세션은 비권위 mirror이며 서버의 Membership 판정을 대신하지 않습니다.
 - DEC-034에 따라 Google UID마다 전역 claim을 보유한 Membership은 최대 하나이며 일반 사용자는 가계부를 선택하지 않습니다. removed Membership은 claim 없이 감사·복구용으로만 남습니다.
+- 가구원 제거·복구 시 같은 가구·멤버에 연결된 Membership은 하나여야 하며 연결 UID가 Member의 UID와 일치해야 합니다. 하나로 특정할 수 없으면 접근권·명의자·이벤트를 변경하지 않습니다.
 - 이름 변경은 Access Canonical 데이터만 바꾸고 다른 Context의 memberId 참조를 유지합니다.
 - 일반 삭제는 데이터에 손대지 않는 복구 가능한 상태 전이입니다. 영구 삭제만 별도 승인 뒤 Context별 checkpoint를 가진 Process Manager로 실행합니다.
 

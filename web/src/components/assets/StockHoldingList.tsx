@@ -62,7 +62,6 @@ function getHoldingType(holding: StockHolding) {
 
 function getHoldingTypeLabel(holding: StockHolding) {
   const holdingType = getHoldingType(holding);
-  const isFund = isFundHolding(holding);
 
   if (holdingType === 'bond') {
     return '채권';
@@ -72,15 +71,12 @@ function getHoldingTypeLabel(holding: StockHolding) {
     return '예수금';
   }
 
-  if (holdingType === 'manual') {
-    return '수동';
-  }
-
   return '수동';
 }
 
 function supportsDividendInfo(holding: StockHolding) {
-  return getHoldingType(holding) === 'stock' && /^[A-Z0-9]+$/i.test((holding.stockCode || '').trim());
+  return getHoldingType(holding) === 'stock' && !isFundHolding(holding) &&
+    holding.market !== 'US' && /^[A-Z0-9]+$/i.test(holding.stockCode.trim());
 }
 
 function formatCompactAmount(value: number) {

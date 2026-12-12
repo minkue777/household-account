@@ -514,8 +514,8 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
                     }
                     Toast.makeText(
                         this@QuickEditActivity,
-                        "빠른 편집을 안전하게 저장하지 못했습니다. 다시 시도해 주세요",
-                        Toast.LENGTH_SHORT
+                        result.message,
+                        Toast.LENGTH_LONG
                     ).show()
                 }
             }

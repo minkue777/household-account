@@ -12,6 +12,8 @@ import type { MemberLifecycleInputPort } from "../../src/contexts/access/public"
 export type MemberLifecycleFixtureKind =
   | "two-members"
   | "last-member"
+  | "mismatched-principal"
+  | "duplicate-membership"
   | "removed-member";
 
 export interface MemberRemovalSnapshot {
@@ -111,6 +113,15 @@ function fixtureAggregate(kind: MemberLifecycleFixtureKind): MemberLifecycleAggr
       principalClaims: [],
       receipts: [],
       events: [],
+    };
+  }
+
+  if (kind === "mismatched-principal" || kind === "duplicate-membership") {
+    const state = fixtureAggregate("removed-member");
+    const other = { ...state.memberships[0], principalUid: "uid-other" };
+    return {
+      ...state,
+      memberships: kind === "duplicate-membership" ? [...state.memberships, other] : [other],
     };
   }
 

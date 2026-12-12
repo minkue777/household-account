@@ -13,13 +13,13 @@
 | 보호 대상 | 현재 저장 위치 | 소유 Context·영역 | 최종 소유 기능 |
 |---|---|---|---|
 | 가구·멤버·자산 명의자 프로필 정보와 공유 키 | households, assetOwnerProfiles, Web storage, Android SharedPreferences | [Access & Household](../contexts/access-household/requirements.md) | [가구와 접근](../contexts/access-household/modules/household-access/requirements.md) |
-| 지출·수입 | expenses | [Household Finance](../contexts/household-finance/requirements.md) | [거래 원장](../contexts/household-finance/modules/ledger/requirements.md) |
-| 등록 카드·가맹점 규칙 | registered_cards, merchant_rules | [Payment Capture](../contexts/payment-capture/requirements.md) | [결제 설정](../contexts/payment-capture/modules/payment-configuration/requirements.md) |
+| 지출·수입 | `households/{householdId}/ledgerTransactions` | [Household Finance](../contexts/household-finance/requirements.md) | [거래 원장](../contexts/household-finance/modules/ledger/requirements.md) |
+| 등록 카드·가맹점 규칙 | 가구별 `registeredCards`, `merchantRules` | [Payment Capture](../contexts/payment-capture/requirements.md) | [결제 설정](../contexts/payment-capture/modules/payment-configuration/requirements.md) |
 | 금융 알림 원문 | notification_debug_logs | [Payment Capture](../contexts/payment-capture/requirements.md) | Android·Shortcut Diagnostic Adapter — 임시 |
 | Android 결제 원문 write-ahead journal·실패 대기 후보 | Android 로컬 암호화 Observation Queue | [Payment Capture](../contexts/payment-capture/requirements.md) | [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md), DEC-032·068 |
 | Client Membership 연결 cache·구독·Native mirror·자산 재진입 snapshot | Web memory/localStorage/IndexedDB, Android preferences/WebView | 공통 시스템·Access·Portfolio Read Model | [SYS-008](../system/context.md#6-공통-요구사항), Android Host, DEC-068 |
 | 자산·보유종목·배당 | assets, holdings, dividend collections | [Portfolio](../contexts/portfolio/requirements.md) | [Portfolio 내부 기능](../contexts/portfolio/requirements.md#4-aggregate와-소유-데이터) |
-| FCM 전달 주소·subscription | 현재 `fcmTokens` registration token, 목표 `notificationEndpoints` FID | [Notifications](../contexts/notifications/requirements.md) | [푸시 알림](../contexts/notifications/modules/notifications/requirements.md) |
+| FCM 전달 주소·subscription | 설치별 `notificationEndpoints` FID (구형 `fcmTokens` 직접 접근 금지) | [Notifications](../contexts/notifications/requirements.md) | [푸시 알림](../contexts/notifications/modules/notifications/requirements.md) |
 | WebView 세션 Bridge | AndroidBridge, localStorage | [지원·플랫폼](../supporting-platform/requirements.md) | [Android Host](../supporting-platform/modules/android-host/requirements.md) |
 
 ## 3. 초기 코드 감사에서 확인한 권한 상태

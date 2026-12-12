@@ -19,6 +19,8 @@ export {
   getDocs as getDocsFromServer,
   getDoc as getDocFromServer,
   type DocumentData,
+  type Query,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from 'firebase/firestore/lite';

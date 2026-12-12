@@ -11,7 +11,6 @@ export interface RecurringCategoryRemapUnitOfWork {
       state: RecurringCategoryRemapState,
     ) => RecurringCategoryRemapDecision,
   ): Promise<CategoryRemapResult>;
-  read(): Promise<RecurringCategoryRemapState>;
 }
 
 export interface RecurringCategoryRemapHashPort {

@@ -91,6 +91,15 @@ describe("Firebase portfolio market-data adapter", () => {
     expect(fetcher.mock.calls.map(([input]) => String(input)).filter(url => url.includes("nasdaq")))
       .toEqual(["https://api.nasdaq.com/api/quote/SPY/info?assetclass=etf"]);
     expect(memory.document("households/house-1/assets/stock")).toMatchObject({ currentBalance: 280000 });
+    const positionPath = "households/house-1/assets/stock/positions/spy";
+    const position = memory.document(positionPath)!;
+    expect(position.lastQuote).toMatchObject({ sourceCurrency: "USD", exchangeRateDate: "2026-09-01" });
+    await expect(runtime.updatePosition({
+      metadata: { householdId: "house-1", principalUid: "uid-1", actorMemberId: "member-1", commandId: "edit-1", idempotencyKey: "edit-1", commandName: "portfolio.update-position.v1", payloadFingerprint: "edit-1", occurredAt: "2026-09-07T00:00:00Z" },
+      assetId: "stock", positionId: "spy", positionKind: "stock", expectedVersion: 2, changes: { quantity: 3 },
+    })).resolves.toMatchObject({ kind: "success" });
+    expect(memory.document(positionPath)?.lastQuote).toEqual(position.lastQuote);
+    expect(memory.document("households/house-1/assets/stock")).toMatchObject({ currentBalance: 420000 });
   });
 
   it.each([

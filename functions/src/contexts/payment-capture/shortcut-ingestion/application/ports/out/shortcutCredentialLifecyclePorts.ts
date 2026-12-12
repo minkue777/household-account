@@ -57,18 +57,13 @@ export interface ShortcutCredentialStorePort {
     readonly credentialId: string;
     readonly secretHash: string;
     readonly keyVersion: string;
-    readonly issuanceMode?: "rotate" | "if-absent";
-  }): Promise<IssueShortcutCredentialCommitResult>;
-
-  reissueAndRotate(input: {
-    readonly subject: ShortcutCredentialSubject;
-    readonly currentCredentialId: string;
-    readonly expectedVersion: number;
-    readonly idempotencyKey: string;
-    readonly requestedAt: string;
-    readonly credentialId: string;
-    readonly secretHash: string;
-    readonly keyVersion: string;
+    readonly condition:
+      | { readonly mode: "rotate" | "if-absent" }
+      | {
+          readonly mode: "reissue";
+          readonly currentCredentialId: string;
+          readonly expectedVersion: number;
+        };
   }): Promise<IssueShortcutCredentialCommitResult>;
 
   findBySecretHash(

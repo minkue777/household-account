@@ -134,11 +134,13 @@ describe("Local Currency adapter reads before Home selection", () => {
     for (const [index, request] of requests.entries()) {
       resetReads(database);
       expect(await application.record(request)).toMatchObject({ kind: "success" });
-      expect(database.transactionReads()).toHaveLength(index === 0 ? 6 : 4);
+      expect(database.transactionReads()).toHaveLength(index === 0 ? 7 : 4);
       expect(readApiCount(database)).toBe(index === 0 ? 5 : 3);
-      expect(database.readBatches).toEqual([[householdPath, preferencePath]]);
+      expect(database.readBatches).toEqual(index === 0 ? [
+        [householdPath, preferencePath],
+        [`${householdPath}/localCurrencyBalances/daejeon`, `${householdPath}/localCurrencyBalances/sejong`],
+      ] : [[householdPath, preferencePath]]);
       expect(database.transactionReads().filter(read => read.kind === "query")).toEqual(index === 0 ? [
-        { kind: "query", path: `${householdPath}/localCurrencyBalances` },
         { kind: "query", path: "balances" },
       ] : []);
       expect(database.document(preferencePath)).toMatchObject({ selectedLocalCurrencyType: "gyeonggi", aggregateVersion: 3 });
@@ -190,7 +192,8 @@ describe("Local Currency adapter reads before Home selection", () => {
     database.failBalanceEvent = false;
     resetReads(database);
     expect(await application.record(observation())).toMatchObject({ kind: "success", status: "created" });
-    expect(database.transactionReads()).toHaveLength(6);
+    expect(database.transactionReads()).toHaveLength(7);
+    expect(readApiCount(database)).toBe(5);
     expect(database.document(preferencePath)).toMatchObject({ selectedLocalCurrencyType: "gyeonggi", aggregateVersion: 3 });
     expect(database.paths(`${householdPath}/balanceObservationReceipts/`)).toHaveLength(1);
     expect(database.paths("outboxEvents/")).toHaveLength(2);

@@ -100,6 +100,9 @@ describe("FirebasePortfolioInstrumentSearch", () => {
         },
       ],
     });
+    await expect(subject.search({
+      assetClass: "stock", query: "539500", limit: 10, now: "2026-07-21T01:00:00.000Z",
+    })).resolves.toMatchObject({ kind: "success", items: [] });
   });
 
   it("loads only Upbit KRW instruments and reuses the ten-minute catalog cache", async () => {

@@ -309,6 +309,8 @@ Web 항목 분리의 금액 입력은 마지막 항목을 `max(0, 원금 - 나�
 - 카드 검색은 등록 카드의 현재 표시 설정을 다시 조회해 과거 거래를 재분류하지 않고, Ledger 거래에 보존된 표준 카드사 라벨·끝 번호 capture evidence를 사용합니다. 지원하는 모든 카드사·결제수단에 같은 규칙을 적용하며 카드사명·끝 네 자리 단독 검색과 `국민카드(2972)` 같은 정확 형식, `삼성카드(3***)` 같은 wildcard 형식은 각각 카드사 별칭과 번호 조건을 모두 만족해야 합니다.
 - `ListLocalCurrencyTransactions`는 비어 있지 않은 단일 `localCurrencyType`을 필수로 받고 `all` 같은 sentinel을 허용하지 않습니다. household·type·active 상태·기간을 저장소 query에 포함하며 type 누락·`legacy-unknown` 거래는 반환하지 않습니다.
 - Home Adapter는 사용자가 클릭한 카드의 `selectedLocalCurrencyType`을 route input으로 복사합니다. 상세 화면은 이 값을 자체 필터 UI로 바꾸지 않으며 일반 Ledger 목록은 별도 Query로 모든 거래를 계속 제공합니다.
+
+현재 Web은 클릭 당시의 유형만 보관하고 같은 가구의 월 원장이 바뀔 때마다 해당 유형의 지출과 합계를 다시 계산합니다. 홈 설정에서 다른 유형을 선택해도 이미 열린 상세의 유형은 유지됩니다. 위의 상세 전용 서버 Query와 색인은 목표 설계이며 Web에서는 현재 구독 중인 월 원장을 재사용합니다.
 - 합계는 성공적으로 읽은 거래만 계산하며 실패를 0으로 반환하지 않습니다.
 - `RequestHouseholdNotification`은 expense, requester membership, version을 검증하고 metadata와 `HouseholdNotificationRequested.v1`을 commit합니다.
 - 푸시 전달 실패는 이 Command를 rollback하지 않고 Notifications delivery 상태로 관찰합니다.
