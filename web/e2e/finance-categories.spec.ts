@@ -151,6 +151,7 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   await expect(remaining).toContainText('-2,000');
   await expect(page.locator('.balance-card-glass').filter({ hasText: /월 지출/ })).toContainText('19,000');
   await expect(page.getByRole('heading', { name: `${month}월 카테고리별 지출`, exact: true })).toBeVisible();
+  await expect(page.locator('.ledger-category-card').getByRole('button')).toHaveText([/^식재료/, /^기타/]);
   const transactions = await readFirestoreCollection(request, `households/${householdId}/ledgerTransactions`);
   expect(transactions.filter(transaction => textField(transaction, 'lifecycleState') === 'active')).toHaveLength(3);
   await expect(page.getByText(/^총 \d+건$/)).toHaveCount(0);

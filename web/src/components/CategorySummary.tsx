@@ -25,10 +25,17 @@ export default function CategorySummary({
       totals.set(category, (totals.get(category) ?? 0) + amount);
     }
 
-    const order = new Map(categories.map((category, index) => [category.key, index]));
-    return Array.from(totals).sort(([a], [b]) =>
-      (order.get(a) ?? categories.length) - (order.get(b) ?? categories.length)
-    );
+    const budgeted: [Category, number][] = [];
+    const unbudgeted: [Category, number][] = [];
+    for (const { key, isActive, budget } of categories) {
+      const total = totals.get(key);
+      if (total === undefined) continue;
+      const group = isActive && budget !== null ? budgeted : unbudgeted;
+      group.push([key, total]);
+      totals.delete(key);
+    }
+    // 설정 목록에서 찾을 수 없는 과거 지출도 마지막에 표시한다.
+    return budgeted.concat(unbudgeted, Array.from(totals));
   }, [expenses, categories]);
 
   if (isLoading || ledgerLoading) {
