@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 80">
+  <defs>
+    <linearGradient id="leaf" x2="1" y2="1">
+      <stop stop-color="#06483f"/>
+      <stop offset=".55" stop-color="#07955a"/>
+      <stop offset="1" stop-color="#41b54a"/>
+    </linearGradient>
+    <radialGradient id="berry" cx=".32" cy=".23" r=".77">
+      <stop stop-color="#ff7960"/>
+      <stop offset=".46" stop-color="#ed213a"/>
+      <stop offset="1" stop-color="#a2062b"/>
+    </radialGradient>
+    <g id="fruit">
+      <circle r="12" fill="url(#berry)"/>
+      <ellipse cx="-4" cy="-5" rx="3" ry="2.1" fill="#fff8dc" opacity=".85" transform="rotate(-28 -4 -5)"/>
+    </g>
+  </defs>
+  <path fill="url(#leaf)" d="M54 39Q58 16 41 13Q34 19 27 3Q16 10 2 4Q9 17 3 27Q17 26 17 40Q28 36 31 48Q44 49 54 39Z"/>
+  <path fill="#72d760" opacity=".6" d="M8 10Q21 15 28 9Q32 22 41 18Q49 23 50 38Z"/>
+  <path fill="#025346" d="M10 11Q34 23 50 38L49 42Z"/>
+  <path fill="url(#leaf)" d="M55 40Q66 25 78 31Q79 42 94 38Q91 49 106 53Q98 59 104 74Q87 67 82 78Q77 66 64 70Q66 61 56 59Z"/>
+  <path fill="#56c751" d="M60 42Q66 32 76 35Q81 46 90 42Q90 51 101 54Q96 58 99 68Z"/>
+  <path fill="#025346" d="M101 70Q77 51 57 43L59 48Z"/>
+  <path fill="#e3f6ff" d="M2 6Q5-1 13 4Q18 1 23 6Q24 13 14 10Q6 11 2 6ZM77 34Q82 31 86 35Q96 32 97 39Q96 43 88 41Q78 42 77 34Z"/>
+  <path fill="#fff" d="M3 5Q7 0 13 3Q20-1 23 6Q14 9 3 5ZM78 34Q81 30 86 34Q94 31 96 37Q85 40 78 34Z"/>
+  <use href="#fruit" x="45" y="33"/>
+  <use href="#fruit" x="66" y="34"/>
+  <use href="#fruit" x="53" y="51"/>
+</svg>

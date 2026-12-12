@@ -1,0 +1,134 @@
+.winter-page {
+  --sky-height: clamp(94px, 27vw, 122px);
+  background:
+    url('/winter/night.svg') center top / auto var(--sky-height) repeat-x,
+    linear-gradient(#dcecfb var(--sky-height), #eaf3ffcc 420px, transparent 900px);
+}
+
+.winter-header {
+  position: relative;
+  height: var(--sky-height);
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 3vw, 24px);
+  font-size: clamp(16px, 4.7vw, 24px);
+}
+
+.winter-header h1 {
+  margin-bottom: 14px;
+  text-shadow: 0 1px 4px #12377480;
+}
+
+.winter-header::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  right: 0;
+  bottom: 11%;
+  width: 39%;
+  height: 34%;
+  background: url('/winter/village.webp') right bottom / contain no-repeat;
+}
+
+.winter-header-assets::before {
+  right: 10%;
+  height: 54%;
+}
+
+.winter-mascot {
+  flex: none;
+  width: clamp(67px, 21vw, 100px);
+  position: relative;
+  filter: drop-shadow(0 3px 2px #15376d30);
+}
+
+.winter-mascot img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.winter-actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0 0 34px auto;
+  font-size: 14px;
+}
+
+.winter-header-assets .winter-actions { margin-bottom: 14px; }
+
+@media (min-width: 900px) {
+  .winter-header:not(.winter-header-assets)::before { right: 300px; height: 54%; }
+  .winter-actions { margin-bottom: 14px; }
+}
+
+@media (max-width: 359px) {
+  .winter-header { gap: 4px; }
+  .winter-actions { gap: 4px; }
+  .winter-header-assets::before { height: 43%; }
+}
+
+.winter-page :is(.balance-card-glass, .ledger-summary-card, .winter-calendar, .winter-assets) {
+  position: relative;
+}
+
+.winter-page :is(.balance-card-glass, .ledger-summary-card, .winter-calendar, .winter-assets)::before,
+.winter-calendar::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  width: min(35%, 95px);
+  height: 17px;
+  top: -7px;
+  left: 0;
+  background: url('/winter/snowcap.svg') left top / contain no-repeat;
+  filter: drop-shadow(0 1px 1px #5384ae24);
+}
+
+.winter-calendar::after,
+.winter-page .ledger-summary-card::before {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+
+.winter-page :is(.balance-card-glass, .ledger-category-card, .winter-assets)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  top: -6px;
+  right: 8px;
+  width: 26px;
+  height: 20px;
+  background: url('/winter/holly.svg') center / contain no-repeat;
+}
+
+.winter-page .balance-card-glass:last-child::after {
+  background-image: url('/winter/gifts.svg');
+}
+
+.winter-page :is(.ledger-category-card, .winter-assets)::after {
+  top: 3px;
+  width: 35px;
+  height: 26px;
+}
+
+.winter-today {
+  position: relative;
+  background-color: #d93449;
+}
+
+.winter-today::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: -6px;
+  right: -6px;
+  width: 15px;
+  height: 12px;
+  background: url('/winter/hat.svg') center / contain no-repeat;
+}

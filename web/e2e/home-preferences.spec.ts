@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
 import { documents } from './portfolio-helpers';
 import { observeFirestoreListenResponses } from './firestore-listen-observation';
-import { seoulDate } from './finance-helpers';
+import { expectInsideViewport, seoulDate } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
@@ -141,6 +141,35 @@ test('[T-HOME-002][HOME-004] 이전·다음 달 조회가 끝나기 전에도 �
   }
   await expect(cards.first()).toContainText('년 지출');
   await expect(cards.nth(1)).toContainText('지역화폐 잔액');
+});
+
+test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전환하고 마스코트로 자산과 홈을 오간다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await createHouseholdThroughUi(page, '별빛가족네');
+  const header = page.locator('header');
+  const title = header.getByRole('link', { name: /별빛가족네/ });
+  const checkHeader = async (path: string, section: string) => {
+    await expect(page).toHaveURL(path);
+    await expect(header.getByRole('heading', { name: `별빛가족네 ${section}`, exact: true })).toBeVisible();
+    const mascot = header.getByRole('img', { name: path === '/assets' ? '홈으로 이동' : '자산으로 이동' });
+    await expect(mascot).toBeVisible();
+    await expect.poll(() => mascot.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    for (const control of await header.locator('a, button').all()) await expectInsideViewport(control);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  };
+
+  await checkHeader('/', '지출');
+  await expect(header.getByRole('link', { name: '설정' })).toHaveAttribute('href', '/settings');
+  await expect(header.getByRole('link', { name: '통계' })).toHaveAttribute('href', '/stats');
+  await title.click();
+  await checkHeader('/income', '수입');
+  await title.click();
+  await checkHeader('/', '지출');
+  await header.getByRole('link', { name: '자산으로 이동' }).click();
+  await checkHeader('/assets', '자산');
+  await expect(header.getByRole('link', { name: '자산 통계' })).toHaveAttribute('href', '/assets/stats');
+  await header.getByRole('link', { name: '홈으로 이동' }).click();
+  await checkHeader('/', '지출');
 });
 
 test('[T-THEME-001][THEME-001] 다섯 테마를 실제 설정에서 선택하면 배경이 달라지고 새로고침 뒤 선택이 복원된다', async ({ page }) => {

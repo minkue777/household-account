@@ -6,14 +6,6 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ prefetch: mockRoutePrefetch }),
 }));
 
-jest.mock('@/contexts/ThemeContext', () => ({
-  useTheme: () => ({
-    themeConfig: {
-      titleGradient: 'linear-gradient(#000, #fff)',
-    },
-  }),
-}));
-
 jest.mock('@/contexts/HouseholdContext', () => ({
   useHousehold: () => ({
     household: { name: '우리집' },

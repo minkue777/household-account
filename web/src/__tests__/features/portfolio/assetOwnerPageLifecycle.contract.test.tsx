@@ -8,7 +8,6 @@ let mockAdminView: { householdId: string; householdName: string } | null = null;
 const mockCommand = jest.fn();
 const mockProfiles = jest.fn();
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ household: { id: mockHouseholdId, name: mockHouseholdId }, adminHouseholdView: mockAdminView, isSessionVerified: true, remoteReadEpoch: 0 }) }));
-jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ themeConfig: { titleGradient: 'none' } }) }));
 jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showPrompt: jest.fn() }) }));
 jest.mock('@/composition/webCommandRuntime', () => ({ getHouseholdCommandClient: () => ({ execute: mockCommand }) }));
 jest.mock('@/composition/webQueryRuntime', () => ({ getHouseholdQueryClient: () => ({ execute: jest.fn() }) }));

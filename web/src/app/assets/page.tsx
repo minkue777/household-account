@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { ChartPie } from 'lucide-react';
+import { AssetsHeader } from '@/components/HomeHeader';
 import { Asset, AssetOwnerOption, AssetType, isGoldEtfSubType } from '@/types/asset';
 import {
   subscribeToAssets,
@@ -14,7 +13,6 @@ import AssetAddModal from '@/components/assets/AssetAddModal';
 import AssetEditModal from '@/components/assets/AssetEditModal';
 import AssetHistoryModal from '@/components/assets/AssetHistoryModal';
 import AssetOwnerProfileModal from '@/components/assets/AssetOwnerProfileModal';
-import { useTheme } from '@/contexts/ThemeContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import {
   ALL_MEMBERS_OPTION,
@@ -43,7 +41,6 @@ import { readPreviousAssetDailySummary } from '@/platform/read-model/assetDailyC
 import { getTodayLocalDate } from '@/lib/utils/date';
 
 export default function AssetsPage() {
-  const { themeConfig } = useTheme();
   const {
     household,
     isSessionVerified = true,
@@ -400,44 +397,9 @@ export default function AssetsPage() {
         });
 
   return (
-    <main className="min-h-screen p-4 md:p-6 lg:p-8">
+    <main className="winter-page min-h-screen px-4 pb-4 md:px-6 md:pb-6 lg:px-8 lg:pb-8">
       <div className="mx-auto max-w-lg">
-        <header className="mb-6 flex items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link href="/" className="min-w-0 transition-opacity hover:opacity-80">
-              <h1
-                className="text-lg font-bold leading-tight md:text-2xl"
-                style={{
-                  background: themeConfig.titleGradient,
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
-                }}
-              >
-                {household?.name || '우리집'}
-                <br />
-                자산
-              </h1>
-            </Link>
-
-            <Link href="/" className="cursor-pointer transition-opacity hover:opacity-80">
-              <img
-                src="/bear-removebg-preview.png"
-                alt="홈으로 이동"
-                className="h-14 w-14 object-contain md:h-16 md:w-16"
-              />
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Link
-              href="/assets/stats"
-              className="rounded-xl border border-slate-200/70 bg-white/95 p-2 shadow-sm transition-all hover:bg-white hover:shadow"
-            >
-              <ChartPie className="h-5 w-5 text-slate-600" />
-            </Link>
-          </div>
-        </header>
+        <AssetsHeader />
 
         {assetReadError && <p role="alert" className="mb-4 text-sm text-red-600">자산 목록을 불러오지 못했습니다. <button className="underline" onClick={() => setReadEpoch(value => value + 1)}>다시 시도</button></p>}
         {assetReadError && sourceAssets === null && cachedAssetsRef.current === undefined ? null : isLoading ? (

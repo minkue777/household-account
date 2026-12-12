@@ -291,7 +291,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   }
 
   return (
-    <main className="min-h-screen p-4 md:p-6 lg:p-8">
+    <main className="winter-page min-h-screen px-4 pb-4 md:px-6 md:pb-6 lg:px-8 lg:pb-8">
       <div className="mx-auto max-w-7xl">
         <HomeHeader
           onSearchClick={() => { setSearchKeyword(''); setShowSearchModal(true); }}
@@ -358,9 +358,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
           <div
             key={`${transactionType}-${currentYear}-${currentMonth}`}
-            className={isIncome
-              ? 'order-2'
-              : 'order-2 lg:col-span-3 lg:col-start-2 lg:row-start-2'}
+            className={`winter-calendar order-2 ${isIncome ? '' : 'lg:col-span-3 lg:col-start-2 lg:row-start-2'}`}
           >
             <Calendar
               year={currentYear}

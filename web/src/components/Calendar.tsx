@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Snowflake } from 'lucide-react';
 import type { LedgerDay } from '@/features/ledger/domain/ledgerDays';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import Portal from './common/Portal';
@@ -87,7 +87,8 @@ export default function Calendar({
     <div className="calendar-glass overflow-hidden" aria-busy={isLoading}>
       {/* 월 선택 헤더 */}
       {onPrevMonth && onNextMonth && (
-        <div className="flex items-center justify-center px-4 py-3">
+        <div className="flex items-center justify-between px-4 py-3">
+          <Snowflake aria-hidden="true" className="h-4 w-4 text-blue-200" />
           <div className="flex items-center gap-2">
             <button
               onClick={onPrevMonth}
@@ -113,6 +114,7 @@ export default function Calendar({
               <ChevronRight className="h-5 w-5 text-slate-600" />
             </button>
           </div>
+          <Snowflake aria-hidden="true" className="h-4 w-4 text-blue-200" />
         </div>
       )}
 
@@ -224,7 +226,7 @@ export default function Calendar({
                 <span
                   className={`text-xs font-medium ${
                     isToday
-                      ? 'bg-blue-500 text-white w-5 h-5 rounded-full flex items-center justify-center'
+                      ? 'winter-today text-white w-5 h-5 rounded-full flex items-center justify-center'
                       : DAY_COLORS[dayOfWeek]
                   }`}
                 >
@@ -243,7 +245,7 @@ export default function Calendar({
                   <span
                     className={`text-sm font-medium ${
                       isToday
-                        ? 'bg-blue-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs'
+                        ? 'winter-today text-white w-6 h-6 rounded-full flex items-center justify-center text-xs'
                         : DAY_COLORS[dayOfWeek]
                     }`}
                   >
