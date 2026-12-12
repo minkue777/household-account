@@ -196,6 +196,17 @@ input[type='date']::-webkit-date-and-time-value {
   letter-spacing: -0.025em;
 }
 
+.ledger-category-card {
+  padding: 20px 21px 19px;
+  letter-spacing: -0.021em;
+}
+
+@media (max-width: 361px) {
+  .ledger-category-card {
+    padding: 18px 16px 17px;
+  }
+}
+
 /* ===== 캘린더 스타일 (Glass Depth) ===== */
 .calendar-glass {
   background: linear-gradient(

@@ -78,7 +78,14 @@ export default function CategoryDetailModal({
                 </p>
               )}
             </div>
-            {hasBudget && <CategoryBudgetBar label={label} color={color} percentage={percentage} />}
+            {hasBudget && (
+              <CategoryBudgetBar
+                label={label}
+                color={overrun > 0 ? '#ef6874' : color}
+                percentage={percentage}
+                className="mt-[7px] h-1 bg-slate-100"
+              />
+            )}
           </div>
 
           <div className="overflow-y-auto p-4">
