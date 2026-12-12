@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useMemo } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Tag, X } from 'lucide-react';
 import {
   MAX_EXPENSE_TAG_LENGTH,
   MAX_EXPENSE_TAGS,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/utils/expenseTags';
 
 interface ExpenseTagInputProps {
+  inlineLabel?: boolean;
   tags: string[];
   onChange: (tags: string[]) => void;
   inputValue: string;
@@ -17,6 +18,7 @@ interface ExpenseTagInputProps {
 }
 
 export default function ExpenseTagInput({
+  inlineLabel = false,
   tags,
   onChange,
   inputValue,
@@ -45,8 +47,9 @@ export default function ExpenseTagInput({
   };
 
   return (
-    <div className="min-w-0">
+    <div className="expense-row expense-tags min-w-0">
       <label htmlFor={inputId} className="mb-1 block text-sm font-medium text-slate-700">
+        {inlineLabel && <Tag aria-hidden="true" />}
         태그
       </label>
 
@@ -68,7 +71,7 @@ export default function ExpenseTagInput({
         </div>
       )}
 
-      <div className="flex min-w-0 gap-2">
+      <div className="expense-tag-entry flex min-w-0 gap-2">
         <input
           id={inputId}
           type="text"
@@ -85,7 +88,7 @@ export default function ExpenseTagInput({
           aria-describedby={hasReachedLimit ? descriptionId : undefined}
           autoComplete="off"
           enterKeyHint="done"
-          placeholder="태그를 입력하세요"
+          placeholder={inlineLabel ? '태그 입력' : '태그를 입력하세요'}
           className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-50"
         />
         <button

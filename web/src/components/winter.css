@@ -423,7 +423,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
 
 .winter-expense-heading {
   position: relative;
-  margin: -24px -24px 12px;
+  margin: -24px -24px 5px;
   padding: 17px 114px 22px 24px;
   color: white;
   background:
@@ -437,41 +437,121 @@ button.balance-card-glass:active { background: #f0f6fc; }
 }
 
 .winter-expense-heading h3 { font-size: 21px; font-weight: 710; letter-spacing: -.035em; }
-.winter-expense-editor { --berry: #bb1d32; }
-.winter-expense-editor .expense-form-fields > div + div { margin-top: 13px; }
-.winter-expense-editor .expense-form-fields > div > label { margin-bottom: 5px; font-weight: 600; }
-.winter-expense-editor .expense-form-fields input:not([min]) {
+.winter-expense-editor { --berry: #ba1b31; --label-width: 86px; }
+.winter-expense-editor .expense-row {
+  display: grid;
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  align-items: center;
+  min-height: 57px;
+  border-bottom: 1px solid #e8edf1;
+}
+.winter-expense-editor .expense-row > label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: #5e6d7d;
+  font-weight: 530;
+  letter-spacing: -.025em;
+}
+.winter-expense-editor .expense-row > label svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  stroke-width: 1.75;
+  color: #788696;
+}
+.winter-expense-editor .expense-row:focus-within { box-shadow: inset 0 -1.5px var(--berry); }
+.winter-expense-editor .expense-row input:not([min]) {
   min-width: 0;
   min-height: 44px;
+  padding-inline: 0;
   font-size: 16px;
-  border-color: #d7dfe8;
-  border-radius: 10px;
+  font-weight: 550;
+  letter-spacing: -.024em;
+  color: #192635;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
+.winter-expense-editor .expense-row input::placeholder { font-weight: 400; color: #919caa; }
+.winter-expense-editor .expense-row input[type="date"] { padding-right: 28px; }
+.winter-expense-editor .expense-row input[type="date"] + svg { right: 3px; color: #788698; }
 
-.winter-expense-editor .amount-input,
-.winter-expense-editor .expense-form-fields .amount-input input { font-weight: 660; font-size: 18px; }
-.winter-expense-editor .amount-input > span:last-child { color: #657585; font-weight: 400; font-size: 16px; }
-.winter-expense-editor button[title="월별 분할"] { min-width: 44px; }
+/* 표시 금액의 실제 너비를 기준으로 공간이 부족하면 월별 분할만 다음 줄로 보낸다. */
+.winter-expense-editor .expense-amount-line { flex-wrap: wrap; align-items: center; row-gap: 0; }
+.winter-expense-editor .expense-amount-line > div { flex: 1 1 auto; }
+.winter-expense-editor .amount-input {
+  display: grid;
+  align-items: center;
+  font-size: 21px;
+  font-weight: 635;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+  color: #192635;
+}
+.winter-expense-editor .amount-input input[type="number"] {
+  grid-area: 1 / 1;
+  width: 0;
+  min-width: 100%;
+  padding: 0 28px 0 0;
+  font: inherit;
+}
+.winter-expense-editor .expense-amount-display {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: baseline;
+  gap: 3.5px;
+  z-index: 1;
+  overflow-wrap: anywhere;
+}
+.winter-expense-editor .amount-input > span:last-child { right: 0; color: #657585; font-size: 15px; font-weight: 500; }
+.winter-expense-editor .expense-amount-line > button {
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #54687d;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 515;
+  text-decoration: underline;
+  text-decoration-color: #c5cfd9;
+  text-underline-offset: 4px;
+}
+.winter-expense-editor .expense-amount-line > button[aria-expanded="true"] { color: var(--berry); text-decoration-color: currentColor; }
+.winter-expense-editor .expense-tags { border-bottom: 0; }
+.winter-expense-editor .expense-tags > :not(label, .expense-tag-entry) { grid-column: 1 / -1; }
+.winter-expense-editor .expense-tag-entry { grid-area: 1 / 2; }
+.winter-expense-editor .expense-tag-entry button {
+  min-height: 44px;
+  border: 0;
+  padding-inline: 9px;
+  gap: 2px;
+  color: #526477;
+}
+.winter-expense-editor .expense-tag-entry button:disabled { opacity: .72; }
+.winter-expense-editor .expense-categories { padding: 18px 0; border-bottom: 1px solid #e8edf1; }
+.winter-expense-editor .expense-categories > label { margin-bottom: 9px; color: #46576b; font-weight: 610; }
 .winter-expense-editor .expense-categories > div {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
-
 .winter-expense-editor .expense-categories [aria-pressed] {
   min-width: 0;
-  border-width: 1px;
-  padding: 8px 1px 7px;
-  border-radius: 11px;
+  min-height: 65px;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 0;
+  border: 1px solid transparent;
+  border-radius: 14px;
 }
-
-.winter-expense-editor .expense-categories [aria-pressed] > span { font-size: 13px; }
-.winter-expense-editor .expense-categories [aria-pressed="true"] {
-  border-color: var(--berry);
-  box-shadow: inset 0 0 0 .5px var(--berry);
-  background: #fff2f2;
-}
-
+.winter-expense-editor .expense-categories [aria-pressed] > div { margin: 0; width: 27px; height: 27px; }
+.winter-expense-editor .expense-categories [aria-pressed] > span { font-size: 13px; color: #455362; font-weight: 530; }
+.winter-expense-editor .expense-categories [aria-pressed="true"] { border-color: #edb3b9; background: #fff2f2; }
 .winter-expense-editor .expense-categories [aria-pressed="true"] > span { color: var(--berry); font-weight: 700; }
 .winter-expense-editor .expense-categories [aria-pressed="true"] > div::after {
   content: '';
@@ -480,10 +560,13 @@ button.balance-card-glass:active { background: #f0f6fc; }
   height: 6px;
   border: solid white;
   border-width: 0 0 2px 2px;
-  transform: translate(7px, 8px) rotate(-45deg);
+  transform: translate(8px, 9px) rotate(-45deg);
 }
-
-.winter-expense-editor .expense-primary:enabled { background-color: var(--berry); }
+.winter-expense-editor .expense-edit-actions { margin-top: 15px; }
+.winter-expense-editor .expense-edit-actions button { font-size: 15.5px; line-height: 24px; font-weight: 570; letter-spacing: -.02em; }
+.winter-expense-editor .expense-edit-actions button.bg-slate-200 { color: #344455; background-color: #eaf0f5; }
+.winter-expense-editor .expense-primary:enabled { background-color: var(--berry); font-weight: 670; }
+.winter-expense-editor .expense-edit-actions button:active { filter: brightness(.94); }
 
 @media (max-width: 374px) {
   .winter-expense-heading {
@@ -491,8 +574,24 @@ button.balance-card-glass:active { background: #f0f6fc; }
     background-size: 46px auto, 37px auto, 100% 8px, 100% 15px, 74px auto, 51% 59%, auto;
     background-position: right 36px bottom 2px, right 7px bottom 2px, bottom, center bottom, right 49px top 8px, right 44px top, center;
   }
+  .winter-expense-editor { --label-width: 65px; }
+  .winter-expense-editor .expense-row > label { font-size: 12px; gap: 4px; }
+  .winter-expense-editor .expense-row > label svg { width: 15px; height: 15px; }
+  .winter-expense-editor .amount-input { font-size: 19px; }
+  .winter-expense-editor .expense-amount-line > button { font-size: 12px; }
+  .winter-expense-editor .expense-tag-entry { gap: 2px; }
+  .winter-expense-editor .expense-tag-entry button { padding-inline: 2px; font-size: 13px; }
   .winter-expense-editor .expense-edit-actions button { padding-inline: 6px; }
-  .winter-expense-editor .expense-categories > div { gap: 5px; }
+}
+@media (max-width: 339px) {
+  .winter-expense-heading p { font-size: 12px; letter-spacing: -.025em; }
+  .winter-expense-editor .expense-categories > div { gap: 3px; }
+}
+@media (max-height: 690px) {
+  .winter-expense-editor { padding-bottom: 18px; }
+  .winter-expense-editor .expense-row { min-height: 49px; }
+  .winter-expense-editor .expense-categories { padding-block: 11px 12px; }
+  .winter-expense-editor .expense-edit-actions { margin-top: 12px; }
 }
 
 .winter-snow {

@@ -3,6 +3,7 @@ import { splitMonthsMinMessage } from '@/lib/utils/splitMonths';
 
 interface MonthlySplitAmountControlProps {
   enabled: boolean;
+  showButtonLabel?: boolean;
   amountField: ReactNode;
   amountForPreview?: number;
   showSplitInput: boolean;
@@ -14,6 +15,7 @@ interface MonthlySplitAmountControlProps {
 
 export default function MonthlySplitAmountControl({
   enabled,
+  showButtonLabel,
   amountField,
   amountForPreview,
   showSplitInput,
@@ -27,12 +29,13 @@ export default function MonthlySplitAmountControl({
 
   return (
     <div>
-      <div className="flex gap-2">
-        <div className="flex-1">{amountField}</div>
+      <div className="expense-amount-line flex gap-2">
+        <div className="min-w-0 flex-1">{amountField}</div>
         {enabled && (
           <button
             type="button"
             onClick={onToggle}
+            aria-expanded={showSplitInput}
             className={`px-3 py-2 rounded-lg border transition-colors ${
               showSplitInput
                 ? 'bg-purple-100 border-purple-300 text-purple-600'
@@ -40,15 +43,16 @@ export default function MonthlySplitAmountControl({
             }`}
             title="월별 분할"
           >
-            ÷
+            {showButtonLabel ? '월별 분할' : '÷'}
           </button>
         )}
       </div>
 
       {enabled && showSplitInput && (
         <div className="mt-2">
-          <div className={`flex items-center gap-2 ${splitMonthsError ? 'animate-shake' : ''}`}>
+          <div className={`flex flex-wrap items-center gap-2 ${splitMonthsError ? 'animate-shake' : ''}`}>
             <input
+              aria-label="분할 개월 수"
               type="number"
               min="2"
               max="24"
@@ -65,7 +69,7 @@ export default function MonthlySplitAmountControl({
             />
             <span className="text-sm text-slate-600">개월 분할</span>
             {hasPreviewAmount && (
-              <span className="text-sm text-purple-600 ml-auto">
+              <span className="ml-auto break-keep text-sm text-purple-600">
                 월 {Math.floor((amountForPreview as number) / monthsForPreview).toLocaleString()}원
               </span>
             )}

@@ -1,4 +1,5 @@
-import { ChevronDown } from 'lucide-react';
+import { useId } from 'react';
+import { CalendarDays, ChevronDown, NotebookPen, Store } from 'lucide-react';
 import AmountInput from '@/components/common/AmountInput';
 import CategorySelector from '@/components/common/CategorySelector';
 import MonthlySplitAmountControl from '@/components/expense/MonthlySplitAmountControl';
@@ -38,7 +39,7 @@ interface ExpenseFormFieldsProps {
   memoPlaceholder?: string;
   textInputPaddingClassName?: string;
   amountInputClassName?: string;
-  formatAmountOnBlur?: boolean;
+  inlineLabels?: boolean;
   showMerchantField?: boolean;
   showCategoryField?: boolean;
 }
@@ -68,19 +69,24 @@ export default function ExpenseFormFields({
   memoPlaceholder,
   textInputPaddingClassName = 'px-3',
   amountInputClassName,
-  formatAmountOnBlur,
+  inlineLabels = false,
   showMerchantField = true,
   showCategoryField = true,
 }: ExpenseFormFieldsProps) {
+  const id = useId();
   const textInputClassName = `w-full ${textInputPaddingClassName} py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500`;
   const dateInputClassName = `w-full ${textInputPaddingClassName} py-2 pr-12 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`;
 
   return (
-    <div className="expense-form-fields space-y-4">
+    <div className={inlineLabels ? 'expense-form-fields' : 'space-y-4'}>
       {showMerchantField && (
-        <div>
-          <label className="mb-1 block text-sm font-medium text-slate-700">{merchantLabel}</label>
+        <div className="expense-row">
+          <label htmlFor={`${id}-merchant`} className="mb-1 block text-sm font-medium text-slate-700">
+            {inlineLabels && <Store aria-hidden="true" />}
+            {merchantLabel}
+          </label>
           <input
+            id={`${id}-merchant`}
             type="text"
             value={merchant}
             onChange={(event) => onMerchantChange(event.target.value)}
@@ -90,16 +96,26 @@ export default function ExpenseFormFields({
         </div>
       )}
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">금액</label>
+      <div className="expense-row">
+        <label htmlFor={`${id}-amount`} className="mb-1 block text-sm font-medium text-slate-700">
+          {inlineLabels && (
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9.6" />
+              <path d="M6.7 8.5 9 16l3-7 3 7 2.3-7.5M6 12h2.1m7.8 0H18" />
+            </svg>
+          )}
+          금액
+        </label>
         <MonthlySplitAmountControl
           enabled={monthlySplit.enabled}
+          showButtonLabel={inlineLabels}
           amountField={(
             <AmountInput
+              id={`${id}-amount`}
               value={amount}
               onChange={onAmountChange}
               className={amountInputClassName}
-              formatOnBlur={formatAmountOnBlur}
+              formatOnBlur={inlineLabels}
             />
           )}
           amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
@@ -123,10 +139,14 @@ export default function ExpenseFormFields({
       )}
 
       {showDateField && date !== undefined && onDateChange && (
-        <div>
-          <label className="mb-1 block text-sm font-medium text-slate-700">날짜</label>
+        <div className="expense-row">
+          <label htmlFor={`${id}-date`} className="mb-1 block text-sm font-medium text-slate-700">
+            {inlineLabels && <CalendarDays aria-hidden="true" />}
+            날짜
+          </label>
           <div className="relative">
             <input
+              id={`${id}-date`}
               type="date"
               value={date}
               onChange={(event) => onDateChange(event.target.value)}
@@ -137,9 +157,13 @@ export default function ExpenseFormFields({
         </div>
       )}
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">{memoLabel}</label>
+      <div className="expense-row">
+        <label htmlFor={`${id}-memo`} className="mb-1 block text-sm font-medium text-slate-700">
+          {inlineLabels && <NotebookPen aria-hidden="true" />}
+          {memoLabel}
+        </label>
         <input
+          id={`${id}-memo`}
           type="text"
           value={memo}
           onChange={(event) => onMemoChange(event.target.value)}
@@ -149,6 +173,7 @@ export default function ExpenseFormFields({
       </div>
       {onTagsChange && onTagInputChange && (
         <ExpenseTagInput
+          inlineLabel={inlineLabels}
           tags={tags}
           onChange={onTagsChange}
           inputValue={tagInput}

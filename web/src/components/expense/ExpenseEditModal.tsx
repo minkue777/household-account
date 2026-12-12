@@ -579,7 +579,7 @@ export default function ExpenseEditModal({
                   onMerchantChange={setMerchant}
                   amount={amount}
                   onAmountChange={setAmount}
-                  formatAmountOnBlur
+                  inlineLabels
                   category={category}
                   onCategoryChange={setCategory}
                   memo={memo}
