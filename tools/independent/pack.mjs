@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
-const archiver = createRequire(resolve(root, 'web/package.json'))('archiver');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const sourceProject = 'household-account-6f300';
 const sourceNumber = '530451947649';
@@ -139,6 +138,7 @@ export function collect(head) {
 export async function pack(destination) {
   const head = git('rev-parse', 'HEAD').toString().trim();
   const files = collect(head);
+  const archiver = createRequire(resolve(root, 'web/package.json'))('archiver');
   const archive = archiver('zip', { zlib: { level: 7 } });
   const output = createWriteStream(destination, { flags: 'wx' });
   const done = finished(output);

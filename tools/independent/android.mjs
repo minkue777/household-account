@@ -1,19 +1,23 @@
 import { existsSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configure, json, prepare } from './configure.mjs';
+import { configure, installationRequest, json, prepare } from './configure.mjs';
 
 const base = fileURLToPath(new URL('./', import.meta.url));
 try {
-  const profile = join(base, 'my-project.json');
+  const request = installationRequest(process.argv.slice(2), json(join(base, 'release.json')).blocked);
+  if (!['interactive', 'android'].includes(request.mode)) throw Error('Android 설치 명령을 확인하세요.');
+  const directory = request.directory ?? base;
+  const profile = join(directory, 'my-project.json');
   if (!existsSync(profile)) throw Error('먼저 웹 설치를 마치고 같은 폴더에서 실행하세요.');
   const settings = json(profile);
-  const source = join(base, 'google-services.json');
+  if (request.project && request.project !== settings.project) throw Error('프로젝트 설정이 다릅니다.');
+  const source = join(directory, 'google-services.json');
   if (!existsSync(source)) {
     throw Error('Firebase에 com.household.account.p' + settings.number +
-      ' 앱을 등록하고 google-services.json을 설치 폴더에 넣으세요.');
+      ' 앱을 등록하고 google-services.json을 이 폴더에 넣으세요. ' + directory);
   }
-  const site = join(mkdtempSync(join(base, 'mobile-')), 'site');
+  const site = join(mkdtempSync(join(directory, 'mobile-')), 'site');
   prepare(base, site);
   configure(base, site, { ...settings, android: json(source) });
   console.log('Android Studio에서 이 폴더를 여세요.', join(site, 'android'));

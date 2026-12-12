@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb } from './configure.mjs';
-import { ensureSecret, ownerIdentity, ownChannel, projectInfo } from './owner.mjs';
+import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb, installationRequest } from './configure.mjs';
+import { ensureSecret, installationTarget, ownerIdentity, ownChannel, projectInfo } from './owner.mjs';
 import { collect } from './pack.mjs';
 import { planFirebaseDeployment } from '../../functions/scripts/firebase-deploy-scope.mjs';
 
@@ -156,4 +156,62 @@ test('업데이트는 연결되지 않은 예전 로컬 Git 이력 없이 전 �
   const scope = planFirebaseDeployment({ head, previous, manifest, deployAll: manifest.deployAll }, assert.fail);
   assert.deepEqual(scope.targets.sort(), ['firestore:indexes', 'firestore:rules', 'functions:access-session',
     'functions:default', 'functions:payment-capture', 'storage']);
+});
+
+test('복제본의 검사·대상 조회·Android 준비는 배포 요청과 구분하고 대상이 다르면 거부한다', () => {
+  assert.equal(installationRequest([], blocked).mode, 'interactive');
+  assert.equal(installationRequest(['--check'], blocked).mode, 'check');
+  const plan = installationRequest(['--plan', project], blocked);
+  const android = installationRequest(['--android', project], blocked);
+  const deploy = installationRequest(['--deploy', project, '--confirm', project], blocked);
+  assert.equal(plan.mode, 'plan');
+  assert.equal(android.mode, 'android');
+  assert.equal(deploy.mode, 'deploy');
+  assert.equal(plan.directory, android.directory);
+  assert.equal(deploy.directory, android.directory);
+  assert.notEqual(plan.directory, installationRequest(['--plan', 'another-home'], blocked).directory);
+  for (const args of [
+    ['--deploy'], ['--plan', 'household-account-6f300'], ['--android', '../other'],
+    ['--check', project], ['--deploy', project], ['--deploy', project, '--confirm', 'another-home'],
+    ['--plan', project, '--confirm', project], ['--deploy', project, '--confirm', project, '--force'],
+    ['--deploy', project, '--confirm', project, '--vapid', 'invalid'],
+  ]) assert.throws(() => installationRequest(args, blocked));
+});
+
+test('새 프로젝트 검사에서는 앱과 컬렉션 유무만 확인하고 문서 조회나 변경을 하지 않는다', async t => {
+  const replies = { webApps: {}, searchApps: {}, listCollectionIds: {} };
+  mockGoogle(t, (url, options) => {
+    if (url.endsWith('/webApps?pageSize=2') && options.method === 'GET') return replies.webApps;
+    if (url.endsWith(':searchApps?pageSize=1') && options.method === 'GET') return replies.searchApps;
+    assert.ok(url.endsWith('/documents:listCollectionIds'));
+    assert.deepEqual(JSON.parse(options.body), { pageSize: 1 });
+    return replies.listCollectionIds;
+  });
+  const inspect = () => installationTarget(credential, project, number, {});
+  assert.equal(await inspect(), null);
+  replies.listCollectionIds = { collectionIds: ['occupied'] };
+  await assert.rejects(inspect(), /데이터/);
+  replies.searchApps = { apps: [{ platform: 'ANDROID' }] };
+  await assert.rejects(inspect(), /다른 앱/);
+  replies.webApps = { apps: [{ appId: web.appId, displayName: 'other' }] };
+  await assert.rejects(inspect(), /다른 웹 앱/);
+});
+
+test('개인 설치 갱신은 등록한 웹 앱과 프로젝트 번호가 계속 일치해야 한다', async t => {
+  const app = { appId: web.appId, displayName: 'household-private' };
+  const response = { apps: [app] };
+  mockGoogle(t, (url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.ok(url.endsWith('/webApps?pageSize=2'));
+    return response;
+  });
+  const inspect = () => installationTarget(credential, project, number, { web, number });
+  assert.deepEqual(await inspect(), app);
+  response.nextPageToken = 'more';
+  await assert.rejects(inspect(), /다른 웹 앱/);
+  delete response.nextPageToken;
+  response.apps = [{ ...app, appId: web.appId + '00' }];
+  await assert.rejects(inspect(), /저장된 앱/);
+  response.apps = [];
+  await assert.rejects(inspect(), /저장된 앱/);
 });

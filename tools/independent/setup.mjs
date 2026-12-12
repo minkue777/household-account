@@ -1,20 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { buildManifest, checkProject, checkPushKey, checkWeb, configure, hosting, json, prepare, saveJson } from './configure.mjs';
-import { enableApi, ensureSecret, google, ownChannel, ownerIdentity, projectInfo } from './owner.mjs';
+import { buildManifest, checkProject, checkPushKey, checkWeb, configure, hosting, installationRequest, json, prepare, saveJson } from './configure.mjs';
+import { appLabel, enableApi, ensureSecret, google, installationTarget, ownChannel, ownerIdentity, projectInfo } from './owner.mjs';
 
 const base = fileURLToPath(new URL('./', import.meta.url));
 const release = json(join(base, 'release.json'));
-const offline = process.argv[2] === '--check';
-const profile = join(base, 'my-project.json');
-const saved = !offline && existsSync(profile) ? json(profile) : {};
-const prompt = createInterface({ input: process.stdin, output: process.stdout });
+let prompt;
 async function ask(message, initial = '') {
   return (await prompt.question(message + (initial ? ' [' + initial + ']' : '') + ' > ')).trim() || initial;
 }
@@ -36,16 +33,24 @@ function testSettings() {
 }
 
 async function main() {
-  if (!process.env.npm_execpath || +process.versions.node.split('.')[0] < 22 || process.argv.length > 2 && !offline) {
+  if (!process.env.npm_execpath || Number(process.versions.node.split('.')[0]) < 22) {
     throw Error('Node.js 22 이상에서 npm start 또는 npm start -- --check 를 실행하세요.');
   }
   if (Object.keys(process.env).some(k => /^(FIREBASE_TOKEN|FIREBASE_CONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_ACCESS_TOKEN|FIREBASE_CLI_EXPERIMENTS|FIREBASE_CLI_PREVIEWS|FIREBASE_.*_URL|NEXT_PUBLIC_.*|.*_EMULATOR_HOST|GIT_DIR|GIT_WORK_TREE)$/.test(k))) {
     throw Error('외부 인증 파일·에뮬레이터·웹 환경 변수가 없는 개인용 터미널을 사용해 주세요.');
   }
+  const request = installationRequest(process.argv.slice(2), release.blocked);
+  if (request.mode === 'android') throw Error('Android 명령을 실행하세요.');
+  const offline = request.mode === 'check';
+  const planning = request.mode === 'plan';
+  const directory = request.directory ?? base;
+  const profile = join(directory, 'my-project.json');
+  const saved = !offline && existsSync(profile) ? json(profile) : {};
+  if (request.mode === 'interactive') prompt = createInterface({ input: process.stdin, output: process.stdout });
   console.log('모두의 가계부 · 개인 설치판 ' + release.revision.slice(0, 8));
-  const project = offline ? testSettings().project : await ask('새 Firebase 프로젝트 ID', saved.project);
+  const project = offline ? testSettings().project : request.project ?? await ask('Firebase 프로젝트 ID', saved.project);
   checkProject(project, release.blocked);
-  if (!offline && saved.project && project !== saved.project) throw Error('다른 프로젝트는 새 압축을 풀어 설치하세요.');
+  if (!offline && saved.project && project !== saved.project) throw Error('저장된 설정과 선택한 프로젝트 ID가 다릅니다.');
   const work = mkdtempSync(join(tmpdir(), 'household-'));
   const site = join(work, 'site');
   console.log('독립 작업 폴더', work);
@@ -66,7 +71,8 @@ async function main() {
   git('init', '--quiet');
   git('config', 'core.autocrlf', 'false');
   console.log('1/4  필요한 라이브러리를 준비합니다.');
-  for (const dir of ['functions', 'web', 'functions-access-session', 'functions-payment-capture']) {
+  const packages = planning ? ['functions'] : ['functions', 'web', 'functions-access-session', 'functions-payment-capture'];
+  for (const dir of packages) {
     npm(dir, ['ci', '--prefer-offline', '--no-audit', '--no-fund', '--loglevel=error']);
   }
   const require = createRequire(join(site, 'functions/package.json'));
@@ -87,34 +93,29 @@ async function main() {
     actor = await ownerIdentity(credential, project);
     const number = await projectInfo(credential, project);
     const user = await google(credential, 'https://www.googleapis.com/oauth2/v3/userinfo');
-    const label = 'household-private';
-    const apps = JSON.parse(cli(['apps:list', 'WEB'], true)).result;
-    if (!Array.isArray(apps) || apps.length > 1 || apps.some(a => a.displayName !== label)) {
-      throw Error('다른 웹 앱이 있는 프로젝트입니다. 가계부 전용 새 프로젝트를 사용하세요.');
-    }
-    if (!apps.length) {
-      const registered = JSON.parse(cli(['apps:list'], true)).result;
-      if (!Array.isArray(registered) || registered.length) throw Error('다른 앱이 등록되어 있습니다. 새 프로젝트를 선택하세요.');
-      const collections = await google(credential,
-        'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents:listCollectionIds',
-        { pageSize: 1 });
-      if (collections.collectionIds?.length) throw Error('이미 데이터가 있는 프로젝트에는 처음 설치할 수 없습니다.');
-    }
+    const registered = await installationTarget(credential, project, number, saved);
     console.log('소유자', user.email, '· 주소 https://' + project + '.web.app');
-    console.log('웹 푸시를 쓰실 경우 Firebase Console → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 공개 키를 붙여 넣으세요.');
-    const vapid = await ask('웹 푸시 공개 키 (생략 가능)', saved.vapid);
+    console.log(registered ? '기존 개인 설치 갱신' : '새 개인 설치', '· Android 패키지 com.household.account.p' + number);
+    if (planning) {
+      console.log('대상 확인 완료. 원격 설정과 데이터는 변경하지 않았습니다.');
+      return;
+    }
+    if (prompt) console.log('웹 푸시를 쓰실 경우 Firebase Console → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 공개 키를 붙여 넣으세요.');
+    const vapid = prompt ? await ask('웹 푸시 공개 키 (생략 가능)', saved.vapid) : request.vapid ?? saved.vapid ?? '';
     checkPushKey(vapid);
     const shortcut = saved.shortcut ?? '';
     console.log('전용 프로젝트에서 웹 앱, 데이터베이스 규칙과 색인, 서버, 비밀 키, 이메일 알림 채널을 설정하고 웹을 배포합니다.');
     console.log('기존 배포가 있으면 갱신합니다. 실제 이용량에 따라 Google Cloud 요금이 발생할 수 있습니다.');
-    if (await ask('배포하려면 프로젝트 ID를 한 번 더 입력하세요. 그냥 Enter를 누르면 종료합니다') !== project) return;
-    prompt.close();
+    if (prompt && await ask('배포하려면 프로젝트 ID를 한 번 더 입력하세요. 그냥 Enter를 누르면 종료합니다') !== project) return;
+    prompt?.close();
     if (await ownerIdentity(credential, project) !== actor) throw Error('소유자가 변경되었습니다.');
-    const app = apps[0] ?? JSON.parse(cli(['apps:create', 'WEB', label], true)).result;
+    const app = registered ?? JSON.parse(cli(['apps:create', 'WEB', appLabel], true)).result;
     if (!app?.appId?.startsWith('1:' + number + ':web:')) throw Error('웹 앱 등록 상태를 확인하세요.');
     const web = JSON.parse(cli(['apps:sdkconfig', 'WEB', app.appId], true)).result.sdkConfig;
     settings = { project, number, web: checkWeb(project, number, web, release.blocked), vapid, shortcut };
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
     saveJson(profile, settings);
+    console.log('개인 프로젝트 설정', profile);
   }
   const template = configure(base, site, settings);
   git('add', '--', '.');
@@ -166,4 +167,4 @@ async function main() {
 main().catch(error => {
   console.error('설치를 완료하지 못했습니다.', error.message);
   process.exitCode = 1;
-}).finally(() => prompt.close());
+}).finally(() => prompt?.close());

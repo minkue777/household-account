@@ -1,6 +1,7 @@
 import { createHash, ECDH } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 
 export const json = path => JSON.parse(readFileSync(path, 'utf8'));
 export const saveJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
@@ -11,6 +12,24 @@ export function checkProject(project, blocked) {
     project.startsWith('demo-') || blocked.includes(digest(project))) {
     throw Error('기존 운영·테스트 프로젝트는 사용할 수 없습니다. 새 프로젝트 ID를 확인하세요.');
   }
+}
+
+// No arguments keeps the interactive ZIP installer. Clone commands never infer a target.
+export function installationRequest(args, blocked) {
+  if (args.length === 0) return { mode: 'interactive' };
+  const [command, project, confirmation, confirmedId, push, vapid] = args;
+  if (args.length === 1 && command === '--check') return { mode: 'check' };
+  checkProject(project, blocked);
+  if (command === '--deploy') {
+    if (confirmation !== '--confirm' || confirmedId !== project) {
+      throw Error('배포 승인 대상이 일치하지 않습니다. --confirm 뒤에 같은 프로젝트 ID를 입력하세요.');
+    }
+    if (args.length === 6 && push === '--vapid' && vapid) checkPushKey(vapid);
+    else if (args.length !== 4) throw Error('웹 푸시를 사용하려면 --vapid 뒤에 공개 키를 입력하세요.');
+  } else if (args.length !== 2 || !['--plan', '--android'].includes(command)) {
+    throw Error('설치 명령과 프로젝트 ID를 확인하세요.');
+  }
+  return { mode: command.slice(2), project, vapid, directory: join(homedir(), '.household-account', project) };
 }
 
 export function checkWeb(project, number, web, blocked) {

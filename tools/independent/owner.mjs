@@ -82,6 +82,28 @@ export async function projectInfo(credential, project) {
   return String(info.projectNumber);
 }
 
+export const appLabel = 'household-private';
+
+export async function installationTarget(credential, project, number, saved) {
+  const path = 'https://firebase.googleapis.com/v1beta1/projects/' + project;
+  const { apps = [], nextPageToken } = await google(credential, path + '/webApps?pageSize=2');
+  if (!Array.isArray(apps) || apps.length > 1 || nextPageToken ||
+      apps.some(app => app.displayName !== appLabel || !app.appId?.startsWith('1:' + number + ':web:'))) {
+    throw Error('다른 웹 앱이 있는 프로젝트입니다. 가계부 전용 프로젝트를 사용하세요.');
+  }
+  if (saved.web && (saved.number !== number || saved.web.appId !== apps[0]?.appId)) {
+    throw Error('저장된 앱과 Firebase 앱이 일치하지 않습니다. 설치 대상과 로컬 설정을 확인하세요.');
+  }
+  if (apps.length) return apps[0];
+  const registered = await google(credential, path + ':searchApps?pageSize=1');
+  if (registered.apps?.length || registered.nextPageToken) throw Error('다른 앱이 등록되어 있습니다. 새 프로젝트를 선택하세요.');
+  const collections = await google(credential,
+    'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents:listCollectionIds',
+    { pageSize: 1 });
+  if (collections.collectionIds?.length || collections.nextPageToken) throw Error('이미 데이터가 있는 프로젝트에는 처음 설치할 수 없습니다.');
+  return null;
+}
+
 export async function enableApi(credential, number, api) {
   const url = 'https://serviceusage.googleapis.com/v1/projects/' + number + '/services/' + api;
   if ((await google(credential, url)).state === 'ENABLED') return;
