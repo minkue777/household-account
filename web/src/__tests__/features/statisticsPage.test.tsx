@@ -131,7 +131,10 @@ it('[T-STAT-001][T-STAT-005][STAT-004][STAT-005] distinguishes observed zero, No
   await screen.findByText('0원');
   const editor = await openEditor();
   fireEvent.change(within(editor).getByDisplayValue('0'), { target: { value: '20' } });
-  fireEvent.click(within(editor).getByRole('button', { name: 'li' }));
+  const living = within(editor).getByRole('button', { name: 'living', pressed: false });
+  expect(living).toHaveTextContent('living');
+  fireEvent.click(living);
+  expect(living).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(within(editor).getByRole('checkbox'));
   fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
   await screen.findByText('20원');
@@ -233,7 +236,7 @@ it.each(['memo', 'category'] as const)('confirmed %s edits update the visible st
   if (field === 'memo') {
     fireEvent.change(within(editor).getByPlaceholderText('메모를 입력하세요'), { target: { value: '새 메모' } });
   } else {
-    fireEvent.click(within(editor).getByRole('button', { name: 'li' }));
+    fireEvent.click(within(editor).getByRole('button', { name: 'living', pressed: false }));
   }
   fireEvent.click(within(editor).getByRole('button', { name: '저장' }));
   expect(screen.queryByRole('dialog', { name: '지출 수정' })).not.toBeInTheDocument();
@@ -246,6 +249,7 @@ it.each(['memo', 'category'] as const)('confirmed %s edits update the visible st
   expect(screen.getByTestId('donut-source')).toHaveTextContent(`${confirmed.categoryId}:10`);
   const nextEditor = await openEditor();
   expect(within(nextEditor).getByDisplayValue(confirmed.memo)).toBeInTheDocument();
+  expect(within(nextEditor).getByRole('button', { name: confirmed.categoryId, pressed: true })).toBeVisible();
   fireEvent.change(within(nextEditor).getByPlaceholderText('메모를 입력하세요'), { target: { value: '다음 수정' } });
   mockExecuteLedger.mockResolvedValue({ ...confirmed, memo: '다음 수정', aggregateVersion: 3 });
   fireEvent.click(within(nextEditor).getByRole('button', { name: '저장' }));
