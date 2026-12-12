@@ -112,9 +112,7 @@
   padding: 13px clamp(12px, 3.8vw, 20px) 15px;
   border: 1px solid white;
   border-radius: 15px;
-  background:
-    url('/winter/snow-bank.svg') bottom / 100% 18px no-repeat,
-    linear-gradient(white 25%, var(--card-tint));
+  background: linear-gradient(white 25%, var(--card-tint));
   box-shadow: 0 2px 3px #21415b0a, 0 6px 13px #24455b0f;
   color: #1c293c;
   text-align: left;
