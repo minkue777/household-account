@@ -44,6 +44,20 @@ interface ExpenseFormFieldsProps {
   showCategoryField?: boolean;
 }
 
+function ExpenseDateDisplay({ value }: { value: string }) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const weekday = date.getUTCDay();
+  const color = weekday === 0 ? 'text-rose-600' : weekday === 6 ? 'text-blue-600' : 'text-slate-500';
+
+  return (
+    <span aria-hidden="true" className="expense-date-display">
+      {date.getUTCFullYear()}년 {date.getUTCMonth() + 1}월 {date.getUTCDate()}일{' '}
+      <span className={color}>({'일월화수목금토'[weekday]})</span>
+    </span>
+  );
+}
+
 export default function ExpenseFormFields({
   merchant,
   onMerchantChange,
@@ -144,7 +158,7 @@ export default function ExpenseFormFields({
             {inlineLabels && <CalendarDays aria-hidden="true" />}
             날짜
           </label>
-          <div className="relative">
+          <div className={inlineLabels ? 'relative expense-date' : 'relative'}>
             <input
               id={`${id}-date`}
               type="date"
@@ -152,6 +166,7 @@ export default function ExpenseFormFields({
               onChange={(event) => onDateChange(event.target.value)}
               className={dateInputClassName}
             />
+            {inlineLabels && <ExpenseDateDisplay value={date} />}
             <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           </div>
         </div>

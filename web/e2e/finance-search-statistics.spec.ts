@@ -45,7 +45,11 @@ test('[SEA-003][LED-006] 검색에서 연도를 넘겨 날짜와 금액을 수�
   await expect(page.getByText('2건 · 6,000원', { exact: true })).toBeVisible();
   await page.getByText('연말 이동', { exact: true }).click();
   const edit = page.getByRole('dialog', { name: '지출 수정' });
-  await edit.locator('input[type="date"]').fill('2020-12-31');
+  await expect(edit.getByText('2021년 1월 1일 (금)', { exact: true })).toBeVisible();
+  const date = edit.getByLabel('날짜', { exact: true });
+  await date.fill('2020-12-31');
+  await date.blur();
+  await expect(edit.getByText('2020년 12월 31일 (목)', { exact: true })).toBeVisible();
   await edit.locator('input[type="number"]').fill('2100');
   await edit.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByText('2건 · 7,100원', { exact: true })).toBeVisible();
