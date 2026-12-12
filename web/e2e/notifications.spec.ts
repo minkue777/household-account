@@ -125,20 +125,27 @@ test('[T-PUSH-SEC-001][PUSH-001][PUSH-002][PUSH-003][PUSH-008][PUSH-009] 인증�
 test('[PUSH-008][PUSH-010] provider 오류는 각 한 번만 시도하고 현재 404 UNREGISTERED만 비활성화하며 늦은 응답은 새 등록을 보존한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const recipient = await joinNotificationHousehold(request, actor, 'provider-recipient');
-  for (const suffix of ['unregistered', 'timeout', 'quota', 'credential', 'network']) await registerEndpoint(request, recipient, `provider-${suffix}`);
+  const errors: Record<string, string> = {
+    unregistered: 'FID_UNREGISTERED', 'not-found': 'PROVIDER_RESPONSE_INVALID',
+    timeout: 'PROVIDER_TIMEOUT', quota: 'PROVIDER_QUOTA', credential: 'PROVIDER_CREDENTIAL_INVALID', network: 'PROVIDER_NETWORK_ERROR',
+  };
+  const cases = Object.entries(errors);
+  for (const [suffix] of cases) await registerEndpoint(request, recipient, `provider-${suffix}`);
   const expense = await addExpenseThroughUi(page, request, { merchant: '오류 분류 검증', amount: 6700 });
   const transactionId = documentId(expense);
   const event = await requestNotificationThroughUi(page, transactionId);
   const deliveries = await deliveriesFor(request, event);
-  expect(deliveries).toHaveLength(5);
-  const errors: Record<string, string> = { unregistered: 'FID_UNREGISTERED', timeout: 'PROVIDER_TIMEOUT', quota: 'PROVIDER_QUOTA', credential: 'PROVIDER_CREDENTIAL_INVALID', network: 'PROVIDER_NETWORK_ERROR' };
-  for (const [suffix, errorCode] of Object.entries(errors)) {
+  expect(deliveries).toHaveLength(cases.length);
+  const endpoints = await records(request, 'notificationEndpoints');
+  for (const [suffix, errorCode] of cases) {
     expect(deliveries.find(row => row.endpointId === endpointId(`provider-${suffix}`))).toMatchObject({ providerAttemptCount: 1, errorCode });
-    expect((await records(request, 'notificationEndpoints')).find(row => row.fid === `provider-${suffix}`)?.status).toBe(suffix === 'unregistered' ? 'inactive' : 'active');
+    expect(endpoints.find(row => row.fid === `provider-${suffix}`)?.status).toBe(suffix === 'unregistered' ? 'inactive' : 'active');
   }
   await redeliverOutbox(request, event);
-  expect(await records(request, 'e2eFcmTransport')).toHaveLength(5);
-  for (const suffix of ['timeout', 'quota', 'credential', 'network']) await paymentCommand(request, recipient, 'notifications.remove-endpoint.v1', { fid: `provider-${suffix}`, reason: 'logout' });
+  expect(await records(request, 'e2eFcmTransport')).toHaveLength(cases.length);
+  for (const [suffix] of cases) {
+    if (suffix !== 'unregistered') await paymentCommand(request, recipient, 'notifications.remove-endpoint.v1', { fid: `provider-${suffix}`, reason: 'logout' });
+  }
   const fid = 'provider-delayed-unregistered';
   const original = await registerEndpoint(request, recipient, fid);
   const pending = requestNotification(request, actor, transactionId);

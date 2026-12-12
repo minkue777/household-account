@@ -4,7 +4,9 @@ const { createRequire } = require('node:module');
 const { resolve, dirname, join } = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const requireFunctions = createRequire(resolve(__dirname, '../../functions/package.json'));
-const { Messaging } = requireFunctions(join(dirname(requireFunctions.resolve('firebase-admin/messaging')), 'messaging.js'));
+const messagingDir = dirname(requireFunctions.resolve('firebase-admin/messaging'));
+const { Messaging } = requireFunctions(join(messagingDir, 'messaging.js'));
+const { createFirebaseError } = requireFunctions(join(messagingDir, 'messaging-errors-internal.js'));
 const { getFirestore } = requireFunctions('firebase-admin/firestore');
 
 Messaging.prototype.send = async function (message, dryRun) {
@@ -26,12 +28,16 @@ Messaging.prototype.send = async function (message, dryRun) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }
-  if (String(message.fid).endsWith('-unregistered')) {
-    const error = new Error('Synthetic provider rejection');
-    error.code = 'messaging/registration-token-not-registered';
-    error.httpStatus = 404;
-    error.details = { error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] } };
-    throw error;
+  const unregistered = String(message.fid).endsWith('-unregistered');
+  if (unregistered || String(message.fid).endsWith('-not-found')) {
+    // Let the installed Admin SDK translate both FID responses, including their HTTP evidence.
+    const details = unregistered
+      ? [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }]
+      : [];
+    throw createFirebaseError({ response: {
+      status: 404, isJson: () => true, config: { data: { message } },
+      data: { error: { status: 'NOT_FOUND', message: 'Synthetic provider rejection', details } },
+    } });
   }
   const failure = ['timeout', 'quota', 'credential', 'network'].find(kind => String(message.fid).endsWith(`-${kind}`));
   if (failure) {
