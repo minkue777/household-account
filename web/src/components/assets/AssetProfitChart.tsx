@@ -85,7 +85,7 @@ function AssetProfitChart({ sourceHistory }: {
       y: {
         grid: { color: 'rgba(15, 23, 42, 0.05)' },
         title: { display: true, text: '(백만)', font: { size: 11 }, color: '#94a3b8' },
-        ticks: { callback: value => Number((Number(value) / 1000000).toFixed(2)) },
+        ticks: { precision: 0, callback: value => Number(value) / 1_000_000 },
       },
     },
   }), [chartMotion]);
@@ -94,7 +94,7 @@ function AssetProfitChart({ sourceHistory }: {
   return (
     <section className="rounded-2xl border border-slate-100 bg-white p-[14px] shadow-sm">
       <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-700">자산 변동 차트</h3>
+        <h3 className="font-bold text-slate-800">자산 변동 차트</h3>
         <div className="flex rounded-lg bg-slate-100 p-0.5">
           {(['monthly', 'daily'] as const).map(value => (
             <button
@@ -102,7 +102,7 @@ function AssetProfitChart({ sourceHistory }: {
               type="button"
               aria-pressed={view === value}
               onClick={() => setView(value)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${view === value ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
+              className={`rounded-md px-3 py-2 text-xs font-semibold ${view === value ? 'bg-emerald-800 text-white' : 'text-slate-600'}`}
             >
               {value === 'monthly' ? '월별' : '일별'}
             </button>
@@ -111,14 +111,14 @@ function AssetProfitChart({ sourceHistory }: {
       </div>
 
       <div className="mb-4 flex items-center justify-center gap-4">
-        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="rounded-lg p-1 transition-colors hover:bg-slate-100">
-          <ChevronLeft className="h-5 w-5 text-slate-500" />
+        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50">
+          <ChevronLeft className="h-5 w-5" />
         </button>
         <span className="min-w-[100px] text-center text-sm font-medium text-slate-700">
           {year}년{view === 'daily' ? ` ${month}월` : ''}
         </span>
-        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="rounded-lg p-1 transition-colors hover:bg-slate-100">
-          <ChevronRight className="h-5 w-5 text-slate-500" />
+        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50">
+          <ChevronRight className="h-5 w-5" />
         </button>
       </div>
 

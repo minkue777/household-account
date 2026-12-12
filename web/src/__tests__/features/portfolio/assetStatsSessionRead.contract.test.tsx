@@ -15,7 +15,6 @@ jest.mock('@/composition/clientSessionScope', () => ({
     memberId: mockScope.currentMember.id, sessionGeneration: 1 }),
 }));
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockScope }));
-jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ themeConfig: { titleGradient: 'linear-gradient(blue, purple)' } }) }));
 jest.mock('@/lib/assetService', () => ({
   subscribeToAssets: jest.fn(() => () => {}),
   getAllStockHoldings: jest.fn(async () => []),
@@ -53,6 +52,14 @@ describe('actual asset statistics page', () => {
     jest.mocked(getAllStockHoldings).mockReset().mockResolvedValue([]);
     jest.mocked(getDividendSnapshot).mockReset().mockResolvedValue(null);
     jest.mocked(getDividendEventsByYear).mockReset().mockResolvedValue([]);
+  });
+  it('자산 추이에서 백만 원씩 차이 나는 눈금도 억원 단위로 구분한다', async () => {
+    mockScope.isSessionVerified = true;
+    read.mockResolvedValueOnce([entry('TOTAL', getTodayLocalDate(), 432_000_000)]);
+    render(<AssetStatsPage />);
+    await screen.findByText('432,000,000');
+    const label = mockTrendOptions.mock.calls.at(-1)![0].scales.y.ticks.callback;
+    expect([430_000_000, 431_000_000, 432_000_000].map(value => label(value))).toEqual(['4.3', '4.31', '4.32']);
   });
   it('waits for restored session, reads again on household change and discards old replies', async () => {
     let oldResolve!: (rows: AssetHistoryEntry[]) => void;

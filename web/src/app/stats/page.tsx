@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import StatisticsHeader from '@/components/stats/StatisticsHeader';
 import DonutChart from '@/components/DonutChart';
 import MonthlyTrendChart from '@/components/MonthlyTrendChart';
 import PeriodSelector, { PeriodPreset } from '@/components/stats/PeriodSelector';
@@ -18,7 +17,6 @@ import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLife
 import { resolveExpenseStatisticsPeriod } from '@/features/reporting/statisticsPeriod';
 import { ExpenseUpdates } from '@/lib/utils/expenseForm';
 import { useCategoryContext } from '@/contexts/CategoryContext';
-import { useTheme } from '@/contexts/ThemeContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
 
 const DEFAULT_CATEGORY_KEYS = ['food', 'living', 'childcare'];
@@ -36,7 +34,6 @@ export default function StatsPage() {
   const [modalScope, setModalScope] = useState('');
 
   const { activeCategories } = useCategoryContext();
-  const { themeConfig } = useTheme();
   const { householdKey, currentMember, isSessionVerified = true, remoteReadEpoch = 0 } = useHousehold();
   const scope = getClientSessionScope();
   const actorKey = expenseStatisticsActorKey(scope);
@@ -141,29 +138,24 @@ export default function StatsPage() {
   }, [startDate, endDate]);
 
   return (
-    <main className="min-h-screen p-4 md:p-6 lg:p-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
-        <header className="mb-6">
-          <div className="mb-2 flex items-center gap-4">
-            <Link href="/" className="text-slate-500 transition-colors hover:text-slate-700">
-              <ArrowLeft className="h-6 w-6" />
-            </Link>
-            <h1
-              className="text-lg md:text-xl font-bold"
-              style={{
-                background: themeConfig.titleGradient,
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}
-            >
-              지출 통계
-            </h1>
-          </div>
-        </header>
+        <StatisticsHeader section="지출" />
 
         <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-200/70 bg-white/95 p-4 shadow-sm">
+          <div className="winter-lit winter-holly rounded-2xl bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-x-3 pr-8">
+              <span className="text-sm text-slate-600">총 지출</span>
+              <p role="status" className="text-xs text-slate-500">{isRefreshing ? '최신 내역 확인 중...' : ''}</p>
+            </div>
+            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+              {isLoading ? (
+                <span className="text-lg text-slate-400">로딩중...</span>
+              ) : periodError || readError ? <span>조회 실패</span> : expenses.length === 0 ? <span>데이터 없음</span> : (
+                <span className="text-xl font-bold tracking-tight text-slate-900">{totalAmount.toLocaleString()}원</span>
+              )}
+              <span className="text-sm text-slate-500">{periodLabel}</span>
+            </div>
             <PeriodSelector
               periodPreset={periodPreset}
               onPresetChange={setPeriodPreset}
@@ -175,27 +167,10 @@ export default function StatsPage() {
               }}
             />
             {(periodError || readError) && <p role="alert" className="mt-3 text-sm text-red-600">{periodError ?? '통계를 불러오지 못했습니다.'}{readError && <button type="button" className="ml-3 underline" onClick={() => setQueryRevision(value => value + 1)}>다시 시도</button>}</p>}
-
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
-              <div className="text-sm text-slate-500">
-                <div>{periodLabel}</div>
-                <p role="status" className="h-5 text-xs">{isRefreshing ? '최신 내역 확인 중...' : ''}</p>
-              </div>
-              <div className="text-right">
-                <div className="flex items-baseline justify-end gap-1">
-                  <span className="text-sm text-slate-500">총</span>
-                  {isLoading ? (
-                    <span className="text-lg text-slate-400">로딩중...</span>
-                  ) : periodError || readError ? <span>조회 실패</span> : expenses.length === 0 ? <span>데이터 없음</span> : (
-                    <span className="text-xl font-bold text-slate-800">{totalAmount.toLocaleString()}원</span>
-                  )}
-                </div>
-              </div>
-            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/70 bg-white/95 p-6 shadow-sm">
-            <h3 className="mb-4 text-lg font-semibold text-slate-700">월별 지출 추이</h3>
+          <div className="rounded-2xl bg-white p-4 shadow-sm">
+            <h3 className="winter-trend-title">월별 지출 추이</h3>
             {isLoading ? (
               <div className="flex h-72 items-center justify-center text-slate-400">로딩중...</div>
             ) : periodError || readError ? (
@@ -213,8 +188,8 @@ export default function StatsPage() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-200/70 bg-white/95 p-6 shadow-sm">
-            <h3 className="mb-4 text-lg font-semibold text-slate-700">카테고리별 비중</h3>
+          <div className="winter-holly rounded-2xl bg-white p-4 shadow-sm">
+            <h3 className="mb-4 font-bold text-slate-800">카테고리별 비중</h3>
             <div className="min-h-64">
               {expenses.length > 0 ? (
                 <DonutChart expenses={expenses} onCategoryClick={handleCategoryClick} />

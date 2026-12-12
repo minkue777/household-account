@@ -251,8 +251,8 @@ export default function AssetSummaryCard({
   const isPositive = visibleDailyChange > 0;
 
   return (
-    <div className="winter-assets overflow-visible rounded-2xl border border-slate-100 bg-white shadow-sm">
-      <div className="px-5 pb-8 pt-5">
+    <div className="winter-lit winter-holly rounded-2xl border border-slate-100 bg-white shadow-sm">
+      <div className="px-5 pb-4 pt-5">
         <p className="mb-1 text-sm text-slate-500">현재 총자산</p>
         <p className="text-2xl font-bold tracking-tight text-slate-900">
           {totalBalance.toLocaleString()}
@@ -267,18 +267,19 @@ export default function AssetSummaryCard({
         )}
       </div>
 
-      <div className="flex gap-6 px-5">
+      <div className="flex items-center gap-5 overflow-x-auto px-5">
         {memberOptions.map((member) => (
           <button
             key={member.key}
+            aria-pressed={selectedMember === member.key}
             onClick={() => onMemberChange(member.key)}
-            className={`relative pb-2 text-sm font-medium transition-all ${
-              selectedMember === member.key ? 'text-blue-500' : 'text-slate-400 hover:text-slate-600'
+            className={`relative h-11 shrink-0 text-sm font-semibold ${
+              selectedMember === member.key ? 'text-emerald-800' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
             {member.label}
             {selectedMember === member.key && (
-              <div className="absolute bottom-0 left-1/2 h-0.5 w-full -translate-x-1/2 rounded-full bg-blue-500" />
+              <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-emerald-700" />
             )}
           </button>
         ))}
@@ -286,7 +287,7 @@ export default function AssetSummaryCard({
           type="button"
           aria-label="자산 명의자 추가"
           onClick={onAddOwner}
-          className="pb-2 text-lg font-semibold leading-none text-slate-400 hover:text-blue-500"
+          className="h-11 w-9 shrink-0 text-lg font-semibold leading-none text-slate-500 hover:text-emerald-800"
         >
           +
         </button>

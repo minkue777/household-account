@@ -123,21 +123,19 @@ export default function AssetList({
   };
 
   return (
-    <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-      {/* 헤더 */}
-      <div className="flex items-center justify-between mb-2 px-2">
-        <h3 className="font-semibold text-slate-800">보유 현황</h3>
-        <button
-          onClick={onAddClick}
-          className="flex items-center gap-1 text-sm text-blue-500 hover:text-blue-600 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          추가
-        </button>
+    <div className="rounded-2xl bg-white px-4 pb-3 shadow-sm [--summary-inset:1rem]">
+      <div className="winter-day-title mb-1 flex items-center">
+        <h3 className="font-bold">보유 현황</h3>
+        <div className="winter-day-actions flex grow items-center">
+          <button
+            onClick={onAddClick}
+            className="-mr-2 flex h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-white/15"
+          >
+            <Plus className="h-4 w-4" />
+            추가
+          </button>
+        </div>
       </div>
-
-      {/* 구분선 */}
-      <div className="border-b border-slate-100 mb-2" />
 
       {/* 자산 목록 */}
       {activeAssets.length === 0 ? (
@@ -145,7 +143,7 @@ export default function AssetList({
           <p className="text-slate-400 mb-4">등록된 자산이 없습니다.</p>
           <button
             onClick={onAddClick}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-800 text-white rounded-lg hover:bg-emerald-900 transition-colors"
           >
             <Plus className="w-4 h-4" />
             자산 추가

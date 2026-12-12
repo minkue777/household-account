@@ -192,6 +192,34 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   await checkHeader('/', '지출');
 });
 
+test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈과 자산으로 각각 돌아간다', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await createHouseholdThroughUi(page);
+  const header = page.locator('header');
+  for (const assets of [false, true]) {
+    if (assets) await header.getByRole('link', { name: '자산으로 이동' }).click();
+    await header.getByRole('link', { name: assets ? '자산 통계' : '통계', exact: true }).click();
+    await expect(page).toHaveURL(assets ? '/assets/stats' : '/stats');
+    await expectInsideViewport(header.getByRole('heading', { name: assets ? '자산 통계' : '지출 통계' }));
+    const back = header.getByRole('link', { name: assets ? '자산으로 돌아가기' : '홈으로 돌아가기' });
+    await expectInsideViewport(back);
+    const period = page.getByRole('button', { name: '6개월', exact: true });
+    await expectInsideViewport(period);
+    await period.click();
+    await expect(period).toHaveAttribute('aria-pressed', 'true');
+    if (!assets) {
+      await page.getByRole('button', { name: '직접 선택' }).click();
+      for (const label of ['시작 월', '종료 월']) await expectInsideViewport(page.getByLabel(label));
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await back.click();
+    await expect(page).toHaveURL(assets ? '/assets' : '/');
+  }
+  await expect(page.getByRole('heading', { name: '보유 현황' })).toBeVisible();
+  await page.getByRole('button', { name: '추가', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '자산 추가', exact: true })).toBeVisible();
+});
+
 test('모바일 크리스마스 홈 카드에서 긴 잔액이 원 단위까지 한 줄에 들어가고 상세를 열 수 있다', async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const { householdId } = await createHouseholdThroughUi(page);

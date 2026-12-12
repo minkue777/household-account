@@ -27,7 +27,6 @@ jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({
   getCategoryColor: () => '#000000',
   isLoading: false,
 }) }));
-jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ themeConfig: { titleGradient: '' } }) }));
 jest.mock('@/platform/reporting/expenseStatisticsReadModel', () => ({ readExpenseStatistics: jest.fn() }));
 jest.mock('@/lib/expenseService', () => ({ updateExpense: jest.fn(), deleteExpense: jest.fn() }));
 // Actual chart controls, category detail, edit form and confirmation dialog are exercised.

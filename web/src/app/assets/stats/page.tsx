@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import StatisticsHeader from '@/components/stats/StatisticsHeader';
 import {
   Chart as ChartJS,
   type ChartData,
@@ -17,10 +17,8 @@ import {
   Filler,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-import { ArrowLeft } from 'lucide-react';
 import { ASSET_TYPE_CONFIG, type Asset, type AssetType } from '@/types/asset';
 import { subscribeToAssets } from '@/lib/assetService';
-import { useTheme } from '@/contexts/ThemeContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import AssetProfitChart from '@/components/assets/AssetProfitChart';
 import AssetDividendChart from '@/components/assets/AssetDividendChart';
@@ -139,7 +137,6 @@ function areSameActiveElements(
 
 export default function AssetStatsPage() {
   const chartMotion = useChartMotion();
-  const { themeConfig } = useTheme();
   const {
     householdKey,
     isSessionVerified,
@@ -408,10 +405,9 @@ export default function AssetStatsPage() {
             color: '#94a3b8',
           },
           ticks: {
-            callback(value) {
-              const numericValue = typeof value === 'number' ? value : Number(value);
-              return (numericValue / 100000000).toFixed(1);
-            },
+            precision: 0,
+            maxTicksLimit: 6,
+            callback: value => (Number(value) / 100_000_000).toLocaleString('ko-KR', { maximumFractionDigits: 8 }),
           },
         },
       },
@@ -467,30 +463,11 @@ export default function AssetStatsPage() {
   };
 
   return (
-    <main className="min-h-screen p-4 md:p-6 lg:p-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-lg">
-        <header className="mb-4 flex items-center gap-3">
-          <Link
-            href="/assets"
-            aria-label="자산으로 돌아가기"
-            className="rounded-xl p-2 transition-colors hover:bg-white/95"
-          >
-            <ArrowLeft className="h-5 w-5 text-slate-600" />
-          </Link>
-          <h1
-            className="text-lg font-bold md:text-xl"
-            style={{
-              background: themeConfig.titleGradient,
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-              backgroundClip: 'text',
-            }}
-          >
-            자산 통계
-          </h1>
-        </header>
+        <StatisticsHeader section="자산" />
 
-        <div className="space-y-4">
+        <div className="space-y-6">
           {!isCurrentSource && !failed ? (
             <div role="status" className="py-12 text-center text-slate-400">불러오는 중...</div>
           ) : !isCurrentSource ? (
@@ -506,23 +483,22 @@ export default function AssetStatsPage() {
                   <button type="button" className="ml-2 underline" onClick={() => setRefreshRevision(value => value + 1)}>다시 시도</button>
                 </p>
               )}
-              <div className="relative rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                <button
-                  type="button"
-                  aria-pressed={financialOnly}
-                  onClick={() => setFinancialOnly((prev) => !prev)}
-                  className={`absolute right-5 top-5 rounded-full px-3 py-1.5 text-xs font-medium transition-all ${
-                    financialOnly
-                      ? 'bg-blue-500 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {financialOnly ? '금융자산' : '전체자산'}
-                </button>
-
-                <p className="mb-1 text-sm text-slate-500">
-                  {financialOnly ? '금융자산' : hasCurrentAssets ? '현재 총 자산' : '마지막 기록 자산'}
-                </p>
+              <div className="winter-lit rounded-2xl bg-white p-4 shadow-sm">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <p className="text-sm text-slate-600">
+                    {financialOnly ? '금융자산' : hasCurrentAssets ? '현재 총 자산' : '마지막 기록 자산'}
+                  </p>
+                  <button
+                    type="button"
+                    aria-pressed={financialOnly}
+                    onClick={() => setFinancialOnly((prev) => !prev)}
+                    className={`rounded-full px-3 py-2 text-xs font-semibold ${
+                      financialOnly ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {financialOnly ? '금융자산' : '전체자산'}
+                  </button>
+                </div>
                 {totalAssets === undefined ? <p className="text-sm text-slate-400">데이터가 없습니다</p> : <>
                   <p className="text-2xl font-bold text-slate-900">
                     {totalAssets.toLocaleString()}
@@ -539,32 +515,25 @@ export default function AssetStatsPage() {
                     {periodChangeRate.toFixed(2)}%)
                   </p>
                 )}
-              </div>
-
-              <div className="flex gap-2">
-                {(['3M', '6M', '1Y', 'ALL'] as PeriodType[]).map((period) => (
-                  <button
-                    type="button"
-                    key={period}
-                    aria-pressed={selectedPeriod === period}
-                    aria-label={{ '3M': '3개월', '6M': '6개월', '1Y': '1년', ALL: '전체 기간' }[period]}
-                    onClick={() => setSelectedPeriod(period)}
-                    className={`flex-1 rounded-xl py-2 text-sm font-medium transition-all ${
-                      selectedPeriod === period
-                        ? 'bg-blue-500 text-white'
-                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {period === 'ALL' ? '전체' : period}
-                  </button>
-                ))}
+                <div className="winter-periods">
+                  {(['3M', '6M', '1Y', 'ALL'] as const).map(period => (
+                    <button
+                      type="button"
+                      key={period}
+                      aria-pressed={selectedPeriod === period}
+                      onClick={() => setSelectedPeriod(period)}
+                    >
+                      {{ '3M': '3개월', '6M': '6개월', '1Y': '1년', ALL: '전체 기간' }[period]}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div
-                className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"
+                className="rounded-2xl bg-white p-4 shadow-sm"
                 onClick={clearTrendChartSelection}
               >
-                <h3 className="mb-4 text-sm font-semibold text-slate-700">자산 추이</h3>
+                <h3 className="winter-trend-title">자산 추이</h3>
 
                 <div className="mb-4 flex flex-wrap gap-2">
                   {series.map(item => {

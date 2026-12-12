@@ -127,12 +127,10 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
       y: {
         beginAtZero: true,
         ticks: {
-          callback: function (value: any) {
-            if (value >= 10000) {
-              return `${(value / 10000).toFixed(0)}만`;
-            }
-            return value.toLocaleString();
-          },
+          precision: 0,
+          callback: value => Number(value) >= 10_000
+            ? `${Number(value) / 10_000}만`
+            : Number(value).toLocaleString('ko-KR'),
         },
       },
     },

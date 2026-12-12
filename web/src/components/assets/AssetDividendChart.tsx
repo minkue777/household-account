@@ -250,6 +250,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
       },
       y: {
         stacked: true,
+        suggestedMax: monthlyDividendData.every(item => !item.dividend && !item.estimatedDividend) ? 10_000 : undefined,
         grid: {
           color: 'rgba(0, 0, 0, 0.05)',
         },
@@ -260,9 +261,8 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           color: '#94a3b8',
         },
         ticks: {
-          callback(value: string | number) {
-            return Number(value) / 10000;
-          },
+          precision: 0,
+          callback: value => Number(value) / 10_000,
         },
       },
     },
@@ -279,32 +279,36 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
 
   return (
     <>
-      <div ref={cardRef} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+      <div ref={cardRef} className="winter-holly rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-700">배당금 현황</h3>
+          <h3 className="font-bold text-slate-800">배당금 현황</h3>
         </div>
 
         <div className="mb-4 flex items-center justify-center gap-4">
           <button
+            type="button"
+            aria-label="이전 배당 연도"
             onClick={() => {
               setDividendYear((year) => year - 1);
               setSelectedMonth(null);
             }}
-            className="rounded-lg p-1 transition-colors hover:bg-slate-100"
+            className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50"
           >
-            <ChevronLeft className="h-5 w-5 text-slate-500" />
+            <ChevronLeft className="h-5 w-5" />
           </button>
           <span className="min-w-[80px] text-center text-sm font-medium text-slate-700">
             {dividendYear}년
           </span>
           <button
+            type="button"
+            aria-label="다음 배당 연도"
             onClick={() => {
               setDividendYear((year) => year + 1);
               setSelectedMonth(null);
             }}
-            className="rounded-lg p-1 transition-colors hover:bg-slate-100"
+            className="rounded-lg p-2.5 text-emerald-800 hover:bg-emerald-50"
           >
-            <ChevronRight className="h-5 w-5 text-slate-500" />
+            <ChevronRight className="h-5 w-5" />
           </button>
         </div>
 

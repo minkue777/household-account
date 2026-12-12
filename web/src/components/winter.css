@@ -93,7 +93,7 @@
 }
 
 @media (min-width: 900px) {
-  .winter-header:not(.winter-header-assets)::before { right: 300px; height: 54%; }
+  .winter-header:not(.winter-header-assets, .winter-report-header)::before { right: 300px; height: 54%; }
 }
 
 @media (max-width: 359px) {
@@ -192,11 +192,49 @@ button.balance-card-glass:active { background: #f0f6fc; }
   button.balance-card-glass:hover { box-shadow: 0 4px 12px #1532521a; }
 }
 
-.winter-page :is(.ledger-category-card, .winter-calendar, .winter-assets) {
+.winter-report-header::before {
+  width: min(31%, 185px);
+  height: 54%;
+}
+
+.winter-report-header .winter-actions {
+  align-self: center;
+  margin: 0 0 14px -4px;
+}
+
+.winter-report-header .winter-mascot {
+  margin-inline: auto 32%;
+}
+
+.winter-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 14px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #eef3f6;
+}
+
+.winter-periods button {
+  min-height: 40px;
+  border-radius: 9px;
+  color: #43566b;
+  font-size: 14px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+.winter-periods button[aria-pressed="true"] {
+  color: white;
+  background: #076045;
+  box-shadow: 0 2px 4px #14483124;
+}
+
+.winter-page :is(.ledger-category-card, .winter-calendar, .winter-lit, .winter-holly) {
   position: relative;
 }
 
-.winter-page :is(.ledger-category-card, .winter-assets)::before,
+.winter-page :is(.ledger-category-card, .winter-lit, .winter-holly)::before,
 .winter-day-title::before {
   content: '';
   position: absolute;
@@ -210,7 +248,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   filter: drop-shadow(0 1px 1px #5384ae24);
 }
 
-.winter-page .winter-assets::before {
+.winter-page .winter-lit::before {
   width: 100%;
   height: auto;
   bottom: -16px;
@@ -241,7 +279,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   transform: scaleX(-1);
 }
 
-.winter-page :is(.ledger-category-card, .winter-assets)::after,
+.winter-page :is(.ledger-category-card, .winter-holly)::after,
 .winter-day-title::after {
   content: '';
   position: absolute;
@@ -261,6 +299,19 @@ button.balance-card-glass:active { background: #f0f6fc; }
 
 .winter-month {
   padding: 17px clamp(12px, 4vw, 18px) 7px;
+}
+
+.winter-trend-title {
+  margin: -16px -16px 16px;
+  padding: 13px 18px;
+  border-radius: 16px 16px 0 0;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.winter-month,
+.winter-trend-title {
   color: #fff9ea;
   text-shadow: 0 1px 3px #03271080;
   background:

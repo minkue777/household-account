@@ -29,16 +29,13 @@ export default function PeriodSelector({
 }: PeriodSelectorProps) {
   return (
     <>
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="winter-periods">
         {PRESETS.map(({ key, label }) => (
           <button
             key={key}
+            type="button"
+            aria-pressed={periodPreset === key}
             onClick={() => onPresetChange(key)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition-all ${
-              periodPreset === key
-                ? 'bg-blue-500 text-white shadow-md'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
           >
             {label}
           </button>
@@ -46,7 +43,7 @@ export default function PeriodSelector({
       </div>
 
       {periodPreset === 'custom' && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
+        <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-sm">
           <input
             type="month"
             aria-label="시작 월"
@@ -54,7 +51,7 @@ export default function PeriodSelector({
             onChange={(e) =>
               customRange.onStartDateChange(e.target.value ? `${e.target.value}-01` : '')
             }
-            className="rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="min-w-0 rounded-lg border border-slate-300 px-1 py-2 focus:ring-2 focus:ring-emerald-700"
           />
           <span className="text-slate-400">~</span>
           <input
@@ -70,7 +67,7 @@ export default function PeriodSelector({
                 customRange.onEndDateChange('');
               }
             }}
-            className="rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="min-w-0 rounded-lg border border-slate-300 px-1 py-2 focus:ring-2 focus:ring-emerald-700"
           />
         </div>
       )}

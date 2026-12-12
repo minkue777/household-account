@@ -158,14 +158,14 @@ test('[T-DIV-001][T-DIV-004][T-DIV-007][T-JOB-DIV-001][DIV-001][DIV-003][DIV-004
   await expect(detail.getByText('1,200원', { exact: true })).toHaveCount(2);
   expect((await documents(request, 'dividend_snapshots'))[0]).toEqual(projectionBeforeView);
   await detail.getByRole('button').click();
-  await card.locator('button').first().click();
+  await card.getByRole('button', { name: '이전 배당 연도' }).click();
   await expect(card.getByText(`${year - 1}년`, { exact: true })).toBeVisible();
   await expect(card.getByText('데이터 없음', { exact: true })).toBeVisible();
   // 기존 연간 데이터의 짧은 월 배열도 실제 SDK를 거쳐 12개월 조회로 복원합니다.
   await fixture(request, `dividend_snapshots/${scope.householdId}_${year - 1}`, { householdId: scope.householdId, year: year - 1, monthlyData: [50, ...Array(9).fill(0)] });
-  await card.locator('button').nth(1).click();
+  await card.getByRole('button', { name: '다음 배당 연도' }).click();
   await expect(card.getByText('1,200원', { exact: true })).toBeVisible();
-  await card.locator('button').first().click();
+  await card.getByRole('button', { name: '이전 배당 연도' }).click();
   await expect(card.getByText('50원', { exact: true })).toBeVisible();
 });
 
