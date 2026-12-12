@@ -203,6 +203,17 @@ test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈�
     } },
   });
   await addExpenseThroughUi(page, request, { merchant: '이사 비용', amount: 12_345_678 });
+  const monthlyCard = page.locator('.balance-card-glass').filter({ hasText: '월 지출' });
+  const monthlyAmount = monthlyCard.locator('.balance-amount');
+  await expect(monthlyAmount).toHaveText('12,345,678원');
+  await expectInsideViewport(monthlyAmount);
+  const decoration = await monthlyCard.evaluate(card => {
+    const art = getComputedStyle(card, '::after');
+    return { image: art.backgroundImage, width: parseFloat(art.width) };
+  });
+  expect(decoration.image).toContain('snowman.svg');
+  expect(decoration.width).toBeGreaterThan(0);
+  expect(await monthlyAmount.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const header = page.locator('header');
   const assetAmount = /^1,252,032,000\s*원$/;
   for (const assets of [false, true]) {

@@ -108,7 +108,7 @@ export default function BalanceCards({
           <Card
             key={`${index}:${key}`}
             className="balance-card-glass"
-            data-illustrated={amount !== null && amount.length < 9}
+            data-illustrated={amount !== null}
             onClick={open}
             type={open ? 'button' : undefined}
           >

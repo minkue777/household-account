@@ -130,7 +130,7 @@
   height: clamp(32px, 11vw, 50px);
   margin: -20px -10px -10px 3px;
   pointer-events: none;
-  background: var(--card-art) right bottom / contain no-repeat;
+  background: var(--card-art) right center / contain no-repeat;
 }
 
 .balance-label {
