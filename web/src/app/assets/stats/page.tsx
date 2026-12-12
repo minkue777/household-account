@@ -483,7 +483,7 @@ export default function AssetStatsPage() {
                   <button type="button" className="ml-2 underline" onClick={() => setRefreshRevision(value => value + 1)}>다시 시도</button>
                 </p>
               )}
-              <div className="winter-lit rounded-2xl bg-white p-4 shadow-sm">
+              <div className="winter-snowcap rounded-2xl bg-white p-4 shadow-sm">
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <p className="text-sm text-slate-600">
                     {financialOnly ? '금융자산' : hasCurrentAssets ? '현재 총 자산' : '마지막 기록 자산'}

@@ -230,11 +230,11 @@ button.balance-card-glass:active { background: #f0f6fc; }
   box-shadow: 0 2px 4px #14483124;
 }
 
-.winter-page :is(.ledger-category-card, .winter-calendar, .winter-lit, .winter-holly) {
+.winter-page :is(.ledger-category-card, .winter-calendar, .winter-snowcap, .winter-holly) {
   position: relative;
 }
 
-.winter-page :is(.ledger-category-card, .winter-lit, .winter-holly)::before,
+.winter-page :is(.ledger-category-card, .winter-snowcap, .winter-holly)::before,
 .winter-day-title::before {
   content: '';
   position: absolute;
@@ -246,16 +246,6 @@ button.balance-card-glass:active { background: #f0f6fc; }
   left: 0;
   background: url('/winter/snowcap.svg') left top / contain no-repeat;
   filter: drop-shadow(0 1px 1px #5384ae24);
-}
-
-.winter-page .winter-lit::before {
-  width: 100%;
-  height: auto;
-  bottom: -16px;
-  background:
-    url('/winter/snowcap.svg') left top / min(48%, 95px) auto no-repeat,
-    url('/winter/lights.svg') left bottom / 90px 20px round no-repeat;
-  filter: none;
 }
 
 .winter-calendar {

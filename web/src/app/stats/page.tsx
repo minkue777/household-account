@@ -143,7 +143,7 @@ export default function StatsPage() {
         <StatisticsHeader section="지출" />
 
         <div className="space-y-6">
-          <div className="winter-lit winter-holly rounded-2xl bg-white p-4 shadow-sm">
+          <div className="winter-holly rounded-2xl bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-x-3 pr-8">
               <span className="text-sm text-slate-600">총 지출</span>
               <p role="status" className="text-xs text-slate-500">{isRefreshing ? '최신 내역 확인 중...' : ''}</p>
