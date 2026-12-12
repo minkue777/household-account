@@ -112,7 +112,7 @@ describe('CategorySettings mutation feedback contract', () => {
     fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
     const handle = screen.getByRole('button', { name: '여행 순서 이동' });
     const badgeColor = getComputedStyle(within(handle).getByRole('img', { name: '여행' })).backgroundColor;
-    expect(badgeColor).toBe('rgb(50, 55, 107)');
+    expect(badgeColor).toBe('rgb(89, 100, 212)');
     fireEvent.click(screen.getByRole('button', { name: '여행 수정' }));
     fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
     const selected = screen.getByRole('button', { name: '남색', pressed: true });
