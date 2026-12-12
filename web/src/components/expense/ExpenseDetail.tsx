@@ -146,9 +146,9 @@ export default function ExpenseDetail({
       <div className="winter-day-title flex flex-wrap items-center gap-x-2">
         <h3 className="font-bold tracking-tight">{formatDate(date)}</h3>
         {showDayTotal && (
-          <span className="text-[13px] font-medium">{expenses.length}건</span>
+          <span className="text-[13px] font-medium text-slate-500">{expenses.length}건</span>
         )}
-        <div className="winter-day-actions flex grow items-center">
+        <div className="flex grow items-center justify-end">
           {showDayTotal && (
             <output aria-label="하루 지출 합계" className="font-semibold max-[347px]:text-[15px]">
               {dayTotal.toLocaleString()}원
@@ -157,7 +157,7 @@ export default function ExpenseDetail({
           {onAddExpense && (
             <button
               onClick={onAddExpense}
-              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg [@media(hover:hover)]:hover:bg-white/20"
+              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg text-slate-600 [@media(hover:hover)]:hover:bg-slate-100"
               aria-label={`${transactionLabel} 추가`}
             >
               <Plus className="h-5 w-5" strokeWidth={1.8} />

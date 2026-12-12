@@ -105,7 +105,13 @@ export default function BalanceCards({
         const amount = typeof display === 'number' ? display.toLocaleString('ko-KR') : null;
 
         return (
-          <Card key={`${index}:${key}`} className="balance-card-glass" onClick={open} type={open ? 'button' : undefined}>
+          <Card
+            key={`${index}:${key}`}
+            className="balance-card-glass"
+            data-illustrated={amount !== null && amount.length < 9}
+            onClick={open}
+            type={open ? 'button' : undefined}
+          >
             <span className="balance-label">
               <Icon size={16} aria-hidden="true" />
               <span>{label}</span>

@@ -251,7 +251,7 @@ export default function AssetSummaryCard({
   const isPositive = visibleDailyChange > 0;
 
   return (
-    <div className="winter-assets overflow-visible rounded-2xl border border-slate-100 bg-white shadow-sm">
+    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm">
       <div className="px-5 pb-8 pt-5">
         <p className="mb-1 text-sm text-slate-500">현재 총자산</p>
         <p className="text-2xl font-bold tracking-tight text-slate-900">

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Snowflake } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LedgerDay } from '@/features/ledger/domain/ledgerDays';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import Portal from './common/Portal';
@@ -87,34 +87,30 @@ export default function Calendar({
     <div className="calendar-glass overflow-hidden" aria-busy={isLoading}>
       {/* 월 선택 헤더 */}
       {onPrevMonth && onNextMonth && (
-        <div className="winter-month flex items-center justify-between">
-          <Snowflake aria-hidden="true" className="h-[18px] w-[18px] text-amber-200" strokeWidth={1.5} />
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onPrevMonth}
-              className="p-1.5 hover:bg-white/10 rounded-lg transition-colors"
-              aria-label="이전 달"
-            >
-              <ChevronLeft className="h-5 w-5 text-amber-100" />
-            </button>
-            <button
-              onClick={() => {
-                setPickerYear(year);
-                setShowYearMonthPicker(true);
-              }}
-              className="text-lg font-bold tracking-tight min-w-[120px] text-center hover:bg-white/10 rounded-lg px-2 py-1 transition-colors"
-            >
-              {year}년 {month}월
-            </button>
-            <button
-              onClick={onNextMonth}
-              className="p-1.5 hover:bg-white/10 rounded-lg transition-colors"
-              aria-label="다음 달"
-            >
-              <ChevronRight className="h-5 w-5 text-amber-100" />
-            </button>
-          </div>
-          <Snowflake aria-hidden="true" className="h-[18px] w-[18px] rotate-[17deg] text-amber-200" strokeWidth={1.5} />
+        <div className="winter-month flex items-center justify-center gap-2">
+          <button
+            onClick={onPrevMonth}
+            className="p-1.5 hover:bg-white/10 rounded-lg transition-colors"
+            aria-label="이전 달"
+          >
+            <ChevronLeft className="h-5 w-5 text-white/85" />
+          </button>
+          <button
+            onClick={() => {
+              setPickerYear(year);
+              setShowYearMonthPicker(true);
+            }}
+            className="text-[17px] font-semibold tracking-tight min-w-[120px] text-center hover:bg-white/10 rounded-lg px-2 py-1 transition-colors"
+          >
+            {year}년 {month}월
+          </button>
+          <button
+            onClick={onNextMonth}
+            className="p-1.5 hover:bg-white/10 rounded-lg transition-colors"
+            aria-label="다음 달"
+          >
+            <ChevronRight className="h-5 w-5 text-white/85" />
+          </button>
         </div>
       )}
 

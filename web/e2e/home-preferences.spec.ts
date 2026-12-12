@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
+import { commitFixture, createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
 import { documents } from './portfolio-helpers';
 import { observeFirestoreListenResponses } from './firestore-listen-observation';
 import { expectInsideViewport, seoulDate } from './finance-helpers';
@@ -190,6 +190,36 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   await expect(header.getByRole('link', { name: '자산 통계' })).toHaveAttribute('href', '/assets/stats');
   await header.getByRole('link', { name: '홈으로 이동' }).click();
   await checkHeader('/', '지출');
+});
+
+test('모바일 크리스마스 홈 카드에서 긴 잔액이 원 단위까지 한 줄에 들어가고 상세를 열 수 있다', async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { householdId } = await createHouseholdThroughUi(page);
+  await commitFixture(request, [
+    {
+      path: `households/${householdId}/homePreferences/home`,
+      value: { left: 'LOCAL_CURRENCY_BALANCE', right: 'MONTHLY_REMAINING_BUDGET', selectedLocalCurrencyType: 'gyeonggi', aggregateVersion: 1 },
+    },
+    {
+      path: `households/${householdId}/localCurrencyBalances/gyeonggi`,
+      value: { localCurrencyType: 'gyeonggi', balanceInWon: 123456789 },
+    },
+  ]);
+  await page.reload();
+  const card = page.getByRole('button', { name: /지역화폐 잔액/ });
+  const amount = card.getByText('123,456,789원', { exact: true });
+  await expect(amount).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expectInsideViewport(card);
+  const fits = await amount.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const bounds = node.closest('button')!.getBoundingClientRect();
+    return node.scrollWidth <= node.clientWidth && rect.left >= bounds.left && rect.right <= bounds.right
+      && rect.height < 2 * parseFloat(getComputedStyle(node).lineHeight);
+  });
+  expect(fits).toBe(true);
+  await card.click();
+  await expect(page.getByRole('heading', { name: '지역화폐 지출내역' })).toBeVisible();
 });
 
 test('모바일 크리스마스 달력에서 월을 옮기고 말일을 선택하면 지출·수입 추가 창에 해당 날짜가 열린다', async ({ page }) => {

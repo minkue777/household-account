@@ -1,37 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 112" width="420" height="112">
   <defs>
-    <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#062d64"/><stop offset=".64" stop-color="#175398"/><stop offset="1" stop-color="#95bef3"/>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#193957"/>
+      <stop offset="1" stop-color="#37638c"/>
     </linearGradient>
-    <linearGradient id="bank" x2="0" y2="1">
-      <stop stop-color="#fff"/><stop offset="1" stop-color="#dcecfb"/>
-    </linearGradient>
-    <radialGradient id="glow">
-      <stop stop-color="#fff" stop-opacity=".94"/><stop offset="1" stop-color="#cdecff" stop-opacity="0"/>
-    </radialGradient>
-    <g id="star">
-      <circle r="8" fill="url(#glow)" opacity=".55"/>
-      <path fill="#fff" d="M0-4 1-1 4 0 1 1 0 4-1 1-4 0-1-1Z"/>
-    </g>
-    <pattern id="snow" width="140" height="90" patternUnits="userSpaceOnUse" fill="#e3f6ff">
-      <circle cx="9" cy="28" r=".8"/><circle cx="27" cy="8" r="1.1"/><circle cx="58" cy="17" r=".65"/>
-      <circle cx="74" cy="6" r=".6"/><circle cx="106" cy="20" r="1.15"/><circle cx="121" cy="38" r=".75"/>
-      <circle cx="64" cy="42" r="1"/><circle cx="34" cy="58" r=".7"/><circle cx="88" cy="51" r=".8"/>
-      <circle cx="19" cy="74" r="1.2"/><circle cx="72" cy="80" r=".85"/><circle cx="115" cy="68" r="1.3"/>
-    </pattern>
-    <path id="arm" d="M0 0V-8M-2.4-6 0-4 2.4-6" stroke="#fff" stroke-linecap="round" stroke-width="1.1"/>
-    <g id="flake" fill="none"><use href="#arm"/><use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/></g>
   </defs>
-  <path fill="url(#sky)" d="M0 0H420V112H0Z"/>
-  <path fill="url(#snow)" opacity=".95" d="M0 0H420V100H0Z"/>
-  <use href="#star" x="14" y="48"/><use href="#star" x="82" y="16"/><use href="#star" x="104" y="75"/>
-  <use href="#star" x="210" y="22"/><use href="#star" x="268" y="58"/><use href="#star" x="364" y="10"/>
-  <use href="#star" x="406" y="56"/>
-  <g opacity=".78">
-    <use href="#flake" transform="translate(124 20) scale(.76)"/>
-    <use href="#flake" transform="translate(240 42) rotate(22)"/>
-    <use href="#flake" transform="translate(389 71) scale(.7)"/>
+  <path fill="url(#dusk)" d="M0 0H420V112H0Z"/>
+  <g fill="#fff" opacity=".76">
+    <circle cx="10" cy="57" r="1"/><circle cx="47" cy="12" r=".8"/>
+    <circle cx="89" cy="71" r=".9"/><circle cx="117" cy="32" r="1.1"/>
+    <circle cx="166" cy="15" r=".85"/><circle cx="200" cy="63" r=".75"/>
+    <circle cx="212" cy="26" r="1.3"/><circle cx="241" cy="73" r="1.2"/>
+    <circle cx="275" cy="9" r=".75"/><circle cx="291" cy="55" r=".9"/>
+    <circle cx="340" cy="32" r="1.2"/><circle cx="387" cy="14" r=".8"/>
+    <circle cx="394" cy="72" r="1.2"/>
+    <path d="m249 36 1 4 3 1-3 1-1 4-1-4-3-1 3-1Z"/>
   </g>
-  <path fill="#bfd8f8" d="M0 89Q45 72 108 89T233 88T354 88Q396 95 420 89V112H0Z"/>
-  <path fill="url(#bank)" d="M0 95C60 85 105 102 169 93S235 87 277 92 370 103 420 95V112H0Z"/>
+  <path fill="#bed4e8" d="M0 91C57 74 104 100 165 94S237 78 314 89Q374 106 420 91V112H0Z"/>
+  <path fill="#f0f5fa" d="M0 95C76 85 102 102 168 96S276 87 326 93S386 100 420 95V112H0Z"/>
 </svg>
