@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import BalanceCards from '@/components/BalanceCards';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import type { Expense } from '@/types/expense';
@@ -53,6 +53,43 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
         },
       ],
     } as ReturnType<typeof useCategoryContext>);
+  });
+
+  test('금액에만 원을 표시하고 상세 조회가 가능한 카드만 버튼으로 연다', () => {
+    const onLocalCurrencyClick = jest.fn();
+    const props = {
+      currentYear: 2026, currentMonth: 7, yearlySpent: null, transactionType: 'expense' as const,
+      summaryConfig: { leftCard: 'localCurrencyBalance', rightCard: 'monthlyRemainingBudget' } as const,
+      localCurrencyBalance: { balance: 0, currencyType: 'gyeonggi', updatedAt: null },
+      expenses: [{ ...expense, amount: 3200 }], onLocalCurrencyClick,
+    };
+    const { rerender } = render(<BalanceCards {...props} />);
+    expect(card('7월 잔여 예산').getByText('-3,000')).toHaveTextContent('-3,000원');
+    const balance = screen.getByRole('button');
+    expect(balance).toHaveAccessibleName(/지역화폐 잔액/);
+    expect(balance).toHaveTextContent('0원');
+    fireEvent.click(balance);
+    expect(onLocalCurrencyClick).toHaveBeenCalledWith('gyeonggi');
+    rerender(<BalanceCards {...props} sourceErrors={{ localCurrencyBalance: true }} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(card('지역화폐 잔액').getByText('조회 실패')).toHaveTextContent(/^조회 실패$/);
+  });
+
+  test('기존에 같은 카드를 두 장 저장한 가구도 구성을 바꾸면 새 카드 두 장만 보인다', () => {
+    const props = {
+      currentYear: 2026, currentMonth: 7, yearlySpent: 5000, transactionType: 'expense' as const,
+      expenses: [expense], localCurrencyBalance: null,
+    };
+    const { rerender } = render(
+      <BalanceCards {...props} summaryConfig={{ leftCard: 'monthlySpent', rightCard: 'monthlySpent' }} />
+    );
+    expect(screen.getAllByText('7월 지출')).toHaveLength(2);
+    rerender(
+      <BalanceCards {...props} summaryConfig={{ leftCard: 'yearlySpent', rightCard: 'monthlyRemainingBudget' }} />
+    );
+    expect(screen.queryByText('7월 지출')).not.toBeInTheDocument();
+    expect(card('2026년 지출').getByText('5,000')).toBeInTheDocument();
+    expect(card('7월 잔여 예산').getByText('100')).toBeInTheDocument();
   });
 
   test('월 원장과 카테고리는 각각 도착한 뒤 자신이 필요한 카드만 확정한다', () => {

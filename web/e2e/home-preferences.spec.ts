@@ -171,8 +171,18 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
 
   await expect(header.getByRole('link', { name: '설정' })).toHaveAttribute('href', '/settings');
   await expect(header.getByRole('link', { name: '통계' })).toHaveAttribute('href', '/stats');
+  await header.getByRole('button', { name: '검색' }).click();
+  await expect(page.getByPlaceholder(/지출처명/)).toBeVisible();
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
   await title.click();
   await checkHeader('/income', '수입');
+  for (const period of ['월 수입', '년 수입']) {
+    const card = page.getByRole('button', { name: new RegExp(period) });
+    await expectInsideViewport(card);
+    await card.click();
+    await expect(page.getByRole('heading', { name: new RegExp(period + ' 내역') })).toBeVisible();
+    await page.getByRole('button', { name: '닫기', exact: true }).click();
+  }
   await title.click();
   await checkHeader('/', '지출');
   await header.getByRole('link', { name: '자산으로 이동' }).click();

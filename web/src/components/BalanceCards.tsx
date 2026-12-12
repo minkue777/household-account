@@ -1,7 +1,7 @@
 'use client';
 
-import { ComponentType, useMemo } from 'react';
-import { Calendar, CalendarDays, CircleDollarSign, CreditCard, Wallet } from 'lucide-react';
+import { useMemo } from 'react';
+import { Calendar, CalendarDays, ChevronRight, CreditCard, Wallet, type LucideIcon } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import type { LocalCurrencyBalance } from '@/lib/balanceService';
 import { Expense, TransactionType } from '@/types/expense';
@@ -29,11 +29,9 @@ interface BalanceCardsProps {
 interface SummaryCardContent {
   key: HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome';
   label: string;
-  valueText: string;
-  accentClassName: string;
-  icon: ComponentType<{ className?: string }>;
-  iconClassName: string;
-  clickable?: boolean;
+  value: number | '-' | '데이터 없음';
+  icon: LucideIcon;
+  onClick?: () => void;
 }
 
 export default function BalanceCards({
@@ -56,138 +54,74 @@ export default function BalanceCards({
   const isIncome = transactionType === 'income';
   const { activeCategories } = useCategoryContext();
 
-  const { remaining, isOverBudget, monthlySpent } = useMemo(
+  const { remaining, monthlySpent } = useMemo(
     () => calculateMonthlyBudgetSummary(activeCategories, expenses),
     [activeCategories, expenses]
   );
 
-  const handleLocalCurrencyClick = () => {
-    if (localCurrencyBalance) onLocalCurrencyClick?.(localCurrencyBalance.currencyType);
-  };
-
-  const handleMonthlyIncomeClick = () => {
-    if (!onMonthlyIncomeClick) {
-      return;
-    }
-
-    onMonthlyIncomeClick(expenses);
-  };
-
-  const handleYearlyIncomeClick = () => {
-    if (!onYearlyIncomeClick) {
-      return;
-    }
-
-    onYearlyIncomeClick();
-  };
-
-  const buildCardContent = (key: HomeSummaryCardKey): SummaryCardContent => {
+  const monthlyTotal = ledgerReady ? monthlySpent : '-';
+  const expenseCard = (key: HomeSummaryCardKey): SummaryCardContent => {
     switch (key) {
       case 'localCurrencyBalance':
         return {
-          key,
-          label: '지역화폐 잔액',
-          valueText: localCurrencyBalance ? localCurrencyBalance.balance.toLocaleString() : localCurrencyReady ? '데이터 없음' : '-',
-          accentClassName: 'bg-blue-50 border-blue-100 text-blue-500',
-          icon: CreditCard,
-          iconClassName: 'text-yellow-500',
-          clickable: localCurrencyBalance !== null && localCurrencyReady,
+          key, label: '지역화폐 잔액', icon: CreditCard,
+          value: localCurrencyBalance?.balance ?? (localCurrencyReady ? '데이터 없음' : '-'),
+          onClick: localCurrencyReady && localCurrencyBalance && onLocalCurrencyClick
+            ? () => onLocalCurrencyClick(localCurrencyBalance.currencyType)
+            : undefined,
         };
       case 'monthlyRemainingBudget':
         return {
-          key,
-          label: `${currentMonth}월 잔여 예산`,
-          valueText:
-            ledgerReady && categoriesReady
-              ? `${isOverBudget ? '-' : ''}${Math.abs(remaining).toLocaleString()}`
-              : '-',
-          accentClassName: isOverBudget
-            ? 'bg-red-50 border-red-100 text-red-500'
-            : 'bg-emerald-50 border-emerald-100 text-emerald-500',
-          icon: Wallet,
-          iconClassName: isOverBudget ? 'text-red-400' : 'text-yellow-500',
+          key, label: `${currentMonth}월 잔여 예산`, icon: Wallet,
+          value: ledgerReady && categoriesReady ? remaining : '-',
         };
       case 'monthlySpent':
-        return {
-          key,
-          label: `${currentMonth}월 지출`,
-          valueText: ledgerReady ? monthlySpent.toLocaleString() : '-',
-          accentClassName: 'bg-blue-50 border-blue-100 text-blue-500',
-          icon: Calendar,
-          iconClassName: 'text-yellow-500',
-        };
+        return { key, label: `${currentMonth}월 지출`, icon: Calendar, value: monthlyTotal };
       case 'yearlySpent':
-        return {
-          key,
-          label: `${currentYear}년 지출`,
-          valueText: yearlySpent !== null ? yearlySpent.toLocaleString() : '-',
-          accentClassName: 'bg-sky-50 border-sky-100 text-sky-500',
-          icon: CalendarDays,
-          iconClassName: 'text-yellow-500',
-        };
+        return { key, label: `${currentYear}년 지출`, icon: CalendarDays, value: yearlySpent ?? '-' };
     }
   };
 
-  const incomeCards: SummaryCardContent[] = [
-    {
-      key: 'monthlyIncome',
-      label: `${currentMonth}월 수입`,
-      valueText: ledgerReady ? monthlySpent.toLocaleString() : '-',
-      accentClassName: 'bg-blue-50 border-blue-100 text-blue-500',
-      icon: Calendar,
-      iconClassName: 'text-pink-500',
-      clickable: true,
-    },
-    {
-      key: 'yearlyIncome',
-      label: `${currentYear}년 수입`,
-      valueText: yearlySpent !== null ? yearlySpent.toLocaleString() : '-',
-      accentClassName: 'bg-emerald-50 border-emerald-100 text-emerald-500',
-      icon: CalendarDays,
-      iconClassName: 'text-pink-500',
-      clickable: true,
-    },
-  ];
-
-  const cards = isIncome
-    ? incomeCards
-    : [buildCardContent(summaryConfig.leftCard), buildCardContent(summaryConfig.rightCard)];
+  const cards: SummaryCardContent[] = isIncome
+    ? [
+        {
+          key: 'monthlyIncome', label: `${currentMonth}월 수입`, icon: Calendar, value: monthlyTotal,
+          onClick: onMonthlyIncomeClick && (() => onMonthlyIncomeClick(expenses)),
+        },
+        {
+          key: 'yearlyIncome', label: `${currentYear}년 수입`, icon: CalendarDays, value: yearlySpent ?? '-',
+          onClick: onYearlyIncomeClick,
+        },
+      ]
+    : [expenseCard(summaryConfig.leftCard), expenseCard(summaryConfig.rightCard)];
 
   return (
-    <div className={`grid grid-cols-2 gap-2 ${className}`}>
+    <div className={`grid grid-cols-2 gap-2.5 ${className}`}>
       {cards.some(card => sourceErrors[card.key]) && <p role="status" className="col-span-2 text-xs text-red-600">일부 카드 정보를 불러오지 못했습니다.</p>}
-      {cards.map((card, index) => {
-        const Icon = card.icon;
-        const handleCardClick =
-          card.key === 'localCurrencyBalance'
-            ? handleLocalCurrencyClick
-            : card.key === 'monthlyIncome'
-              ? handleMonthlyIncomeClick
-              : card.key === 'yearlyIncome'
-                ? handleYearlyIncomeClick
-                : undefined;
+      {cards.map(({ key, label, icon: Icon, value, onClick }, index) => {
+        const open = sourceErrors[key] ? undefined : onClick;
+        const Card = open ? 'button' : 'div';
+        const display = sourceErrors[key] ? '조회 실패' : value;
+        const amount = typeof display === 'number' ? display.toLocaleString('ko-KR') : null;
 
         return (
-          <div
-            key={`${index}:${card.key}`}
-            className={`balance-card-glass p-2.5 ${
-              card.clickable ? 'cursor-pointer transition-shadow hover:shadow-lg' : ''
-            }`}
-            onClick={card.clickable && !sourceErrors[card.key] ? handleCardClick : undefined}
-          >
-            <div className="mb-1 flex items-center gap-1.5">
-              <div
-                className={`flex h-6 w-6 items-center justify-center rounded-full border ${card.accentClassName}`}
+          <Card key={`${index}:${key}`} className="balance-card-glass" onClick={open} type={open ? 'button' : undefined}>
+            <span className="balance-label">
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+              {open && <ChevronRight size={14} aria-hidden="true" />}
+            </span>
+            {amount !== null ? (
+              <span
+                className={typeof value === 'number' && value < 0 ? 'balance-amount text-red-700' : 'balance-amount'}
+                data-long={amount.length > 10}
               >
-                <Icon className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-xs font-semibold text-slate-600">{card.label}</span>
-            </div>
-            <div className="flex items-center text-lg font-bold tracking-tight text-slate-800">
-              {sourceErrors[card.key] ? '조회 실패' : card.valueText}
-              <CircleDollarSign className={`ml-1 h-4 w-4 ${card.iconClassName}`} />
-            </div>
-          </div>
+                {amount}<span>원</span>
+              </span>
+            ) : (
+              <span className="balance-status">{display}</span>
+            )}
+          </Card>
         );
       })}
     </div>

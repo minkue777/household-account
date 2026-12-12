@@ -8,8 +8,6 @@ import type { TransactionType } from '@/types/expense';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import './winter.css';
 
-const actionClass = 'flex items-center gap-2 rounded-xl border border-white/80 bg-white/95 p-2 text-slate-700 shadow-sm hover:bg-white md:px-4';
-
 interface HeaderProps {
   section: '지출' | '수입' | '자산';
   onAssetIntent?: () => void;
@@ -23,7 +21,7 @@ function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
     <header className={`winter-header${isAssets ? ' winter-header-assets' : ''}`}>
       <div className="winter-snow" aria-hidden="true" />
       <Link href={section === '지출' ? '/income' : '/'} prefetch={isAssets ? undefined : false} className="min-w-0 hover:opacity-90">
-        <h1 className="font-bold leading-tight text-white">
+        <h1 className="leading-tight text-white">
           <span className="block truncate">{household?.name || '우리집'}</span>
           {section}
         </h1>
@@ -45,8 +43,8 @@ function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
 export function AssetsHeader() {
   return (
     <HouseholdHeader section="자산">
-      <Link href="/assets/stats" aria-label="자산 통계" className={actionClass}>
-        <ChartPie className="h-5 w-5" />
+      <Link href="/assets/stats" aria-label="자산 통계">
+        <ChartPie />
       </Link>
     </HouseholdHeader>
   );
@@ -71,16 +69,16 @@ export default function HomeHeader({ onSearchClick, transactionType }: HomeHeade
       section={transactionType === 'income' ? '수입' : '지출'}
       onAssetIntent={handleAssetNavigationIntent}
     >
-      <button onClick={onSearchClick} aria-label="검색" className={actionClass}>
-        <Search className="h-5 w-5" />
+      <button onClick={onSearchClick} aria-label="검색">
+        <Search />
         <span className="hidden md:inline">검색</span>
       </button>
-      <Link href="/settings" aria-label="설정" prefetch={false} className={actionClass}>
-        <Settings className="h-5 w-5" />
+      <Link href="/settings" aria-label="설정" prefetch={false}>
+        <Settings />
         <span className="hidden md:inline">설정</span>
       </Link>
-      <Link href="/stats" aria-label="통계" prefetch={false} className={actionClass}>
-        <ChartPie className="h-5 w-5" />
+      <Link href="/stats" aria-label="통계" prefetch={false}>
+        <ChartPie />
         <span className="hidden md:inline">통계</span>
       </Link>
     </HouseholdHeader>
