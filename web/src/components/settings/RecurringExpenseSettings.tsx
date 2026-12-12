@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSettingsMutation } from './useSettingsMutation';
+import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
@@ -13,7 +14,7 @@ import {
   deleteRecurringExpense,
 } from '@/lib/recurringExpenseService';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { Check, ChevronDown, Circle, Clock, Edit2, Plus, Trash2 } from 'lucide-react';
+import { Check, Circle, Clock, Edit2, Plus, Trash2 } from 'lucide-react';
 
 export default function RecurringExpenseSettings() {
   const {
@@ -145,27 +146,14 @@ export default function RecurringExpenseSettings() {
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-      <button
-        aria-expanded={isRecurringOpen}
+    <div>
+      <SettingsSectionButton
+        icon={Clock}
+        title="정기 지출"
+        summary={recurringLoading ? '로딩중...' : recurringReadError ? '조회 실패' : `${recurringExpenses.length}개`}
+        expanded={isRecurringOpen}
         onClick={() => setIsRecurringOpen(!isRecurringOpen)}
-        className="w-full p-4 flex items-center justify-between hover:bg-slate-50 transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
-            <Clock className="h-5 w-5 text-purple-600" />
-          </div>
-          <div className="text-left">
-            <div className="font-semibold text-slate-800">정기 지출</div>
-            <div className="text-sm text-slate-500">
-              {recurringLoading ? '로딩중...' : recurringReadError ? '조회 실패' : `${recurringExpenses.length}개`}
-            </div>
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-slate-400 transition-transform ${isRecurringOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+      />
 
       {isRecurringOpen && (
         <div className="border-t border-slate-100">

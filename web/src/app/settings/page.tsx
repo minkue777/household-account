@@ -1,11 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import WinterPageHeader from '@/components/WinterPageHeader';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
-import { useTheme } from '@/contexts/ThemeContext';
 import NotificationSettings from '@/components/NotificationSettings';
 import { isIOS } from '@/lib/pushNotificationService';
 import {
@@ -23,7 +21,6 @@ import { AndroidBridge } from '@/lib/bridges/androidBridge';
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
   const { currentMember, household, logout } = useHousehold();
-  const { themeConfig } = useTheme();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -46,76 +43,56 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen p-4 md:p-6 lg:p-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-2xl">
-        <header className="mb-6">
-          <div className="mb-2 flex items-center gap-4">
-            <Link href="/" className="text-slate-500 transition-colors hover:text-slate-700">
-              <ArrowLeft className="h-6 w-6" />
-            </Link>
-            <h1
-              className="text-lg md:text-xl font-bold"
-              style={{
-                background: themeConfig.titleGradient,
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}
-            >
-              설정
-            </h1>
-          </div>
-        </header>
+        <WinterPageHeader title="설정" />
 
         <div className="space-y-4">
           {currentMember && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
-                    <span className="text-lg font-bold text-blue-600">{currentMember.name[0]}</span>
-                  </div>
-                  <div>
-                    <p className="font-medium text-slate-800">{currentMember.name}</p>
-                    <p className="text-xs text-slate-400">{household?.name || '가계부'}</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => void logout()}
-                  className="text-sm text-slate-400 transition-colors hover:text-slate-600"
-                >
-                  로그아웃
-                </button>
+            <div className="winter-dialog-header flex items-center gap-3 rounded-2xl px-4 py-4 shadow-sm">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#fff4d9] text-lg font-bold text-[#12563f] ring-2 ring-white/75">
+                {currentMember.name[0]}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-lg font-semibold">{currentMember.name}</p>
+                <p className="truncate text-sm text-emerald-50">{household?.name || '가계부'}</p>
               </div>
+              <div aria-hidden className="winter-dialog-ornaments" />
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="min-h-11 shrink-0 rounded-lg px-1 text-sm text-emerald-50 hover:bg-white/10"
+              >
+                로그아웃
+              </button>
             </div>
           )}
 
-          <CardSettings
-            householdId={household?.id}
-            ownerMemberId={currentMember?.id}
-            ownerName={currentMember?.name}
-          />
-          <CategorySettings />
-          <MerchantRuleSettings />
-          <RecurringExpenseSettings />
-          <ThemeSettings />
-          <InvitationSettings />
-          {isIOSDevice && <ShortcutSettings />}
+          <div className="divide-y divide-[#e6edf1] overflow-hidden rounded-2xl bg-white py-1 shadow-sm">
+            <CardSettings
+              householdId={household?.id}
+              ownerMemberId={currentMember?.id}
+              ownerName={currentMember?.name}
+            />
+            <CategorySettings />
+            <MerchantRuleSettings />
+            <RecurringExpenseSettings />
+            <ThemeSettings />
+          </div>
 
-          {isIOSDevice && (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <NotificationSettings />
-            </div>
-          )}
-
-          <QuickEditOverlaySettings
-            householdId={household?.id}
-            memberId={currentMember?.id}
-            memberName={currentMember?.name}
-          />
+          <div className="divide-y divide-[#e6edf1] overflow-hidden rounded-2xl bg-white shadow-sm">
+            <InvitationSettings />
+            {isIOSDevice && <ShortcutSettings />}
+            {isIOSDevice && <NotificationSettings />}
+            <QuickEditOverlaySettings
+              householdId={household?.id}
+              memberId={currentMember?.id}
+              memberName={currentMember?.name}
+            />
+          </div>
 
           {appVersionLabel && (
-            <div className="px-1 pb-2 pt-1 text-center text-xs text-slate-400">
+            <div className="px-1 pb-2 pt-1 text-center text-xs text-slate-500">
               {appVersionLabel}
             </div>
           )}

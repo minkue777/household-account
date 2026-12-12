@@ -127,14 +127,12 @@ export default function ShortcutSettings() {
   const active = status?.kind === 'found' && status.credential.status === 'active';
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="p-4">
       <div className="flex items-center gap-3" data-testid="shortcut-settings-header">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100">
-          <KeyRound className="h-5 w-5 text-violet-600" />
-        </div>
+        <KeyRound aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-slate-800">iPhone 결제 자동 등록</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
+          <h2 className="break-keep text-[15px] font-semibold text-slate-800">iPhone 결제 자동 등록</h2>
+          <p className="mt-0.5 break-keep text-[13px] text-slate-500">
             단축어 키를 한 번 복사한 뒤 설치 화면에서 붙여 넣어 주세요.
           </p>
         </div>
@@ -143,7 +141,7 @@ export default function ShortcutSettings() {
             type="button"
             disabled={working}
             onClick={() => void (active ? reissue() : issue())}
-            className="shrink-0 whitespace-nowrap rounded-lg bg-violet-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-600 disabled:bg-slate-300"
+            className="winter-dialog-primary min-h-10 shrink-0 whitespace-nowrap rounded-lg px-3 text-sm font-medium text-white disabled:bg-slate-300"
           >
             {working
               ? active

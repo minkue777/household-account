@@ -19,13 +19,15 @@ it('shows every transaction in an expanded month, including months beyond the fo
     onExpandedMonthChange, onExpenseClick, transactionType: 'expense' as const };
   const { rerender } = render(<SearchResultList {...props} />);
   expect(screen.getByText('63건 · 680원')).toBeInTheDocument();
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([
+  const buttons = screen.getAllByRole('button');
+  expect(buttons).toHaveLength(5);
+  expect(buttons.filter(button => button.hasAttribute('aria-expanded')).map(button => button.textContent)).toEqual([
     '2026년 9월2건80원', '2026년 8월1건0원', '2026년 7월60건600원',
   ]);
   expect(screen.getByText('가게 a')).toBeInTheDocument();
   expect(screen.getByText('가게 b')).toBeInTheDocument();
   expect(screen.queryByText('가게 c')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText('가게 b'));
+  fireEvent.click(screen.getByRole('button', { name: /가게 b.*-20원/ }));
   expect(onExpenseClick).toHaveBeenCalledWith(rows[1]);
   fireEvent.click(screen.getByRole('button', { name: /2026년 7월/ }));
   expect(onExpandedMonthChange).toHaveBeenCalledWith('2026-07');

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ReceiptText } from 'lucide-react';
-import StatisticsHeader from '@/components/stats/StatisticsHeader';
+import WinterPageHeader from '@/components/WinterPageHeader';
 import DonutChart from '@/components/DonutChart';
 import MonthlyTrendChart from '@/components/MonthlyTrendChart';
 import PeriodSelector, { PeriodPreset } from '@/components/stats/PeriodSelector';
@@ -141,7 +141,7 @@ export default function StatsPage() {
   return (
     <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
-        <StatisticsHeader section="지출" />
+        <WinterPageHeader title="지출 통계" />
 
         <div className="space-y-6">
           <div className="winter-summary winter-holly">

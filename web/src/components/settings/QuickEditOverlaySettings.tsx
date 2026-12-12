@@ -47,15 +47,13 @@ export default function QuickEditOverlaySettings({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="p-4">
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100">
-            <Edit2 className="h-5 w-5 text-slate-600" />
-          </div>
+          <Edit2 aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
           <div className="min-w-0">
-            <div className="font-semibold text-slate-800">결제 후 바로 편집</div>
-            <div className="text-sm text-slate-500">결제 알림 후 편집창 자동 열기</div>
+            <div className="text-[15px] font-semibold text-slate-800">결제 후 바로 편집</div>
+            <div className="break-keep text-[13px] text-slate-500">결제 알림 후 편집창 자동 열기</div>
           </div>
         </div>
         <button
@@ -65,7 +63,7 @@ export default function QuickEditOverlaySettings({
           aria-label={`${memberName || '본인'} 결제 후 바로 편집`}
           onClick={handleToggle}
           className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-            isEnabled ? 'bg-blue-500' : 'bg-slate-300'
+            isEnabled ? 'bg-[#096147]' : 'bg-slate-300'
           }`}
         >
           <span

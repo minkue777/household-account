@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, WalletMinimal } from 'lucide-react';
-import StatisticsHeader from '@/components/stats/StatisticsHeader';
+import WinterPageHeader from '@/components/WinterPageHeader';
 import {
   Chart as ChartJS,
   type ChartData,
@@ -453,7 +453,7 @@ export default function AssetStatsPage() {
   return (
     <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
       <div className="mx-auto max-w-lg">
-        <StatisticsHeader section="자산" />
+        <WinterPageHeader title="자산 통계" backTo="/assets" />
 
         <div className="space-y-6">
           {!isCurrentSource && !failed ? (

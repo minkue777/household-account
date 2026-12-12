@@ -1,8 +1,9 @@
 'use client';
 
+import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useTheme, THEMES } from '@/contexts/ThemeContext';
-import { ChevronDown, Palette } from 'lucide-react';
+import { Palette } from 'lucide-react';
 
 export default function ThemeSettings() {
   const { theme, setTheme, themeConfig } = useTheme();
@@ -11,30 +12,14 @@ export default function ThemeSettings() {
   const [isThemeOpen, setIsThemeOpen] = useSettingsSectionExpansion();
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-      <button
-        aria-expanded={isThemeOpen}
+    <div>
+      <SettingsSectionButton
+        icon={Palette}
+        title="테마"
+        summary={themeConfig.label}
+        expanded={isThemeOpen}
         onClick={() => setIsThemeOpen(!isThemeOpen)}
-        className="w-full p-4 flex items-center justify-between hover:bg-slate-50 transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-full flex items-center justify-center"
-            style={{ background: themeConfig.preview }}
-          >
-            <Palette className="h-5 w-5 text-white drop-shadow" />
-          </div>
-          <div className="text-left">
-            <div className="font-semibold text-slate-800">테마</div>
-            <div className="text-sm text-slate-500">
-              {themeConfig.label}
-            </div>
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-slate-400 transition-transform ${isThemeOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+      />
 
       {isThemeOpen && (
         <div className="border-t border-slate-100 p-4">

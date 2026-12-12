@@ -39,20 +39,18 @@ export default function InvitationSettings() {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="p-4">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100">
-          <UserPlus className="h-5 w-5 text-blue-600" />
-        </div>
+        <UserPlus aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
         <div className="flex-1">
-          <div className="font-semibold text-slate-800">가구원 초대</div>
-          <div className="text-sm text-slate-500">5분간 유효한 초대 코드</div>
+          <div className="text-[15px] font-semibold text-slate-800">가구원 초대</div>
+          <div className="break-keep text-[13px] text-slate-500">5분간 유효한 초대 코드</div>
         </div>
         <button
           type="button"
           onClick={() => void issueInvitation()}
           disabled={isIssuing || !householdKey}
-          className="rounded-lg bg-blue-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:bg-slate-300"
+          className="winter-dialog-primary min-h-10 shrink-0 rounded-lg px-3 text-sm font-medium text-white disabled:bg-slate-300"
         >
           {isIssuing ? '생성 중...' : invitation ? '새로 생성' : '코드 생성'}
         </button>

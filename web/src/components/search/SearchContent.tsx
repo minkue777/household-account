@@ -243,7 +243,7 @@ export default function SearchContent({
   return (
     <>
       {keyword.trim() && (
-        <div ref={resultsContainerRef} className="flex-1 overflow-y-auto p-4" aria-busy={isSearching}>
+        <div ref={resultsContainerRef} className="overflow-y-auto overscroll-contain scroll-pt-12 px-3 pb-1.5" aria-busy={isSearching}>
           {(!searchError || results.length > 0) && <SearchResultList
             keyword={keyword}
             results={results}

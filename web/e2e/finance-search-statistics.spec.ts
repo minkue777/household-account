@@ -98,6 +98,7 @@ test('[T-SEA-001][SEA-001][SEA-002][SEA-004][SEA-005] 전체기간 검색은 과
   await expect(page.getByText('"국민카드(3972)"에 대한 검색 결과가 없습니다.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '검색어 지우기' }).click();
   await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
   await expect(page.getByText('2건 · 7,500원', { exact: true })).toHaveCount(0);
   await expect(page.locator('p[role="alert"]')).toHaveCount(0);
 });
@@ -158,6 +159,7 @@ test('[T-SEA-002][T-SEA-003][SEA-003][SEA-004] 50건이 넘어도 월 전체를 
   const scroller = search.locator('[aria-busy]');
   const scrollBefore = await scroller.evaluate(element => element.scrollTop);
   expect(scrollBefore).toBeGreaterThan(0);
+  await expect(search.getByText('62건 · 6,200원', { exact: true })).toBeInViewport({ ratio: 1 });
   await search.getByText('페이지 거래 과거 수정', { exact: true }).click();
   const edit = page.getByRole('dialog', { name: '지출 수정' });
   await edit.locator('input[type="number"]').fill('700');

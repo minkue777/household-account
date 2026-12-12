@@ -76,12 +76,10 @@ export default function NotificationSettings() {
   if (!isIOSPWAMode) {
     return (
       <div className="p-4 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
-          <AlertTriangle className="h-5 w-5 text-amber-600" />
-        </div>
+        <AlertTriangle aria-hidden className="h-5 w-5 shrink-0 text-amber-600" />
         <div className="flex-1">
-          <div className="font-semibold text-slate-800">홈 화면에 추가 필요</div>
-          <div className="text-sm text-slate-500">Safari 공유 메뉴에서 홈 화면에 추가해 주세요</div>
+          <div className="text-[15px] font-semibold text-slate-800">홈 화면에 추가 필요</div>
+          <div className="break-keep text-[13px] text-slate-500">Safari 공유 메뉴에서 홈 화면에 추가해 주세요</div>
         </div>
       </div>
     );
@@ -108,12 +106,10 @@ export default function NotificationSettings() {
 
   return (
     <div className="p-4 flex items-center gap-3">
-      <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
-        <Bell className="h-5 w-5 text-purple-600" />
-      </div>
+      <Bell aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-slate-800">알림 설정</div>
-        <div className="text-sm text-slate-500">{statusLabel}</div>
+        <div className="text-[15px] font-semibold text-slate-800">알림 설정</div>
+        <div className="break-keep text-[13px] text-slate-500">{statusLabel}</div>
         {failure && !isRegistering && !isUnavailable && permission !== 'denied' && (
           <div role="alert" className="mt-1 select-text break-words text-xs text-rose-600">
             <div>실패 단계: {failure.phase ? PHASE_LABELS[failure.phase] : '알림 연결 시작'}</div>
@@ -127,10 +123,10 @@ export default function NotificationSettings() {
         <button
           onClick={handleEnableNotifications}
           disabled={isRegistering || isUnavailable || permission === 'denied'}
-          className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+          className={`min-h-10 shrink-0 px-3 rounded-lg text-sm font-medium transition-colors ${
             isUnavailable || permission === 'denied'
               ? 'bg-slate-100 text-slate-400'
-              : 'bg-blue-500 text-white hover:bg-blue-600'
+              : 'bg-[#096147] text-white hover:bg-[#074835]'
           }`}
         >
           {isRegistering

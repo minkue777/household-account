@@ -8,8 +8,9 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { COLOR_PALETTE } from '@/lib/categoryService';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { ChevronDown, Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
+import { Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
 import { useCategoryReorder } from './useCategoryReorder';
+import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 
 type CategoryMutation = 'add' | 'edit' | 'delete' | 'default' | 'reorder';
@@ -174,25 +175,14 @@ function CategorySettingsEditor() {
   );
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200">
-      <button
-        aria-expanded={isCategoryOpen}
+    <div>
+      <SettingsSectionButton
+        icon={Tags}
+        title="카테고리"
+        summary={`${categories.length}개`}
+        expanded={isCategoryOpen}
         onClick={() => setIsCategoryOpen(!isCategoryOpen)}
-        className={`w-full p-4 flex items-center justify-between hover:bg-slate-50 transition-colors ${isCategoryOpen ? 'rounded-t-2xl' : 'rounded-2xl'}`}
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
-            <Tags className="h-5 w-5 text-blue-600" />
-          </div>
-          <div className="text-left">
-            <div className="font-semibold text-slate-800">카테고리</div>
-            <div className="text-sm text-slate-500">{categories.length}개</div>
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-slate-400 transition-transform ${isCategoryOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+      />
 
       {isCategoryOpen && (
         <div className="border-t border-slate-100">

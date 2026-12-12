@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSettingsMutation } from './useSettingsMutation';
+import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import {
@@ -15,7 +16,7 @@ import {
 } from '@/lib/merchantRuleService';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { Building2, ChevronDown, Edit2, Plus, Trash2 } from 'lucide-react';
+import { Building2, Edit2, Plus, Trash2 } from 'lucide-react';
 
 export default function MerchantRuleSettings() {
   const { householdKey } = useHousehold();
@@ -138,27 +139,14 @@ function MerchantRules({ householdKey }: { householdKey: string | null }) {
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-      <button
-        aria-expanded={isRulesOpen}
+    <div>
+      <SettingsSectionButton
+        icon={Building2}
+        title="가맹점 규칙"
+        summary={rulesLoading ? '로딩중...' : readError ? '조회 실패' : `${merchantRules.length}개`}
+        expanded={isRulesOpen}
         onClick={() => setIsRulesOpen(!isRulesOpen)}
-        className="w-full p-4 flex items-center justify-between hover:bg-slate-50 transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
-            <Building2 className="h-5 w-5 text-green-600" />
-          </div>
-          <div className="text-left">
-            <div className="font-semibold text-slate-800">가맹점 규칙</div>
-            <div className="text-sm text-slate-500">
-              {rulesLoading ? '로딩중...' : readError ? '조회 실패' : `${merchantRules.length}개`}
-            </div>
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-slate-400 transition-transform ${isRulesOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+      />
 
       {isRulesOpen && (
         <div className="border-t border-slate-100">

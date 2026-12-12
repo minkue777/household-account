@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useSettingsMutation } from './useSettingsMutation';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import ModalOverlay from '@/components/common/ModalOverlay';
-import { ChevronDown, CreditCard, Plus, X } from 'lucide-react';
+import { CreditCard, Plus, X } from 'lucide-react';
 import {
   addRegisteredCard,
   deleteRegisteredCard,
@@ -606,27 +607,14 @@ function CardSettingsForm({
   }, [draggingCardId]);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <button
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between p-4 transition-colors hover:bg-slate-50"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-100">
-            <CreditCard className="h-5 w-5 text-violet-600" />
-          </div>
-          <div className="text-left">
-            <div className="font-semibold text-slate-800">카드 등록</div>
-            <div className="text-sm text-slate-500">
-              {ownerName ? `${ownerName}님 카드 ${cards.length}개` : '구성원을 먼저 선택해주세요'}
-            </div>
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-5 w-5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
+    <div>
+      <SettingsSectionButton
+        icon={CreditCard}
+        title="카드 등록"
+        summary={ownerName ? `${ownerName}님 카드 ${cards.length}개` : '구성원을 먼저 선택해주세요'}
+        expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      />
 
       {isOpen && (
         <div className="border-t border-slate-100">
