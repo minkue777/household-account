@@ -22,6 +22,70 @@ function setup() {
 }
 
 describe("[IOS-004][IOS-005] actual Shortcut parser and durable receipt replay", () => {
+  it.each([
+    ["승인", 0, 500], ["거부", 0, 500],
+    ["승인", 28_900, 100], ["거부", 28_900, 100],
+  ] as const)("[IOS-014] %s 진단만 멈춰도 완료 기록부터 확정하고 요청 경과 %i ms에 따라 대기를 제한한다", async (outcome, elapsed, limit) => {
+    const subject = setup();
+    const accepted = outcome === "승인";
+    const raw = accepted ? message : message.replace("국민", "");
+    const request = { ...subject.request, normalizedMessage: raw, diagnosticRawMessage: raw };
+    subject.submit.mockReset().mockResolvedValue({ kind: "created", transactionId: "transaction" });
+    let fail!: () => void;
+    subject.retain.mockImplementation(() => new Promise<void>((_, reject) => {
+      fail = () => reject(new Error("지연된 진단 실패"));
+    }));
+    vi.useFakeTimers({ now: Date.parse(request.requestedAt) + elapsed });
+    try {
+      let returned = false;
+      const processing = subject.application.process(request).then(value => { returned = true; return value; });
+      await vi.advanceTimersByTimeAsync(0);
+      const receipts = subject.memory.documentsInCollection("shortcutHttpReceipts");
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0].value).toMatchObject({
+        status: "completed",
+        result: accepted ? { kind: "success", transaction: { kind: "created" } }
+          : { kind: "error", code: "CARD_COMPANY_REQUIRED", retryable: false },
+      });
+      expect(await subject.application.process(request)).toEqual(receipts[0].value.result);
+      await vi.advanceTimersByTimeAsync(limit - 1);
+      expect(returned).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(returned).toBe(true);
+      expect(await processing).toEqual(receipts[0].value.result);
+      fail();
+      expect(await subject.application.process(request)).toEqual(receipts[0].value.result);
+      expect(subject.submit).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      expect(subject.retain).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("[IOS-014] 진단 제한 시간이 지나도 결제 저장이 끝나기 전에는 응답하지 않는다", async () => {
+    const subject = setup();
+    let commit!: () => void;
+    subject.submit.mockReset().mockImplementation(() => new Promise(resolve => {
+      commit = () => resolve({ kind: "created", transactionId: "stored" });
+    }));
+    subject.retain.mockImplementation(() => new Promise<void>(() => {}));
+    vi.useFakeTimers({ now: Date.parse(subject.request.requestedAt) });
+    try {
+      let returned = false;
+      const processing = subject.application.process(subject.request).then(value => { returned = true; return value; });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(subject.retain).toHaveBeenCalledTimes(1);
+      expect(returned).toBe(false);
+      expect(subject.memory.documentsInCollection("shortcutHttpReceipts")[0].value.status).toBe("processing");
+      commit();
+      const result = await processing;
+      expect(result).toMatchObject({ kind: "success", transaction: { kind: "created", transactionId: "stored" } });
+      expect(subject.memory.documentsInCollection("shortcutHttpReceipts")[0].value).toMatchObject({ status: "completed", result });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("만료된 요청은 뒤늦게 종료되어도 새 요청의 처리와 완료 결과를 바꾸지 않는다", async () => {
     const store = new FirebaseShortcutHttpReceiptAdapter(new InMemoryFirestore() as unknown as Firestore);
     const input = { receiptKey: "late-worker", payloadHash: "message" };

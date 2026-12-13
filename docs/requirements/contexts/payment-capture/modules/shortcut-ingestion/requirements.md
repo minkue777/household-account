@@ -80,7 +80,7 @@
 2. normalizer와 실제 Shortcut parser가 입력을 승인·취소로 분류하고 공통 서울 연도 정책을 사용합니다. HTTP receipt는 최초 수신 시각과 응답을 보존합니다.
 3. parser 결과는 공통 Capture Intake에 전달합니다. 본인 카드·가맹점 규칙·중복·취소 정책과 원자 Ledger 저장은 Android와 공유합니다.
 4. 원장 저장/중복 관찰 Outbox를 통해 비동기 알림을 요청하고, HTTP는 transaction과 notification 상태를 분리한 공개 응답을 반환합니다. HTTP 함수는 직접 푸시를 보내지 않습니다.
-5. 원문 진단은 인증 후 업무와 독립적인 best-effort Adapter에만 보존합니다.
+5. 원문 진단은 인증 후 업무와 독립적인 best-effort Adapter에만 보존합니다. 승인·거부의 업무 결과를 먼저 확정하고, 진단 대기는 HTTP 응답 시간을 남긴 범위로 제한합니다. 진단만 지연되거나 실패해도 같은 키로 재전송하면 저장한 결과를 반환하고 거래와 알림을 추가하지 않습니다. (`IOS-014`)
 
 IOS-005 owner 추정은 과거 특성화이며 현재 실행 경로가 아닙니다. 별도 ShortcutPaymentRecording/OutboxResponse/NotificationOutcome Application은 제거했습니다. HTTP 단위 테스트의 Intake는 전달 인자·호출 수·응답 변환만 검증하는 stub이며 실제 저장/Outbox 검증은 공통 Capture adapter/E2E가 담당합니다.
 

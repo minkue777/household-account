@@ -9,7 +9,10 @@ import {
 } from "../adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure";
 import { HmacShortcutCredentialSecretAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutCredentialInfrastructure";
 import { FirebaseShortcutMessageDiagnosticAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic";
-import { createShortcutHttpRequestProcessorApplication } from "../contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication";
+import {
+  createShortcutHttpRequestProcessorApplication,
+  SHORTCUT_HTTP_TIMEOUT_SECONDS,
+} from "../contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication";
 import {
   createShortcutCardMessageParser,
   createShortcutValueNormalizer,
@@ -147,10 +150,11 @@ export const addExpenseFromMessage = functions
   .region(REGION)
   .runWith({
     secrets: ["SHORTCUT_CREDENTIAL_PEPPER"],
-    timeoutSeconds: 30,
+    timeoutSeconds: SHORTCUT_HTTP_TIMEOUT_SECONDS,
     memory: "256MB",
   })
   .https.onRequest(async (request, response) => {
+    const receivedAt = new Date().toISOString();
     const latency = startInteractiveLatencyInvocation("addExpenseFromMessage");
     return latency.run(async () => {
       setCurrentInteractiveLatencyOperation(
@@ -191,7 +195,7 @@ export const addExpenseFromMessage = functions
             },
             rawBodyBytes: rawBodyBytes(request),
             body: request.body,
-            receivedAt: new Date().toISOString(),
+            receivedAt,
             remoteAddress:
               request.ip ||
               request.socket.remoteAddress ||

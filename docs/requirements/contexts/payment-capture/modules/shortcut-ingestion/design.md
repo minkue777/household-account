@@ -253,7 +253,11 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 | `parserRejectionCode` | parser가 거부한 경우에만 기록하는 안정 typed code |
 | `collectedAt`, `requestedAt` | 서버 수집 시각과 요청 기준 시각 |
 
-저장은 `ShortcutMessageDiagnosticPort`를 통한 best-effort 작업입니다. 호출은 await해 기록 시도를 완료하되 실패를 흡수하고, 성공·실패를 HTTP status나 typed 결과에 반영하지 않습니다. 실패를 거래 재시도 사유로 만들거나 Payment Intake·Ledger·Notifications를 호출해서도 안 됩니다. 같은 `credentialIdHash + rawMessageHash + parserOutcome`은 결정적 문서 ID의 한 문서로 merge합니다. Cloud Logging에는 결과 code와 비민감 correlation만 남기고 `fullText`·`normalizedText`·Actor 원문을 기록하지 않습니다. 문서는 관리자·진단 역할만 읽을 수 있고 시간 기반 TTL은 두지 않습니다. 진단 기능을 제거할 때 Shortcut Writer와 Android Writer, Rules, index, `notification_debug_logs` 데이터 전체를 같은 제거 범위로 정리합니다.
+저장은 `ShortcutMessageDiagnosticPort`를 통한 best-effort 작업입니다. 파서가 승인하면 결제와 병렬로, 거부하면 완료 기록 저장과 병렬로 진단을 시작합니다. [요청 처리기](../../../../../../functions/src/contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication.ts)는 진단 완료와 무관하게 업무 결과를 확정합니다. 진단 시작부터 최대 500ms만 기다리며 서버 요청 수신 후 30초의 HTTP 시간 한도에서 응답용 1초를 남깁니다. 이미 대기 한도가 지났다면 진단이 HTTP 응답을 붙잡지 않습니다. 이 제한은 진단에만 적용하며 거래 저장과 완료 기록은 계속 기다립니다. 응답 후 진단 저장이 이어지거나 성공한다고 가정하지 않습니다.
+
+진단 실패·지연은 HTTP status나 typed 결과를 바꾸지 않고 거래 재시도나 추가 알림을 일으키지 않습니다. [시간 경계 검사](../../../../../../functions/test/adapters/payment-capture/shortcut-retry-receipt-production.test.ts)와 [HTTP·Firestore 통합 검사](../../../../../../functions/test/integration/firebase/capture-financial-flow.integration.test.ts)는 승인·거부와 재전송의 결과, 완료 기록, 원장 및 이벤트 수를 확인합니다.
+
+같은 `credentialIdHash + rawMessageHash + parserOutcome`은 결정적 문서 ID의 한 문서로 merge합니다. Cloud Logging에는 결과 code와 비민감 correlation만 남기고 `fullText`·`normalizedText`·Actor 원문을 기록하지 않습니다. 문서는 관리자·진단 역할만 읽을 수 있고 시간 기반 TTL은 두지 않습니다. 진단 기능을 제거할 때 Shortcut Writer와 Android Writer, Rules, index, `notification_debug_logs` 데이터 전체를 같은 제거 범위로 정리합니다.
 
 ### 5.3 신규·중복 알림 결과
 

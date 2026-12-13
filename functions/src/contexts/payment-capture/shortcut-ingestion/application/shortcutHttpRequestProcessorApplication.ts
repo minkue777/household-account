@@ -10,6 +10,10 @@ import type {
 } from "./ports/out/shortcutHttpInboundPorts";
 import type { ShortcutHttpRequestProcessingResult } from "../domain/model/shortcutHttpInbound";
 
+export const SHORTCUT_HTTP_TIMEOUT_SECONDS = 30;
+const DIAGNOSTIC_WAIT_MS = 500;
+const RESPONSE_RESERVE_MS = 1_000;
+
 export interface ShortcutHttpRequestProcessorDependencies {
   readonly credentials: ShortcutHttpCredentialAuthorizationPort;
   readonly credentialGate: ShortcutHttpCredentialGatePort;
@@ -59,8 +63,12 @@ export function createShortcutHttpRequestProcessorApplication(
           ShortcutMessageDiagnosticPort["retain"]
         >[0]["parserOutcome"],
       ): Promise<void> => {
+        if (!dependencies.messageDiagnostics) return;
+        const deadline = Date.parse(input.requestedAt) + SHORTCUT_HTTP_TIMEOUT_SECONDS * 1_000 - RESPONSE_RESERVE_MS;
+        const remaining = Math.max(0, Math.min(DIAGNOSTIC_WAIT_MS, deadline - Date.now()));
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await dependencies.messageDiagnostics?.retain({
+          const write = dependencies.messageDiagnostics.retain({
             actor: authorization.credential.actor,
             credentialIdHash: dependencies.hashes.hash(
               authorization.credential.credentialId,
@@ -71,8 +79,14 @@ export function createShortcutHttpRequestProcessorApplication(
             parserOutcome,
             requestedAt: input.requestedAt,
           });
+          await Promise.race([
+            write,
+            new Promise<void>(resolve => { timer = setTimeout(resolve, remaining); }),
+          ]);
         } catch {
           // 임시 진단 저장 실패가 결제 요청의 업무 결과를 바꾸면 안 됩니다.
+        } finally {
+          clearTimeout(timer);
         }
       };
       const logicalKey =
@@ -96,6 +110,7 @@ export function createShortcutHttpRequestProcessorApplication(
         return saved ? result : dependencies.receipts.waitForCompletion(receiptKey);
       }
 
+      let diagnostic: Promise<void> | undefined;
       try {
         const parsed = dependencies.parser.parse({
           message: input.normalizedMessage,
@@ -103,25 +118,21 @@ export function createShortcutHttpRequestProcessorApplication(
           zoneId: "Asia/Seoul",
         });
         if (parsed.kind === "Rejected") {
-          const result = processingError(parsed.code);
-          const [response] = await Promise.all([
-            finish(result),
-            retainMessage({ kind: "rejected", code: parsed.code }),
-          ]);
-          return response;
+          const response = finish(processingError(parsed.code));
+          diagnostic = retainMessage({ kind: "rejected", code: parsed.code });
+          return await response;
         }
 
-        const [intake] = await Promise.all([
-          dependencies.intake.submit({
-            commandId,
-            credentialId: authorization.credential.credentialId,
-            payloadHash,
-            requestedAt: receivedAt,
-            actor: authorization.credential.actor,
-            parsed,
-          }),
-          retainMessage({ kind: "accepted" }),
-        ]);
+        const payment = dependencies.intake.submit({
+          commandId,
+          credentialId: authorization.credential.credentialId,
+          payloadHash,
+          requestedAt: receivedAt,
+          actor: authorization.credential.actor,
+          parsed,
+        });
+        diagnostic = retainMessage({ kind: "accepted" });
+        const intake = await payment;
         let result: ShortcutHttpRequestProcessingResult;
         if (intake.kind === "retryable-failure") {
           result = processingError(
@@ -187,6 +198,9 @@ export function createShortcutHttpRequestProcessorApplication(
         const released = await dependencies.receipts.finish(lease);
         if (!released) return dependencies.receipts.waitForCompletion(receiptKey);
         throw error;
+      } finally {
+        // 결제·거부 결과의 확정은 진단을 기다리지 않습니다. 응답 전에 남은 시간만 사용합니다.
+        await diagnostic;
       }
     },
   };

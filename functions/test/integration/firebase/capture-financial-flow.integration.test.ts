@@ -10,6 +10,11 @@ import { FirebaseLocalCurrencyBalanceStore } from '../../../src/adapters/firebas
 import { createLocalCurrencyBalanceApplication } from '../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication';
 import { createBalanceObservationIntakeApplication } from '../../../src/contexts/household-finance/local-currency/application/balanceObservationIntakeApplication';
 import { paymentCommand } from '../../support/capture-submission-command';
+import { FirebaseShortcutCaptureIntakeAdapter, FirebaseShortcutHttpReceiptAdapter, Sha256ShortcutHttpHashAdapter } from '../../../src/adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure';
+import { FirebaseShortcutMessageDiagnosticAdapter } from '../../../src/adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic';
+import { createShortcutHttpInboundHandler } from '../../../src/contexts/payment-capture/shortcut-ingestion/adapters/in/http/shortcutHttpInboundHandler';
+import { createShortcutHttpRequestProcessorApplication } from '../../../src/contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication';
+import { createShortcutCardMessageParser, createShortcutValueNormalizer } from '../../../src/contexts/payment-capture/shortcut-ingestion/public';
 
 const projectId = 'demo-household-capture-financial-flow';
 const emulator = process.env.FIRESTORE_EMULATOR_HOST ? describe : describe.skip;
@@ -42,6 +47,55 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
     const application = createCaptureSubmissionApplication({ branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(db), payloads: new Sha256CapturePayloadFingerprint(), transactions: { record: transaction }, balances: { recordBalanceObservation: balance } }) });
     return { application, balance, transaction };
   }
+
+  it.each(['정상', '실패', '지연'])('[IOS-014] 원문 진단 %s에도 같은 HTTP 요청의 승인·거부 결과와 완료 기록이 일치한다', async mode => {
+    const { application, transaction } = setup();
+    const diagnostics = new FirebaseShortcutMessageDiagnosticAdapter(db);
+    const retain = vi.spyOn(diagnostics, 'retain');
+    if (mode === '실패') retain.mockRejectedValue(new Error('진단 실패'));
+    if (mode === '지연') retain.mockImplementation(() => new Promise<void>(() => {}));
+    const handler = createShortcutHttpInboundHandler({
+      limits: { maxBodyBytes: 16_384, maxMessageChars: 4096, maxIdempotencyKeyChars: 160 },
+      normalizer: createShortcutValueNormalizer(),
+      ingressGate: { evaluateIp: async () => ({ kind: 'allowed' }) },
+      processor: createShortcutHttpRequestProcessorApplication({
+        credentials: { authorize: async () => ({ kind: 'authorized', credential: {
+          credentialId: 'credential', actor: { principalUid: 'principal-1', householdId: 'household-1', actingMemberId: 'member-1', capabilities: ['paymentCapture:submit'] },
+        } }) },
+        credentialGate: { evaluate: async () => ({ kind: 'allowed' }) },
+        receipts: new FirebaseShortcutHttpReceiptAdapter(db), hashes: new Sha256ShortcutHttpHashAdapter(),
+        parser: createShortcutCardMessageParser(), intake: new FirebaseShortcutCaptureIntakeAdapter(application),
+        messageDiagnostics: diagnostics,
+      }),
+    });
+    for (const accepted of [true, false]) {
+      const message = `${accepted ? '국민' : ''}1234승인\n10,000원\n07/19 08:50 스타벅스`;
+      const request = {
+        method: 'POST' as const, receivedAt: new Date().toISOString(), remoteAddress: '127.0.0.1',
+        headers: { contentType: 'application/json', authorization: 'Bearer test', idempotencyKey: accepted ? 'approval' : 'rejection' },
+        body: { contractVersion: 'shortcut-payment.v1', message }, rawBodyBytes: Buffer.byteLength(message),
+      };
+      const first = await handler.handle(request);
+      expect(first).toMatchObject(accepted
+        ? { status: 200, body: { transaction: { kind: 'created' }, notification: { state: 'queued' } } }
+        : { status: 422, body: { error: { code: 'CARD_COMPANY_REQUIRED', retryable: false } } });
+      expect(await handler.handle(request)).toEqual(first);
+      const receipts = await rows('shortcutHttpReceipts');
+      expect(receipts).toHaveLength(accepted ? 1 : 2);
+      expect(receipts).toContainEqual(expect.objectContaining({
+        status: 'completed',
+        result: first.status === 200
+          ? { kind: 'success', commandId: first.body.commandId, transaction: first.body.transaction, notification: first.body.notification }
+          : { kind: 'error', code: 'CARD_COMPANY_REQUIRED', retryable: false },
+      }));
+      expect(JSON.stringify(receipts)).not.toContain('스타벅스');
+    }
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(retain).toHaveBeenCalledTimes(2);
+    expect(await rows('notification_debug_logs')).toHaveLength(mode === '정상' ? 2 : 0);
+    expect(await rows('households/household-1/ledgerTransactions')).toHaveLength(1);
+    expect(await rows('outboxEvents')).toHaveLength(1);
+  });
 
   it('[PUSH-004] 지정 카드 승인은 생성 시점의 아이폰 수신자를 보존하고 같은 결제의 단축어 재수신은 알림을 추가하지 않는다', async () => {
     const { application } = setup();
