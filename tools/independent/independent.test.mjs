@@ -182,6 +182,31 @@ test('복제본의 검사·대상 조회·Android 준비는 배포 요청과 구
   ]) assert.throws(() => installationRequest(args));
 });
 
+test('새 프로젝트는 공용 설치본으로 연결하고 기존 프로젝트의 전용 설치본도 보존한다', () => {
+  const shared = 'https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732';
+  const legacy = 'https://www.icloud.com/shortcuts/' + 'b'.repeat(32);
+  const siteRoot = mkdtempSync(join(tmpdir(), 'household-shortcut-'));
+  const codebases = ['functions', 'functions-payment-capture', 'functions-access-session'];
+  const page = 'web/src/app/settings/page.tsx';
+  const runtime = 'web/src/platform/firebase/firebaseEmulatorConfig.ts';
+  const paths = [page, runtime, ...codebases.map(dir => dir + '/package.json')];
+  const inputs = new Map(paths.map(name => [name, files.get(name)]));
+  for (const shortcut of ['', legacy]) {
+    const site = join(siteRoot, shortcut ? 'legacy' : 'shared');
+    prepare(site, inputs);
+    configure({ files: inputs, manifest: source.manifest }, site, { project, number, web, shortcut });
+    assert.match(readFileSync(join(site, page), 'utf8'), /<ShortcutSettings \/>/);
+    assert.ok(readFileSync(join(site, runtime), 'utf8').includes(project));
+    for (const dir of codebases) {
+      const env = readFileSync(join(site, dir, '.env.' + project), 'utf8');
+      assert.equal(env.match(/^SHORTCUT_INSTALL_URL=(.*)$/m)?.[1], shortcut || shared);
+    }
+  }
+  for (const shortcut of [legacy + '?secret', legacy + '\nKEY=value', legacy.replace('.com', '.com.invalid')]) {
+    assert.throws(() => configure(source, siteRoot, { project, number, web, shortcut }), /iCloud/);
+  }
+});
+
 test('새 프로젝트 검사에서는 앱과 컬렉션 유무만 확인하고 문서 조회나 변경을 하지 않는다', async t => {
   const replies = { webApps: {}, searchApps: {}, listCollectionIds: {} };
   mockGoogle(t, (url, options) => {

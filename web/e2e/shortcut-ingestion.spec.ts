@@ -146,16 +146,26 @@ test('[IOS-013] 설정에서 최초 발급한 키는 다시 노출하지 않고 
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor);
   await page.goto('/settings');
+  // 공용 단축어는 demo- 프로젝트를 받지 않는다. 서버 발급 전에 막아 기존 키를 보존한다.
+  await expect(page.getByRole('radio', { name: '공용 단축어' })).toBeChecked();
+  await expect(page.getByRole('button', { name: '키 발급 및 설치', exact: true })).toBeDisabled();
+  await expect(page.getByText(/실제 Firebase 프로젝트에서만/)).toBeVisible();
+  await page.getByRole('radio', { name: '기존 단축어' }).check();
   await page.getByRole('button', { name: '키 발급 및 설치', exact: true }).click();
   const code = page.locator('code');
+  await expect(page.getByRole('button', { name: '직접 보기' })).toBeVisible();
+  await expect(code).toHaveCount(0);
+  await page.getByRole('button', { name: '직접 보기' }).click();
   await expect(code).toContainText('Bearer ');
   const first = (await code.innerText()).replace(/^Bearer\s+/, '').trim();
   await expect(page.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', /^https:\/\//);
   await page.reload();
   await expect(page.getByRole('button', { name: '재발급', exact: true })).toBeVisible();
   await expect(page.locator('code')).toHaveCount(0);
+  await page.getByRole('radio', { name: '기존 단축어' }).check();
   await page.getByRole('button', { name: '재발급', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '재발급', exact: true }).click();
+  await page.getByRole('button', { name: '직접 보기' }).click();
   await expect(code).toContainText('Bearer ');
   const replacement = (await code.innerText()).replace(/^Bearer\s+/, '').trim();
   expect(replacement).not.toBe(first);

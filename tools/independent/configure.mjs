@@ -82,8 +82,9 @@ export function configure(source, site, { project, number, web, vapid = '', andr
   const config = checkWeb(project, number, web);
   checkPushKey(vapid);
   const app = android && androidConfig(project, number, android);
-  if (shortcut && !/^https:\/\/www\.icloud\.com\/shortcuts\/[a-f0-9]{32}$/i.test(shortcut)) {
-    throw Error('본인 단축어의 iCloud 링크를 확인하세요.');
+  const installUrl = shortcut || json(new URL('../../web/src/features/payment-capture/application/sharedShortcut.json', import.meta.url)).installUrl;
+  if (typeof installUrl !== 'string' || !/^https:\/\/www\.icloud\.com\/shortcuts\/[a-f0-9]{32}$/i.test(installUrl)) {
+    throw Error('단축어의 iCloud 링크를 확인하세요.');
   }
   const values = {
     __PRIVATE_PROJECT__: project, __PRIVATE_NUMBER__: number, __PRIVATE_OAUTH__: app?.clientId ?? '',
@@ -97,16 +98,15 @@ export function configure(source, site, { project, number, web, vapid = '', andr
       if (!Object.hasOwn(values, key)) throw Error('설정 항목이 없습니다. ' + key);
       return values[key];
     });
-    if (name === 'web/src/app/settings/page.tsx') {
-      if (!shortcut) output = output.replace('{isIOSDevice && <ShortcutSettings />}', '');
-      if (!vapid) output = output.replace('{isIOSDevice && <NotificationSettings />}', '');
+    if (name === 'web/src/app/settings/page.tsx' && !vapid) {
+      output = output.replace('{isIOSDevice && <NotificationSettings />}', '');
     }
     if (output !== original) writeFileSync(path, output);
   }
   if (app) saveJson(join(site, 'android/app/google-services.json'), app.services);
   saveJson(join(site, '.firebaserc'), { projects: { default: project } });
   const env = 'LEGACY_MEMBERSHIP_CLAIM_ENABLED=false\nSHORTCUT_CORS_ORIGINS=https://' + project + '.web.app\n' +
-    (shortcut ? 'SHORTCUT_INSTALL_URL=' + shortcut + '\n' : '');
+    'SHORTCUT_INSTALL_URL=' + installUrl + '\n';
   for (const dir of ['functions', 'functions-payment-capture', 'functions-access-session']) {
     writeFileSync(join(site, dir, '.env.' + project), env);
   }

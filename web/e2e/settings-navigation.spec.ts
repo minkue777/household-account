@@ -13,7 +13,12 @@ test.describe('iPhone 자동 등록', () => {
     await page.goto('/settings');
     await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
     const check = page.getByRole('link', { name: '지출 없이 연결 확인' });
+    await expect(check).toHaveAttribute('href', `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
+    await expect(page.getByText(/발신자 제한 없이 ‘원’ 포함/)).toBeVisible();
+    await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);
+    await page.getByRole('radio', { name: '기존 단축어' }).check();
     await expect(check).toHaveAttribute('href', /^shortcuts:\/\/run-shortcut\?/);
+    expect(decodeURIComponent((await check.getAttribute('href'))!)).toContain('name=가계부 문자등록&');
     await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveAttribute('href', 'shortcuts://create-shortcut');
     await page.locator('summary').filter({ hasText: '직접 만들기' }).click();
     await expect(page.getByRole('button', { name: '결제 필터 복사' })).toBeVisible();

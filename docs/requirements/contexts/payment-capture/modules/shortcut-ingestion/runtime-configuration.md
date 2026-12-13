@@ -5,8 +5,8 @@
 ## 비밀과 설치 템플릿
 
 - `SHORTCUT_CREDENTIAL_PEPPER`는 Firebase Secret으로 주입하며 32바이트 이상의 임의값이어야 합니다. 원문 자격 증명은 Firestore·명령 receipt·로그에 저장하지 않고 `HMAC-SHA-256` 결과만 `shortcutCredentials`에 저장합니다.
-- `SHORTCUT_INSTALL_URL`은 endpoint·POST·JSON·Authorization·typed 응답 처리가 미리 구성된 공개 iCloud Shortcut URL이어야 합니다. 운영 프로젝트는 `https://www.icloud.com/shortcuts/6d8f2e82d1424763bb3b7cdada1b95da`를 사용합니다.
-- Web은 가져오기 질문이 `Authorization` 헤더 전체를 복원할 수 있도록 최초 발급값을 `Bearer <shortcutCredential>` 형식으로 클립보드에 복사합니다. 원문 재조회는 제공하지 않습니다.
+- 웹의 기본 설치 링크는 프로젝트와 무관하게 [가계부 결제 자동등록](https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732)입니다. 공개본과 설치 URL에는 개인 키가 없습니다. 설치 질문에 답한 개인 단축어는 공유하지 않습니다.
+- 서버는 키 발급에 `SHORTCUT_INSTALL_URL`을 요구합니다. 운영 서버는 기존 [가계부 문자등록](https://www.icloud.com/shortcuts/6d8f2e82d1424763bb3b7cdada1b95da) 링크를 유지합니다. 독립 설치 도구는 저장된 프로젝트별 링크가 없으면 공용 링크를 사용합니다.
 - `SHORTCUT_CREDENTIAL_KEY_VERSION`은 현재 hash key 운용 버전을 식별합니다.
 
 배포 전 Secret은 다음과 같이 별도로 등록합니다. 값 자체는 저장소나 명령 기록에 남기지 않습니다.
@@ -14,6 +14,15 @@
 ```powershell
 firebase functions:secrets:set SHORTCUT_CREDENTIAL_PEPPER
 ```
+
+## 설치 질문에 붙여 넣는 값
+
+웹은 최초 발급이나 명시적 재발급 때만 다음 값을 복사할 수 있습니다. 키 원문은 다시 조회할 수 없습니다.
+
+- **공용 단축어**는 `<projectId>|<shortcutCredential>` 한 줄을 받습니다. 프로젝트 ID는 현재 가계부의 Firebase ID이며, 공개본은 `demo-`로 시작하는 ID를 제외합니다. 키는 `hca-shortcut.v1.<UUIDv4>.<43자 base64url>` 형식입니다. 단축어는 `https://asia-northeast3-<projectId>.cloudfunctions.net/addExpenseFromMessage`를 구성하고 키를 `Authorization: Bearer <shortcutCredential>` 헤더에만 넣습니다.
+- **기존 단축어**는 `Bearer <shortcutCredential>` 전체를 받습니다. 기존 설치를 유지하면 키를 재발급할 필요가 없습니다. 재발급하면 이전 키는 즉시 사용할 수 없습니다.
+
+두 방식 모두 `shortcut-payment.v1`과 `message`를 JSON으로 POST합니다. `[가계부 연결 확인]` 입력에 대한 HTTP 204는 서버 인증 성공을 확인합니다. 실제 iPhone의 앱 선택 유지, 자동화 권한과 결제 수신은 별도로 확인합니다.
 
 ## HTTP 경계
 
