@@ -15,7 +15,7 @@ import {
   User,
 } from 'firebase/auth';
 import { app } from './firebaseApp';
-import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionMarker } from '@/composition/clientSessionScope';
 import { recordClientStartupTiming } from '@/platform/performance/clientStartupDiagnostics';
 import { decodeSignedInUserResolution, type SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
 import {
@@ -79,9 +79,9 @@ const GOOGLE_POPUP_TIMEOUT_MS = 180_000;
 
 async function signInFromAndroidHost(): Promise<AuthenticatedWebSession> {
   const previous = auth.currentUser;
-  const scope = getClientSessionScope();
+  const marker = getClientSessionMarker();
   const response = await requestAndroidHost('auth.sign-in', {});
-  if (auth.currentUser !== previous || getClientSessionScope() !== scope) throw new Error('SESSION_CHANGED');
+  if (auth.currentUser !== previous || getClientSessionMarker() !== marker) throw new Error('SESSION_CHANGED');
   const result = await signInWithCustomToken(auth, response.customToken);
   if (auth.currentUser && auth.currentUser.uid !== result.user.uid) throw new Error('SESSION_CHANGED');
   const hasPrincipal = typeof response.principalUid === 'string';
@@ -115,7 +115,7 @@ export async function restoreAndroidHostAuth(): Promise<AuthenticatedWebSession 
 export async function refreshAndroidWebAuth(
   existingUser: User
 ): Promise<AuthenticatedWebSession> {
-  const scope = getClientSessionScope();
+  const marker = getClientSessionMarker();
   const previous = auth.currentUser;
   try {
     await withinDeadline(
@@ -125,7 +125,7 @@ export async function refreshAndroidWebAuth(
     );
     return { user: existingUser };
   } catch {
-    if (getClientSessionScope() !== scope || auth.currentUser !== previous) throw new Error('SESSION_CHANGED');
+    if (getClientSessionMarker() !== marker || auth.currentUser !== previous) throw new Error('SESSION_CHANGED');
     const restored = await restoreAndroidHostAuth();
     if (!restored) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
     return restored;

@@ -64,3 +64,34 @@ it('인증 갱신 직후 쓰기 자격 확인이 시작되면 기존 요청도 �
     window.removeEventListener(REMOTE_SESSION_RECOVERED_EVENT, block);
   }
 });
+
+it.each(['owner', 'other'])('가구를 정하기 전에 다시 로그인한 %s에게 이전 가구 가입 요청을 재전송하지 않는다', async principal => {
+  clearClientSessionScope();
+  const original = mockAuth.currentUser;
+  try {
+    const pending = getHouseholdCommandClient().execute('access.join-household-as-self.v1', {
+      invitationCode: 'fixture', memberName: '가입자',
+    });
+    mockAuth.currentUser = { uid: principal, getIdToken: jest.fn(async () => 'fixture') };
+    clearClientSessionScope();
+    await expect(pending).rejects.toThrow('SESSION_CHANGED');
+    expect(mockAuth.currentUser.getIdToken).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    mockAuth.currentUser = original;
+  }
+});
+
+it('가구가 정해지기 전에도 같은 인증 세션이면 초대 코드와 요청 키를 유지한다', async () => {
+  clearClientSessionScope();
+  send.mockImplementationOnce(async ({ commandId }) => ({ data: {
+    commandId, contractVersion: HOUSEHOLD_COMMAND_RESPONSE_CONTRACT_VERSION,
+    result: { kind: 'succeeded', value: { householdId: 'joined' } },
+  } }));
+  const result = await getHouseholdCommandClient().execute('access.join-household-as-self.v1', {
+    invitationCode: 'fixture', memberName: '가입자',
+  });
+  expect(result).toMatchObject({ householdId: 'joined' });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+});

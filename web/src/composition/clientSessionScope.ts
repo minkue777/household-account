@@ -8,6 +8,12 @@ export interface ClientSessionScope {
 
 let activeScope: ClientSessionScope | undefined;
 let writesBlocked = false;
+let unresolvedSession = {};
+
+/** 가구가 정해지지 않은 두 로그인 시도도 서로 다른 작업 범위입니다. */
+export function getClientSessionMarker(): object {
+  return activeScope ?? unresolvedSession;
+}
 
 export function setClientSessionScope(scope: ClientSessionScope): void {
   activeScope = Object.freeze({ ...scope });
@@ -16,6 +22,7 @@ export function setClientSessionScope(scope: ClientSessionScope): void {
 
 export function clearClientSessionScope(): void {
   activeScope = undefined;
+  unresolvedSession = {};
   writesBlocked = false;
 }
 

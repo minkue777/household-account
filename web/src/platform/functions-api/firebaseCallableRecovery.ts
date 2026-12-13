@@ -1,4 +1,4 @@
-import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionMarker, getClientSessionScope } from '@/composition/clientSessionScope';
 import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
 
 export const REMOTE_SESSION_RECOVERED_EVENT =
@@ -31,24 +31,25 @@ function isAuthenticationFailure(error: unknown): boolean {
   return errorCode(error) === 'functions/unauthenticated';
 }
 
-function assertCurrent(scope: ClientSessionScope | undefined) {
-  if (getClientSessionScope() !== scope) throw new Error('SESSION_CHANGED');
+function assertCurrent(marker: object) {
+  if (getClientSessionMarker() !== marker) throw new Error('SESSION_CHANGED');
 }
 
-async function recoverAndroidFirebaseSession(scope: ClientSessionScope | undefined): Promise<void> {
+async function recoverAndroidFirebaseSession(marker: object): Promise<void> {
   const {
     getCurrentUser,
     refreshAndroidWebAuth,
     restoreAndroidHostAuth,
   } = await import('@/lib/authService');
 
-  assertCurrent(scope);
+  assertCurrent(marker);
+  const scope = getClientSessionScope();
   const currentUser = getCurrentUser();
   if (scope && currentUser && currentUser.uid !== scope.principalUid) throw new Error('SESSION_CHANGED');
   const session = currentUser
     ? await refreshAndroidWebAuth(currentUser)
     : await restoreAndroidHostAuth();
-  assertCurrent(scope);
+  assertCurrent(marker);
   if (!session?.user) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
   const expectedUid = scope?.principalUid ?? currentUser?.uid;
   if (expectedUid && session.user.uid !== expectedUid) throw new Error('SESSION_CHANGED');
@@ -66,17 +67,22 @@ async function recoverAndroidFirebaseSession(scope: ClientSessionScope | undefin
 export async function withFirebaseCallableRecovery<T>(
   operation: () => Promise<T>
 ): Promise<T> {
-  const scope = getClientSessionScope();
+  const marker = getClientSessionMarker();
   let result: T;
   try {
     result = await operation();
   } catch (error) {
-    assertCurrent(scope);
+    assertCurrent(marker);
     if (!isAndroidHostAvailable() || !isAuthenticationFailure(error)) throw error;
-    await recoverAndroidFirebaseSession(scope);
-    assertCurrent(scope);
-    result = await operation();
+    try {
+      await recoverAndroidFirebaseSession(marker);
+      assertCurrent(marker);
+      result = await operation();
+    } catch (recoveryError) {
+      assertCurrent(marker);
+      throw recoveryError;
+    }
   }
-  assertCurrent(scope);
+  assertCurrent(marker);
   return result;
 }
