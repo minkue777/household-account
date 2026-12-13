@@ -257,6 +257,10 @@ ContractFailure(code)
 
 `asOf <= recordDate`인 announced Event에 현재 Holdings 공개 Query의 수량과 perShareAmount를 곱합니다. 기준일 당일 19:00 확정 처리 전 표시 공백을 만들지 않으며, 기준일이 지난 미확정 이벤트를 현재 수량으로 소급 추정하지 않습니다. 같은 종목·안정 공시 ID의 Event가 이미 fixed/paid이면 예상에서 제외합니다. 예상액은 Canonical Event나 Annual Projection에 저장하지 않는 Read Model입니다.
 
+[자산 통계](../../../../../../web/src/app/assets/stats/page.tsx)의 기존 자산 구독에서 서버가 확인한 활성 주식 계좌 ID와 일치하는 종목만 예상 수량에 포함합니다. 예상 대상이 있고 목록이 미확정이면 조회 중 또는 실패를 표시하고, 빈 목록이 확인되면 예상 수량은 0입니다. 계좌의 금액·유형이 같아도 ID 교체를 감지합니다. 확정·지급 내역과 기준일의 수량 근거는 현재 계좌 목록으로 거르지 않습니다.
+
+[통계 화면 검사](../../../../../../web/src/__tests__/features/portfolio/assetStatsSessionRead.contract.test.tsx)에서 주당 100원인 2주·3주 계좌의 삭제·복원 시 예상액 500원 → 200원 → 500원과 추가 조회·구독 0회를 확인합니다. [월 상세 검사](../../../../../../web/src/__tests__/features/assetDividendChartIdentity.contract.test.tsx)와 [배당 E2E](../../../../../../web/e2e/portfolio-reporting.spec.ts)는 삭제 후에도 확정 내역과 보유 이력이 유지되는지 확인합니다.
+
 ## 5. Application Use Case 상세
 
 공시 discovery와 announcement upsert의 신규 기여분은 active Asset만 대상으로 합니다. `AssetLifecycleQueryPort`가 deleted·purging을 반환한 Asset은 discovery에서 건너뛰며, 다른 active Asset의 같은 종목 기여분은 계속 처리합니다. lifecycle 조회 실패는 deleted로 추정하지 않고 retryable failure로 유지합니다. 이미 저장된 Event의 lifecycle sweep은 별도 page이며 discovery 성공 목록을 입력으로 사용하지 않습니다. 특히 fixed Event의 지급 전이는 Asset lifecycle을 조회하지 않습니다.

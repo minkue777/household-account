@@ -132,7 +132,12 @@ export default function AssetStatsPage() {
     remoteReadEpoch = 0,
     currentMember,
   } = useHousehold();
-  const [assetRead, setAssetRead] = useState<{ key: string; assets?: ChartAsset[]; failed: boolean }>({ key: '', failed: false });
+  const [assetRead, setAssetRead] = useState<{
+    key: string;
+    assets?: ChartAsset[];
+    stockAccountIds?: ReadonlySet<string>;
+    failed: boolean;
+  }>({ key: '', failed: false });
   const [historyRead, setHistoryRead] = useState<{ key: string; history?: ChartHistoryPoint[]; failed: boolean }>({ key: '', failed: false });
   const [revision, setRevision] = useState(0);
   const [refreshRevision, setRefreshRevision] = useState(0);
@@ -173,12 +178,20 @@ export default function AssetStatsPage() {
       const unsubscribe = subscribeToAssets(() => {}, undefined, (nextAssets, metadata) => {
         if (active && !metadata.fromCache) {
           const assets = nextAssets.filter(asset => asset.isActive);
+          const stockIds = assets.filter(asset => asset.type === 'stock').map(asset => asset.id);
           setAssetRead(previous => {
-            const unchanged = previous.key === sourceKey && previous.assets?.length === assets.length
+            const sameBalances = previous.key === sourceKey && previous.assets?.length === assets.length
               && previous.assets.every((asset, index) => asset.type === assets[index].type
                 && asset.currentBalance === assets[index].currentBalance);
-            if (unchanged && !previous.failed) return previous;
-            return { key: sourceKey, assets: unchanged ? previous.assets : assets, failed: false };
+            const sameAccounts = previous.key === sourceKey && previous.stockAccountIds?.size === stockIds.length
+              && stockIds.every(id => previous.stockAccountIds?.has(id));
+            if (sameBalances && sameAccounts && !previous.failed) return previous;
+            return {
+              key: sourceKey,
+              assets: sameBalances ? previous.assets : assets,
+              stockAccountIds: sameAccounts ? previous.stockAccountIds : new Set(stockIds),
+              failed: false,
+            };
           });
         }
       }, () => { if (active) setAssetRead(previous => ({ ...previous, failed: true })); });
@@ -554,7 +567,13 @@ export default function AssetStatsPage() {
             </>
           )}
           {canRead && (
-            <AssetDividendChart key={`dividend:${actorKey}:${remoteReadEpoch}`} visible={isCurrentSource} revision={revision} />
+            <AssetDividendChart
+              key={`dividend:${actorKey}:${remoteReadEpoch}`}
+              visible={isCurrentSource}
+              revision={revision}
+              activeStockAccountIds={currentAssetRead?.stockAccountIds}
+              accountReadFailed={assetReadFailed}
+            />
           )}
         </div>
       </div>

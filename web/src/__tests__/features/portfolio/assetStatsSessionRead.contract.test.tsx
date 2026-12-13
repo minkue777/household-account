@@ -486,6 +486,46 @@ describe('actual asset statistics page', () => {
     act(() => onSourceSnapshot([{ ...asset, isActive: false }], { fromCache: false }));
     expect(screen.getByText('0')).toBeInTheDocument();
   });
+  it('[DIV-002] 계좌 삭제·복원·같은 금액의 계좌 교체는 구독 자료만으로 예상 배당 수량에 반영한다', async () => {
+    mockScope.isSessionVerified = true;
+    const today = getTodayLocalDate();
+    const date = today.slice(0, 4) + '-12-31';
+    const account: Asset = {
+      id: 'a', householdId: 'house-1', aggregateVersion: 1, name: '증권', type: 'stock',
+      currentBalance: 100, currency: 'KRW', isActive: true, order: 0,
+      createdAt: new Date(0), updatedAt: new Date(0),
+    };
+    const other = { ...account, id: 'b' };
+    jest.mocked(getAllStockHoldings).mockResolvedValue([
+      { assetId: 'a', stockCode: 'ETF', quantity: 2 },
+      { assetId: 'b', stockCode: 'ETF', quantity: 3 },
+    ] as never);
+    jest.mocked(getDividendEventsByYear).mockResolvedValue([{
+      id: 'id', eventId: 'future', stockCode: 'ETF', stockName: '배당주', householdId: 'house-1',
+      paymentYear: Number(today.slice(0, 4)), recordDate: date, paymentDate: date, status: 'announced',
+      perShareAmount: 100, eligibleQuantity: null, totalAmount: null,
+    }]);
+    render(<AssetStatsPage />);
+    await screen.findByText('배당금 현황');
+    const snapshot = jest.mocked(subscribeToAssets).mock.calls.at(-1)![2]!;
+    const total = () => screen.getByTestId('annual-dividend').textContent;
+    await act(async () => snapshot([], { fromCache: true }));
+    expect(total()).toBe('조회 중');
+    const show = (assets: Asset[], expected: string) => {
+      act(() => snapshot(assets, { fromCache: false }));
+      expect(total()).toBe(expected);
+    };
+    show([account, other], '500원');
+    show([account, { ...other, isActive: false }], '200원');
+    show([account, other], '500원');
+    show([account], '200원');
+    show([other], '300원');
+    show([], '0원');
+    show([{ ...account, type: 'savings' }], '0원');
+    for (const source of [subscribeToAssets, getAllStockHoldings, getDividendSnapshot, getDividendEventsByYear]) {
+      expect(source).toHaveBeenCalledTimes(1);
+    }
+  });
   it('preserves profit inputs when names or type balances change without changing the total', async () => {
     mockScope.isSessionVerified = true;
     read.mockResolvedValue([entry('TOTAL', getTodayLocalDate(), 100)]);

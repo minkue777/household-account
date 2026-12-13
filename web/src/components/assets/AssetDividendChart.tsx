@@ -26,7 +26,16 @@ function supportsDividendInfo(holding: StockHolding) {
   );
 }
 
-function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolean; revision?: number } = {}) {
+interface AssetDividendChartProps {
+  visible?: boolean;
+  revision?: number;
+  activeStockAccountIds: ReadonlySet<string> | undefined;
+  accountReadFailed?: boolean;
+}
+
+function AssetDividendChart({
+  visible = true, revision = 0, activeStockAccountIds, accountReadFailed = false,
+}: AssetDividendChartProps) {
   const currentYear = getSeoulCalendarParts().year;
   const chartMotion = useChartMotion();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -34,9 +43,9 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
   const [dividendRead, setDividendRead] = useState<{ year: number; data?: AssetDividendStatistics; failed: boolean }>({ year: dividendYear, failed: false });
   const currentRead = dividendRead.year === dividendYear ? dividendRead : undefined;
   const data = currentRead?.data;
-  const dividendFailed = currentRead?.failed ?? false;
-  const isDividendLoading = !data && !dividendFailed;
-  const stockHoldings = useMemo(() => data?.allHoldings.filter(supportsDividendInfo) ?? [], [data]);
+  const stockHoldings = useMemo(() => data?.allHoldings.filter(holding =>
+    activeStockAccountIds?.has(holding.assetId) && supportsDividendInfo(holding)
+  ) ?? [], [data, activeStockAccountIds]);
   const cachedDividendSnapshot = data?.snapshot ?? null;
   const dividendEvents = data?.events ?? [];
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
@@ -100,28 +109,24 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
     }, {});
   }, [stockHoldings]);
 
-  const projectedDividendEvents = useMemo<DividendSnapshotEvent[]>(() => {
+  const upcoming = useMemo(() => {
     const confirmedEventKeys = new Set(
       Object.keys(cachedDividendSnapshot?.events || {})
     );
+    return dividendEvents.filter(event =>
+      event.status === 'announced' && event.totalAmount === null
+      && event.recordDate && event.recordDate >= today && event.perShareAmount > 0
+      && !confirmedEventKeys.has(event.eventId)
+    );
+  }, [cachedDividendSnapshot?.events, dividendEvents, today]);
+  const waitingForAccounts = activeStockAccountIds === undefined && upcoming.length > 0;
+  const dividendFailed = currentRead?.failed || (waitingForAccounts && accountReadFailed);
+  const canDisplay = !!data && !waitingForAccounts;
+  const isDividendLoading = !canDisplay && !dividendFailed;
 
-    return dividendEvents
-      .filter((event) => {
-        if (event.status !== 'announced' || event.totalAmount !== null) {
-          return false;
-        }
-
-        if (!event.recordDate || event.recordDate < today) {
-          return false;
-        }
-
-        if (confirmedEventKeys.has(event.eventId)) {
-          return false;
-        }
-
-        const quantity = holdingQuantityByCode[event.stockCode] || 0;
-        return quantity > 0 && event.perShareAmount > 0;
-      })
+  const projectedDividendEvents = useMemo<DividendSnapshotEvent[]>(() => {
+    return upcoming
+      .filter(event => holdingQuantityByCode[event.stockCode] > 0)
       .map((event) => {
         const quantity = holdingQuantityByCode[event.stockCode] || 0;
 
@@ -136,7 +141,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           isEstimated: true,
         };
       });
-  }, [cachedDividendSnapshot?.events, dividendEvents, holdingQuantityByCode, today]);
+  }, [upcoming, holdingQuantityByCode]);
 
   const monthlyDividendData = useMemo(() => {
     const months = Array.from({ length: 12 }, (_, index) => ({
@@ -275,7 +280,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
   );
   const selectedMonthLabel = selectedMonth ? `${selectedMonth}월` : '';
   const selectedMonthTotal = selectedMonthEvents.reduce((sum, event) => sum + event.totalAmount, 0);
-  const dividendStatus = isDividendLoading ? '조회 중' : !data ? '조회 실패' : cachedDividendSnapshot === null && dividendEvents.length === 0 ? '데이터 없음' : null;
+  const dividendStatus = isDividendLoading ? '조회 중' : !canDisplay ? '조회 실패' : cachedDividendSnapshot === null && dividendEvents.length === 0 ? '데이터 없음' : null;
 
   if (!visible) return null;
 
@@ -313,7 +318,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
         </div>
 
         <div className="mb-4 h-[180px]">
-          {data && <Bar data={dividendChartData} options={dividendChartOptions} />}
+          {canDisplay && <Bar data={dividendChartData} options={dividendChartOptions} />}
         </div>
 
         <div className="flex flex-wrap items-baseline gap-x-2 border-t border-[#e6edf1] pt-3">
@@ -329,7 +334,7 @@ function AssetDividendChart({ visible = true, revision = 0 }: { visible?: boolea
           <p className="mt-2 text-center text-xs text-[#586b7c]">
             배당금 정보를 불러오는 중입니다.
           </p>
-        ) : dividendFailed ? <p role="alert" className="mt-2 text-sm text-red-600">{data ? '최신 배당금을 확인하지 못했습니다. 이전 내역을 표시합니다.' : '배당금 정보를 불러오지 못했습니다.'}</p> : annualDividend === 0 ? (
+        ) : dividendFailed ? <p role="alert" className="mt-2 text-sm text-red-600">{canDisplay ? '최신 배당금을 확인하지 못했습니다. 이전 내역을 표시합니다.' : '배당금 정보를 불러오지 못했습니다.'}</p> : annualDividend === 0 ? (
           <p className="mt-2 text-center text-xs text-[#586b7c]">
             {stockHoldings.length === 0
               ? '배당을 지원하는 국내 ETF 보유 종목이 없습니다'

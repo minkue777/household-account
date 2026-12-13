@@ -214,6 +214,8 @@ test('[T-DIV-005][DIV-002][DIV-005][DIV-006] 발표 배당 예상액을 표시�
     await fixture(request, `households/${scope.householdId}/positionHistory/e2e-${days}`, { householdId: scope.householdId, assetId: asset.assetId, positionId: holding.positionId, instrument: { code: '069500', market: 'KRX' }, snapshotDate: shift(days), observedAt: `${shift(days)}T00:00:00Z`, sourceVersion: '1', quantity });
   }
   await executeHouseholdCommand(request, { ...scope, command: 'portfolio.delete-asset.v1', payload: { assetId: asset.assetId, expectedVersion: 2 } });
+  // 삭제한 계좌의 종목 문서와 기준일 이력은 남아도 현재 예상 수량에서는 즉시 제외합니다.
+  await expect(card.getByTestId('annual-dividend')).toHaveText('0원');
   await runScheduled('dividendHourly', `${shift(2)}T09:00:00+09:00`);
   expect((await documents(request, 'dividend_events')).find(x => x.id === 'announced-e2e')).toMatchObject({ status: 'fixed', eligibleQuantity: 7, totalAmount: 210 });
   await page.reload();
