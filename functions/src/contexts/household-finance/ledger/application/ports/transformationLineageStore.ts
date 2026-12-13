@@ -24,7 +24,7 @@ export interface TransformationLineageStore {
     | { kind: "conflict"; code: "VERSION_MISMATCH" }
     | {
         kind: "contract-failure";
-        code: "RESTORATION_SNAPSHOT_INCOMPLETE";
+        code: "RESTORATION_SNAPSHOT_INCOMPLETE" | "HOUSEHOLD_FORBIDDEN";
       }
     | { kind: "retryable-failure"; code: "LEDGER_UOW_COMMIT_FAILED" }
   >;

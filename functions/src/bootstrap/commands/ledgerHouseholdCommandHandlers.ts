@@ -379,9 +379,10 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.split-transaction.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const operation =
             payload.operation === undefined ? undefined : record(payload.operation);
           if (
@@ -418,7 +419,7 @@ export function createLedgerHouseholdCommandHandlers(
           const result = await createItemSplitRestorationCommands({
             store: new FirebaseItemSplitStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
           }).split({
@@ -448,12 +449,13 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.restore-item-split.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const sourceId = stringValue(payload, "sourceId");
           const expectedVersions = versionMap(payload.expectedVersions);
-          const store = new FirebaseItemSplitStore(database, verifiedActor.householdId, context.requestedAt);
+          const store = new FirebaseItemSplitStore(database, verifiedActor, context.requestedAt);
           const result = await createItemSplitRestorationCommands({
             store,
             resolveRestorationSourceVersion(source, expectedVersion) {
@@ -475,13 +477,14 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.split-existing-transaction-monthly.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const result = await createMonthlySplitLifecycleCommands({
             store: new FirebaseMonthlySplitLifecycleStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
           }).splitExisting({
@@ -573,13 +576,14 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.cancel-monthly-split.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const result = await createMonthlySplitLifecycleCommands({
             store: new FirebaseMonthlySplitLifecycleStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
           }).collapse({
@@ -600,14 +604,15 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.reconfigure-monthly-split.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const splitGroupId = stringValue(payload, "splitGroupId");
           const result = await createMonthlySplitLifecycleCommands({
             store: new FirebaseMonthlySplitLifecycleStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
           }).reconfigure({
@@ -629,9 +634,10 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.merge-transactions.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const targetTransactionId = stringValue(
             payload,
             "targetTransactionId",
@@ -645,7 +651,7 @@ export function createLedgerHouseholdCommandHandlers(
           }
           const store = new FirebaseTransformationLineageStore(
             database,
-            verifiedActor.householdId,
+            verifiedActor,
             context.requestedAt,
           );
           const commands = createLedgerTransformationCommands({
@@ -697,13 +703,14 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.unmerge-transaction.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const commands = createLedgerTransformationCommands({
             store: new FirebaseTransformationLineageStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
             clock: { now: () => context.requestedAt },

@@ -3,6 +3,7 @@ import { readExpenseTags } from "../../../contexts/household-finance/ledger/doma
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
+import type { HouseholdCommandActor } from "../../../bootstrap/commands/householdCommand";
 
 import type {
   TransformationLineageSelection,
@@ -14,9 +15,10 @@ import type {
   LedgerTransformationTransaction,
 } from "../../../contexts/household-finance/ledger/domain/model/transformationLineage";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
-import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { FirebaseLedgerTransformationReceipts } from "./firebaseLedgerTransformationReceipts";
 
 const RECEIPT_CONTEXT = "household-finance-ledger-transformation";
+const FORBIDDEN = { kind: "contract-failure", code: "HOUSEHOLD_FORBIDDEN" } as const;
 
 interface SelectedSnapshots {
   readonly canonical: readonly firestore.DocumentSnapshot[];
@@ -298,11 +300,17 @@ function transactionDocument(
 export class FirebaseTransformationLineageStore
   implements TransformationLineageStore
 {
+  private readonly householdId: string;
+  private readonly receipts: FirebaseLedgerTransformationReceipts;
+
   constructor(
     private readonly database: firestore.Firestore,
-    private readonly householdId: string,
+    actor: HouseholdCommandActor,
     private readonly occurredAt: string,
-  ) {}
+  ) {
+    this.householdId = actor.householdId;
+    this.receipts = new FirebaseLedgerTransformationReceipts(database, actor, RECEIPT_CONTEXT, occurredAt);
+  }
 
   private household() {
     return this.database.collection("households").doc(this.householdId);
@@ -314,14 +322,6 @@ export class FirebaseTransformationLineageStore
 
   private dedupClaims() {
     return this.household().collection("ledgerDedupKeys");
-  }
-
-  private receipt(operationKey: string) {
-    return this.database
-      .collection("commandReceipts")
-      .doc(RECEIPT_CONTEXT)
-      .collection("receipts")
-      .doc(hash(`${this.householdId}\u0000${operationKey}`));
   }
 
   private stateFrom(snapshots: SelectedSnapshots): LedgerTransformationState {
@@ -383,13 +383,8 @@ export class FirebaseTransformationLineageStore
     };
   }
 
-  async findReceipt(
-    operationKey: string,
-  ): Promise<LedgerTransformationResult | undefined> {
-    const snapshot = await this.receipt(operationKey).get();
-    return snapshot.exists
-      ? (snapshot.data()?.result as LedgerTransformationResult | undefined)
-      : undefined;
+  findReceipt(operationKey: string): Promise<LedgerTransformationResult | undefined> {
+    return this.receipts.findResult<LedgerTransformationResult>(operationKey, FORBIDDEN);
   }
 
   async load(
@@ -401,9 +396,9 @@ export class FirebaseTransformationLineageStore
   async commit(input: Parameters<TransformationLineageStore["commit"]>[0]) {
     try {
       return await this.database.runTransaction(async (unitOfWork) => {
-        const receipt = this.receipt(input.operationKey);
-        const receiptSnapshot = await unitOfWork.get(receipt);
-        if (receiptSnapshot.exists) return { kind: "success" as const };
+        const verified = await this.receipts.read(unitOfWork, input.operationKey);
+        if (!verified) return FORBIDDEN;
+        if (verified.receipt.exists) return { kind: "success" } as const;
 
         const baselineIds = new Set(
           input.baseline.transactions.map((transaction) => transaction.transactionId),
@@ -552,16 +547,7 @@ export class FirebaseTransformationLineageStore
           );
         }
 
-        unitOfWork.create(receipt, {
-          householdId: this.householdId,
-          operationKey: input.operationKey,
-          result: input.result,
-          status: "completed",
-          terminalAt: this.occurredAt,
-          expiresAt: firestoreTtlAfter(this.occurredAt),
-          schemaVersion: 1,
-          createdAt: FieldValue.serverTimestamp(),
-        });
+        this.receipts.complete(unitOfWork, input.operationKey, input.result);
         return { kind: "success" as const };
       });
     } catch {

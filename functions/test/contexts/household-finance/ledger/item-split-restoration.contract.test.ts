@@ -25,6 +25,7 @@ export type ItemSplitResult =
   | {
       kind: "ValidationError";
       code:
+        | "HOUSEHOLD_FORBIDDEN"
         | "ITEM_SPLIT_REQUIRES_AT_LEAST_TWO_ITEMS"
         | "ITEM_AMOUNT_NOT_POSITIVE_INTEGER"
         | "SPLIT_SUM_MISMATCH"

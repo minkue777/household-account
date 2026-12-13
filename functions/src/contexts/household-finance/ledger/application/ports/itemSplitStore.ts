@@ -15,6 +15,7 @@ export interface ItemSplitStore {
     result: Extract<ItemSplitResult, { kind: "Split" | "Restored" }>;
   }): Promise<
     | { kind: "success" }
+    | { kind: "ValidationError"; code: "HOUSEHOLD_FORBIDDEN" }
     | { kind: "RetryableFailure"; code: string }
   >;
 }

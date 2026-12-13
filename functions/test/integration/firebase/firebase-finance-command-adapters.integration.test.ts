@@ -138,7 +138,7 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
     await balance.set({ balanceInWon: 962089, aggregateVersion: 155, observedAt: "2026-10-01T16:22:00+09:00" });
     const beforeBalance = (await balance.get()).data();
     const service = createLedgerTransformationCommands({
-      store: new FirebaseTransformationLineageStore(database, HOUSEHOLD_ID, REQUESTED_AT),
+      store: new FirebaseTransformationLineageStore(database, actor, REQUESTED_AT),
       clock: { now: () => REQUESTED_AT },
     });
     for (const chosen of created.slice(1, 3)) {

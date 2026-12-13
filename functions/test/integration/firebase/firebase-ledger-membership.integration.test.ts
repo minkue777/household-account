@@ -1,5 +1,5 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
@@ -177,6 +177,122 @@ describe.runIf(process.env.FIRESTORE_EMULATOR_HOST)("[LED-008][HH-012] 원장 �
     database = getFirestore(app);
   });
   afterAll(async () => { await deleteApp(app); });
+
+  describe.each([
+    "split-transaction", "restore-item-split", "split-existing-transaction-monthly",
+    "cancel-monthly-split", "reconfigure-monthly-split", "merge-transactions", "unmerge-transaction",
+  ])("기존 거래 변환 %s", operation => {
+    async function prepare(legacy = false) {
+      const subject = await fixture({ legacy });
+      const commandId = "convert";
+      const command = `ledger.${operation}.v1`;
+      async function setup(commandId: string, command = record, payload: Record<string, unknown> = expense) {
+        const response = await subject.send({ commandId, command, payload });
+        if (response.kind !== "success") throw new Error(`준비 실패: ${command} ${response.code}`);
+        return response.data as { transactionId: string; transactionIds: string[]; splitGroupId: string };
+      }
+      const { transactionId } = await setup("source");
+      const original = { transactionId, expectedVersion: 1 };
+      const versions = (ids: string[]) => Object.fromEntries(ids.map(id => [id, 1]));
+      async function target(): Promise<Record<string, unknown>> {
+        if (operation === "split-transaction" || operation === "restore-item-split") {
+          const items = ["간식", "식사"].map(merchant => ({ merchant, amountInWon: 500, categoryId: "food" }));
+          const split = { ...original, items };
+          if (operation === "split-transaction") return split;
+          const prior = await setup("items", "ledger.split-transaction.v1", split);
+          return { sourceId: transactionId, expectedVersions: versions(prior.transactionIds) };
+        }
+        if (operation === "merge-transactions" || operation === "unmerge-transaction") {
+          const second = await setup("second");
+          const merge = {
+            targetTransactionId: transactionId, sourceTransactionId: second.transactionId,
+            expectedVersions: versions([transactionId, second.transactionId]),
+          };
+          if (operation === "merge-transactions") return merge;
+          const merged = await setup("merge", "ledger.merge-transactions.v1", merge);
+          return { transactionId: merged.transactionId, expectedVersion: 1 };
+        }
+        const split = { ...original, months: 2 };
+        if (operation === "split-existing-transaction-monthly") return split;
+        const prior = await setup("monthly", "ledger.split-existing-transaction-monthly.v1", split);
+        return { splitGroupId: prior.splitGroupId, expectedVersions: versions(prior.transactionIds),
+          ...(operation === "reconfigure-monthly-split" ? { months: 3 } : {}) };
+      }
+      const payload = await target();
+      const request = { commandId, command, payload };
+      async function snapshot() {
+        const [ledger, receipts, events] = await Promise.all([
+          subject.ledger.get(),
+          database.collectionGroup("receipts").where("householdId", "==", subject.household.id).get(),
+          database.collection("outboxEvents").where("householdId", "==", subject.household.id).get(),
+        ]);
+        return {
+          ledger: ledger.docs.map(doc => [doc.id, doc.data()]),
+          successes: receipts.docs.filter(doc => doc.data().operationKey === commandId ||
+            (doc.data().result?.commandId === commandId && doc.data().result?.kind === "success")).map(doc => doc.ref.path),
+          events: events.docs.filter(doc => doc.data().correlationId === commandId).map(doc => doc.id),
+        };
+      }
+      return { ...subject, request, snapshot };
+    }
+
+    it("구형 가구의 읽기 전용 자격은 거절하고 명시적 쓰기 권한은 허용한다", async () => {
+      const subject = await prepare(true);
+      const before = await subject.snapshot();
+      await subject.membership.update({ capabilities: ["household.read"] });
+      expect(await subject.send(subject.request)).toMatchObject({ kind: "error", code: "HOUSEHOLD_FORBIDDEN" });
+      expect(await subject.snapshot()).toEqual(before);
+      await subject.membership.update({ capabilities: ["household.write"] });
+      expect(await subject.send(subject.request)).toMatchObject({ kind: "success" });
+    });
+
+    it("자격 확인 뒤 제거가 확정되면 거래·성공 기록·이벤트를 변경하지 않는다", async () => {
+      const subject = await prepare();
+      const before = await subject.snapshot();
+      expect(await subject.send({ ...subject.request, afterCheck: subject.remove })).toMatchObject({
+        kind: "error", retryable: false, details: { domainCode: "HOUSEHOLD_FORBIDDEN" },
+      });
+      expect(await subject.snapshot()).toEqual(before);
+    });
+
+    it("정상 재시도는 결과를 보존하고 제거·복원 후 라우터와 원장 재조회를 모두 거부한다", async () => {
+      const subject = await prepare();
+      const initial = await subject.send(subject.request);
+      expect(initial.kind).toBe("success");
+      const committed = await subject.snapshot();
+      expect(committed.successes).toHaveLength(2);
+      expect(await subject.send(subject.request)).toEqual({ ...initial, replayed: true });
+      expect(await subject.send({ ...subject.request, afterCheck: subject.remove })).toMatchObject({
+        kind: "error", retryable: false, code: "HOUSEHOLD_FORBIDDEN",
+      });
+      await subject.restore();
+      expect(await subject.send({ ...subject.request, idempotencyKey: "another" })).toMatchObject({
+        kind: "error", retryable: false, details: { domainCode: "HOUSEHOLD_FORBIDDEN" },
+      });
+      expect(await subject.snapshot()).toEqual(committed);
+    });
+
+    it("세대 필드가 없는 구형 완료 기록도 현재 가구원에게만 같은 결과를 돌려준다", async () => {
+      const subject = await prepare();
+      const initial = await subject.send(subject.request);
+      expect(initial.kind).toBe("success");
+      const committed = await subject.snapshot();
+      const receipts = await database.collectionGroup("receipts").where("householdId", "==", subject.household.id).get();
+      const prior = receipts.docs.find(doc => doc.data().operationKey === subject.request.commandId);
+      if (!prior) throw new Error("거래 변환 완료 기록이 없습니다.");
+      expect(prior.data().membershipGeneration).toEqual(expect.any(String));
+      await prior.ref.update({ membershipGeneration: FieldValue.delete() });
+      expect(await subject.send({ ...subject.request, idempotencyKey: "legacy" })).toEqual(initial);
+      await subject.remove();
+      await subject.restore();
+      expect(await subject.send({ ...subject.request, idempotencyKey: "restored" })).toMatchObject({
+        kind: "error", retryable: false, details: { domainCode: "HOUSEHOLD_FORBIDDEN" },
+      });
+      const after = await subject.snapshot();
+      expect(after.ledger).toEqual(committed.ledger);
+      expect(after.events).toEqual(committed.events);
+    });
+  });
 
   describe("수동 신규 월 분할", () => {
     const request = { command: "ledger.record-manual-monthly-split.v1", payload: { ...expense, months: 2 } };

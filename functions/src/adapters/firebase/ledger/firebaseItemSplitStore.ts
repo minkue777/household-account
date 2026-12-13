@@ -3,6 +3,7 @@ import { readExpenseTags } from "../../../contexts/household-finance/ledger/doma
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
+import type { HouseholdCommandActor } from "../../../bootstrap/commands/householdCommand";
 
 import type { ItemSplitStore } from "../../../contexts/household-finance/ledger/application/ports/itemSplitStore";
 import type {
@@ -10,9 +11,10 @@ import type {
   ItemSplitTransaction,
 } from "../../../contexts/household-finance/ledger/domain/model/itemSplitRestoration";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
-import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { FirebaseLedgerTransformationReceipts } from "./firebaseLedgerTransformationReceipts";
 
 const RECEIPT_CONTEXT = "household-finance-ledger-item-split";
+const FORBIDDEN = { kind: "ValidationError", code: "HOUSEHOLD_FORBIDDEN" } as const;
 
 interface TransactionMetadata {
   readonly transactionType: "expense" | "income";
@@ -24,10 +26,6 @@ interface TransactionMetadata {
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function expiry(instant: string) {
-  return firestoreTtlAfter(instant);
 }
 
 function mapTransaction(
@@ -101,25 +99,20 @@ export class FirebaseItemSplitStore implements ItemSplitStore {
   private loadedTransactions = new Map<string, ItemSplitTransaction>();
   private loadedMetadata = new Map<string, TransactionMetadata>();
 
+  private readonly householdId: string;
+  private readonly receipts: FirebaseLedgerTransformationReceipts;
+
   constructor(
     private readonly database: firestore.Firestore,
-    private readonly householdId: string,
+    actor: HouseholdCommandActor,
     private readonly occurredAt: string,
-  ) {}
-
-  private receipt(operationKey: string) {
-    return this.database
-      .collection("commandReceipts")
-      .doc(RECEIPT_CONTEXT)
-      .collection("receipts")
-      .doc(hash(`${this.householdId}\u0000${operationKey}`));
+  ) {
+    this.householdId = actor.householdId;
+    this.receipts = new FirebaseLedgerTransformationReceipts(database, actor, RECEIPT_CONTEXT, occurredAt);
   }
 
-  async findReceipt(operationKey: string): Promise<ItemSplitResult | undefined> {
-    const snapshot = await this.receipt(operationKey).get();
-    return snapshot.exists
-      ? (snapshot.data()?.result as ItemSplitResult | undefined)
-      : undefined;
+  findReceipt(operationKey: string): Promise<ItemSplitResult | undefined> {
+    return this.receipts.findResult<ItemSplitResult>(operationKey, FORBIDDEN);
   }
 
   async load(input: Parameters<ItemSplitStore["load"]>[0]) {
@@ -194,17 +187,14 @@ export class FirebaseItemSplitStore implements ItemSplitStore {
 
     try {
       return await this.database.runTransaction(async (unitOfWork) => {
-        const receipt = this.receipt(input.operationKey);
-        const receiptSnapshot = await unitOfWork.get(receipt);
-        if (receiptSnapshot.exists) return { kind: "success" } as const;
-
         const affected = [...affectedIds];
-        const currentReferences = affected.map((transactionId) =>
-          household.collection("ledgerTransactions").doc(transactionId),
+        const verified = await this.receipts.read(
+          unitOfWork, input.operationKey,
+          affected.map(id => household.collection("ledgerTransactions").doc(id)),
         );
-        const currentSnapshots = currentReferences.length === 0
-          ? []
-          : await unitOfWork.getAll(...currentReferences);
+        if (!verified) return FORBIDDEN;
+        if (verified.receipt.exists) return { kind: "success" } as const;
+        const currentSnapshots = verified.targets;
         const currentById = new Map<string, ItemSplitTransaction>();
         affected.forEach((transactionId, index) => {
           const current = mapTransaction(currentSnapshots[index]);
@@ -335,16 +325,7 @@ export class FirebaseItemSplitStore implements ItemSplitStore {
             },
           });
         }
-        unitOfWork.create(receipt, {
-          householdId: this.householdId,
-          operationKey: input.operationKey,
-          result: input.result,
-          status: "completed",
-          terminalAt: this.occurredAt,
-          expiresAt: expiry(this.occurredAt),
-          schemaVersion: 1,
-          createdAt: FieldValue.serverTimestamp(),
-        });
+        this.receipts.complete(unitOfWork, input.operationKey, input.result);
         return { kind: "success" } as const;
       });
     } catch (_error) {

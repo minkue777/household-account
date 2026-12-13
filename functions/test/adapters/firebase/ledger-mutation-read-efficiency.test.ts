@@ -269,7 +269,11 @@ describe("Ledger mutation bounded reads", () => {
       .resolves.toEqual({ transactionId: "source" });
     expect(load).toHaveBeenCalledExactlyOnceWith({ sourceId: "source", includeDerived: true });
     expect(database.readBatches).toHaveLength(1);
-    expect(new Set(database.readBatches[0])).toEqual(new Set(
+    expect(database.readBatches[0].slice(0, 2)).toEqual([
+      expect.stringMatching(/^commandReceipts\/household-finance-ledger-item-split\/receipts\//),
+      `principalMembershipClaims/${principalClaimId("uid")}`,
+    ]);
+    expect(new Set(database.readBatches[0].slice(2))).toEqual(new Set(
       ["source", ...Object.keys(expectedVersions)].map((id) => canonical(id)),
     ));
     expect(database.document(canonical("source"))).toMatchObject({
@@ -315,7 +319,9 @@ describe("Ledger mutation bounded reads", () => {
     const database = fixture();
     const expectedVersions = await split(database);
     const commands = createItemSplitRestorationCommands({
-      store: new FirebaseItemSplitStore(database as unknown as Firestore, householdId, now),
+      store: new FirebaseItemSplitStore(database as unknown as Firestore, {
+        principalUid: "uid", householdId, actingMemberId: "member", capabilities: ["household.write"],
+      }, now),
     });
     await expect(commands.restore({
       actor: { householdId, memberId: "member" }, operationKey: "strict-restore", sourceId: "source", expectedVersions,
