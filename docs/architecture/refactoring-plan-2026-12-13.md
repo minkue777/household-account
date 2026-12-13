@@ -1,10 +1,27 @@
 # 모두의 가계부 구조 리팩토링 실행 계획
 
-**2026년 12월 13일 · 제안 단계 · 구현 미착수**
+**2026년 12월 13일 · 구현 및 검증 결과**
 
 12월 12일 제안(`63f47a53`) 이후 52개 커밋을 반영한 `8f917ae6` 기준입니다. 첫 구조 검토 결과에 문서 대조로 찾은 7개 항목을 추가했습니다. 재현은 모두 로컬 합성 데이터로 진행했습니다. 운영 발생 여부와 영향 건수는 확인되지 않았습니다.
 
-**먼저 수동 지출을 저장하는 순간의 권한과 적금·대출을 재개하는 달의 잔액을 바로잡습니다.** 두 변경은 따로 검증하고 배포합니다. 다음으로 세션 전환과 로그인 복구를 다룹니다. 현재 두 가구 규모에서는 [기능 중심 모듈러 모놀리스](target-clean-architecture.md)와 Firebase 배포 단위를 유지합니다. 서비스 분할, Rust 전환, 새 DB·Redis·전역 상태 도구 도입과 일괄 파일 이동은 보류합니다.
+수동 지출 저장 권한과 적금·대출 재개는 각각 별도 커밋으로 검증하고 배포했습니다. 현재 두 가구 규모에서는 [기능 중심 모듈러 모놀리스](target-clean-architecture.md)와 Firebase 배포 단위를 유지합니다. 서비스 분할, Rust 전환, 새 DB·Redis·전역 상태 도구 도입과 일괄 파일 이동은 보류합니다.
+
+## 반영 범위
+
+| 대상 | 적용 결과와 확인 방법 |
+|---|---|
+| 1A · 원장 | 저장·재조회 시 쓰기 권한과 최초 소속을 확인합니다. [제거·복원 경합](../../functions/test/integration/firebase/firebase-ledger-membership.integration.test.ts)에서 수동 거래와 분할·합치기, Android 승인·취소를 검증합니다. 구형 권한 필드 누락과 명시적 제한을 구분합니다. |
+| 1B · 3E · 자동 처리 | [일정 검사](../../functions/test/integration/firebase/firebase-asset-automation-schedule.integration.test.ts)에서 개별 중지 기간 제외, 미처리분 보존, 재개 당일과 반복 실행, 손상된 계획 격리를 확인합니다. 가구 삭제·복원 정책은 유지합니다. |
+| 2 · 3F · 3H · 세션 | [인증 초기화](../../web/src/__tests__/features/access-household/sessionInitialization.contract.test.tsx)와 [전송 재시도](../../web/src/__tests__/platform/callableSessionBoundary.contract.test.ts)에서 새 로그인과 토큰 갱신을 구분합니다. 가구 확정 전에도 이전 로그인 작업은 재전송하지 않습니다. 카테고리 조회를 명령에서 분리하고 시세 갱신은 같은 세션에서만 합칩니다. |
+| 3A · 4 · 자산 | 기존 구독에서 [활성 계좌의 예상 배당](../../web/e2e/portfolio-reporting.spec.ts)만 반영합니다. 수량 정책과 확정액을 보존합니다. 주식과 코인의 구독 시작·해제를 한 곳에 모으고 오류는 따로 전달합니다. |
+| 3B · 3D · 3G · 알림과 거래 | 등록 식별자가 일치할 때만 전송·무효화하고 오래된 정리 작업에서 새 등록을 보존합니다. 단축어는 완료 기록을 우선하고 진단 대기는 최대 500ms입니다. 정기 지출 부분 수정 시 출처·계획·월·태그를 보존합니다. |
+| 3C · 앱 갱신 | [실제 서비스 워커 교체](../../web/e2e/pwa-authenticated.spec.ts)에서 태그를 보호하고 [버전 거절](../../web/e2e/command-update-required.spec.ts) 시 새 입력을 덮지 않고 초안을 다시 엽니다. 상환방식, 원상 복귀와 갱신 재승인은 [화면 검사](../../web/src/__tests__/platform/pwaRuntimeUpdate.test.tsx)로 확인합니다. 복구 초안은 현재 화면과 세션 안에서만 보관합니다. |
+
+운영 문서를 읽기 전용으로 대조한 결과 활성 실물 금 5건 모두 수량이 있었습니다. 메모 추정과 기존 수량 보정은 하지 않았습니다. 운영 만료 설정 17개에도 `notificationMemberCleanupReceipts`는 없습니다. 오래된 이벤트 재처리를 검증하고 자동 삭제 추가는 보류했습니다. 실기기 인증·실제 푸시 도달과 운영 성능은 로컬 검사로 확인할 수 없습니다.
+
+로컬 Firestore 에뮬레이터에서 5회 예열 후 30회 측정한 중앙값은 수동 등록 79.7 → 79.0ms, 같은 요청의 결과 재조회 28.0 → 44.7ms, Android 승인 62.4 → 62.2ms, 취소 212.6 → 232.6ms였습니다. 신규 수동 등록은 기존 일괄 읽기에 자격 문서 한 건을 더합니다. 재조회와 취소에서도 자격 검사를 유지합니다.
+
+아래 재현 수치와 문서 대조 결과는 변경 전 기준입니다.
 
 ## 목표 구조와 작업 경계
 
@@ -57,7 +74,7 @@
 | 3C. [PWA 초안](../../web/src/platform/pwa/PwaRuntimeUpdate.tsx) | 기존 태그 추가·제거, 대출 상환방식 선택만 바꾸면 갱신 요청 전후 6건 모두 확인 없이 새로고침을 요청했습니다. [태그 배열](../../web/src/components/expense/ExpenseTagInput.tsx)과 [상환방식](../../web/src/components/assets/AssetFormFields.tsx)의 실제 값을 기존 변경 감지기에 연결합니다. | 되돌리면 정상 갱신하고 폐기 취소·교체 중 추가 입력은 보호합니다. 저장 완료 또는 명시적 재승인 후 한 번만 갱신합니다. 브라우저에서 실제 서비스 워커를 교체해 재검증합니다. |
 | 3D. [단축어 결제](../../functions/src/contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication.ts) | 진단 저장만 지연해도 승인·거부 모두 응답이 대기했습니다. 승인 결제 1회 후 완료 기록 0건, 거부는 완료 기록 1건이었습니다. 업무 완료 기록을 우선하고 진단 대기는 HTTP 시간 한도 안에서 제한합니다. | 정상·진단 오류·지연 모두 응답과 완료 기록이 일치하고 같은 키 재전송에도 결제는 한 번만 반영됩니다. 함수 종료 후 작업 지속을 전제하지 않습니다. 실제 클라우드 시간 초과는 미확인입니다. |
 | 3E. [예약 계획 격리](../../functions/src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore.ts) | 빈 실행일 한 건 때문에 [예약 작업](../../functions/src/contexts/portfolio/automation/application/assetAutomationScheduledApplication.ts)이 다른 가구까지 0건으로 종료했습니다. 빈 조회와 변환 실패를 구분하고 상태·버전을 다시 확인해 해당 건만 `needsAttention`으로 격리합니다. | 잘못된 날짜를 재개 위치로 쓰지 않습니다. 첫 건·중간·연속 오류·동시 수정·재실행에도 정상 적금은 100만 → 110만 원으로 1회 처리합니다. UI에서 해당 손상 문서가 생기는지는 미확인입니다. |
-| 3F. [시세 갱신](../../web/src/lib/assetService.ts) | 같은 가구의 재로그인·사용자 교체·관리자 전환에서 앞선 실패를 공유했습니다. `features/portfolio`에서 활성 세션과 진행 중인 요청을 묶고 완료 시 자기 요청만 지웁니다. | 같은 세션만 합치고 다른 세션은 독립 실행합니다. [서버의 가구별 중복 방지](../../functions/src/contexts/portfolio/core/application/portfolioMarketRefreshApplication.ts)는 유지합니다. 이 현상이 자산 손상이나 운영 지연을 일으켰는지는 미확인입니다. |
+| 3F. [시세 갱신](../../web/src/features/portfolio/application/marketRefresh.ts) | 같은 가구의 재로그인·사용자 교체·관리자 전환에서 앞선 실패를 공유했습니다. `features/portfolio`에서 활성 세션과 진행 중인 요청을 묶고 완료 시 자기 요청만 지웁니다. | 같은 세션만 합치고 다른 세션은 독립 실행합니다. [서버의 가구별 중복 방지](../../functions/src/contexts/portfolio/core/application/portfolioMarketRefreshApplication.ts)는 유지합니다. 이 현상이 자산 손상이나 운영 지연을 일으켰는지는 미확인입니다. |
 | 3G. [정기 거래 수정](../../functions/src/adapters/firebase/ledger/ledgerDocumentMapping.ts) | 메모 수정 후 `source`·계획 ID는 남고 버전은 2가 됐지만 `cardType`이 `recurring`에서 `manual`로 바뀌었습니다. [원장 모델](../../functions/src/contexts/household-finance/ledger/domain/model/ledgerTransaction.ts)에서 두 필드 의미를 정하고 판독·저장 왕복 시 출처를 보존합니다. | 생성·부분 수정, 태그 누락·빈 배열을 구분해 다시 읽습니다. 수동·정기 변환은 유지하고 [자동 결제](../../functions/src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence.ts)는 의미가 같은 금액·날짜·시각·카테고리 쌍만 공유합니다. 원문·결제 연결·취소·최초 외화 환산액·알림 정책은 그대로 둡니다. 화면 오표시는 미확인입니다. |
 | 3H. [카테고리 의존 방향](../../web/src/features/category-budget/application/categoryCommands.ts) | `categoryService → categoryCommands → categoryService` 순환을 없앱니다. `features/category-budget`에 조회·판독을 분리하고 화면은 기능 명령을, 명령은 필요한 읽기 함수만 호출합니다. | 지연 로딩 포함 순환 0개, 표준 응답 보충 조회 0회, 구형 성공 응답에 버전이 누락된 경우만 동일 세션 1회, 전환 시 0회, 잘못된 버전은 오류입니다. 읽기 전용 경로에 쓰기 모듈이 따라오지 않아야 합니다. |
 
@@ -68,7 +85,7 @@
 
 ## 변경과 함께 정리할 문서와 운영 기준
 
-[문서 소유 규칙](../requirements/README.md)에 따라 해당 기능의 요구사항·설계와 검사를 함께 갱신합니다. 다음은 후속 작업이며 이 계획으로 정책을 변경하지 않습니다.
+[문서 소유 규칙](../requirements/README.md)에 따라 해당 기능의 요구사항·설계와 검사를 함께 갱신합니다. 아래 대조 항목 중 관리자 시세 예외, 임시 원문 범위, 미제공 화면과 명세 연결을 정정했습니다.
 
 | 항목 | 대조 결과와 조치 |
 |---|---|
