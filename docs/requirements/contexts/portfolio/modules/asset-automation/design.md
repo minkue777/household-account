@@ -333,7 +333,9 @@ canonical `automation` map을 비교해 누락 키만 보강합니다. 이미 �
 - cron/timezone: `0 0 * * *`, `Asia/Seoul`
 - Application: `createAssetAutomationScheduledApplication`
 - Firestore Adapter: `FirebaseAssetAutomationRuntimeStore`
-- page cursor: versioned base64url `{nextDueDate, documentPath}`
+- 정상 page cursor는 기존 base64url `{v, nextDueDate, documentPath}` 형식을 유지합니다. 실행일은 공백을 제거하거나 다른 날짜로 보정하지 않고 서울 달력의 날짜로 검증합니다.
+- 실행일이 잘못된 문서도 별도 처리 대상으로 돌려줍니다. 트랜잭션에서 가구 활성 상태, 실행 가능한 계획 상태, `aggregateVersion`, 문서 수정 시각, 실행일 원본을 다시 확인합니다. 그대로이면 해당 계획에만 `needs-attention`과 `INVALID_TARGET_MONTH`를 기록합니다.
+- 손상 문서 뒤에서는 직전 유효 위치 또는 처음부터 이어갑니다. `skipped`에 해당 문서 경로의 해시만 저장해 삭제된 가구처럼 조회에 남는 잘못된 문서를 다시 처리하지 않습니다. 다음 조회 때 사라진 문서의 해시는 버리고, 날짜를 바로잡은 문서는 정상 대상으로 인식합니다. 유효 위치를 전진하면 제외 목록을 비웁니다.
 - 한 outer page는 한 Plan의 가장 오래된 월부터 최대 manifest `pageSize`개를
   처리합니다. 여전히 due이면 갱신된 `nextDueDate`가 cursor 뒤에 다시 나타나
   다음 page에서 이어지고, runtime deadline을 넘으면 공통 JobRun checkpoint에서

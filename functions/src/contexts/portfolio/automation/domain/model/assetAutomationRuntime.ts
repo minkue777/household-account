@@ -9,6 +9,12 @@ export interface DueAssetAutomationPlan {
   readonly operation?: AssetAutomationOperation;
   /** The value observed by the ordered due-plan query. */
   readonly nextDueDate: string;
+  /** Invalid dates are quarantined only if this exact version is still runnable. */
+  readonly invalidDateObservation?: {
+    readonly status: string;
+    readonly aggregateVersion: number;
+    readonly documentVersion: string;
+  };
   /** Stable canonical Firestore document path, never a display name. */
   readonly documentPath: string;
 }

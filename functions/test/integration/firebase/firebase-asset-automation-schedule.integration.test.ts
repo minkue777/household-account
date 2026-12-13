@@ -387,6 +387,67 @@ describeWithFirestoreEmulator("Firebase asset automation scheduled runtime", () 
     expect(await pages.nextPage(terminal?.checkpointAfter)).toBeUndefined();
   });
 
+  it("[T-AUTO-003] 첫 건과 중간의 연속 손상 계획만 격리하고 다음 가구를 한 번씩 처리한다", async () => {
+    const invalid = await Promise.all(["", " ", "2026-01-19x", "2026-01-20 "].map((nextDueDate, i) =>
+      seed({ householdId: `invalid-${i}`, nextDueDate })));
+    const { household: paused } = await seed({ householdId: "deleted", nextDueDate: "" });
+    await paused.update({ lifecycleState: "deleted" });
+    const { household: first } = await seed({ householdId: "first" });
+    const { household: second, planId } = await seed({ householdId: "second", nextDueDate: "2026-01-21" });
+    await second.collection("assetAutomationPlanRevisions").doc(`${planId}_1`).update({ configuredDay: 21 });
+    const pages = createAssetAutomationScheduledPages({
+      database, occurrenceId: "damaged", asOfDate: "2026-01-22", processedAt: "2026-01-22T00:00:00Z", pageSize: 1,
+    });
+    let cursor: string | undefined;
+    const outcomes: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const page = await pages.nextPage(cursor);
+      expect(page).toBeDefined();
+      if (page?.terminal) break;
+      cursor = page?.checkpointAfter;
+      const checkpoint = JSON.parse(Buffer.from(cursor!, "base64url").toString());
+      if (checkpoint.nextDueDate !== undefined) expect(["2026-01-18", "2026-01-21"]).toContain(checkpoint.nextDueDate);
+      outcomes.push(...page!.targets.map(target => target.outcome.kind));
+    }
+    expect(outcomes).toEqual(["SKIPPED", "SKIPPED", "SKIPPED", "SUCCEEDED", "SKIPPED", "SKIPPED", "SUCCEEDED"]);
+    const rerun = await pages.nextPage();
+    expect(rerun?.targets).toMatchObject([{ outcome: { kind: "SKIPPED", receipt: "HOUSEHOLD_NOT_ACTIVE" } }]);
+    expect((await pages.nextPage(rerun?.checkpointAfter))?.terminal).toBe(true);
+    expect((await paused.collection("assetAutomationPlans").doc(PLAN_ID).get()).get("status")).toBe("active");
+    for (const { household } of invalid) {
+      expect((await household.collection("assetAutomationPlans").doc(PLAN_ID).get()).data())
+        .toMatchObject({ status: "needs-attention", attentionCode: "INVALID_TARGET_MONTH" });
+      expect((await household.collection("assetAutomationExecutions").get()).empty).toBe(true);
+      expect((await household.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_000_000);
+    }
+    for (const household of [first, second]) {
+      expect((await household.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_100_000);
+      expect((await household.collection("assetAutomationExecutions").get()).size).toBe(1);
+    }
+  });
+
+  it.each([
+    { status: "suspended" },
+    { status: "recovering-before-stop" },
+    { aggregateVersion: 2 },
+    { nextDueDate: "2026-01-18" },
+  ])("[T-AUTO-003] 조회 뒤 변경된 손상 계획은 격리하지 않는다 %j", async patch => {
+    const { household } = await seed({ nextDueDate: "2025-02-29" });
+    const { household: other } = await seed({ householdId: "other" });
+    const reference = household.collection("assetAutomationPlans").doc(PLAN_ID);
+    const store = new FirebaseAssetAutomationRuntimeStore(database);
+    const input = { asOfDate: "2026-01-18", occurrenceId: "repair", processedAt: "2026-01-18T03:00:00Z", limit: 1 };
+    const page = await store.listDuePlans(input);
+    await reference.update(patch);
+    const before = await reference.get();
+    expect((await store.applyNextDue({ ...input, plan: page.plans[0] })).kind).toBe("skipped");
+    expect((await reference.get()).data()).toEqual(before.data());
+    const run = createAssetAutomationScheduledApplication({ store });
+    const next = await run.processPage({ ...input, cursor: page.nextCursor });
+    if ("nextDueDate" in patch) await run.processPage({ ...input, cursor: next.nextCursor });
+    expect((await other.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_100_000);
+  });
+
   it("같은 월 동시 실행은 create-only claim 하나와 already-processed 하나로 수렴한다", async () => {
     await seed({ nextDueDate: "2026-07-18" });
     const store = new FirebaseAssetAutomationRuntimeStore(database);

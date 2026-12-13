@@ -23,11 +23,16 @@ import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutb
 
 const PLAN_COLLECTION = "assetAutomationPlans";
 const COMPLETE_CURSOR_VERSION = 1;
+const PLAN_PATH = /^households\/[^/]+\/assetAutomationPlans\/[^/]+$/u;
 
-interface PlanCursor {
-  readonly v: typeof COMPLETE_CURSOR_VERSION;
+interface PlanPosition {
   readonly nextDueDate: string;
   readonly documentPath: string;
+}
+
+interface PlanCursor {
+  readonly position?: PlanPosition;
+  readonly skipped: readonly string[];
 }
 
 function timestampIso(value: unknown): string | undefined {
@@ -53,7 +58,11 @@ function operation(value: unknown): AssetAutomationOperation | undefined {
 }
 
 function encodeCursor(cursor: PlanCursor): string {
-  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify({
+    v: COMPLETE_CURSOR_VERSION,
+    ...cursor.position,
+    ...(cursor.skipped.length ? { skipped: cursor.skipped } : {}),
+  }), "utf8").toString("base64url");
 }
 
 function decodeCursor(value: string): PlanCursor {
@@ -64,42 +73,44 @@ function decodeCursor(value: string): PlanCursor {
     throw new Error("ASSET_AUTOMATION_CURSOR_INVALID");
   }
   const candidate = record(parsed);
-  if (
-    candidate?.v !== COMPLETE_CURSOR_VERSION ||
-    typeof candidate.nextDueDate !== "string" ||
-    candidate.nextDueDate.trim() === "" ||
-    typeof candidate.documentPath !== "string" ||
-    !/^households\/[^/]+\/assetAutomationPlans\/[^/]+$/u.test(
-      candidate.documentPath,
-    )
-  ) {
+  if (candidate?.v !== COMPLETE_CURSOR_VERSION) throw new Error("ASSET_AUTOMATION_CURSOR_INVALID");
+  const { nextDueDate, documentPath, skipped = [] } = candidate;
+  if (!Array.isArray(skipped) || skipped.some(key => typeof key !== "string" || !/^[a-f0-9]{64}$/u.test(key))) {
     throw new Error("ASSET_AUTOMATION_CURSOR_INVALID");
   }
-  return candidate as unknown as PlanCursor;
+  if (nextDueDate === undefined && documentPath === undefined && skipped.length) return { skipped };
+  if (typeof nextDueDate !== "string" || !parseLocalDate(nextDueDate) ||
+      typeof documentPath !== "string" || !PLAN_PATH.test(documentPath)) {
+    throw new Error("ASSET_AUTOMATION_CURSOR_INVALID");
+  }
+  return { position: { nextDueDate, documentPath }, skipped };
+}
+
+function documentVersion(snapshot: firestore.DocumentSnapshot): string {
+  return `${snapshot.updateTime?.seconds}:${snapshot.updateTime?.nanoseconds}`;
 }
 
 function duePlan(
   snapshot: firestore.QueryDocumentSnapshot,
-): DueAssetAutomationPlan | undefined {
+): DueAssetAutomationPlan {
   const household = snapshot.ref.parent.parent;
-  if (
-    household === null ||
-    household.parent.id !== "households" ||
-    snapshot.ref.parent.id !== PLAN_COLLECTION
-  ) {
-    return undefined;
-  }
   const data = snapshot.data();
-  const nextDueDate = text(data, "nextDueDate");
-  if (nextDueDate === undefined) return undefined;
+  const nextDueDate = typeof data.nextDueDate === "string" ? data.nextDueDate : "";
   const assetId = text(data, "assetId");
   const parsedOperation = operation(data.operation);
   return {
-    householdId: household.id,
+    householdId: household?.id ?? "",
     planId: snapshot.id,
     ...(assetId === undefined ? {} : { assetId }),
     ...(parsedOperation === undefined ? {} : { operation: parsedOperation }),
     nextDueDate,
+    ...(!parseLocalDate(nextDueDate) ? {
+      invalidDateObservation: {
+        status: data.status,
+        aggregateVersion: safeVersion(data),
+        documentVersion: documentVersion(snapshot),
+      },
+    } : {}),
     documentPath: snapshot.ref.path,
   };
 }
@@ -158,7 +169,7 @@ function runtimeRevision(
 }
 
 function executionTargetId(plan: DueAssetAutomationPlan): string {
-  return `${plan.documentPath}:${plan.nextDueDate.slice(0, 7)}`;
+  return `${plan.documentPath}:${plan.invalidDateObservation ? "invalid-date" : plan.nextDueDate.slice(0, 7)}`;
 }
 
 function localMidnightMillis(value: string): number {
@@ -187,31 +198,34 @@ export class FirebaseAssetAutomationRuntimeStore
       .where("nextDueDate", "<=", input.asOfDate)
       .orderBy("nextDueDate", "asc")
       .orderBy(FieldPath.documentId(), "asc");
-    if (input.cursor !== undefined) {
-      const cursor = decodeCursor(input.cursor);
+    const cursor: PlanCursor = input.cursor === undefined ? { skipped: [] } : decodeCursor(input.cursor);
+    let position = cursor.position;
+    if (position) {
       query = query.startAfter(
-        cursor.nextDueDate,
-        this.database.doc(cursor.documentPath),
+        position.nextDueDate,
+        this.database.doc(position.documentPath),
       );
     }
-    const snapshot = await query.limit(input.limit).get();
-    const plans = snapshot.docs.flatMap((document) => {
-      const mapped = duePlan(document);
-      return mapped === undefined ? [] : [mapped];
-    });
-    const last = snapshot.docs.at(-1);
-    return {
-      plans,
-      ...(last === undefined
-        ? {}
-        : {
-            nextCursor: encodeCursor({
-              v: COMPLETE_CURSOR_VERSION,
-              nextDueDate: text(last.data(), "nextDueDate")!,
-              documentPath: last.ref.path,
-            }),
-          }),
-    };
+    // 손상된 날짜는 정렬 기준으로 재사용하지 않습니다. 삭제 가구 등 쿼리에 남는 문서만
+    // 직전의 유효 위치부터 다시 읽어 제외하고, 복구된 정상 문서는 즉시 처리합니다.
+    const ignored = new Set(cursor.skipped);
+    const snapshot = await query.limit(input.limit + ignored.size).get();
+    const plans: DueAssetAutomationPlan[] = [];
+    const skipped: string[] = [];
+    for (const document of snapshot.docs) {
+      const plan = duePlan(document);
+      if (plan.invalidDateObservation || !PLAN_PATH.test(plan.documentPath)) {
+        const key = hash(plan.documentPath);
+        skipped.push(key);
+        if (ignored.has(key)) continue;
+      } else {
+        position = { nextDueDate: plan.nextDueDate, documentPath: plan.documentPath };
+        skipped.length = 0;
+      }
+      plans.push(plan);
+      if (plans.length === input.limit) break;
+    }
+    return plans.length ? { plans, nextCursor: encodeCursor({ position, skipped }) } : { plans };
   }
 
   async applyNextDue(input: {
@@ -260,7 +274,11 @@ export class FirebaseAssetAutomationRuntimeStore
         }
         const planData = planSnapshot.data()!;
         if (!parseLocalDate(input.plan.nextDueDate)) {
-          if (planData.nextDueDate !== input.plan.nextDueDate) {
+          const observed = input.plan.invalidDateObservation;
+          if (!observed || (planData.status !== "active" && planData.status !== "recovering-before-stop") ||
+              planData.status !== observed.status || safeVersion(planData) !== observed.aggregateVersion ||
+              documentVersion(planSnapshot) !== observed.documentVersion ||
+              planData.nextDueDate !== input.plan.nextDueDate) {
             return { kind: "skipped", targetId: executionTargetId(input.plan), code: "PLAN_NOT_DUE" } as const;
           }
           return markNeedsAttention("INVALID_TARGET_MONTH", executionTargetId(input.plan));

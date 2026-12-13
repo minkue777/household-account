@@ -70,12 +70,12 @@
 | AUTO-002 | 현재 명세 | 자산과 Plan을 함께 만들거나 기존 자산에서 자동화를 처음 활성화한 날이 당월 납입일·상환일 이후이면 현재 잔액에 당월분이 포함됐다고 보고 금액을 추가 변경하지 않은 채 당월을 처리 완료로 표시한다. | 다음 달부터 자동 처리한다. 최초 활성화일이 실행일 이전 또는 당일이면 당월을 최초 적용 월로 사용하고, 자동화 활성화 전 월은 소급하지 않는다. 이후 설정 변경·재개는 최초 활성화로 다시 계산하지 않고 기존 revision·execution을 잇는다. | [AssetAddModal](../../../../../../web/src/components/assets/AssetAddModal.tsx), [DEC-011](../../../../governance/decisions.md#dec-011) | U |
 | LOAN-001 | 현재 명세 | 원금균등은 월 납입액 전부를, 원리금균등은 월 납입액에서 월 이자를 뺀 값을 원금 감소로 계산한다. | 원금 감소는 잔액을 넘지 않고 0 아래로 내려가지 않는다. | [assetMath](../../../../../../web/src/lib/assets/assetMath.ts) | U |
 | LOAN-002 | 현재 명세 | 활성 대출이 지원 상환 방식이고 금리·납입액·납입일이 유효하며 당월 미적용이면 한 번 원금을 차감한다. | 만기일시상환은 자동 처리하지 않는다. | [assetService](../../../../../../web/src/lib/assetService.ts) | U, I |
-| AUTO-003 | 결함 | 서버는 사용자 접속과 무관하게 매일 00:00 `Asia/Seoul`에 active이거나 중지 전 overdue를 복구 중이면서 `nextDueDate<=asOfDate`인 Plan만 page 조회하고, 실행일이 도래한 누락 월을 오래된 순서로 처리한다. | 성공한 월만 다음 due date로 전진하며 retryable 실패는 due로 남겨 다음 실행에서 재시도한다. `(householdId, assetId, operation, targetMonth)` execution으로 중복을 막고 소급 기간의 제품 상한은 두지 않는다. 잘못된 Plan은 `needsAttention`으로 격리한다. Asset 운영 복구 시 삭제 전 overdue만 유지하고 삭제 기간은 제외하며, 복구일이 당월 실행일 이전·당일이면 당월, 이후이면 다음 달부터 재개한다. [DEC-052](../../../../governance/decisions.md#dec-052) | [assets page](../../../../../../web/src/app/assets/page.tsx) | U, I, E2E |
+| AUTO-003 | 현재 명세 | 서버는 사용자 접속과 무관하게 매일 00:00 `Asia/Seoul`에 active이거나 중지 전 overdue를 복구 중이면서 `nextDueDate<=asOfDate`인 Plan만 page 조회하고, 실행일이 도래한 누락 월을 오래된 순서로 처리한다. | 성공한 월만 다음 due date로 전진하며 retryable 실패는 due로 남겨 다음 실행에서 재시도한다. `(householdId, assetId, operation, targetMonth)` execution으로 중복을 막고 소급 기간의 제품 상한은 두지 않는다. 잘못된 Plan은 `needs-attention`으로 격리하고 다음 계획의 조회를 이어간다. Asset 운영 복구 시 삭제 전 overdue만 유지하고 삭제 기간은 제외하며, 복구일이 당월 실행일 이전·당일이면 당월, 이후이면 다음 달부터 재개한다. [DEC-052](../../../../governance/decisions.md#dec-052) | [예약 작업](../../../../../../functions/src/bootstrap/firebaseAssetAutomationScheduledJob.ts) | U, I, E2E |
 
-## 6. 모듈 결함
+## 6. 실행 오류와 복구
 
-- 자동 처리가 자산 화면 방문이라는 UI 생명주기에 묶여 있어 사용자가 방문하지 않으면 실행되지 않습니다. (`AUTO-003`)
-- 자동 처리 도중 오류가 발생했을 때 재시도와 부분 성공을 추적할 독립 실행 계약이 없습니다. (`AUTO-003`)
+- 조회한 실행일이 비어 있거나 실제 달력에 없는 날짜여도 조회를 종료하지 않습니다. 활성 가구에서 조회 당시 계획의 상태·버전·실행일이 모두 유지된 경우에만 그 계획을 격리하고, 잔액과 실행 기록은 보존합니다. (`AUTO-003`)
+- 잘못된 날짜는 다음 조회의 시작점으로 사용하지 않습니다. 동시 수정이나 가구 삭제로 격리하지 못해도 다음 계획을 조회하며, 이미 성공한 월은 다시 반영하지 않습니다. (`AUTO-003`)
 
 ## 7. 관련 DEC
 
@@ -111,6 +111,7 @@
 | 3월 18·19일 실행이 retryable 실패 / 3월 20일 00:00 실행 / 3월 execution을 한 번만 반영하고 성공 전에는 nextDueDate를 전진시키지 않음 | I, E2E | AUTO-003 |
 | 아직 due가 아닌 활성 Plan과 중지 전 overdue가 없는 inactive·deleted Plan / 일일 실행 / Repository 대상 page에 포함하지 않고 write 없음 | I | AUTO-003 |
 | 여러 달 누락된 Plan / 일일 실행과 checkpoint 재개 / firstApplicableMonth 이후 due 월을 오래된 순서로 모두 수렴하고 기간 상한으로 버리지 않음 | U, I, E2E | AUTO-003 |
+| 첫 건 또는 중간에 잘못된 실행일이 이어지고 일부는 동시 수정 / 예약 작업을 재실행 / 변경되지 않은 손상 계획만 격리하고 다른 가구의 정상 적금은 100만 원에서 110만 원으로 한 번만 증가 | I | AUTO-003 |
 | Plan 금액·날짜 변경 또는 비활성·삭제 / 과거 execution 조회와 누락 월 처리 / commit된 execution은 불변이며 누락 월은 당시 effective revision 사용, 변경 이후 due만 새 설정·중지 적용 | U, I | AUTO-003 |
 | 1월 18일 10만 원 처리 후 22일 중지, 4월 2일 10만 원 또는 9만 원 재개 / 명령과 4월 18일 예약 작업을 각각 재실행 / 2·3월은 건너뛰고 초기 100만 원의 적금은 각각 120만·119만 원, 원금균등 대출은 80만·81만 원 | I | AUTO-001, LOAN-002, AUTO-003 |
 | 약정일 이전·당일·이후 또는 2월 말에 재개 / 서울 날짜로 월말을 보정한 당월 약정일이 남아 있거나 당일이면 당월부터, 지났거나 이미 처리한 월이면 다음 달부터 적용한다. 중지 전에 도래한 미처리분은 당시 조건을 보존한다. 활성 계획을 만들 수 없으면 자산 변경도 거부한다. | I | AUTO-002, AUTO-003 |
