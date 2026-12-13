@@ -44,7 +44,7 @@ export default function CategoryExpenseModal({
             <div
               aria-hidden="true"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-2 ring-white/75"
-              style={categoryBadgeStyle(getCategoryColor(category), 'circle')}
+              style={categoryBadgeStyle(getCategoryColor(category))}
             >
               {getCategoryLabel(category).slice(0, 2)}
             </div>

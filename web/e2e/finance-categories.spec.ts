@@ -78,7 +78,7 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   const list = await openCategorySettings(page);
   await expect(list.getByRole('button', { name: / 순서 이동$/ })).toHaveText(['생활', '육아', '고정', '식비', '기타']);
   await expect(list.getByRole('img', { name: '육아비', exact: true })).toHaveCSS('background-color', 'rgb(200, 65, 139)');
-  await expect(list.getByRole('img', { name: '식비', exact: true })).toHaveCSS('background-color', 'rgb(230, 202, 0)');
+  await expect(list.getByRole('img', { name: '식비', exact: true })).toHaveCSS('background-color', 'rgb(140, 117, 0)');
   const settings = await readFirestoreCollection(request, `households/${householdId}/categoryCatalog`);
   expect(textField(settings[0], 'defaultCategoryId')).toBe('etc');
   await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
@@ -91,6 +91,14 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   await expect(page.getByRole('button', { name: '노랑', exact: true })).toHaveCSS('background-color', 'rgb(236, 212, 0)');
   expect(new Set(await palette.evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundColor))).size).toBe(16);
   for (let index = 0; index < 16; index += 1) await expectInsideViewport(palette.nth(index));
+  const petrol = page.getByRole('button', { name: '짙은 청록', exact: true });
+  await expect(petrol).toHaveCSS('background-color', 'rgb(6, 107, 128)');
+  await petrol.click();
+  const picker = page.getByRole('button', { name: '카테고리 색상 선택', exact: true });
+  await expect(picker.getByRole('img')).toHaveCSS('background-color', 'rgb(0, 83, 106)');
+  await expect(picker.getByRole('img')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(list.getByRole('img', { name: '생활비', exact: true })).toHaveCSS('background-color', 'rgb(22, 134, 71)');
+  await picker.click();
   const beige = page.getByRole('button', { name: '베이지', exact: true });
   await expect(beige).toHaveCSS('background-color', 'rgb(203, 170, 145)');
   await beige.click();
@@ -109,21 +117,15 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
   const badges = list.getByRole('button', { name: / 순서 이동$/ }).getByRole('img');
   await expect(badges).toHaveCount(6);
   const styles = await badges.evaluateAll(items => items.map(item => {
-    const { color, backgroundColor, webkitTextStrokeColor, webkitTextStrokeWidth, paintOrder } = getComputedStyle(item);
-    return { label: item.getAttribute('aria-label'), color, backgroundColor, webkitTextStrokeColor, webkitTextStrokeWidth, paintOrder };
+    const { color, backgroundColor, webkitTextStrokeWidth, textShadow } = getComputedStyle(item);
+    return { label: item.getAttribute('aria-label'), color, backgroundColor, webkitTextStrokeWidth, textShadow };
   }));
   expect(new Set(styles.map(style => style.backgroundColor)).size).toBe(6);
-  for (const { label, color, backgroundColor, webkitTextStrokeColor, webkitTextStrokeWidth, paintOrder } of styles) {
+  for (const { label, color, backgroundColor, webkitTextStrokeWidth, textShadow } of styles) {
     expect(color).toBe('rgb(255, 255, 255)');
-    if (label === '식비') {
-      expect(paintOrder).toMatch(/^stroke/);
-      expect(parseFloat(webkitTextStrokeWidth)).toBeGreaterThanOrEqual(1.2);
-      expect(contrastRatio(color, webkitTextStrokeColor), '흰 글자와 외곽선 대비').toBeGreaterThanOrEqual(7);
-      expect(contrastRatio(webkitTextStrokeColor, backgroundColor), '외곽선과 노랑 바탕 대비').toBeGreaterThanOrEqual(4.5);
-    } else {
-      expect(webkitTextStrokeWidth).toBe('0px');
-      expect(contrastRatio(color, backgroundColor), `${label} 이름표의 글자와 배경 대비`).toBeGreaterThanOrEqual(4.5);
-    }
+    expect(webkitTextStrokeWidth).toBe('0px');
+    expect(textShadow).toBe('none');
+    expect(contrastRatio(color, backgroundColor), `${label} 이름표의 글자와 배경 대비`).toBeGreaterThanOrEqual(4.5);
   }
   await page.reload();
   await page.getByRole('button', { name: /^카테고리\s*6개$/ }).click();

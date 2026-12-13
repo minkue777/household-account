@@ -56,7 +56,7 @@ export default function CategoryDetailModal({
               <div
                 aria-hidden="true"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-2 ring-white/75"
-                style={categoryBadgeStyle(color, 'circle')}
+                style={categoryBadgeStyle(color)}
               >
                 {label.slice(0, 2)}
               </div>
