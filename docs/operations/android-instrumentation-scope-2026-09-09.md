@@ -15,6 +15,8 @@ GitHub의 [단계별 조건 실행](https://docs.github.com/en/actions/reference
 
 ## 에뮬레이터 부팅과 검사 결과
 
+[CI 49179038814](https://github.com/minkue777/household-account/actions/runs/49179038814/job/151287281899)에서는 Playwright 의존성 설치 중 Microsoft 패키지 저장소가 HTTP 403을 반환해 에뮬레이터가 시작되지 않았다. Web·Web E2E·Android 계측은 [공통 설치 스크립트](../../tools/ci/install-playwright.sh)에서 브라우저 설치 동안만 Ubuntu 기본 저장소를 사용한다. 설치에 실패해도 임시 설정을 제거하고 실패를 그대로 전달한다.
+
 [CI 49056355513](https://github.com/minkue777/household-account/actions/runs/49056355513/job/150897270928)에서 Android 14가 2,560MB로 부팅한 뒤 HOME 포커스 조회 중 `fork failed: Out of memory`가 발생했다. 앱 검사 시작 전에 중단되어 결과 파일 업로드도 실패했다. 당시 메모리 소비 주체는 확인되지 않았다.
 
 에뮬레이터 RAM을 4,096MB로 지정하고 부팅 직후 게스트의 `/proc/meminfo`를 CI 로그에 남긴다. 이전 성능 수치와 비교할 때 RAM 차이를 고려한다. HOME 포커스 확인, 기본 계측, Native E2E, 성능 측정과 필수 결과 파일 검사는 모두 유지한다.
