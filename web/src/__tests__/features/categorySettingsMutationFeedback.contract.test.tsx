@@ -120,12 +120,12 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(badge('비상금')).toBe('rgb(37, 119, 199)');
     showCategories(food, { ...dining, color: '#60A5FA' }, emergency);
     view.rerender(<CategorySettings />);
-    expect(badge('식비')).toBe('rgb(140, 117, 0)');
+    expect(badge('식비')).toBe('rgb(161, 106, 0)');
     expect(badge('외식/배달')).toBe('rgb(37, 119, 199)');
     expect(badge('비상금')).toBe('rgb(199, 76, 67)');
     showCategories({ ...food, label: '외식/배달/베이커리' });
     view.rerender(<CategorySettings />);
-    expect(badge('외식/배달/베이커리')).toBe('rgb(140, 117, 0)');
+    expect(badge('외식/배달/베이커리')).toBe('rgb(161, 106, 0)');
   });
 
   test('보라색 간식과 남색 여행을 함께 쓸 때만 이름표를 자수정과 네이비로 구분한다', () => {
@@ -138,12 +138,55 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(badge('여행')).toBe('rgb(56, 78, 146)');
     showCategories(snack, { ...travel, color: '#60A5FA' });
     view.rerender(<CategorySettings />);
-    expect(badge('간식/커피')).toBe('rgb(130, 93, 211)');
+    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
     expect(badge('여행')).toBe('rgb(37, 119, 199)');
     showCategories({ ...snack, color: '#4ADE80' }, travel);
     view.rerender(<CategorySettings />);
     expect(badge('간식/커피')).toBe('rgb(22, 134, 71)');
     expect(badge('여행')).toBe('rgb(89, 100, 212)');
+  });
+
+  test('간식을 자수정에서 보라로 직접 바꿔도 여행의 기존 네이비를 유지한다', async () => {
+    const snack = category({ label: '간식/커피', color: '#A78BFA' });
+    const travel = category({ id: 'category-2', key: 'travel', label: '여행', color: '#818CF8', order: 1 });
+    const updateCategory = jest.fn().mockResolvedValue(8);
+    mockedUseCategoryContext.mockReturnValue({ ...mockedUseCategoryContext(), updateCategory });
+    showCategories(snack, travel);
+    const view = render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    fireEvent.click(screen.getByRole('button', { name: '간식/커피 수정' }));
+    const picker = screen.getByRole('button', { name: '카테고리 색상 선택' });
+    fireEvent.click(picker);
+    expect(screen.getByRole('button', { name: '자수정', pressed: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '보라' }));
+    expect(picker).toHaveFocus();
+    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
+    expect(updateCategory).toHaveBeenCalledTimes(1);
+    showCategories({ ...snack, color: updateCategory.mock.calls[0][1].color }, travel);
+    view.rerender(<CategorySettings />);
+    expect(badge('여행')).toBe('rgb(56, 78, 146)');
+    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
+  });
+
+  test.each([
+    ['파랑', '#2563EB', 'rgb(37, 91, 214)'],
+    ['베이지', '#CBAA91', 'rgb(142, 109, 84)'],
+    ['살구', '#FDBA74', 'rgb(164, 99, 27)'],
+    ['연두', '#BEF264', 'rgb(97, 123, 36)'],
+    ['밝은 청록', '#67E8F9', 'rgb(5, 127, 145)'],
+  ])('공통 목록에서 빠진 %s은 해당 색을 쓰던 항목에서만 현재 색으로 표시한다', (name, color, expected) => {
+    showCategories(category({ label: '기존 항목', color }));
+    render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    expect(badge('기존 항목')).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: '기존 항목 수정' }));
+    fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
+    const selected = screen.getByRole('button', { name, pressed: true });
+    expect(getComputedStyle(selected).backgroundColor).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: '초록' }));
+    fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   test('기존 연남색을 남색으로 표시하고 이름만 수정하면 저장된 색을 유지한다', async () => {
@@ -161,8 +204,9 @@ describe('CategorySettings mutation feedback contract', () => {
     fireEvent.click(screen.getByRole('button', { name: '여행 수정' }));
     fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
     const selected = screen.getByRole('button', { name: '남색', pressed: true });
-    expect(getComputedStyle(selected).backgroundColor).toBe('rgb(72, 83, 166)');
-    fireEvent.click(screen.getByRole('button', { name: '카테고리 색상 선택' }));
+    expect(getComputedStyle(selected).backgroundColor).toBe(badgeColor);
+    expect(getComputedStyle(selected.querySelector('span[aria-hidden]')!).backgroundColor).toBe('rgb(72, 83, 166)');
+    fireEvent.click(screen.getByRole('button', { name: '색상 선택 닫기' }));
     fireEvent.change(screen.getByDisplayValue('여행'), { target: { value: '여행비' } });
     const preview = screen.getByRole('button', { name: '카테고리 색상 선택' });
     expect(within(preview).getByRole('img', { name: '여행비' })).toHaveTextContent('여행');
