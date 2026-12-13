@@ -143,5 +143,5 @@
 - [가구 홈 설정 타입](../../../../../web/src/types/household.ts)
 - [테마 Context](../../../../../web/src/contexts/ThemeContext.tsx)
 - [지역화폐 서비스](../../../../../web/src/lib/balanceService.ts)
-- [카테고리·예산 서비스](../../../../../web/src/lib/categoryService.ts)
+- [카테고리·예산 서비스](../../../../../web/src/features/category-budget/application/categoryCatalog.ts)
 - [거래 서비스](../../../../../web/src/lib/expenseService.ts)

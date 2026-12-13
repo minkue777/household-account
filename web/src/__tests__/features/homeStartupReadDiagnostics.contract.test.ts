@@ -47,7 +47,7 @@ function subject() {
     diagnostics, scope,
     household: require('@/lib/householdService') as typeof import('@/lib/householdService'),
     ledger: require('@/lib/expenseService') as typeof import('@/lib/expenseService'),
-    categories: require('@/lib/categoryService') as typeof import('@/lib/categoryService'),
+    categories: require('@/features/category-budget/application/categoryCatalog') as typeof import('@/features/category-budget/application/categoryCatalog'),
     currency: require('@/lib/balanceService') as typeof import('@/lib/balanceService'),
   };
 }

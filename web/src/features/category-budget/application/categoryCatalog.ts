@@ -5,68 +5,8 @@ import {
   db,
 } from '@/platform/read-model/firestoreReadModel';
 import { CategoryDocument } from '@/types/category';
-import { getClientSessionScope, requireClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { recordClientStartupTiming } from '@/platform/performance/clientStartupDiagnostics';
-
-export type { CategoryDocument };
-
-function requireStoredHouseholdId(): string {
-  return requireClientSessionScope().householdId;
-}
-
-// 카테고리 추가
-export async function addCategory(
-  category: Omit<CategoryDocument, 'id' | 'isDefault' | 'householdId'>,
-  householdId: string
-): Promise<number> {
-  const { categoryCommands } = await import(
-    '@/features/category-budget/application/categoryCommands'
-  );
-  return categoryCommands.create(householdId, category);
-}
-
-// 카테고리 수정
-export async function updateCategory(
-  id: string,
-  data: Partial<Omit<CategoryDocument, 'id' | 'isDefault'>>,
-  expectedVersion: number
-): Promise<number> {
-  const householdId = requireStoredHouseholdId();
-  const { categoryCommands } = await import(
-    '@/features/category-budget/application/categoryCommands'
-  );
-  return categoryCommands.update(householdId, id, data, expectedVersion);
-}
-
-// 카테고리 삭제 (기본 카테고리는 삭제 불가)
-export async function deleteCategory(id: string, expectedVersion: number): Promise<number> {
-  const householdId = requireStoredHouseholdId();
-  const { categoryCommands } = await import(
-    '@/features/category-budget/application/categoryCommands'
-  );
-  return categoryCommands.archive(householdId, id, expectedVersion);
-}
-
-// 예산 설정
-export async function setBudget(id: string, budget: number | null, expectedVersion: number): Promise<number> {
-  const householdId = requireStoredHouseholdId();
-  const { categoryCommands } = await import(
-    '@/features/category-budget/application/categoryCommands'
-  );
-  return categoryCommands.setBudget(householdId, id, budget, expectedVersion);
-}
-
-// 카테고리 순서 변경
-export async function reorderCategories(
-  categories: { id: string; order: number }[],
-  expectedCatalogVersion: number
-): Promise<number> {
-  const householdId = requireStoredHouseholdId();
-  const { categoryCommands } = await import(
-    '@/features/category-budget/application/categoryCommands'
-  );
-  return categoryCommands.reorder(householdId, categories, expectedCatalogVersion);
-}
 
 export interface CategoryCatalogReadModel {
   categories: CategoryDocument[];
@@ -137,8 +77,11 @@ export function subscribeToCategoryCatalog(
   return () => { active = false; unsubscribe(); };
 }
 
-export async function readCategoryCatalogFromServer(householdId: string): Promise<CategoryCatalogReadModel> {
+export async function readCategoryCatalogFromServer(scope: ClientSessionScope): Promise<CategoryCatalogReadModel> {
   const server = await import('@/platform/read-model/firestoreServerReadModel');
+  if (getClientSessionScope() !== scope) throw new Error('CATEGORY_SESSION_CHANGED');
+  const { householdId } = scope;
   const snapshot = await server.getDocFromServer(server.doc(server.db, 'households', householdId, 'categoryCatalog', 'current'));
+  if (getClientSessionScope() !== scope) throw new Error('CATEGORY_SESSION_CHANGED');
   return readCategoryCatalog(snapshot.data(), householdId);
 }

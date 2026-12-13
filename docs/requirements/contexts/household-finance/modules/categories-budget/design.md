@@ -374,3 +374,8 @@ Budget Domain은 Ledger Domain을 import하지 않고 공개 월 범위 Query DT
 
 카테고리 여섯 Command는 실제 변경 transaction과 receipt의 `catalogVersion`을 optional 응답으로 제공합니다. 기존 `categoryId`와 구 receipt 결과는 보존합니다. Web CategoryProvider는 목록·기본값·버전을 단일 `categoryCatalog/current` 구독에서 함께 갱신하고 설정 화면도 이를 소비합니다. 다음 편집은 서버 응답의 확정 버전 이상을 관측한 뒤 허용합니다. archive의 단계 수로 버전을 추정하지 않습니다. 구 receipt 응답에 버전이 없을 때만 서버 문서를 한 번 조회하며 실패를 임의 버전으로 바꾸지 않습니다. [검증과 배포](../../../../../operations/category-catalog-simplicity-2026-10-05.md)를 따릅니다.
 
+### 편집 세션과 카탈로그 판독
+
+새 카테고리, 변경, 예산, 순서, 보관, 기본 지정은 편집을 시작할 때 검증된 가구와 활성 세션을 확보한다. 지연 로딩 중 사용자·가구·멤버·관리자 모드·로그인 세대가 바뀌면 전송하지 않는다. 명령의 확정 버전이 있으면 재조회하지 않고 잘못된 버전은 거부한다. 구형 성공 응답에 버전이 없을 때만 같은 세션에서 한 번 서버를 읽는다. 조회 모듈은 쓰기 코드를 가져오지 않는다.
+
+[카탈로그 조회](../../../../../../web/src/features/category-budget/application/categoryCatalog.ts) · [편집 명령](../../../../../../web/src/features/category-budget/application/categoryCommands.ts) · [세션 전환 회귀 검사](../../../../../../web/src/__tests__/features/categoryCatalogProvider.contract.test.tsx)

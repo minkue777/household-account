@@ -39,7 +39,7 @@ jest.mock('@/features/ledger/application/ledgerOptimisticProjection', () => ({
   },
 }));
 
-import { subscribeToCategoryCatalog } from '@/lib/categoryService';
+import { subscribeToCategoryCatalog } from '@/features/category-budget/application/categoryCatalog';
 import {
   readMonthlyTransactionsForPrefetch,
   subscribeToMonthlyTransactions,

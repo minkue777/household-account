@@ -10,7 +10,8 @@ import React, {
   useMemo,
 } from 'react';
 import type { CategoryDocument } from '@/types/category';
-import type { CategoryCatalogReadModel } from '@/lib/categoryService';
+import type { CategoryCatalogReadModel } from '@/features/category-budget/application/categoryCatalog';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
@@ -87,7 +88,7 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
-    void import('@/lib/categoryService')
+    void import('@/features/category-budget/application/categoryCatalog')
       .then(({ subscribeToCategoryCatalog }) => {
         if (cancelled) return;
         // 신규 가구의 기본 카테고리는 서버 온보딩 흐름이 별도 멱등 UoW로 생성합니다.
@@ -143,46 +144,16 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
   );
 
   // CRUD 작업
-  const addCategory = useCallback(
-    async (label: string, color: string, budget: number | null = null): Promise<number> => {
-      if (!householdId) throw new Error('householdId가 설정되지 않았습니다.');
-      const key = `custom_${Date.now()}`;
-      const order = categories.length;
-      const { addCategory: addCategoryService } = await import('@/lib/categoryService');
-      return addCategoryService({ key, label, color, budget, order, isActive: true }, householdId);
-    },
-    [categories.length, householdId]
-  );
-
-  const updateCategory = useCallback(
-    async (id: string, data: { label?: string; color?: string; budget?: number | null }, expectedVersion: number): Promise<number> => {
-      const { updateCategory: updateCategoryService } = await import('@/lib/categoryService');
-      return updateCategoryService(id, data, expectedVersion);
-    },
-    []
-  );
-
-  const deleteCategory = useCallback(async (id: string, expectedVersion: number): Promise<number> => {
-    const { deleteCategory: deleteCategoryService } = await import('@/lib/categoryService');
-    return deleteCategoryService(id, expectedVersion);
-  }, []);
-
-  const setBudget = useCallback(async (id: string, budget: number | null, expectedVersion: number): Promise<number> => {
-    const { setBudget: setBudgetService } = await import('@/lib/categoryService');
-    return setBudgetService(id, budget, expectedVersion);
-  }, []);
-
-  const reorderCategories = useCallback(async (reorderedCategories: CategoryDocument[], expectedCatalogVersion: number): Promise<number> => {
-    const updates = reorderedCategories.map((cat, index) => ({ id: cat.id, order: index }));
-    const { reorderCategories: reorderCategoriesService } = await import('@/lib/categoryService');
-    return reorderCategoriesService(updates, expectedCatalogVersion);
-  }, []);
-
-  const setDefaultCategory = useCallback(async (key: string, expectedCatalogVersion: number): Promise<number> => {
-    if (!householdId) throw new Error('householdId가 설정되지 않았습니다.');
+  // 첫 import가 끝나기 전에 가구나 사용자가 바뀌면 새 세션으로 이전 편집을 보내지 않습니다.
+  const edit = useCallback(async (
+    run: (commands: typeof import('@/features/category-budget/application/categoryCommands').categoryCommands) => Promise<number>
+  ) => {
+    const scope = getClientSessionScope();
+    if (!isSessionVerified || !scope || scope.householdId !== householdId) throw new Error('CATEGORY_SESSION_CHANGED');
     const { categoryCommands } = await import('@/features/category-budget/application/categoryCommands');
-    return categoryCommands.setDefault(householdId, key, expectedCatalogVersion);
-  }, [householdId]);
+    if (getClientSessionScope() !== scope) throw new Error('CATEGORY_SESSION_CHANGED');
+    return run(categoryCommands);
+  }, [householdId, isSessionVerified]);
 
   const activeCategories = useMemo(() => {
     return categories.filter((c) => c.isActive);
@@ -198,13 +169,16 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
     getCategoryLabel,
     getCategoryColor,
     getCategoryBudget,
-    addCategory,
-    updateCategory,
-    deleteCategory,
-    setBudget,
-    reorderCategories,
+    addCategory: (label, color, budget = null) => edit(commands => commands.create(householdId, {
+      key: `custom_${Date.now()}`, label, color, budget, order: categories.length, isActive: true,
+    })),
+    updateCategory: (id, changes, version) => edit(commands => commands.update(householdId, id, changes, version)),
+    deleteCategory: (id, version) => edit(commands => commands.archive(householdId, id, version)),
+    setBudget: (id, budget, version) => edit(commands => commands.setBudget(householdId, id, budget, version)),
+    reorderCategories: (items, version) => edit(commands => commands.reorder(householdId,
+      items.map(({ id }, order) => ({ id, order })), version)),
+    setDefaultCategory: (id, version) => edit(commands => commands.setDefault(householdId, id, version)),
     activeCategories,
-    setDefaultCategory,
   };
 
   return <CategoryContext.Provider value={value}>{children}</CategoryContext.Provider>;

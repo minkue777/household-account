@@ -98,3 +98,41 @@ it('구 receipt 응답만 서버의 실제 카탈로그 버전을 조회하며 �
   mockRead.mockRejectedValue(new Error('offline'));
   await expect(categoryCommands.setDefault('house-1', 'food', 19)).rejects.toThrow('offline');
 });
+
+it.each(['update', 'archive', 'budget', 'order', 'create', 'default'] as const)(
+  '카테고리 %s 준비 도중 가구가 바뀌면 전송하지 않는다',
+  async action => {
+    let api!: ReturnType<typeof useCategoryContext>;
+    function Editor() { api = useCategoryContext(); return null; }
+    render(<CategoryProvider><Editor /></CategoryProvider>);
+    await waitFor(() => expect(mockWatch).toHaveBeenCalledTimes(1));
+    mockExecute.mockResolvedValue({ catalogVersion: 5 });
+    const pending = {
+      update: () => api.updateCategory('food', { label: '외식' }, 2),
+      archive: () => api.deleteCategory('food', 2),
+      budget: () => api.setBudget('food', 100, 2),
+      order: () => api.reorderCategories(api.categories, 4),
+      create: () => api.addCategory('마트', '#ffffff'),
+      default: () => api.setDefaultCategory('food', 4),
+    }[action]();
+    setClientSessionScope({ sessionGeneration: 2, householdId: 'house-2', principalUid: 'other', memberId: 'b' });
+    await expect(pending).rejects.toThrow('CATEGORY_SESSION_CHANGED');
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(mockRead).not.toHaveBeenCalled();
+  }
+);
+
+it.each([{}, { catalogVersion: 7 }])('같은 가구에서 멤버를 바꾸면 이전 응답 %j의 보충 조회와 반영을 막는다', async result => {
+  mockExecute.mockResolvedValue(result);
+  mockRead.mockResolvedValue(snapshot(catalog(9)));
+  const pending = categoryCommands.update('house-1', 'food', { label: '가족' }, 2);
+  setClientSessionScope({ sessionGeneration: 2, householdId: 'house-1', principalUid: 'other', memberId: 'b' });
+  await expect(pending).rejects.toThrow('CATEGORY_SESSION_CHANGED');
+  expect(mockRead).not.toHaveBeenCalled();
+});
+
+it('잘못된 명령 결과 버전은 보충 조회로 숨기지 않는다', async () => {
+  mockExecute.mockResolvedValue({ catalogVersion: -1 });
+  await expect(categoryCommands.archive('house-1', 'food', 2)).rejects.toThrow('CATEGORY_VERSION_INVALID');
+  expect(mockRead).not.toHaveBeenCalled();
+});

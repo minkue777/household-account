@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
-import { CategoryDocument } from '@/lib/categoryService';
+import type { CategoryDocument } from '@/types/category';
 import CategoryBadge from '@/components/common/CategoryBadge';
 import ColorPicker from '@/components/common/ColorPicker';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
