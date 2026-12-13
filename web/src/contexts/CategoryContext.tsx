@@ -127,12 +127,14 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
     [categories]
   );
 
+  const activeCategories = useMemo(() => categories.filter(c => c.isActive), [categories]);
+
   const getCategoryColor = useCallback(
     (key: string): string => {
       const category = categories.find((c) => c.key === key);
-      return categoryAccent(category?.color ?? UNKNOWN_CATEGORY.color);
+      return categoryAccent(category ?? UNKNOWN_CATEGORY, activeCategories);
     },
-    [categories]
+    [categories, activeCategories]
   );
 
   const getCategoryBudget = useCallback(
@@ -154,10 +156,6 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
     if (getClientSessionScope() !== scope) throw new Error('CATEGORY_SESSION_CHANGED');
     return run(categoryCommands);
   }, [householdId, isSessionVerified]);
-
-  const activeCategories = useMemo(() => {
-    return categories.filter((c) => c.isActive);
-  }, [categories]);
 
   const value: CategoryContextType = {
     categories,

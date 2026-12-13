@@ -98,8 +98,8 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 59
-        versionName = "2.0.21"
+        versionCode = 60
+        versionName = "2.0.22"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("String", "WEB_ENVIRONMENT_VERSION", "\"$webEnvironmentVersion\"")

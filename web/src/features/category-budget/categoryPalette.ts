@@ -50,20 +50,13 @@ export function selectedCategoryColor(option: ColorOption) {
   return legacyValues.has(option.value) ? option.badge : option.value;
 }
 
-export function categoryAccent(value: string) {
-  const option = byColor.get(value.toUpperCase());
-  return option?.accent ?? option?.value ?? value;
-}
+type CategoryColor = { label: string; color: string };
 
-export function categoryBadgeStyle(
-  color: string,
-  label: string,
-  activeCategories: readonly { label: string; color: string }[],
-) {
+// 예전 조합은 점·차트와 이름표가 같은 팔레트 항목을 사용한다.
+function displayOption(color: string, label: string, activeCategories: readonly CategoryColor[]) {
   const key = color.toUpperCase();
   const option = byColor.get(key);
   const rule = legacy.get(label);
-  let backgroundColor = option?.badge ?? `color-mix(in srgb, ${color} 42%, black)`;
   if (rule && option?.value === rule.value && key !== option.badge) {
     const stored = activeCategories.find(c => c.label === label)?.color.toUpperCase();
     const matches = (name: string) => {
@@ -71,10 +64,20 @@ export function categoryBadgeStyle(
       const other = activeCategories.find(c => c.label === name)?.color.toUpperCase();
       return pair && other && (other === pair.badge || byColor.get(other)?.value === pair.value);
     };
-    if (stored === rule.value && rule.requires.every(matches)) backgroundColor = rule.badge;
+    if (stored === rule.value && rule.requires.every(matches)) return byColor.get(rule.badge);
   }
+  return option;
+}
+
+export function categoryAccent({ color, label }: CategoryColor, activeCategories: readonly CategoryColor[]) {
+  const option = displayOption(color, label, activeCategories);
+  return option?.accent ?? option?.value ?? color;
+}
+
+export function categoryBadgeStyle(color: string, label: string, activeCategories: readonly CategoryColor[]) {
+  const option = displayOption(color, label, activeCategories);
   return {
-    backgroundColor,
+    backgroundColor: option?.badge ?? `color-mix(in srgb, ${color} 42%, black)`,
     color: '#FFFFFF',
   };
 }

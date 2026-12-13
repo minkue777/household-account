@@ -1,6 +1,5 @@
 import CategoryBadge from '@/components/common/CategoryBadge';
 import { useCategoryContext } from '@/contexts/CategoryContext';
-import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
 interface SettingsCategoryPickerProps {
   value: string;
@@ -22,7 +21,7 @@ export default function SettingsCategoryPicker({ value, onChange }: SettingsCate
             onClick={() => onChange(key)}
             className="max-w-full rounded-lg aria-pressed:ring-2 aria-pressed:ring-slate-700 aria-pressed:ring-offset-1"
           >
-            <CategoryBadge label={label} color={categoryAccent(color)} fullName />
+            <CategoryBadge label={label} color={color} fullName />
           </button>
         ))}
       </div>

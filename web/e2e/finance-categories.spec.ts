@@ -207,7 +207,7 @@ test('[CAT-002] 비슷한 색의 이름표를 구분하고 설정·지출·통�
   await expect(detail.getByText('외식', { exact: true })).toHaveCSS('background-color', colors[1][2]);
 });
 
-test('[CAT-002] 기존 이름표를 선택 상태로 열고 직접 고른 산호색과 귤색은 재접속 후에도 유지한다', async ({ page, request }) => {
+test('[CAT-002] 기존 색점과 이름표를 일치시키고 직접 고른 산호색과 귤색은 재접속 후에도 유지한다', async ({ page, request }) => {
   const householdId = await createFinanceHousehold(page, request);
   const path = `households/${householdId}/categoryCatalog`;
   const [catalog] = await readFirestoreCollection(request, path);
@@ -226,6 +226,25 @@ test('[CAT-002] 기존 이름표를 선택 상태로 열고 직접 고른 산호
     }) } });
   }
   await writeFirestoreFixture(request, `${path}/current`, catalog.fields!);
+  const add = await openAddTransaction(page);
+  for (const [name, , , background] of old) {
+    const dot = add.getByRole('button', { name, exact: true }).locator('span[aria-hidden]');
+    await expect(dot).toHaveCSS('background-color', background);
+  }
+  await add.getByPlaceholder('가맹점명을 입력하세요').fill('비상금 확인');
+  await add.locator('input[type="number"]').fill('12300');
+  await add.getByRole('button', { name: '비상금', exact: true }).click();
+  await add.getByRole('button', { name: '추가', exact: true }).click();
+  await waitForExpense(request, '비상금 확인');
+  const emergencyDot = page.getByRole('button', { name: /^비상금.*12,300원/ }).getByTestId('category-color');
+  await expect(emergencyDot).toHaveCSS('background-color', 'rgb(128, 116, 0)');
+  await expect(page.getByTestId('expense-item').getByRole('img', { name: '비상금' }))
+    .toHaveCSS('background-color', 'rgb(128, 116, 0)');
+  await page.getByRole('link', { name: '통계', exact: true }).click();
+  for (const [name, , , background] of old) {
+    await expect(page.getByRole('button', { name, exact: true }).locator('i[aria-hidden]'))
+      .toHaveCSS('background-color', background);
+  }
   const list = await openCategorySettings(page);
   const picker = page.getByRole('button', { name: '카테고리 색상 선택' });
   const badge = (name: string) => list.getByRole('img', { name, exact: true });
@@ -255,6 +274,8 @@ test('[CAT-002] 기존 이름표를 선택 상태로 열고 직접 고른 산호
   await page.getByRole('button', { name: '비상금 수정' }).click();
   await picker.click();
   await expect(page.getByRole('button', { name: '산호색', pressed: true })).toBeVisible();
+  await page.goto('/');
+  await expect(emergencyDot).toHaveCSS('background-color', 'rgb(248, 121, 77)');
 });
 
 test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보관된 카테고리는 과거 거래를 보존하며 신규 선택에서 제외된다', async ({ page, request }) => {

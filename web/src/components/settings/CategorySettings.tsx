@@ -6,7 +6,7 @@ import type { CategoryDocument } from '@/types/category';
 import CategoryBadge from '@/components/common/CategoryBadge';
 import ColorPicker from '@/components/common/ColorPicker';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { CATEGORY_COLOR_OPTIONS, categoryAccent } from '@/features/category-budget/categoryPalette';
+import { CATEGORY_COLOR_OPTIONS } from '@/features/category-budget/categoryPalette';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
@@ -279,7 +279,7 @@ function CategorySettingsEditor() {
                         }}
                         className="grid h-11 w-11 shrink-0 touch-none select-none place-items-center rounded-lg cursor-grab active:cursor-grabbing disabled:opacity-50"
                       >
-                        <CategoryBadge label={category.label} color={categoryAccent(category.color)} />
+                        <CategoryBadge label={category.label} color={category.color} />
                       </button>
                       <div className="min-w-0">
                         <div className="font-medium text-slate-800 flex flex-wrap items-center gap-2 break-all">

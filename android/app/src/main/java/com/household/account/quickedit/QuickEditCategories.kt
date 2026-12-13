@@ -16,17 +16,39 @@ import com.household.account.R
 import com.household.account.data.CategoryData
 import kotlin.math.roundToInt
 
-// 웹 categoryPalette.ts와 같은 표시색을 쓰고, 저장된 색상과 카테고리 ID는 유지합니다.
-private fun categoryAccent(color: String): Int = Color.parseColor(
-    when (color.uppercase()) {
-        "#FBBF24" -> "#ECD400"
-        "#2DD4BF" -> "#16BACA"
-        "#F87171" -> "#F8794D"
-        "#818CF8" -> "#4853A6"
-        "#34D399" -> "#066B80"
-        else -> color
-    }
+// 웹 categoryPalette.ts와 같은 기존 조합만 보정하고, 직접 선택한 이름표 색은 유지합니다.
+private data class LegacyColor(val original: String, val adjusted: String, val requires: List<String>)
+
+private val legacyColors = mapOf(
+    "식비" to LegacyColor("#FBBF24", "#BE5900", listOf("외식/배달")),
+    "외식/배달" to LegacyColor("#CBAA91", "#704329", listOf("식비")),
+    "비상금" to LegacyColor("#F87171", "#807400", listOf("식비", "외식/배달")),
+    "간식/커피" to LegacyColor("#A78BFA", "#9156C3", listOf("여행")),
+    "여행" to LegacyColor("#818CF8", "#384E92", listOf("간식/커피"))
 )
+
+private fun paletteAccent(color: String): String = when (color.uppercase()) {
+    "#FBBF24", "#A16A00" -> "#ECD400"
+    "#F87171", "#C74C43" -> "#F8794D"
+    "#6033BA" -> "#A78BFA"
+    "#8E6D54" -> "#CBAA91"
+    "#818CF8", "#5964D4" -> "#4853A6"
+    "#2DD4BF", "#008277" -> "#16BACA"
+    "#34D399", "#00536A" -> "#066B80"
+    else -> color.uppercase()
+}
+
+internal fun quickEditCategoryAccent(category: CategoryData, categories: List<CategoryData>): String {
+    val rule = legacyColors[category.label]
+    if (rule == null || category.color.uppercase() != rule.original) return paletteAccent(category.color)
+    val matches = rule.requires.all { name ->
+        val pair = legacyColors.getValue(name)
+        val other = categories.firstOrNull { it.label == name } ?: return@all false
+        val accent = paletteAccent(other.color)
+        accent == pair.adjusted || accent == paletteAccent(pair.original)
+    }
+    return if (matches) rule.adjusted else paletteAccent(category.color)
+}
 
 internal fun FlexboxLayout.showQuickEditCategories(
     categories: List<CategoryData>,
@@ -78,7 +100,7 @@ internal fun FlexboxLayout.showQuickEditCategories(
             addView(ImageView(context).apply {
                 val dot = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(categoryAccent(category.color))
+                    setColor(Color.parseColor(quickEditCategoryAccent(category, categories)))
                 }
                 val size = dp(if (compact) 12 else 16)
                 layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(5) }

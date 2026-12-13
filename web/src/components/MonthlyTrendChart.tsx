@@ -64,7 +64,12 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
     const result = [
       { key: 'all', label: '전체', color: '#3B82F6' },
       ...activeCategories,
-    ].map(({ key, label, color }) => ({ key, label, color: categoryAccent(color), data: months.map(() => 0) }));
+    ].map(category => ({
+      key: category.key,
+      label: category.label,
+      color: categoryAccent(category, activeCategories),
+      data: months.map(() => 0),
+    }));
     const monthIndices = new Map(months.map((month, index) => [month, index]));
     const categorySeries = new Map(result.slice(1).map(item => [item.key, item]));
 

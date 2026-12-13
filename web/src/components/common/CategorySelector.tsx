@@ -56,7 +56,7 @@ export default function CategorySelector({
           <span
             aria-hidden
             className={`shrink-0 rounded-full ${compact ? 'size-3' : 'size-2.5'}`}
-            style={{ backgroundColor: categoryAccent(color) }}
+            style={{ backgroundColor: categoryAccent({ color, label }, activeCategories) }}
           />
           <span className="break-keep [overflow-wrap:anywhere]">{label}</span>
         </button>
