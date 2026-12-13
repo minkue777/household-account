@@ -1411,6 +1411,32 @@ describe('자산 시작 snapshot과 수정 명령의 동기화 계약', () => {
     stopAsset();
   });
 
+  test('주식 읽기가 실패해도 코인 구독은 계속 수신하며 각 구독을 한 번만 정리한다', () => {
+    const stopStock = jest.fn();
+    const stopCrypto = jest.fn();
+    mockOnSnapshot.mockReturnValueOnce(stopStock).mockReturnValueOnce(stopCrypto);
+    const stockError = jest.fn();
+    const cryptoError = jest.fn();
+    const coins = jest.fn();
+    const closeStocks = subscribeToHouseholdStockHoldings(jest.fn(), stockError);
+    const stock = listenerArguments();
+    const closeCoins = subscribeToHouseholdCryptoHoldings(coins, cryptoError);
+    const crypto = listenerArguments();
+    const failure = new Error('offline');
+    stock.error(failure);
+    closeStocks();
+    closeStocks();
+    expect(stockError).toHaveBeenCalledWith(failure);
+    expect(stopStock).toHaveBeenCalledTimes(1);
+    expect(stopCrypto).not.toHaveBeenCalled();
+    crypto.next({ metadata: { fromCache: false }, docs: [snapshotAsset(cryptoHolding())] });
+    expect(coins).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'crypto-1' })]);
+    expect(cryptoError).not.toHaveBeenCalled();
+    closeCoins();
+    closeCoins();
+    expect(stopCrypto).toHaveBeenCalledTimes(1);
+  });
+
   test.each(['asset', 'stock', 'crypto'])('읽기 오류와 늦은 응답이 %s 목록을 비우지 않는다', kind => {
     const publish = jest.fn();
     const fail = jest.fn();

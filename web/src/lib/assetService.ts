@@ -1353,172 +1353,78 @@ export const { update: updateCryptoHolding, remove: deleteCryptoHolding } = posi
   'crypto', cryptoHoldingOptimisticProjection, cryptoAuthoritativeStates, cryptoMutationTails, confirmedCrypto
 );
 
-/**
- * 현재 가구의 모든 주식 보유 종목 실시간 구독
- */
-export function subscribeToHouseholdStockHoldings(
-  callback: (holdings: StockHolding[]) => void,
-  onError?: (error: unknown) => void
+function subscribeToPositions<T extends StockHolding | CryptoHolding>(
+  kind: 'stock' | 'crypto',
+  states: Map<string, AuthoritativeState<T>>,
+  optimistic: OptimisticEntityProjection<T>,
+  map: (id: string, data: DocumentData) => T,
+  name: (holding: T) => string,
+  errorLabel: string,
+  callback: (holdings: T[]) => void,
+  onError?: (error: unknown) => void,
 ): () => void {
-  let active = true;
   const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const authoritativeState = getOrCreateAuthoritativeState(
-    stockAuthoritativeStates,
-    householdId
-  );
-  const subscriptionId =
-    registerAuthoritativeSubscription(authoritativeState);
-  let capturingRetainedSnapshot = true;
-  const projection = stockHoldingOptimisticProjection.subscribe(
-    (holdings) => {
-      if (capturingRetainedSnapshot) {
-        captureStartupEntities(authoritativeState, holdings);
-      }
-      callback(holdings);
-    },
-    (holding) => holding.householdId === householdId,
-    `stock-holdings:${householdId}`
-  );
-  capturingRetainedSnapshot = false;
+  const positions = householdPositions(householdId, kind);
+  const generation = assetUpdateQueueGeneration;
+  const state = getOrCreateAuthoritativeState(states, householdId);
+  const subscription = registerAuthoritativeSubscription(state);
+  let active = true;
+  const isCurrent = () => active && generation === assetUpdateQueueGeneration
+    && states.get(householdId) === state;
+  let retaining = true;
+  const projection = optimistic.subscribe(holdings => {
+    if (!isCurrent()) return;
+    if (retaining) captureStartupEntities(state, holdings);
+    callback(holdings);
+  }, holding => holding.householdId === householdId, kind + '-holdings:' + householdId);
+  retaining = false;
 
-  const q = householdPositions(householdId, 'stock');
-
-  let unsubscribe: () => void;
-  try { unsubscribe = onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snapshot) => {
-      if (
-        !active || queueGeneration !== assetUpdateQueueGeneration
-        || stockAuthoritativeStates.get(householdId) !== authoritativeState
-      ) return;
-      const holdings = snapshot.docs.map(document => mapStockData(document.id, document.data()));
-      holdings.sort((a, b) => a.stockName.localeCompare(b.stockName));
-      if (snapshot.metadata.fromCache) {
-        captureStartupEntities(authoritativeState, holdings);
-      } else {
-        publishAuthoritativeEntities(
-          authoritativeState,
-          subscriptionId,
-          holdings
-        );
-      }
-      projection.publish(holdings, snapshot.metadata.fromCache ? 'cache' : 'server');
-    },
-    (error) => {
-      if (!active || queueGeneration !== assetUpdateQueueGeneration
-        || stockAuthoritativeStates.get(householdId) !== authoritativeState) return;
-      console.error('보유 종목 구독 오류:', error);
-      failAuthoritativeSubscription(authoritativeState, subscriptionId, 'ASSET_AUTHORITATIVE_READ_FAILED');
-      onError?.(error);
-    }
-  ); } catch (error) {
+  let unsubscribe: (() => void) | undefined;
+  function dispose() {
+    if (!active) return;
+    const current = isCurrent();
     active = false;
+    unsubscribe?.();
     projection.dispose();
-    failAuthoritativeSubscription(authoritativeState, subscriptionId, 'ASSET_AUTHORITATIVE_READ_FAILED');
-    unregisterAuthoritativeSubscription(authoritativeState, subscriptionId);
-    throw error;
+    if (current) unregisterAuthoritativeSubscription(state, subscription);
   }
 
-  return () => {
-    active = false;
-    unsubscribe();
-    projection.dispose();
-    if (
-      queueGeneration === assetUpdateQueueGeneration
-      && stockAuthoritativeStates.get(householdId) === authoritativeState
-    ) {
-      unregisterAuthoritativeSubscription(
-        authoritativeState,
-        subscriptionId
-      );
-    }
-  };
+  try {
+    unsubscribe = onSnapshot(positions, { includeMetadataChanges: true }, snapshot => {
+      if (!isCurrent()) return;
+      const holdings = snapshot.docs.map(document => map(document.id, document.data()));
+      holdings.sort((a, b) => name(a).localeCompare(name(b)));
+      if (snapshot.metadata.fromCache) captureStartupEntities(state, holdings);
+      else publishAuthoritativeEntities(state, subscription, holdings);
+      projection.publish(holdings, snapshot.metadata.fromCache ? 'cache' : 'server');
+    }, error => {
+      if (!isCurrent()) return;
+      console.error(errorLabel, error);
+      failAuthoritativeSubscription(state, subscription, 'ASSET_AUTHORITATIVE_READ_FAILED');
+      onError?.(error);
+    });
+    return dispose;
+  } catch (error) {
+    failAuthoritativeSubscription(state, subscription, 'ASSET_AUTHORITATIVE_READ_FAILED');
+    dispose();
+    throw error;
+  }
 }
 
-/**
- * 현재 가구의 모든 코인 보유 종목 실시간 구독
- */
+export function subscribeToHouseholdStockHoldings(
+  callback: (holdings: StockHolding[]) => void,
+  onError?: (error: unknown) => void,
+): () => void {
+  return subscribeToPositions('stock', stockAuthoritativeStates, stockHoldingOptimisticProjection,
+    mapStockData, holding => holding.stockName, '보유 종목 구독 오류:', callback, onError);
+}
+
 export function subscribeToHouseholdCryptoHoldings(
   callback: (holdings: CryptoHolding[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
 ): () => void {
-  let active = true;
-  const householdId = getHouseholdId();
-  const queueGeneration = assetUpdateQueueGeneration;
-  const authoritativeState = getOrCreateAuthoritativeState(
-    cryptoAuthoritativeStates,
-    householdId
-  );
-  const subscriptionId =
-    registerAuthoritativeSubscription(authoritativeState);
-  let capturingRetainedSnapshot = true;
-  const projection = cryptoHoldingOptimisticProjection.subscribe(
-    (holdings) => {
-      if (capturingRetainedSnapshot) {
-        captureStartupEntities(authoritativeState, holdings);
-      }
-      callback(holdings);
-    },
-    (holding) => holding.householdId === householdId,
-    `crypto-holdings:${householdId}`
-  );
-  capturingRetainedSnapshot = false;
-
-  const q = householdPositions(householdId, 'crypto');
-
-  let unsubscribe: () => void;
-  try { unsubscribe = onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snapshot) => {
-      if (
-        !active || queueGeneration !== assetUpdateQueueGeneration
-        || cryptoAuthoritativeStates.get(householdId) !== authoritativeState
-      ) return;
-      const holdings = snapshot.docs.map(document => mapCryptoData(document.id, document.data()));
-      holdings.sort((a, b) => a.coinName.localeCompare(b.coinName));
-      if (snapshot.metadata.fromCache) {
-        captureStartupEntities(authoritativeState, holdings);
-      } else {
-        publishAuthoritativeEntities(
-          authoritativeState,
-          subscriptionId,
-          holdings
-        );
-      }
-      projection.publish(holdings, snapshot.metadata.fromCache ? 'cache' : 'server');
-    },
-    (error) => {
-      if (!active || queueGeneration !== assetUpdateQueueGeneration
-        || cryptoAuthoritativeStates.get(householdId) !== authoritativeState) return;
-      console.error('코인 보유내역 구독 오류:', error);
-      failAuthoritativeSubscription(authoritativeState, subscriptionId, 'ASSET_AUTHORITATIVE_READ_FAILED');
-      onError?.(error);
-    }
-  ); } catch (error) {
-    active = false;
-    projection.dispose();
-    failAuthoritativeSubscription(authoritativeState, subscriptionId, 'ASSET_AUTHORITATIVE_READ_FAILED');
-    unregisterAuthoritativeSubscription(authoritativeState, subscriptionId);
-    throw error;
-  }
-
-  return () => {
-    active = false;
-    unsubscribe();
-    projection.dispose();
-    if (
-      queueGeneration === assetUpdateQueueGeneration
-      && cryptoAuthoritativeStates.get(householdId) === authoritativeState
-    ) {
-      unregisterAuthoritativeSubscription(
-        authoritativeState,
-        subscriptionId
-      );
-    }
-  };
+  return subscribeToPositions('crypto', cryptoAuthoritativeStates, cryptoHoldingOptimisticProjection,
+    mapCryptoData, holding => holding.coinName, '코인 보유내역 구독 오류:', callback, onError);
 }
 
 /**
