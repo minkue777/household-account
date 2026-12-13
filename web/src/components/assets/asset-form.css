@@ -51,6 +51,12 @@
 .asset-entry input::placeholder { font-size: 14px; font-weight: 400; color: #8492a2; }
 .asset-entry input.asset-balance { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .asset-entry input:disabled { opacity: 1; color: #586b7c; }
+.holding-fields .asset-entry {
+  grid-template-columns: min(50%, 134px) minmax(0, 1fr) auto;
+  min-height: 52px;
+}
+.holding-fields .asset-caption small { display: inline; margin-left: 4px; }
+.holding-fields .asset-entry input.asset-balance::placeholder { font-size: 17px; color: #69798a; }
 .asset-choice { grid-template-columns: 88px minmax(0, 1fr); padding-block: 7px; }
 .asset-choice button {
   min-width: 44px;

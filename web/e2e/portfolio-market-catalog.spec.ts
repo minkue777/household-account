@@ -132,4 +132,24 @@ test('[MARKET-001][MARKET-003][MARKET-005] 실제 Storage SDK·gzip·checksum·I
   expect(account?.aggregateVersion).toBe(3);
   const positions = await documents(request, `households/${scope.householdId}/assets/${account!.id}/positions`);
   expect(positions.map(row => row.instrumentName).sort()).toEqual(['삼성전자', 'E2E 지수 ETF 499'].sort());
+
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.locator('[data-asset-id]').filter({ hasText: '검색계좌' }).click();
+  const searchInput = detail.getByPlaceholder('종목명 입력');
+  await searchInput.fill('삼전');
+  await searchResults.getByRole('button', { name: /삼성전자/ }).first().click();
+  await expect(searchInput).toBeHidden();
+  await expect(detail.getByText('12,000원', { exact: true })).toBeVisible();
+  await detail.getByRole('button', { name: '삼성전자 변경' }).click();
+  await expect(searchInput).toBeFocused();
+  await expect(searchInput).toHaveValue('삼성전자');
+  await searchInput.fill('SPY');
+  await searchResults.getByRole('button', { name: /SPDR S&P 500 ETF Trust/ }).click();
+  await expect(detail.getByText('SPDR S&P 500 ETF Trust', { exact: true })).toBeVisible();
+  await expect(detail.getByText('12,000원', { exact: true })).toBeVisible();
+  await detail.getByRole('textbox', { name: '보유 수량' }).fill('2');
+  await detail.getByRole('textbox', { name: /평균 매입가/ }).fill('11000');
+  await expect(detail.getByRole('button', { name: '종목 추가', exact: true })).toBeEnabled();
+  const dialog = page.getByRole('dialog', { name: '검색계좌' });
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
