@@ -47,7 +47,7 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     mockSession = { household: null, isLoading: true, isAuthenticated: false, sessionError: null, sessionState: 'resolving' };
     render(guardedPage());
     expect(screen.getByRole('heading')).toHaveTextContent('또니망고네');
-    act(() => jest.advanceTimersByTime(2_500));
+    act(() => jest.advanceTimersByTime(3_500));
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
     expect(screen.queryByTestId('household-login')).not.toBeInTheDocument();
     act(() => rememberHousehold('익태송희네', 'household-2'));
@@ -107,13 +107,13 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     }
   });
 
-  it.each(['/assets', '/settings', '/stats'])('인증된 %s 직접 진입은 최초 2초 후 페이지를 표시한다', pathname => {
+  it.each(['/assets', '/settings', '/stats'])('인증된 %s 직접 진입은 최초 3초 후 페이지를 표시한다', pathname => {
     mockPathname = pathname;
     window.history.replaceState({}, '', pathname);
     const view = render(guardedPage());
     expect(screen.getByRole('status')).toHaveTextContent('로딩중...');
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
-    act(() => jest.advanceTimersByTime(1_999));
+    act(() => jest.advanceTimersByTime(2_999));
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
     act(() => jest.advanceTimersByTime(1));
     expect(screen.getByTestId('page-content')).toBeVisible();
@@ -136,7 +136,9 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     render(guardedPage());
     expect(screen.getByRole('status')).toBeVisible();
     expect(screen.queryByTestId('household-login')).not.toBeInTheDocument();
-    act(() => jest.advanceTimersByTime(2_000));
+    act(() => jest.advanceTimersByTime(2_999));
+    expect(screen.queryByTestId('household-login')).not.toBeInTheDocument();
+    act(() => jest.advanceTimersByTime(1));
     expect(screen.getByTestId('household-login')).toBeVisible();
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
   });
@@ -159,7 +161,7 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     expect(screen.getByRole('heading').textContent).toBe('모두의 가계부');
     expect(screen.queryByText('함께 쓰는 가계부')).not.toBeInTheDocument();
     expect(screen.queryByTestId('household-login')).not.toBeInTheDocument();
-    act(() => jest.advanceTimersByTime(2_000));
+    act(() => jest.advanceTimersByTime(3_000));
     expect(screen.getByTestId('household-login')).toBeVisible();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });

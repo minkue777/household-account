@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import { readStartupDisplayMode } from '@/features/access-household/application/startupDisplayMode';
 
 const StartupDisplayReady = createContext(true);
-export const STARTUP_MINIMUM_DISPLAY_MS = 2_000;
+export const STARTUP_MINIMUM_DISPLAY_MS = 3_000;
 const subscribe = () => () => {};
 const serverDisplayMode = () => 'pending' as const;
 

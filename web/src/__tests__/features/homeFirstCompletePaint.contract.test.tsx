@@ -261,24 +261,29 @@ describe('first home complete paint contract', () => {
     return <StartupDisplayProvider><HouseholdGuard><LedgerPage transactionType="expense" /></HouseholdGuard></StartupDisplayProvider>;
   }
 
-  it('[T-LED-001] 인증과 데이터가 빨리 끝나도 처음 2초는 같은 시작 화면을 유지한 뒤 홈을 계측한다', () => {
+  it('[T-LED-001] 인증과 데이터가 빨리 끝나도 처음 3초는 같은 시작 화면을 유지한 뒤 홈을 계측한다', () => {
     jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     householdLoading = true;
     const view = render(startupHome());
     act(() => jest.advanceTimersByTime(500));
     householdLoading = false;
     view.rerender(startupHome());
+    const homeImages = () => Array.from(document.querySelectorAll('link[rel="preload"][as="image"][href^="/winter/"]'),
+      link => link.getAttribute('href'));
+    expect(homeImages()).toEqual([]);
     act(() => jest.advanceTimersByTime(300));
     prepareHome();
     view.rerender(startupHome());
+    expect(homeImages()).toEqual(expect.arrayContaining(['/winter/bear-santa.webp', '/winter/bells.webp', '/winter/lamp.webp']));
     flushFrame(); flushFrame();
     expect(screen.getByRole('status')).toHaveTextContent('로딩중...');
     expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
-    act(() => jest.advanceTimersByTime(1_199));
+    act(() => jest.advanceTimersByTime(2_199));
     expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
     act(() => jest.advanceTimersByTime(1));
     expect(screen.getByTestId('home-calendar')).toBeVisible();
+    expect(homeImages()).toEqual([]);
     flushFrame(); flushFrame();
     expect(markWebFirstHomeCompletePaint).toHaveBeenCalledTimes(1);
     view.rerender(startupHome());
@@ -288,7 +293,7 @@ describe('first home complete paint contract', () => {
   it('[T-LED-001] 최소시간보다 느린 데이터는 도착 즉시 표시하고 대기를 다시 시작하지 않는다', () => {
     jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const view = render(startupHome());
-    act(() => jest.advanceTimersByTime(2_500));
+    act(() => jest.advanceTimersByTime(3_500));
     expect(screen.getByRole('status')).toHaveTextContent('로딩중...');
     prepareHome();
     view.rerender(startupHome());

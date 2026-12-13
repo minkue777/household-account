@@ -91,7 +91,7 @@
     background:
       radial-gradient(circle, #ffffffbc 1.3px, transparent 1.9px) 15px 12px / 129px 107px,
       radial-gradient(circle, #ffffffac 1px, transparent 1.6px) 0 0 / 93px 147px;
-    animation: startup-snow 2s linear both;
+    animation: startup-snow 3s linear both;
   }
   [data-startup-mode="brand"]::after {
     top: 11%;

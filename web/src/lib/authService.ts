@@ -35,6 +35,8 @@ export interface AuthenticatedWebSession {
 }
 
 function createAuth() {
+  // 정적 페이지 생성 환경에는 브라우저 저장소와 팝업 처리기가 없습니다.
+  if (typeof window === 'undefined') return getAuth(app);
   try {
     // 모바일/Safari는 클릭 전에 인증 iframe을 준비해야 사용자 활성화 안에 창을 엽니다.
     // Android는 Native 로그인을 사용하므로 브라우저 팝업을 준비하지 않습니다.

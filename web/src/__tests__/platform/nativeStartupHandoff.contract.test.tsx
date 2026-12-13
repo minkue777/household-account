@@ -110,7 +110,7 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
       <HouseholdGuard><main>홈</main></HouseholdGuard>
     </NativeStartupHandoff></StartupDisplayProvider>;
     const view = render(tree());
-    act(() => jest.advanceTimersByTime(2_016));
+    act(() => jest.advanceTimersByTime(3_016));
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(postMessage).not.toHaveBeenCalled();
     mockLoginReady = true;

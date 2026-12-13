@@ -16,6 +16,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+private const val ANIMATION_SECONDS = 3
+
 /** 이름은 기존 세션에서 즉시 표시하고 장식만 움직입니다. 화면 종료는 웹 준비 신호가 결정합니다. */
 class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(context, attrs) {
     private val density = resources.displayMetrics.density
@@ -27,11 +29,12 @@ class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(c
     }
     private val dots by lazy { findViewById<ViewGroup>(R.id.startupDots) }
     private val motion = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 2_000
+        duration = ANIMATION_SECONDS * 1_000L
         interpolator = LinearInterpolator()
         addUpdateListener {
+            val elapsedSeconds = it.animatedFraction * ANIMATION_SECONDS
             for (i in 0 until dots.childCount) {
-                val lift = (0.5 + 0.5 * cos(2 * PI * (2 * it.animatedFraction - i / 3f))).toFloat()
+                val lift = (0.5 + 0.5 * cos(2 * PI * (elapsedSeconds - i / 3f))).toFloat()
                 dots.getChildAt(i).apply {
                     alpha = .53f + .47f * lift
                     translationY = -3 * density * lift
@@ -76,7 +79,7 @@ class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(c
             paint.alpha = (85 + 140 * flakes[i + 2]).toInt()
             canvas.drawCircle(x, y, (.6f + flakes[i + 2]) * density, paint)
         }
-        val flight = (progress - .08f) * 2
+        val flight = progress * ANIMATION_SECONDS - .16f
         if (flight > 0 && flight < 1) {
             val x = width * .53f - 115 * density * flight
             val y = height * .11f + 61 * density * flight

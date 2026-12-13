@@ -301,7 +301,16 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   };
 
   if (!homeVisible) {
-    if (!initialReadFailed) return <AppLoadingScreen />;
+    if (!initialReadFailed) return (
+      <>
+        <AppLoadingScreen />
+        {homeReady && !startupDisplayReady && <>
+          <link rel="preload" as="image" href="/winter/bear-santa.webp" />
+          <link rel="preload" as="image" href="/winter/bells.webp" />
+          <link rel="preload" as="image" href="/winter/lamp.webp" />
+        </>}
+      </>
+    );
     return (
       <main className="flex min-h-[60vh] items-center justify-center p-4">
         <div role="alert" className="text-center text-sm text-slate-600">

@@ -654,12 +654,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
       }), COMPLETE_PAINT);
       expect(display.frames.map(frame => frame.phase)).toEqual(['loading', 'home']);
       const homeAt = display.frames.find(frame => frame.phase === 'home')!.atMs;
-      expect(homeAt).toBeGreaterThanOrEqual(2000);
+      expect(homeAt).toBeGreaterThanOrEqual(3000);
       expect(display.paintWhileLoading).toBe(false);
       expect(display.paintedAt).toBeGreaterThanOrEqual(homeAt);
       expect(display.paintedAt).toBeGreaterThanOrEqual(display.homeReadyAt);
       expect(timings.firstHomeCompletePaint).toBe(Math.round(display.paintedAt * 1000) / 1000);
-      // 실제 서버가 2초보다 느릴 수 있으므로 빠른 경로는 가짜 타이머 unit에서 별도 검증합니다.
+      // 실제 서버가 3초보다 느릴 수 있으므로 빠른 경로는 가짜 타이머 unit에서 별도 검증합니다.
       // 여기서는 실서버 준비 시점과 실제 화면 전환·접속 계측을 함께 남깁니다.
       for (const source of ['ledger', 'categories', 'currencyPreferences', 'currencyBalances']) {
         expect(timings).toHaveProperty(source + 'InitialReadReceived');
