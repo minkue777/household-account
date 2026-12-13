@@ -14,6 +14,8 @@ export interface HouseholdCommandActor {
   readonly householdId: string;
   readonly actingMemberId: string;
   readonly capabilities: readonly string[];
+  /** 서버가 확인한 소속 문서의 생성 세대입니다. 요청 본문에서 받지 않습니다. */
+  readonly membershipGeneration?: string;
 }
 
 /**
@@ -79,6 +81,7 @@ export interface HouseholdCommandExecutionContext {
 }
 
 export interface HouseholdCommandHandler {
+  readonly requiresHouseholdWrite?: boolean;
   /** Omission requires an active household membership. */
   readonly access?: "signed-in-user" | "administrator";
   /** Explicit exception to membership; the handler verifies its administrator capability. */

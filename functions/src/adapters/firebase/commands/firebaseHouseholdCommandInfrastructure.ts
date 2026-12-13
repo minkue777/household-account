@@ -10,36 +10,23 @@ import type {
   HouseholdCommandReceiptPort,
   ResolveHouseholdActorResult,
 } from "../../../bootstrap/commands/householdCommandPorts";
-import type { HouseholdCommandEnvelope, HouseholdCommandResult } from "../../../bootstrap/commands/householdCommand";
+import type { HouseholdCommandActor, HouseholdCommandEnvelope, HouseholdCommandResult } from "../../../bootstrap/commands/householdCommand";
 import { canonicalJson } from '../../../platform/shared-kernel/canonicalJson';
-import { STANDARD_MEMBER_CAPABILITIES } from "../../../contexts/access/google-onboarding/domain/policies/googleOnboardingPolicy";
-import { principalClaimId } from "../access/firebasePrincipalMembershipClaim";
+import { memberCapabilities, principalClaimId, sha256, stringField } from "../access/firebaseAccessPersistence";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 
 const RECEIPT_CONTEXT = "household-command";
 const HOUSEHOLD_COLLECTION = "households";
 const PROCESSING_LEASE_MILLIS = 60_000;
 
-function stringField(
-  value: FirebaseFirestore.DocumentData | undefined,
-  field: string,
-): string | undefined {
-  const candidate = value?.[field];
-  return typeof candidate === "string" && candidate.trim() !== ""
-    ? candidate.trim()
-    : undefined;
-}
-
-function stringArrayField(
-  value: FirebaseFirestore.DocumentData | undefined,
-  field: string,
-): readonly string[] {
-  const candidate = value?.[field];
-  return Array.isArray(candidate)
-    ? candidate.filter(
-        (item): item is string => typeof item === "string" && item.trim() !== "",
-      )
-    : [];
+function generation(snapshot: firestore.DocumentSnapshot) {
+  // 복구 시 같은 UID와 멤버 ID로 claim을 다시 만들어도 이전 요청과 구별합니다.
+  const created = snapshot.createTime;
+  if (!created) return {};
+  const data = snapshot.data();
+  return { membershipGeneration: sha256(JSON.stringify([
+    snapshot.ref.path, created.seconds, created.nanoseconds, data?.householdId, data?.memberId, data?.aggregateVersion,
+  ])) };
 }
 
 export class Sha256HouseholdCommandHashAdapter
@@ -55,14 +42,15 @@ export class FirebaseHouseholdCommandMembershipAdapter
 {
   constructor(private readonly database: firestore.Firestore) {}
 
+  claimReference(principalUid: string) {
+    return this.database.collection("principalMembershipClaims").doc(principalClaimId(principalUid));
+  }
+
   async resolveActor(input: {
     readonly principalUid: string;
     readonly householdId: string;
-  }): Promise<ResolveHouseholdActorResult> {
-    const claimSnapshot = await this.database
-      .collection("principalMembershipClaims")
-      .doc(principalClaimId(input.principalUid))
-      .get();
+  }, unit?: { transaction: firestore.Transaction; claim: firestore.DocumentSnapshot }): Promise<ResolveHouseholdActorResult> {
+    const claimSnapshot = unit?.claim ?? await this.claimReference(input.principalUid).get();
     if (claimSnapshot.exists) {
       const claim = claimSnapshot.data();
       const claimHouseholdId = stringField(claim, "householdId");
@@ -77,39 +65,29 @@ export class FirebaseHouseholdCommandMembershipAdapter
         return { kind: "forbidden" };
       }
       if (
-        stringField(claim, "householdLifecycleState") === "deleted" ||
+        (claim?.householdLifecycleState !== undefined && claim.householdLifecycleState !== "active") ||
         claim?.deletedAt !== undefined
       ) {
         return { kind: "household-not-active" };
       }
-      const capabilities = stringArrayField(claim, "capabilities");
       return {
         kind: "active",
         actor: {
           principalUid: input.principalUid,
           householdId: input.householdId,
           actingMemberId: memberId,
-          capabilities:
-            capabilities.length === 0
-              ? [...STANDARD_MEMBER_CAPABILITIES]
-              : capabilities,
+          capabilities: memberCapabilities(claim),
+          ...generation(claimSnapshot),
         },
       };
     }
 
     // 전역 claim이 없는 마이그레이션 이전 사용자만 canonical 문서를 확인합니다.
-    const [membershipSnapshot, householdSnapshot] = await Promise.all([
-      this.database
-        .collection(HOUSEHOLD_COLLECTION)
-        .doc(input.householdId)
-        .collection("memberships")
-        .doc(input.principalUid)
-        .get(),
-      this.database
-        .collection(HOUSEHOLD_COLLECTION)
-        .doc(input.householdId)
-        .get(),
-    ]);
+    const house = this.database.collection(HOUSEHOLD_COLLECTION).doc(input.householdId);
+    const binding = house.collection("memberships").doc(input.principalUid);
+    const [membershipSnapshot, householdSnapshot] = unit
+      ? await unit.transaction.getAll(binding, house)
+      : await Promise.all([binding.get(), house.get()]);
     if (!membershipSnapshot.exists || !householdSnapshot.exists) {
       return { kind: "forbidden" };
     }
@@ -118,14 +96,12 @@ export class FirebaseHouseholdCommandMembershipAdapter
     const household = householdSnapshot.data();
     const membershipHouseholdId = stringField(membership, "householdId");
     const memberId = stringField(membership, "memberId");
-    const membershipStatus =
-      stringField(membership, "lifecycleState") ??
-      stringField(membership, "status") ??
-      "active";
     if (
       membershipHouseholdId !== input.householdId ||
+      (membership?.principalUid !== undefined && membership.principalUid !== input.principalUid) ||
       memberId === undefined ||
-      membershipStatus !== "active"
+      (membership?.lifecycleState !== undefined && membership.lifecycleState !== "active") ||
+      (membership?.status !== undefined && membership.status !== "active")
     ) {
       return { kind: "forbidden" };
     }
@@ -141,9 +117,30 @@ export class FirebaseHouseholdCommandMembershipAdapter
         principalUid: input.principalUid,
         householdId: input.householdId,
         actingMemberId: memberId,
-        capabilities: stringArrayField(membership, "capabilities"),
+        capabilities: memberCapabilities(membership),
+        ...generation(membershipSnapshot),
       },
     };
+  }
+
+  async canWrite(
+    transaction: firestore.Transaction,
+    actor: HouseholdCommandActor,
+    claim: firestore.DocumentSnapshot,
+    receipt: firestore.DocumentSnapshot,
+  ): Promise<boolean> {
+    const current = await this.resolveActor(actor, { transaction, claim });
+    const previous = receipt.data()?.membershipGeneration;
+    // 세대 표식이 없는 구형 완료 기록도 재가입보다 앞서 만들어졌다면 반환하지 않습니다.
+    if (previous === undefined && receipt.createTime && claim.createTime && receipt.createTime < claim.createTime) {
+      return false;
+    }
+    return current.kind === "active" &&
+      actor.capabilities.includes("household.write") &&
+      current.actor.capabilities.includes("household.write") &&
+      current.actor.actingMemberId === actor.actingMemberId &&
+      (actor.membershipGeneration === undefined || actor.membershipGeneration === current.actor.membershipGeneration) &&
+      (previous === undefined || previous === current.actor.membershipGeneration);
   }
 }
 
@@ -165,6 +162,7 @@ export class FirebaseHouseholdCommandReceiptAdapter
   constructor(private readonly database: firestore.Firestore) {}
 
   async claim(input: {
+    readonly writeActor?: HouseholdCommandActor;
     readonly receiptId: string;
     readonly principalUid: string;
     readonly command: string;
@@ -183,6 +181,13 @@ export class FirebaseHouseholdCommandReceiptAdapter
       const snapshot = await transaction.get(reference);
       const current = snapshot.data() as StoredReceipt | undefined;
       if (current !== undefined) {
+        if (input.writeActor) {
+          const memberships = new FirebaseHouseholdCommandMembershipAdapter(this.database);
+          const claim = await transaction.get(memberships.claimReference(input.principalUid));
+          if (!await memberships.canWrite(transaction, input.writeActor, claim, snapshot)) {
+            return { kind: "forbidden" } as const;
+          }
+        }
         if (current.payloadHash !== input.payloadHash) {
           const originalCommandId = (current.result as HouseholdCommandResult | undefined)?.commandId ?? input.legacyEnvelope?.commandId;
           const legacyHash = input.legacyEnvelope && originalCommandId
@@ -206,6 +211,7 @@ export class FirebaseHouseholdCommandReceiptAdapter
 
       transaction.set(reference, {
         principalUid: input.principalUid,
+        ...(input.writeActor?.membershipGeneration ? { membershipGeneration: input.writeActor.membershipGeneration } : {}),
         command: input.command,
         ...(input.householdId === undefined ? {} : { householdId: input.householdId }),
         payloadHash: input.payloadHash,

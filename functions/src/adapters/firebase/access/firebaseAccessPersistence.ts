@@ -5,6 +5,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { principalClaimId } from "./firebasePrincipalMembershipClaim";
+import { STANDARD_MEMBER_CAPABILITIES } from "../../../contexts/access/google-onboarding/domain/policies/googleOnboardingPolicy";
 
 export { principalClaimId } from "./firebasePrincipalMembershipClaim";
 
@@ -90,6 +91,12 @@ export function stringArrayField(
         (item): item is string => typeof item === "string" && item.trim() !== "",
       )
     : [];
+}
+
+export function memberCapabilities(data: firestore.DocumentData | undefined): readonly string[] {
+  return data?.capabilities === undefined
+    ? STANDARD_MEMBER_CAPABILITIES
+    : stringArrayField(data, "capabilities");
 }
 
 export function isoString(value: unknown): string | undefined {

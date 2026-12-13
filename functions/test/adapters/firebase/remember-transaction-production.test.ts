@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
 import type { HouseholdCommandExecutionContext } from "../../../src/bootstrap/commands/householdCommand";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { seedLedgerWriter } from "../../support/ledger-writer";
 import { categoryCatalogDocument } from "../../support/category-catalog-document";
 
 const householdId = "remember-house";
 const canonical = `households/${householdId}/ledgerTransactions/expense`;
 function setup() {
   const memory = new InMemoryFirestore();
+  seedLedgerWriter(memory, householdId);
   memory.seed(canonical, { householdId, transactionType: "expense", merchant: "편집 표시명", originalMerchant: " 원 가맹점 ", amountInWon: 1000, categoryId: "etc", accountingDate: "2026-09-06", lifecycleState: "active", aggregateVersion: 3, creatorMemberId: "member" });
   memory.seed(`households/${householdId}/categoryCatalog/current`, categoryCatalogDocument(householdId, [{ categoryId: "food" }]));
   const execute = (payload: Record<string, unknown>, commandId = "edit", actorHousehold = householdId) => {

@@ -191,6 +191,9 @@ export function createHouseholdCommandRouter(input: {
       if (actor?.kind === "household-not-active") {
         return error("HOUSEHOLD_NOT_ACTIVE", { commandId: parsed.commandId });
       }
+      if (handler.requiresHouseholdWrite && !actor?.actor.capabilities.includes("household.write")) {
+        return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
+      }
 
       const domainOwnsReceipt =
         handler.idempotencyBoundary === "domain-idempotency-key" ||
@@ -211,6 +214,7 @@ export function createHouseholdCommandRouter(input: {
           "command-receipt-claim",
           () =>
             input.receipts.claim({
+              ...(handler.requiresHouseholdWrite ? { writeActor: actor?.actor } : {}),
               receiptId,
               principalUid,
               command: parsed.command,
@@ -220,6 +224,9 @@ export function createHouseholdCommandRouter(input: {
               requestedAt: request.requestedAt,
             }),
         );
+        if (claim.kind === "forbidden") {
+          return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
+        }
         if (claim.kind === "payload-mismatch") {
           return error("IDEMPOTENCY_PAYLOAD_MISMATCH", {
             commandId: parsed.commandId,

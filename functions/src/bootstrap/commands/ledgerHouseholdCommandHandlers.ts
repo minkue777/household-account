@@ -210,10 +210,15 @@ function commandsFor(
   rememberForNextTime = false,
 ) {
   const verifiedActor = actor(context);
+  if (context.actor?.principalUid !== context.principalUid ||
+      verifiedActor.householdId !== context.envelope.householdId ||
+      !context.actor.capabilities.includes("household.write")) {
+    throw new HouseholdCommandRejection("HOUSEHOLD_FORBIDDEN");
+  }
   return createBasicLedgerCommands({
     repository: new FirebaseLedgerCommandRepository(
       database,
-      verifiedActor.householdId,
+      context.actor,
       receiptPayloadHash(context),
       rememberForNextTime ? createFirebaseRememberMerchantRuleParticipant(database, verifiedActor.actingMemberId) : undefined,
     ),
@@ -237,6 +242,7 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.record-manual-transaction.v1",
       {
+        requiresHouseholdWrite: true,
         idempotencyBoundary: "domain-command-id",
         async execute(context) {
           const payload = record(context.envelope.payload);
@@ -279,6 +285,7 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.update-transaction.v1",
       {
+        requiresHouseholdWrite: true,
         idempotencyBoundary: "domain-command-id",
         async execute(context) {
           const payload = record(context.envelope.payload);
@@ -306,6 +313,7 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.change-transaction-category.v1",
       {
+        requiresHouseholdWrite: true,
         idempotencyBoundary: "domain-command-id",
         async execute(context) {
           const payload = record(context.envelope.payload);
@@ -330,6 +338,7 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.delete-transaction.v1",
       {
+        requiresHouseholdWrite: true,
         idempotencyBoundary: "domain-command-id",
         async execute(context) {
           const payload = record(context.envelope.payload);
@@ -348,6 +357,7 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.request-notification.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
           const commands = commandsFor(database, context);

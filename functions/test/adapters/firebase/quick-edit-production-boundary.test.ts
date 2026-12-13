@@ -9,12 +9,14 @@ import { createNotificationOutboxDispatchApplication } from "../../../src/contex
 import { createDeliveryAssuranceApplication } from "../../../src/contexts/notifications/application/deliveryAssuranceApplication";
 import { createNotificationTargetPlanner } from "../../../src/contexts/notifications/public";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { seedLedgerWriter } from "../../support/ledger-writer";
 import { categoryCatalogDocument } from "../../support/category-catalog-document";
 
 const now = "2026-09-06T00:00:00.000Z";
 const sourcePath = "households/house/ledgerTransactions/expense";
 function setup() {
   const memory = new InMemoryFirestore();
+  seedLedgerWriter(memory, "house", "requester");
   memory.seed("households/house/categoryCatalog/current", categoryCatalogDocument("house", [{ categoryId: "etc" }], { defaultCategoryId: "etc" }));
   memory.seed(sourcePath, {
     householdId: "house", transactionType: "expense", lifecycleState: "active", aggregateVersion: 3,

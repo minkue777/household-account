@@ -17,6 +17,7 @@ export interface HouseholdCommandMembershipPort {
 }
 
 export type HouseholdCommandReceiptClaim =
+  | { readonly kind: "forbidden" }
   | { readonly kind: "claimed" }
   | {
       readonly kind: "completed";
@@ -27,6 +28,7 @@ export type HouseholdCommandReceiptClaim =
 
 export interface HouseholdCommandReceiptPort {
   claim(input: {
+    readonly writeActor?: HouseholdCommandActor;
     readonly receiptId: string;
     readonly principalUid: string;
     readonly command: string;

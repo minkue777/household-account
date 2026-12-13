@@ -10,7 +10,6 @@ import type {
   MemberLifecycleReceipt,
   StoredMemberLifecycleResult,
 } from "../../../contexts/access/member-lifecycle/domain/model/memberLifecycle";
-import { STANDARD_MEMBER_CAPABILITIES } from "../../../contexts/access/google-onboarding/domain/policies/googleOnboardingPolicy";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import {
   ACCESS_SCHEMA_VERSION,
@@ -19,7 +18,7 @@ import {
   numberField,
   principalClaimId,
   sha256,
-  stringArrayField,
+  memberCapabilities,
   stringField,
   terminalReceiptFields,
 } from "./firebaseAccessPersistence";
@@ -400,10 +399,7 @@ export class FirebaseMemberLifecycleUnitOfWork
       const memberSnapshot = loaded.memberSnapshots.get(after.memberId);
       const displayName =
         stringField(memberSnapshot?.data(), "displayName") ?? after.memberId;
-      const capabilities = stringArrayField(
-        membershipSnapshot?.data(),
-        "capabilities",
-      );
+      const capabilities = memberCapabilities(membershipSnapshot?.data());
       const claimReference = this.database
         .collection("principalMembershipClaims")
         .doc(principalClaimId(principalUid));
@@ -416,10 +412,7 @@ export class FirebaseMemberLifecycleUnitOfWork
         membershipId,
         lifecycleState: "active",
         householdLifecycleState: "active",
-        capabilities:
-          capabilities.length === 0
-            ? [...STANDARD_MEMBER_CAPABILITIES]
-            : [...capabilities],
+        capabilities,
         aggregateVersion: membership?.version ?? 1,
         schemaVersion: ACCESS_SCHEMA_VERSION,
         createdAt: FieldValue.serverTimestamp(),
@@ -439,10 +432,7 @@ export class FirebaseMemberLifecycleUnitOfWork
           displayName,
           lifecycleState: "active",
           status: "active",
-          capabilities:
-            capabilities.length === 0
-              ? [...STANDARD_MEMBER_CAPABILITIES]
-              : [...capabilities],
+          capabilities,
           aggregateVersion: membership?.version ?? 1,
           memberAggregateVersion: member?.version ?? 1,
           sourceVersion: membership?.version ?? 1,

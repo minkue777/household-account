@@ -3,6 +3,7 @@ import type * as firestore from "firebase-admin/firestore";
 import type { Messaging } from "firebase-admin/messaging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryFirestore } from "../../../support/in-memory-firestore";
+import { seedLedgerWriter } from "../../../support/ledger-writer";
 import { FirebaseCaptureLedgerPersistence } from "../../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import { FirebaseDeliveryAssuranceStore, FirebaseDeliveryMembershipQuery, FirebaseFidDeliveryProvider } from "../../../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters";
 import { FirebaseNotificationMemberCleanupStore } from "../../../../src/adapters/firebase/notifications/firebaseNotificationMemberCleanupStore";
@@ -146,6 +147,7 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
       })).toMatchObject({ kind: "created" });
     } else {
       const command = mode === "monthly" ? "ledger.record-manual-monthly-split.v1" : "ledger.record-manual-transaction.v1";
+      seedLedgerWriter(subject.memory, "house");
       await createLedgerHouseholdCommandHandlers(subject.database).get(command)!.execute({
         principalUid: "uid", requestedAt: now,
         actor: { principalUid: "uid", householdId: "house", actingMemberId: "member", capabilities: ["household.write"] },

@@ -2,6 +2,7 @@ import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { DocumentReference, Query, Transaction, getFirestore, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { categoryCatalogDocument } from "../../support/category-catalog-document";
+import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 
 import { createCategoryHouseholdCommandHandlers } from "../../../src/bootstrap/commands/categoryHouseholdCommandHandlers";
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
@@ -104,6 +105,10 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
 
   beforeEach(async () => {
     await clearEmulator();
+    await database.collection("principalMembershipClaims").doc(principalClaimId(actor.principalUid)).set({
+      principalUid: actor.principalUid, memberId: actor.actingMemberId, householdId: HOUSEHOLD_ID,
+      lifecycleState: "active", capabilities: actor.capabilities,
+    });
     await database.collection("households").doc(HOUSEHOLD_ID).set({
       lifecycleState: "active",
       aggregateVersion: 1,

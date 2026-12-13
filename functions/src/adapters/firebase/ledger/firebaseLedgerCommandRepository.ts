@@ -16,6 +16,8 @@ import type {
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { ledgerTransactionDocument as transactionDocument } from "./ledgerDocumentMapping";
+import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
+import type { HouseholdCommandActor } from "../../../bootstrap/commands/householdCommand";
 
 const RECEIPT_CONTEXT = "household-finance-ledger";
 
@@ -110,37 +112,11 @@ function mapTransaction(
   };
 }
 
-export class FirebaseLedgerCommandRepository
-  implements LedgerCommandRepository
-{
+export class FirebaseLedgerTransactionReader {
   constructor(
-    private readonly database: firestore.Firestore,
-    private readonly householdId: string,
-    private readonly receiptPayloadHash?: string,
-    private readonly participant?: FirebaseLedgerCommitParticipant,
+    protected readonly database: firestore.Firestore,
+    protected readonly householdId: string,
   ) {}
-
-  async findReceipt(commandId: string): Promise<LedgerCommandResult | undefined> {
-    const snapshot = await this.database
-      .collection("commandReceipts")
-      .doc(RECEIPT_CONTEXT)
-      .collection("receipts")
-      .doc(receiptId(this.householdId, commandId))
-      .get();
-    if (!snapshot.exists) return undefined;
-    const storedHash = snapshot.data()?.payloadHash;
-    if (
-      this.receiptPayloadHash !== undefined &&
-      typeof storedHash === "string" &&
-      storedHash !== this.receiptPayloadHash
-    ) {
-      return {
-        kind: "validation-error",
-        code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
-      };
-    }
-    return snapshot.data()?.result as LedgerCommandResult | undefined;
-  }
 
   async findTransaction(
     transactionId: string,
@@ -162,6 +138,48 @@ export class FirebaseLedgerCommandRepository
       return { kind: "retryable-failure", code: "LEDGER_READ_UNAVAILABLE" };
     }
   }
+}
+
+export class FirebaseLedgerCommandRepository extends FirebaseLedgerTransactionReader
+  implements LedgerCommandRepository
+{
+  private readonly memberships: FirebaseHouseholdCommandMembershipAdapter;
+
+  constructor(
+    database: firestore.Firestore,
+    private readonly actor: HouseholdCommandActor,
+    private readonly receiptPayloadHash: string,
+    private readonly participant?: FirebaseLedgerCommitParticipant,
+  ) {
+    super(database, actor.householdId);
+    this.memberships = new FirebaseHouseholdCommandMembershipAdapter(database);
+  }
+
+  private receiptReference(commandId: string) {
+    return this.database.collection("commandReceipts").doc(RECEIPT_CONTEXT)
+      .collection("receipts").doc(receiptId(this.householdId, commandId));
+  }
+
+  private receiptResult(snapshot: firestore.DocumentSnapshot): LedgerCommandResult | undefined {
+    const receipt = snapshot.data();
+    if (typeof receipt?.payloadHash === "string" && receipt.payloadHash !== this.receiptPayloadHash) {
+      return { kind: "validation-error", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+    }
+    return receipt?.result as LedgerCommandResult | undefined;
+  }
+
+  async findReceipt(commandId: string): Promise<LedgerCommandResult | undefined> {
+    const reference = this.receiptReference(commandId);
+    // 신규 명령은 commit에서만 권한을 다시 읽습니다. 완료 결과는 자격과 같은 시점에 확인합니다.
+    if (!(await reference.get()).exists) return undefined;
+    return this.database.runTransaction(async transaction => {
+      const [receipt, claim] = await transaction.getAll(reference, this.memberships.claimReference(this.actor.principalUid));
+      if (!await this.memberships.canWrite(transaction, this.actor, claim, receipt)) {
+        return { kind: "validation-error", code: "HOUSEHOLD_FORBIDDEN" } as const;
+      }
+      return this.receiptResult(receipt);
+    }, { readOnly: true });
+  }
 
   async commit(input: Parameters<LedgerCommandRepository["commit"]>[0]) {
     if (
@@ -170,11 +188,7 @@ export class FirebaseLedgerCommandRepository
     ) {
       return { kind: "retryable-failure", code: "LEDGER_TENANT_SCOPE_MISMATCH" } as const;
     }
-    const receiptReference = this.database
-      .collection("commandReceipts")
-      .doc(RECEIPT_CONTEXT)
-      .collection("receipts")
-      .doc(receiptId(this.householdId, input.commandId));
+    const receiptReference = this.receiptReference(input.commandId);
     const canonicalTransactionReference = this.database
       .collection("households")
       .doc(this.householdId)
@@ -184,23 +198,16 @@ export class FirebaseLedgerCommandRepository
 
     try {
       return await this.database.runTransaction(async (unitOfWork) => {
-        const [receiptSnapshot, canonicalSnapshot] = await unitOfWork.getAll(
+        const [receiptSnapshot, canonicalSnapshot, claim] = await unitOfWork.getAll(
           receiptReference,
           canonicalTransactionReference,
+          this.memberships.claimReference(this.actor.principalUid),
         );
+        if (!await this.memberships.canWrite(unitOfWork, this.actor, claim, receiptSnapshot)) {
+          return { kind: "validation-error", code: "HOUSEHOLD_FORBIDDEN" } as const;
+        }
         if (receiptSnapshot.exists) {
-          const storedHash = receiptSnapshot.data()?.payloadHash;
-          const replayedResult =
-            this.receiptPayloadHash !== undefined &&
-            typeof storedHash === "string" &&
-            storedHash !== this.receiptPayloadHash
-              ? ({
-                  kind: "validation-error",
-                  code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
-                } as const)
-              : (receiptSnapshot.data()?.result as
-                  | LedgerCommandResult
-                  | undefined);
+          const replayedResult = this.receiptResult(receiptSnapshot);
           return {
             kind: "success",
             ...(replayedResult === undefined ? {} : { replayedResult }),
@@ -276,9 +283,8 @@ export class FirebaseLedgerCommandRepository
         unitOfWork.create(receiptReference, {
           householdId: this.householdId,
           commandId: input.commandId,
-          ...(this.receiptPayloadHash === undefined
-            ? {}
-            : { payloadHash: this.receiptPayloadHash }),
+          payloadHash: this.receiptPayloadHash,
+          ...(this.actor.membershipGeneration ? { membershipGeneration: this.actor.membershipGeneration } : {}),
           result: input.result,
           status: "completed",
           terminalAt: input.occurredAt,

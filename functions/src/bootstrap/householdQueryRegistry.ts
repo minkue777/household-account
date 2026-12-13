@@ -1,6 +1,6 @@
 import type * as firestore from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
-import { FirebaseLedgerCommandRepository } from "../adapters/firebase/ledger/firebaseLedgerCommandRepository";
+import { FirebaseLedgerTransactionReader } from "../adapters/firebase/ledger/firebaseLedgerCommandRepository";
 import {
   FirebaseInstrumentCatalogStorage,
   RemoteInstrumentCatalogRunSource,
@@ -53,7 +53,7 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
             throw new HouseholdQueryRejection("INVALID_PAYLOAD");
           }
           const scope = requireHouseholdReadScope(context);
-          const found = await new FirebaseLedgerCommandRepository(
+          const found = await new FirebaseLedgerTransactionReader(
             db,
             scope.householdId,
           ).findTransaction(transactionId);

@@ -28,7 +28,16 @@ const receiptResult = {
 function subject() {
   let categoryReads = 0;
   const database = {
+    runTransaction: (operation: (transaction: unknown) => unknown) => operation({
+      getAll: (...documents: firestore.DocumentReference[]) => Promise.all(documents.map(document => document.get())),
+    }),
     collection(name: string) {
+      if (name === "principalMembershipClaims") {
+        return { doc: () => ({ get: async () => ({
+          exists: true,
+          data: () => ({ principalUid: "uid-1", householdId: "household-1", memberId: "member-1", lifecycleState: "active" }),
+        }) }) };
+      }
       if (name === "households") {
         return { doc: () => ({ collection: (collectionName: string) => {
           if (collectionName !== "categoryCatalog") throw new Error(`Unexpected category read: ${collectionName}`);
@@ -72,7 +81,7 @@ function subject() {
         principalUid: "uid-1",
         householdId: "household-1",
         actingMemberId: "member-1",
-        capabilities: [],
+        capabilities: ["household.write"],
       },
       requestedAt: "2026-07-22T12:00:00.000Z",
     } satisfies HouseholdCommandExecutionContext);

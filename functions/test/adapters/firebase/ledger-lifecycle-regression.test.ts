@@ -5,12 +5,14 @@ import { describe, expect, it } from "vitest";
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
 import type { HouseholdCommandExecutionContext } from "../../../src/bootstrap/commands/householdCommand";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { seedLedgerWriter } from "../../support/ledger-writer";
 
 const householdId = "lifecycle-regression";
 const now = "2026-09-06T10:00:00.000Z";
 const canonical = (id: string) => `households/${householdId}/ledgerTransactions/${id}`;
 
 function seed(database: InMemoryFirestore, lifecycleState = "active") {
+  seedLedgerWriter(database, householdId);
   database.seed(canonical("captured"), {
     householdId, transactionType: "expense", lifecycleState, aggregateVersion: 2,
     merchant: "가맹점", amountInWon: 10000, accountingDate: "2026-09-06",

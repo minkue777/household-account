@@ -12,6 +12,8 @@ import type { HouseholdCommandExecutionContext } from "../../../src/bootstrap/co
 import { createItemSplitRestorationCommands } from "../../../src/contexts/household-finance/ledger/application/commands/itemSplitRestorationService";
 import type { LedgerTransactionView } from "../../../src/contexts/household-finance/ledger/domain/model/ledgerTransaction";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { seedLedgerWriter } from "../../support/ledger-writer";
+import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 
 type MemoryTransaction = Parameters<Parameters<InMemoryFirestore["runTransaction"]>[0]>[0];
 
@@ -48,6 +50,7 @@ const source: LedgerTransactionView = {
 
 function fixture() {
   const database = new ObservedFirestore();
+  seedLedgerWriter(database, householdId);
   database.seed(canonical("source"), {
     ...source, originChannel: "android", cardEvidence: "현대카드|1234", captureLineageId: "capture-original",
   });
@@ -159,6 +162,7 @@ describe("Ledger mutation bounded reads", () => {
     expect(database.readBatches[0]).toEqual([
       expect.stringMatching(/^commandReceipts\/household-finance-ledger\/receipts\//),
       canonical("source"),
+      `principalMembershipClaims/${principalClaimId("uid")}`,
     ]);
     for (const path of [canonical("source")]) {
       expect(database.document(path)).toMatchObject({ memo: "수정", aggregateVersion: 3 });
@@ -215,6 +219,26 @@ describe("Ledger mutation bounded reads", () => {
     expect(database.paths("commandReceipts/")).toEqual([]);
   });
 
+  it("저장 콜백을 재시도할 때 최초의 쓰기 자격을 재사용하지 않는다", async () => {
+    const database = fixture();
+    const transaction = database.runTransaction.bind(database);
+    const aborted = new Error("ABORTED");
+    vi.spyOn(database, "runTransaction").mockImplementationOnce(async operation => {
+      await expect(transaction(async unit => {
+        await operation(unit);
+        throw aborted;
+      })).rejects.toBe(aborted);
+      database.remove(`principalMembershipClaims/${principalClaimId("uid")}`);
+      return transaction(operation);
+    });
+    await expect(execute(database, "ledger.update-transaction.v1", {
+      transactionId: "source", expectedVersion: 2, patch: { memo: "저장 금지" },
+    })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    expect(database.document(canonical("source"))).toMatchObject({ memo: "원본", aggregateVersion: 2 });
+    expect(database.paths("outboxEvents/")).toEqual([]);
+    expect(database.paths("commandReceipts/")).toEqual([]);
+  });
+
   it("keeps a committed receipt ahead of stale versions and rejects a changed payload hash", async () => {
     const database = fixture();
     const committed = { ...source, aggregateVersion: 3, memo: "수정" };
@@ -223,11 +247,12 @@ describe("Ledger mutation bounded reads", () => {
       event: { type: "TransactionChanged.v1", transactionId: "source" },
       result: { kind: "success" as const, value: committed },
     };
-    const repository = new FirebaseLedgerCommandRepository(database as unknown as Firestore, householdId, "payload-a");
+    const actor = { principalUid: "uid", householdId, actingMemberId: "member", capabilities: ["household.write"] };
+    const repository = new FirebaseLedgerCommandRepository(database as unknown as Firestore, actor, "payload-a");
     await expect(repository.commit(command)).resolves.toEqual({ kind: "success" });
     database.seed(canonical("source"), { ...committed, aggregateVersion: 10, memo: "이후 수정" });
     await expect(repository.commit(command)).resolves.toEqual({ kind: "success", replayedResult: command.result });
-    const mismatch = new FirebaseLedgerCommandRepository(database as unknown as Firestore, householdId, "payload-b");
+    const mismatch = new FirebaseLedgerCommandRepository(database as unknown as Firestore, actor, "payload-b");
     await expect(mismatch.commit(command)).resolves.toEqual({
       kind: "success", replayedResult: { kind: "validation-error", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" },
     });
