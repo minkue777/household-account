@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 import { test } from 'node:test';
@@ -188,7 +189,7 @@ test('새 프로젝트는 공용 설치본으로 연결하고 기존 프로젝�
   const siteRoot = mkdtempSync(join(tmpdir(), 'household-shortcut-'));
   const codebases = ['functions', 'functions-payment-capture', 'functions-access-session'];
   const page = 'web/src/app/settings/page.tsx';
-  const runtime = 'web/src/platform/firebase/firebaseEmulatorConfig.ts';
+  const runtime = 'web/scripts/project-config.cjs';
   const paths = [page, runtime, ...codebases.map(dir => dir + '/package.json')];
   const inputs = new Map(paths.map(name => [name, files.get(name)]));
   for (const shortcut of ['', legacy]) {
@@ -196,7 +197,7 @@ test('새 프로젝트는 공용 설치본으로 연결하고 기존 프로젝�
     prepare(site, inputs);
     configure({ files: inputs, manifest: source.manifest }, site, { project, number, web, shortcut });
     assert.match(readFileSync(join(site, page), 'utf8'), /<ShortcutSettings \/>/);
-    assert.ok(readFileSync(join(site, runtime), 'utf8').includes(project));
+    assert.equal(createRequire(import.meta.url)(join(site, runtime)).webProject({}).web.projectId, project);
     for (const dir of codebases) {
       const env = readFileSync(join(site, dir, '.env.' + project), 'utf8');
       assert.equal(env.match(/^SHORTCUT_INSTALL_URL=(.*)$/m)?.[1], shortcut || shared);
@@ -257,7 +258,10 @@ test('복제한 소스에서 새 작업 폴더를 직접 구성하고 원본과 
   assert.deepEqual(local, { projectId: project, web, vapidPublicKey: '',
     webAppUrl: 'https://' + project + '.web.app/', androidPackageName: 'com.household.account.p' + number });
   assert.deepEqual(projectSettings({ project, number, web, unknown: 'ignore' }), local);
-  assert.ok(readSite('functions/scripts/deploy-firebase.mjs').includes(project));
+  const server = createRequire(import.meta.url)(join(site, 'functions/scripts/project-config.cjs'));
+  assert.equal(server.readProjectConfig().projectId, project);
+  assert.throws(() => server.requireProductionProject('wrong-project'), /EXPLICIT_PRODUCTION_PROJECT/);
+  assert.doesNotThrow(() => server.requireProductionProject(project));
   for (const file of ['web/src/platform/firebase/firebasePublicConfig.ts', 'web/src/platform/pwa/fidEndpointLifecycle.ts',
     'web/scripts/productionSecurityPolicy.cjs', 'android/app/build.gradle.kts', 'android/gradle.properties']) {
     assert.equal(readSite(file), read(file));

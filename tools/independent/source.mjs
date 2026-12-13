@@ -49,10 +49,11 @@ function template(name, text) {
       "const headers = securityHeaders(hashes);\nfs.writeFileSync(path.join(root, '.next/hosting-headers.json'), JSON.stringify(headers));");
   }
   if (name === 'functions/scripts/deploy-firebase.mjs') {
+    text = change(text, "import { requireProductionProject }", "import { readProjectConfig, requireProductionProject }");
     text = change(text, 'return channel.name === resource &&',
-      "return [resource, resource.replace('projects/__PRIVATE_PROJECT__/', 'projects/__PRIVATE_NUMBER__/')].includes(channel.name) &&");
+      "return [resource, resource.replace('projects/' + projectId + '/', 'projects/' + readProjectConfig().web.messagingSenderId + '/')].includes(channel.name) &&");
     text = change(text, /headers: \{ authorization: `Bearer \$\{token\.access_token\}` \}/g,
-      "headers: { authorization: 'Bearer ' + token.access_token, 'x-goog-user-project': '__PRIVATE_PROJECT__' }");
+      "headers: { authorization: 'Bearer ' + token.access_token, 'x-goog-user-project': projectId }");
     // Keep the release gates, but authenticate the operator against their own Google project.
     text = change(text, "JSON.parse(run('gh', ['api', 'user'], true)).login",
       "await (await import('./owner.mjs')).ownerIdentity(applicationDefault(), projectId)");

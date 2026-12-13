@@ -105,9 +105,6 @@ export function configure(source, site, settings) {
   }
   saveLocalProject(site, settings);
   if (app) saveJson(join(site, 'config/google-services.json'), app.services);
-  const deploy = 'functions/scripts/deploy-firebase.mjs';
-  writeFileSync(join(site, deploy), source.files.get(deploy).data.toString('utf8')
-    .replaceAll('__PRIVATE_PROJECT__', project).replaceAll('__PRIVATE_NUMBER__', number));
   saveJson(join(site, '.firebaserc'), { projects: { default: project } });
   const env = 'LEGACY_MEMBERSHIP_CLAIM_ENABLED=false\nSHORTCUT_CORS_ORIGINS=https://' + project + '.web.app\n' +
     'SHORTCUT_INSTALL_URL=' + installUrl + '\n';
