@@ -23,8 +23,8 @@ function readProjectConfig() {
 }
 
 function requireProductionProject(projectId) {
-  if (!projectId || projectId !== readProjectConfig().projectId) throw new Error('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
   if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error('PRODUCTION_EMULATOR_MIXED');
+  if (!projectId || projectId !== readProjectConfig().projectId) throw new Error('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
 }
 
 function requireOperationsProject(projectId) {

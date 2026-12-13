@@ -79,6 +79,11 @@ val webAppUrl = if (firebaseWebEmulatorE2e) {
     projectSettings["webAppUrl"] as? String ?: error("webAppUrl이 필요합니다.")
 }
 val webAppUri = URI(webAppUrl)
+if (!firebaseWebEmulatorE2e && packageName == "com.household.account.p$projectNumber") {
+    require(webAppUrl == "https://$firebaseProjectId.web.app/") {
+        "개인 설치의 웹 주소와 Firebase 프로젝트가 다릅니다."
+    }
+}
 require(webAppUri.scheme == "https" && !webAppUri.host.isNullOrBlank() &&
     webAppUri.userInfo == null && webAppUri.fragment == null && webAppUri.query == null && webAppUri.rawPath == "/" &&
     (!firebaseWebEmulatorE2e || webAppUri.host == "localhost")) {

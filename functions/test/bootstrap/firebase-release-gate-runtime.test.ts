@@ -47,6 +47,7 @@ describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', (
     vi.stubEnv('FIRESTORE_EMULATOR_HOST', '127.0.0.1:8080');
     expect(() => requireOperationsProject('demo-sample')).not.toThrow();
     expect(() => requireOperationsProject(project)).toThrow('PRODUCTION_EMULATOR_MIXED');
+    expect(() => requireProductionProject('household-ci-example')).toThrow('PRODUCTION_EMULATOR_MIXED');
   });
 
   it('다른 프로젝트의 채널과 비밀 키는 조회 전에 거부하며 두 필수 비밀 키가 모두 필요하다', async () => {

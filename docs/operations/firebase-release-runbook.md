@@ -2,6 +2,16 @@
 
 이 절차는 승인받은 운영자가 Firebase Functions의 세 codebase, Firestore Rules·index, Storage Rules 중 변경된 대상을 하나의 후보에서 선택하여 배포하는 방법입니다. 명령을 기록한 것만으로 배포가 승인되지는 않습니다. Web 호스팅, Android APK, Storage CORS, 데이터 migration과 TTL 백필은 별도 절차입니다. 외부 리소스 준비는 [배포 전 외부 설정](deployment-prerequisites.md)을 따릅니다.
 
+## 운영 설정 이전
+
+기존에 별도 웹 주소와 Android 패키지로 배포하던 운영자에게만 필요한 절차입니다. 개인 설치 도구를 쓰는 포크라면 [README](../../README.md#내-프로젝트-설정)를 따르세요.
+
+1. 이전 버전에서 사용한 Firebase 웹 앱의 공개 SDK 설정과 웹 푸시 공개키, Android 설정 파일, 배포용 환경 파일을 먼저 저장소 밖에 보관합니다. 기존 Android 서명 키도 보존합니다. 앱 등록과 키를 새로 만들면 이전 설치와 연결이 달라질 수 있습니다.
+2. [설정 예시](../../config/project.example.json)의 형태로 `config/project.local.json`을 만듭니다. `projectId`와 `web.projectId`를 맞추고 `web`에 실제 앱의 SDK 설정, `vapidPublicKey`에 기존 공개키를 넣습니다. `webAppUrl`은 기존 웹 앱의 HTTPS 주소에 마지막 `/`를 붙이고 `androidPackageName`은 출시된 패키지를 유지합니다. 기존 Android 설정은 `config/google-services.json`에 놓습니다.
+3. Vercel로 배포한다면 해당 프로젝트의 Production 환경에 `HOUSEHOLD_WEB_CONFIG`를 등록합니다. 값은 위 JSON 중 `projectId`, `web`, `vapidPublicKey`만 담은 JSON 문자열입니다. 지정하면 로컬 파일보다 우선합니다. 웹에 제공할 수 있는 공개 설정만 사용하고 기존 App Check 설정을 유지합니다. 개인 설치 도구는 이 변수가 없는 터미널에서 실행합니다.
+4. 기존 서버의 배포 환경 파일은 각 코드베이스의 `.env.PROJECT_ID`로 복원합니다. 배포 전 `git ls-files`로 로컬 설정과 키가 추적되지 않는지 확인합니다. 서버 비밀값은 Secret Manager에서 관리합니다. 설정이 없는 복제본은 배포하지 않습니다.
+5. 웹 설정이 없을 때 빌드가 중단되는지, 올바른 설정에서는 웹과 서비스 워커가 같은 프로젝트를 바라보는지, Android 패키지와 서명 인증서가 기존 릴리스와 일치하는지 확인합니다. 이미 공개된 이력을 변경하거나 키를 교체하는 작업은 이 절차에 포함되지 않습니다.
+
 ## 1. 후보와 실행 환경 준비
 
 개인 포크의 설치·갱신은 [개인 설치 절차](../../README.md#개인-firebase에-설치)를 따릅니다. 아래는 기존 운영 배포 절차입니다. 명령의 `PROJECT_ID`는 해당 배포용 복제본의 `config/project.local.json`에서 확인한 `projectId`로 바꿉니다. 프로젝트별 `functions/.env.PROJECT_ID`와 Google 서비스 설정은 Git에서 제외되어 있으므로 깨끗한 배포 폴더를 준비할 때도 해당 프로젝트의 로컬 설정을 사용하세요.

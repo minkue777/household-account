@@ -10,7 +10,7 @@
 
 처음 설치한다면 [소유자가 준비할 항목](#소유자가-처음-한-번-할-일)과 [배포 후 보안 규칙 확인](#배포-후-보안-규칙-확인)을 참고하세요. 이미 테스트 모드를 선택했다면 [설정이 예상과 다를 때](#설정이-예상과-다를-때)를 확인하세요.
 
-설치 후에는 [카드 결제 자동 등록](#카드-결제-자동-등록), [내 기능 개발과 재배포](#내-기능-개발과-재배포), [원본 업데이트 가져오기](#원본-업데이트-가져오기)를 참고하세요.
+설치 후에는 [내 프로젝트 설정](#내-프로젝트-설정), [카드 결제 자동 등록](#카드-결제-자동-등록), [내 기능 개발과 재배포](#내-기능-개발과-재배포), [원본 업데이트 가져오기](#원본-업데이트-가져오기)를 참고하세요.
 
 ## 에이전트 실행 순서
 
@@ -45,7 +45,7 @@ git remote -v
 
 ### 설치 준비
 
-**개인 설치와 배포에는 [tools/independent](tools/independent)를 사용하세요.** 포크 직후의 앱 설정과 배포 지침은 여전히 원본 운영 환경을 가리킵니다. 설치 도구가 별도 폴더에서 본인 프로젝트 설정을 적용하므로 원본 설정을 직접 수정할 필요가 없습니다. 아래 명령은 저장소 루트에서 실행합니다.
+**개인 설치와 배포에는 [tools/independent](tools/independent)를 사용하세요.** 새 포크에는 운영 연결 설정이 없습니다. 최초 설치에 앱 소스 수정도, 원본 개발자의 설정 파일도 필요 없습니다. 아래 명령은 저장소 루트에서 실행합니다.
 
 ```sh
 npm --prefix tools/independent start
@@ -115,7 +115,23 @@ npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
 
 에이전트는 종료 코드 0과 ‘설치 완료’를 확인하고 전용 주소 `https://PROJECT_ID.web.app`을 전달합니다. 기본 검증은 로그인하지 않은 조회 요청에 대한 서버의 거부 응답과 배포 버전, 웹 파일 일치 여부 등을 확인합니다. 실제 사용자 로그인과 게시된 규칙 원문 대조는 아래에서 확인합니다.
 
-사용자 홈의 `.household-account/PROJECT_ID/`에 개인 설정이 저장됩니다. 같은 PC에서 재배포할 때 자동으로 재사용합니다. 이 폴더와 Android 서명 키는 저장소 밖에 백업하세요. 펀드 기준가 중계는 기본적으로 꺼져 있습니다.
+### 내 프로젝트 설정
+
+**기본 설치에서는 직접 수정할 코드가 없습니다.** 배포할 때 설치 도구가 Firebase에서 웹 앱 설정을 받아 복제한 폴더의 `config/project.local.json`을 만듭니다. [project.example.json](config/project.example.json)은 구조를 보여 주는 가상 예시입니다. 예시를 그대로 복사해서 실제 프로젝트에 연결할 수 없습니다.
+
+| 설정 위치 | 무엇을 넣나요? | 누가 준비하나요? |
+| --- | --- | --- |
+| `config/project.local.json` | 프로젝트 ID, Firebase 웹 앱 설정, 웹 주소, Android 패키지 이름, 웹 푸시 공개키 | 개인 배포 도구가 생성합니다. 웹 푸시가 필요하면 배포 명령에 `--vapid 공개키`를 추가하세요. |
+| `config/google-services.json` | 본인 프로젝트에서 다운로드한 Android 설정 | Android를 쓰는 경우에만 [직접 등록](#android-앱-설치와-갱신)하세요. |
+| `~/.household-account/PROJECT_ID/` | 개인 설치 기록과 이전 버전 설정 | 도구가 사용자 홈에 보관합니다. Windows에서는 `%USERPROFILE%\.household-account\PROJECT_ID\`입니다. |
+| Firebase Secret Manager | 단축어 인증에 쓰는 서버 비밀값, 펀드 중계 설정 | 최초 설치 때 필요한 항목을 준비합니다. 펀드 중계는 기본 비활성화입니다. |
+
+- **웹을 개발할 때** 설치 후 `npm --prefix web ci`와 `npm --prefix web run dev`를 실행합니다. 개발 서버도 설정된 내 Firebase를 사용하므로 실제 가계부 데이터가 바뀔 수 있습니다. 테스트용 데이터는 Firebase 에뮬레이터에서만 작성하세요. 환경 설정이 없으면 일반 웹 실행과 운영 배포는 중단됩니다.
+- **iPhone에서는** 공용 단축어를 그대로 사용합니다. 내 가계부에서 복사한 연결 정보를 설치할 때 한 번 붙여 넣으면 됩니다. 서버 주소와 인증 헤더를 직접 편집하지 마세요. 이 단축어와 서버는 서울 리전(`asia-northeast3`)을 사용합니다.
+- **다른 PC에서 이어갈 때** 같은 포크를 복제한 뒤 본인의 백업을 복원하거나 같은 프로젝트 ID로 [대상 확인과 갱신](#배포-대상-확인과-설치)을 진행하세요. 웹 푸시를 사용하고 백업이 없다면 본인의 공개키를 다시 지정하세요. 별도의 Firebase 프로젝트를 운영하려면 복제 폴더도 따로 사용하세요.
+- **기존 설치에서 업데이트할 때** 먼저 로컬 설정과 서명 키를 저장소 밖에 백업하세요. 예전 개인 설치 기록은 같은 ID로 배포할 때 다시 사용합니다. 기존 운영자가 직접 빌드했다면 업데이트 전에 [운영 설정 이전](docs/operations/firebase-release-runbook.md#운영-설정-이전)을 따르세요.
+
+위 두 로컬 설정 파일은 Git에서 제외됩니다. 포크에 강제로 추가하지 마세요. 서비스 계정, 로그인 토큰, 단축어 인증 키, APK 서명 키를 이 JSON 파일에 넣지 마세요. 빌드한 앱에는 연결을 위해 Firebase의 공개 웹 설정이 포함됩니다. 데이터 접근은 인증과 보안 규칙으로 제한합니다.
 
 ### 배포 후 보안 규칙 확인
 
@@ -258,8 +274,8 @@ Android에서는 [본인 프로젝트용 앱](#android-앱-설치와-갱신)을 
 ### Android 앱 설치와 갱신
 
 1. 웹 설치를 마치면 출력되는 패키지 이름으로 Firebase Android 앱을 등록합니다. 본인 서명 키의 SHA-1·SHA-256, Google 로그인과 [App Check](https://firebase.google.com/docs/app-check/android/play-integrity-provider?hl=ko)를 설정합니다.
-2. `google-services.json`을 사용자 홈의 `.household-account/PROJECT_ID/`에 저장합니다.
-3. 최초 빌드와 업데이트 때마다 복제한 저장소 루트에서 `npm --prefix tools/independent run android -- PROJECT_ID`를 실행합니다. 출력된 Android 폴더를 Android Studio에서 열어 본인 키로 서명합니다. 업데이트에는 처음 사용한 서명 키를 계속 사용하세요.
+2. 다운로드한 파일을 복제한 저장소의 `config/google-services.json`으로 저장합니다. 예전 설치에서 사용자 홈의 `.household-account/PROJECT_ID/google-services.json`에 보관한 파일도 개인 설치 도구가 읽습니다. 직접 개발할 때는 `config/`로 복사하세요.
+3. 최초 빌드와 업데이트 때마다 복제한 저장소 루트에서 `npm --prefix tools/independent run android -- PROJECT_ID`를 실행합니다. 출력된 Android 폴더를 Android Studio에서 열어 본인 키로 서명합니다. 개발 중에는 두 설정 파일을 준비한 뒤 포크의 `android/`를 직접 열어도 됩니다. 업데이트에는 처음 사용한 서명 키와 패키지 이름을 계속 사용하세요.
 
 ## 설치가 멈추면
 
