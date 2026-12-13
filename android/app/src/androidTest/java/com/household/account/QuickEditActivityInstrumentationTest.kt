@@ -20,9 +20,17 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.ViewAction
 import androidx.test.espresso.UiController
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.hasFocus
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import org.hamcrest.Matcher
 import com.google.firebase.auth.FirebaseAuth
@@ -462,6 +470,52 @@ class QuickEditActivityInstrumentationTest {
                 val selectedLabels = selected.single().descendantTexts()
                 assertTrue(selectedLabels.contains("식비"))
             }
+        }
+    }
+
+    @Test
+    fun longExpenseWithWrappedTagsCanReachEveryActionAndSaveTheEditedValues() {
+        prepareLocalCommandSession()
+        val tags = (1..10).map { "겨울 가족여행 숙박 및 교통비 정산 $it" }
+        val merchant = "주식회사 테스트리조트 강원도 평창 가족여행 숙박예약센터"
+        launchQuickEdit(tags = tags).use { scenario ->
+            onView(withId(R.id.etMerchant)).perform(scrollTo(), replaceText(merchant), closeSoftKeyboard())
+            onView(withText("원")).perform(scrollTo(), click())
+            onView(withId(R.id.etAmount)).check(matches(hasFocus()))
+                .perform(replaceText("123456789"), closeSoftKeyboard())
+            onView(withContentDescription("${tags.last()} 태그 제거")).perform(scrollTo(), click())
+
+            for (buttonId in listOf(R.id.btnSplit, R.id.btnNotify, R.id.btnDelete)) {
+                onView(withId(buttonId)).perform(scrollTo()).check(matches(isEnabled()))
+            }
+            onView(withId(R.id.btnSave)).perform(scrollTo(), click())
+
+            waitUntil("긴 지출 수정 후 닫기") { scenario.state == Lifecycle.State.DESTROYED }
+            val envelope = AndroidKeystoreQuickEditCommandOutboxStore(context).load().single().envelope
+            assertEquals(HouseholdCommandKind.UPDATE, envelope.command)
+            val patch = envelope.payload["patch"] as Map<*, *>
+            assertEquals(setOf("merchant", "amountInWon", "tags"), patch.keys)
+            assertEquals(merchant, patch["merchant"])
+            assertEquals(123_456_789, (patch["amountInWon"] as Number).toInt())
+            assertEquals(tags.dropLast(1), patch["tags"])
+        }
+    }
+
+    @Test
+    fun cancellingDeletionPreservesTheNewCategorySelectionWithoutSubmitting() {
+        prepareLocalCommandSession()
+        launchQuickEdit(categoryId = "food").use { scenario ->
+            onView(withText("생활")).perform(scrollTo(), click())
+            onView(withId(R.id.btnDelete)).perform(scrollTo(), click())
+            onView(withText("취소")).inRoot(isDialog()).perform(click())
+
+            onView(withText("생활")).perform(scrollTo())
+            scenario.onActivity { activity ->
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                val selected = (0 until categories.childCount).map(categories::getChildAt).single { it.isSelected }
+                assertTrue("생활" in selected.descendantTexts())
+            }
+            assertTrue(AndroidKeystoreQuickEditCommandOutboxStore(context).load().isEmpty())
         }
     }
 

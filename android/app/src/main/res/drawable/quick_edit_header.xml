@@ -1,0 +1,21 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <corners android:topLeftRadius="22dp" android:topRightRadius="22dp" />
+            <gradient android:angle="0" android:startColor="#9F1025"
+                android:centerColor="#CA2435" android:endColor="#AF1025" />
+        </shape>
+    </item>
+    <item android:gravity="bottom|fill_horizontal" android:height="15dp">
+        <vector android:width="400dp" android:height="15dp"
+            android:viewportWidth="400" android:viewportHeight="20">
+            <path android:fillColor="#DDEAF9"
+                android:pathData="M0 6Q30 -2 67 6T136 7Q166 2 209 8T289 6Q330 -2 366 5T400 7V20H0Z" />
+            <path android:fillColor="#FFFFFF"
+                android:pathData="M0 9C56 2 79 18 135 11S196 6 245 11S352 -2 400 9V20H0Z" />
+        </vector>
+    </item>
+    <!-- web/public/winter의 stars, flakes, tree, snowman 원화. 폭이 바뀌어도 그림 비율을 유지합니다. -->
+    <item android:gravity="bottom|end" android:end="38dp" android:bottom="2dp"
+        android:width="176dp" android:height="80dp" android:drawable="@drawable/quick_edit_winter" />
+</layer-list>

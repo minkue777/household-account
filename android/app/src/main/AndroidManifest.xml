@@ -45,6 +45,7 @@
         <!-- 빠른 편집 액티비티 (팝업 스타일, 다른 앱 위에 표시) -->
         <activity
             android:name=".QuickEditActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:theme="@style/Theme.QuickEdit"
             android:excludeFromRecents="true"

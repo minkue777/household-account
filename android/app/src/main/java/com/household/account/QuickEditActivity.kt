@@ -2,12 +2,13 @@ package com.household.account
 
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -111,8 +112,6 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
             return
         }
 
-        setupWindowStyle()
-        setFinishOnTouchOutside(false)  // 외부 터치해도 닫히지 않음
         setContentView(R.layout.activity_quick_edit)
 
         selectedTags = savedInstanceState?.getStringArrayList(STATE_SELECTED_TAGS)?.toList() ?: original.tags
@@ -180,20 +179,6 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         )
     }
 
-    private fun setupWindowStyle() {
-        window.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
-        window.setGravity(Gravity.BOTTOM)
-        window.setBackgroundDrawableResource(android.R.color.white)
-        window.attributes = window.attributes.apply {
-            dimAmount = 0.5f
-            flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-        }
-        window.decorView.setPadding(0, 0, 0, 0)
-    }
-
     private fun initViews() {
         etMerchant = findViewById(R.id.etMerchant)
         etAmount = findViewById(R.id.etAmount)
@@ -202,14 +187,30 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         tagContainer = findViewById(R.id.tagContainer)
         categoryContainer = findViewById(R.id.categoryContainer)
         tvDateTime = findViewById(R.id.tvDateTime)
+
+        // 키보드가 올라오면 입력칸 전체를 표시합니다.
+        val scroll = findViewById<View>(R.id.quickEditScroll)
+        scroll.addOnLayoutChangeListener { view, _, t, _, b, _, oldT, _, oldB ->
+            if (b - t < oldB - oldT) {
+                val input = view.findFocus() as? EditText ?: return@addOnLayoutChangeListener
+                input.requestRectangleOnScreen(Rect(0, 0, input.width, input.height), true)
+            }
+        }
     }
 
     private fun setupUI() {
         // 가맹점
+        etMerchant.setHorizontallyScrolling(false)
+        etMerchant.maxLines = 2
         etMerchant.setText(original.merchant)
 
-        // 금액
+        // 원 단위는 숫자 옆에 붙이고, 금액 행 전체를 눌러 편집할 수 있게 합니다.
         etAmount.setText(original.amountInWon.toString())
+        findViewById<View>(R.id.amountRow).setOnClickListener {
+            etAmount.requestFocus()
+            etAmount.setSelection(etAmount.length())
+            getSystemService(InputMethodManager::class.java).showSoftInput(etAmount, InputMethodManager.SHOW_IMPLICIT)
+        }
 
         // 메모
         etMemo.setText(original.memo)
@@ -281,9 +282,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         }
 
         // 알림 보내기 버튼 (저장 없이 알림만)
-        val btnNotify = findViewById<Button>(R.id.btnNotify)
-        btnNotify.text = "알림 보내기"
-        btnNotify.setOnClickListener {
+        findViewById<Button>(R.id.btnNotify).setOnClickListener {
             sendNotifyOnly()
         }
 
@@ -313,7 +312,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
             tagView.addView(TextView(this).apply {
                 text = "#$tag"
                 textSize = 14f
-                setTextColor(Color.parseColor("#2563EB"))
+                setTextColor(getColor(R.color.quick_edit_berry))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

@@ -1,0 +1,75 @@
+<resources>
+    <color name="quick_edit_berry">#BA1B31</color>
+
+    <string name="quick_edit_title">지출 확인</string>
+    <string name="quick_edit_close">닫기</string>
+    <string name="quick_edit_merchant">가맹점</string>
+    <string name="quick_edit_amount">금액</string>
+    <string name="quick_edit_won">원</string>
+    <string name="quick_edit_category">카테고리</string>
+    <string name="quick_edit_memo">메모</string>
+    <string name="quick_edit_memo_hint">메모 입력 (선택)</string>
+    <string name="quick_edit_tag">태그</string>
+    <string name="quick_edit_tag_hint">태그 입력</string>
+    <string name="quick_edit_add">추가</string>
+    <string name="quick_edit_add_tag">태그 추가</string>
+    <string name="quick_edit_split">분리</string>
+    <string name="quick_edit_notify">알림 보내기</string>
+    <string name="quick_edit_delete">삭제</string>
+    <string name="quick_edit_save">저장</string>
+
+    <style name="QuickEditRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
+    <style name="QuickEditLabel">
+        <item name="android:layout_width">84dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">#5E6D7D</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="QuickEditInput" parent="Widget.AppCompat.EditText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:background">@null</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">#192635</item>
+        <item name="android:textColorHint">#8492A1</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:inputType">text</item>
+        <item name="android:importantForAutofill">no</item>
+    </style>
+
+    <style name="QuickEditAction" parent="Widget.Material3.Button">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">#344455</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="backgroundTint">#EAF0F5</item>
+        <item name="rippleColor">#20000000</item>
+        <item name="iconTint">#344455</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">6dp</item>
+    </style>
+</resources>

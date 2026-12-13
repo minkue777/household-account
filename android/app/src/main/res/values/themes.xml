@@ -10,17 +10,15 @@
 
     <style name="Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount" />
 
-    <!-- 빠른 편집 팝업 테마 -->
-    <style name="Theme.QuickEdit" parent="Theme.Material3.Light.Dialog">
-        <item name="android:windowNoTitle">true</item>
+    <!-- 키보드에 맞춰 창 전체를 조정하고 편집 폼만 화면 하단에 배치합니다. -->
+    <style name="Theme.QuickEdit" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/quick_edit_berry</item>
+        <item name="colorControlActivated">@color/quick_edit_berry</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowIsFloating">true</item>
-        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.5</item>
-        <item name="windowActionBar">false</item>
-        <item name="windowNoTitle">true</item>
-        <item name="android:windowMinWidthMajor">100%</item>
-        <item name="android:windowMinWidthMinor">100%</item>
     </style>
 </resources>

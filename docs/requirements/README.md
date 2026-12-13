@@ -7,6 +7,7 @@
 > 목표 아키텍처: [목표 Clean Architecture 설계](../architecture/target-clean-architecture.md)  
 > 예약 작업 설계: [Cloud 예약 작업 목표 설계와 운영 검증 기준](../architecture/cloud-scheduled-operations.md)  
 > 전환 계획: [Clean Architecture 리팩토링 전략](../architecture/clean-architecture-refactoring-strategy.md)
+> · [2026-12-13 구조 리팩토링 실행 계획](../architecture/refactoring-plan-2026-12-13.md)
 
 ## 1. 문서 계층과 단일 소유
 
