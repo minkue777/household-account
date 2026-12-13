@@ -17,6 +17,7 @@ export interface MobileEndpointRegistrationStore {
 
 export interface MobileEndpointIdentityPort {
   endpointIdFor(fid: string): string;
+  newRegistrationId(): string;
 }
 
 export interface MobileEndpointClock {

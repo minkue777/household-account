@@ -22,10 +22,11 @@ export function createMobileEndpointCommands(
       const fid = input.fid.trim();
       if (!fid) return { kind: 'validation-error', code: 'FID_REQUIRED' };
       const endpointId = identity.endpointIdFor(fid);
+      const registrationId = identity.newRegistrationId();
       return store.runForEndpoint(endpointId, async transaction => {
         const current = await transaction.read();
         const decision = decideEndpointRegistration(current, {
-          endpointId, fid, binding, platform: input.platform, deviceInfo: input.deviceInfo, confirmedAt: clock.now(),
+          endpointId, registrationId, fid, binding, platform: input.platform, deviceInfo: input.deviceInfo, confirmedAt: clock.now(),
         });
         await transaction.save(decision.endpoint);
         return { kind: 'registered', endpointId, registrationVersion: decision.endpoint.registrationVersion, result: decision.result };

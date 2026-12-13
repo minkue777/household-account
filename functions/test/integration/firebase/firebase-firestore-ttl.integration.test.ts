@@ -44,6 +44,7 @@ function endpoint(status: "active" | "inactive") {
     memberId: "member-1",
     platform: "android" as const,
     status,
+    registrationId: "registration-1",
     registrationVersion: 1,
     bindingVersion: 1,
     deviceInfo: {},

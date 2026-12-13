@@ -128,7 +128,7 @@ Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `Notif
 
 ### 4.1 `NotificationEndpoint`
 
-`NotificationEndpoint`는 `endpointId`, householdId, memberId, platform, encrypted FID, FID hash, `active|inactive` 상태, device metadata, registeredAt, lastConfirmedAt, registrationVersion, bindingVersion을 가집니다.
+`NotificationEndpoint`는 `endpointId`, householdId, memberId, platform, encrypted FID, FID hash, `active|inactive` 상태, device metadata, registeredAt, lastConfirmedAt, registrationId, registrationVersion, bindingVersion을 가집니다.
 
 ### 4.1.1 `NotificationRecipientPreference`
 
@@ -154,6 +154,10 @@ Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `Notif
 - 다른 binding의 endpoint가 남아 있으면 현재 Actor의 새 Membership을 검증한 뒤 binding을 원자 교체하는 `RecoverStaleBinding`을 반환합니다. 이는 로그아웃 삭제 유실 복구이며 별도 사용자 기능이 아닙니다.
 - 서로 다른 FID의 등록은 서로 다른 endpoint에 적용되므로 어느 하나가 다른 하나를 덮어쓰지 않습니다.
 - 같은 command key 재시도는 저장된 최초 결과를 재생하므로 자기 자신 때문에 version을 반복 증가시키지 않습니다.
+
+서버는 등록 명령을 처리할 때 트랜잭션을 시작하기 전에 UUID를 한 번 생성합니다. 문서 생성·갱신·명의 변경 모두 이 값을 `registrationId`로 저장합니다. 삭제 후 같은 FID로 다시 등록해 두 버전이 1로 돌아가더라도 이전 등록과 구분합니다. 이 식별자는 서버 내부 등록과 전송 예약에만 쓰며 등록 응답·조회 결과·푸시 내용에는 포함하지 않습니다.
+
+식별자가 없던 기존 endpoint에 새 전송을 예약할 때는 Firestore 문서 생성 시각의 초와 나노초를 함께 사용해 삭제 후 재생성을 구분합니다. 이미 예약한 전송에는 현재 문서의 식별자를 소급해 채우지 않습니다. SDK의 등록 해제 요청은 기존 가구·멤버 및 등록 버전 검증을 유지합니다.
 
 클라이언트는 주 기기·임시 기기·멤버 전환 상태를 표시하지 않습니다. 사용자가 보는 흐름은 로그아웃과 로그인뿐이며 endpoint binding은 Notifications 내부 구현입니다.
 
@@ -226,12 +230,12 @@ Client Adapter의 `NotificationCapabilityController`는 플랫폼별로 다음�
 
 ### 5.3 Delivery
 
-1. worker가 queued delivery를 `sending(attemptedAt)`으로 원자 claim하고 expected registrationVersion·bindingVersion을 고정합니다. 이미 `sending` 또는 최종 상태면 provider를 다시 호출하지 않습니다.
-2. 외부 호출 직전에 endpoint가 여전히 `active`이고 delivery의 recipientMemberId·householdId·registrationVersion·bindingVersion과 일치하며 Access Membership도 `active`인지 다시 읽습니다. 로그아웃·가구원 제거로 endpoint 또는 Membership이 사라졌거나 새 로그인으로 binding이 달라졌으면 FCM을 호출하지 않고 `StaleTarget`으로 종료합니다. Membership 조회 자체가 실패한 경우도 fail-closed하여 provider를 호출하지 않고 `Failed(MEMBERSHIP_CHECK_UNAVAILABLE)`로 최종 기록합니다.
+1. 예약 시 `expectedRegistrationId`, `expectedRegistrationVersion`, `expectedBindingVersion`을 저장합니다. worker는 현재 등록과 대조한 뒤 queued delivery를 `sending(attemptedAt)`으로 원자 claim합니다. 식별자가 없는 구형 예약은 `StaleTarget(ENDPOINT_CHANGED)`으로 종료합니다. 이미 `sending` 또는 최종 상태면 provider를 다시 호출하지 않습니다.
+2. 외부 호출 직전에 endpoint가 여전히 `active`이고 delivery의 recipientMemberId·householdId·registrationId·registrationVersion·bindingVersion과 일치하며 Access Membership도 `active`인지 다시 읽습니다. 로그아웃·가구원 제거로 endpoint 또는 Membership이 사라졌거나 새 로그인으로 binding이 달라졌으면 FCM을 호출하지 않고 `StaleTarget`으로 종료합니다. Membership 조회 자체가 실패한 경우도 fail-closed하여 provider를 호출하지 않고 `Failed(MEMBERSHIP_CHECK_UNAVAILABLE)`로 최종 기록합니다.
 3. Application worker는 검증된 현재 endpoint 하나의 FID, payload, 안정적인 delivery ID를 `FirebaseMessagingPort.sendOne`에 정확히 한 번 전달합니다. 한 delivery 호출에 `fid` 하나만 사용하며 여러 endpoint를 multicast 한 호출로 합치지 않습니다.
 4. 결과를 `Delivered`, `Failed`, `UnknownProviderOutcome`, `PermanentFidFailure`, `ContractFailure`로 분류합니다.
 5. Adapter는 provider 결과만 반환하고 endpoint 삭제·비활성화 side effect를 수행하지 않습니다. Application의 awaited result transaction이 최종 상태와 `attemptCount=1`을 기록합니다.
-6. provider 결과가 HTTP `404`이면서 code가 `UNREGISTERED`인 경우에만, 전송에 사용한 FID hash·registrationVersion·bindingVersion이 현재 endpoint와 모두 같으면 같은 awaited result transaction에서 inactive로 바꿉니다. 404의 다른 code, 다른 모든 오류와 stale version은 endpoint 상태를 유지합니다.
+6. provider 결과가 HTTP `404`이면서 code가 `UNREGISTERED`인 경우에만, 전송한 등록 식별자가 예약에 그대로 남아 있고 FID hash·가구·멤버·등록 식별자·등록 버전·연결 버전이 현재 endpoint와 모두 같으면 같은 awaited result transaction에서 inactive로 바꿉니다. 404의 다른 code, 다른 모든 오류와 stale version은 endpoint 상태를 유지합니다.
 7. 성공·실패·timeout·결과 불명 중 어떤 결과를 받았든 Application은 해당 delivery의 Admin send를 다시 호출하지 않습니다. quota·일시 network 오류도 자동 재전송하지 않으며 일부 endpoint 성공은 되돌리지 않습니다.
 8. worker가 provider 호출 전후에 종료되어 결과를 확정하지 못한 `sending`은 운영 reconciliation이 `UnknownProviderOutcome`으로 마감하되 FCM을 다시 호출하지 않습니다.
 9. terminal delivery와 해당 intent·Inbox·command receipt에는 `expiresAt=terminalAt+30일`을 기록합니다.
@@ -293,7 +297,7 @@ households/{householdId}/notificationDeliveries/{deliveryKey}
 - Event 접수: Inbox claim, intent, 모든 delivery claim을 한 transaction에 생성합니다. endpoint 수가 한도를 넘으면 결정적 page와 intent checkpoint로 나눕니다.
 - 가구원 제거 cleanup: Event Inbox/page receipt와 해당 `(householdId, memberId)` endpoint page 삭제를 한 transaction에 넣습니다. Access Membership의 즉시 차단을 전제로 하며 cleanup 완료를 권한 경계로 사용하지 않습니다.
 - 전송: 단일 시도 claim transaction → FCM 외부 호출 → 결과 transaction의 세 단계이며 FCM은 transaction callback 안에서 호출하지 않습니다. claim 뒤 worker가 중단되어도 같은 delivery를 다시 호출하지 않고 unknown으로 마감합니다.
-- permanent failure: `404+UNREGISTERED` delivery 결과와 endpoint inactive 전환을 같은 awaited result transaction에 넣되 실패한 FID hash·registrationVersion·bindingVersion이 현재 값과 일치할 때만 반영합니다.
+- permanent failure: `404+UNREGISTERED` delivery 결과와 endpoint inactive 전환을 같은 awaited result transaction에 넣되 실패한 FID hash·registrationId·registrationVersion·bindingVersion이 현재 값과 일치할 때만 반영합니다.
 - purge: 한 page의 receipt/checkpoint와 household-scoped 삭제만 원자 처리합니다.
 
 각 문서는 schemaVersion·aggregateVersion·createdAt·updatedAt을 가지며 compare-and-set으로 stale worker와 두 번째 provider 호출을 막습니다. DEC-027에 따라 active endpoint에는 TTL이 없고 inactive endpoint와 terminal Inbox·Intent·Delivery·command receipt는 기준 시각부터 30일 `expiresAt`을 둡니다. Domain에서는 ISO 8601 문자열을 사용하지만 Firebase Adapter는 물리 `expiresAt`을 Firestore `Timestamp`로 변환하며, endpoint 재활성화 시 과거 `inactiveAt`과 `expiresAt`을 명시적으로 제거합니다. TTL 삭제는 비동기이므로 정확히 30일 시점의 삭제를 업무 조건으로 사용하지 않습니다. queued·sending은 reconciliation 전 삭제하지 않습니다. 30일보다 오래된 입력 Event는 Inbox 유무와 관계없이 `ExpiredEvent`로 종료해 새 delivery를 만들지 않습니다.

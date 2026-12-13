@@ -35,6 +35,7 @@ export interface DeliveryEndpointSeed {
   memberId: string;
   platform: "android" | "ios-pwa";
   status: "active" | "inactive";
+  registrationId: string;
   registrationVersion: number;
   bindingVersion: number;
 }
@@ -47,6 +48,7 @@ export interface DeliverySeed {
   recipientMemberId: string;
   endpointId: string;
   payload?: NotificationTarget["payload"];
+  expectedRegistrationId?: string;
   expectedRegistrationVersion: number;
   expectedBindingVersion: number;
   status: "queued";

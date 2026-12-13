@@ -44,11 +44,14 @@ describe("검증된 요청의 모바일 설치 등록 명령", () => {
   it("[T-PUSH-008][PUSH-003] 현재 버전만 비활성화하고 재등록은 같은 endpoint의 버전을 증가시키며 로그아웃은 해당 설치만 삭제한다", async () => {
     const value = subject();
     const first = await value.register("fid-a");
+    const firstRegistration = value.endpoint(first.endpointId)?.registrationId;
+    expect(firstRegistration).toEqual(expect.any(String));
     const other = await value.register("fid-b");
     expect(await value.execute("remove", { fid: "fid-a", reason: "sdk-unregistered", expectedRegistrationVersion: 1 })).toMatchObject({ kind: "inactivated" });
     expect(value.endpoint(first.endpointId)).toMatchObject({ status: "inactive" });
     expect(await value.register("fid-a")).toMatchObject({ endpointId: first.endpointId, registrationVersion: 2, result: "refreshed" });
     expect(value.endpoint(first.endpointId)).toMatchObject({ status: "active", bindingVersion: 1 });
+    expect(value.endpoint(first.endpointId)?.registrationId).not.toBe(firstRegistration);
     expect(value.endpoint(first.endpointId)?.inactiveAt).toBeUndefined();
     expect(value.endpoint(first.endpointId)?.expiresAt).toBeUndefined();
     expect(await value.execute("remove", { fid: "fid-a", reason: "sdk-unregistered", expectedRegistrationVersion: 1 })).toMatchObject({ kind: "stale-ignored" });
@@ -62,9 +65,11 @@ describe("검증된 요청의 모바일 설치 등록 명령", () => {
   it("[T-PUSH-008][PUSH-002/PUSH-003] 같은 FID의 새 명의 연결 뒤 이전 명의의 늦은 해제는 새 연결을 건드리지 않는다", async () => {
     const value = subject();
     const first = await value.register("fid");
+    const firstRegistration = value.endpoint(first.endpointId)?.registrationId;
     const nextActor = { ...actor, principalUid: "uid-2", householdId: "house-2", actingMemberId: "member-2" };
     expect(await value.register("fid", nextActor, "ios-pwa")).toMatchObject({ endpointId: first.endpointId, registrationVersion: 2, result: "stale-binding-recovered" });
     const after = value.endpoint(first.endpointId);
+    expect(after?.registrationId).not.toBe(firstRegistration);
     expect(after).toMatchObject({ householdId: "house-2", memberId: "member-2", registrationVersion: 2, bindingVersion: 2 });
     for (const payload of [{ fid: "fid", reason: "logout" }, { fid: "fid", reason: "sdk-unregistered", expectedRegistrationVersion: 2 }]) {
       expect(await value.execute("remove", payload)).toMatchObject({ kind: "stale-ignored" });

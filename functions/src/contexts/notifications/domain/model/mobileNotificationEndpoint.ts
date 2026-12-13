@@ -19,6 +19,7 @@ export interface MobileNotificationEndpoint {
   memberId: string;
   platform: MobilePlatform;
   status: "active" | "inactive";
+  registrationId: string;
   registrationVersion: number;
   bindingVersion: number;
   deviceInfo: MobileEndpointDeviceInfo;

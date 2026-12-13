@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
@@ -28,8 +28,14 @@ export function mapFirebaseMobileEndpoint(
     throw new Error("Invalid notification endpoint document");
   }
   const expiresAt = firestoreInstantAsIso(data.expiresAt);
+  // 기존 등록의 새 예약은 문서 생성 시각으로 삭제 후 재생성을 구별합니다.
+  const created = snapshot.createTime;
+  const registrationId = data.registrationId === undefined && created
+    ? `legacy:${created.seconds}:${created.nanoseconds}`
+    : typeof data.registrationId === "string" ? data.registrationId.trim() : "";
   return {
     endpointId: snapshot.id,
+    registrationId,
     fid: data.fid,
     householdId: data.householdId,
     memberId: data.memberId,
@@ -55,6 +61,10 @@ export class Sha256MobileEndpointIdentityAdapter
 {
   endpointIdFor(fid: string): string {
     return createHash("sha256").update(fid, "utf8").digest("hex");
+  }
+
+  newRegistrationId(): string {
+    return randomUUID();
   }
 }
 

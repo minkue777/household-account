@@ -64,7 +64,7 @@ describe("QuickEdit versioned wire → production Ledger and Notifications adapt
     const endpoint = { householdId: "house", status: "active", registrationVersion: 1, bindingVersion: 1, deviceInfo: {}, registeredAt: now, lastConfirmedAt: now };
     for (const [member, platform, suffix] of [["requester", "android", "self"], ["creator", "android", "creator"], ["other", "android", "other-a"], ["other", "ios-pwa", "other-b"], ["removed", "android", "removed"]]) {
       subject.memory.seed(`households/house/members/${member}`, { lifecycleState: member === "removed" ? "removed" : "active" });
-      subject.memory.seed(`notificationEndpoints/${suffix}`, { ...endpoint, memberId: member, platform, fid: suffix });
+      subject.memory.seed(`notificationEndpoints/${suffix}`, { ...endpoint, registrationId: `registration-${suffix}`, memberId: member, platform, fid: suffix });
     }
     const send = vi.fn(async () => "provider-accepted");
     const delivery = createDeliveryAssuranceApplication(createNotificationTargetPlanner(), new FirebaseDeliveryMembershipQuery(subject.database), new FirebaseDeliveryAssuranceStore(subject.database), new FirebaseFidDeliveryProvider({ send } as unknown as Messaging), { now: () => now });

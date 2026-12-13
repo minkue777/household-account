@@ -21,6 +21,7 @@ import type {
   ClassifiedDeliveryOutcome,
   NotificationProviderOutcome,
 } from "../domain/model/deliveryAssurance";
+import type { MobileNotificationEndpoint } from "../domain/model/mobileNotificationEndpoint";
 import {
   aggregateDeliveryStatuses,
   classifyProviderOutcome,
@@ -51,6 +52,19 @@ function isTerminal(
   delivery: StoredAssuredDelivery,
 ): boolean {
   return delivery.status !== "queued" && delivery.status !== "sending";
+}
+
+function matchesReservation(
+  endpoint: MobileNotificationEndpoint | null,
+  delivery: StoredAssuredDelivery,
+): endpoint is MobileNotificationEndpoint {
+  return endpoint !== null && endpoint.status === "active" &&
+    endpoint.endpointId === delivery.endpointId &&
+    endpoint.householdId === delivery.householdId &&
+    endpoint.memberId === delivery.recipientMemberId &&
+    !!delivery.expectedRegistrationId && endpoint.registrationId === delivery.expectedRegistrationId &&
+    endpoint.registrationVersion === delivery.expectedRegistrationVersion &&
+    endpoint.bindingVersion === delivery.expectedBindingVersion;
 }
 
 function toDeliveryResult(
@@ -301,6 +315,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
               recipientMemberId: target.recipientMemberId,
               endpointId: endpoint.endpointId,
               payload: target.payload,
+              expectedRegistrationId: endpoint.registrationId,
               expectedRegistrationVersion: endpoint.registrationVersion,
               expectedBindingVersion: endpoint.bindingVersion,
               status: "queued",
@@ -362,12 +377,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
         }
 
         const endpoint = await transaction.readEndpoint(delivery.endpointId);
-        if (
-          endpoint === null ||
-          endpoint.status !== "active" ||
-          endpoint.registrationVersion !== delivery.expectedRegistrationVersion ||
-          endpoint.bindingVersion !== delivery.expectedBindingVersion
-        ) {
+        if (!matchesReservation(endpoint, delivery)) {
           const terminal = terminalDelivery(
             delivery,
             { status: "stale-target", errorCode: "ENDPOINT_CHANGED" },
@@ -409,11 +419,9 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
     const currentEndpoint = await this.store.runForDelivery(deliveryId, async (transaction) => {
       const currentDelivery = await transaction.readDelivery();
       const endpoint = await transaction.readEndpoint(claim.delivery.endpointId);
-      if (currentDelivery === null || isTerminal(currentDelivery) || endpoint === null ||
-          endpoint.status !== "active" || endpoint.householdId !== claim.delivery.householdId ||
-          endpoint.memberId !== claim.delivery.recipientMemberId ||
-          endpoint.registrationVersion !== claim.delivery.expectedRegistrationVersion ||
-          endpoint.bindingVersion !== claim.delivery.expectedBindingVersion) return null;
+      if (currentDelivery === null || isTerminal(currentDelivery) ||
+          currentDelivery.expectedRegistrationId !== claim.delivery.expectedRegistrationId ||
+          !matchesReservation(endpoint, claim.delivery)) return null;
       await transaction.saveDelivery({ ...currentDelivery, providerAttemptCount: 1 });
       return endpoint;
     });
@@ -565,6 +573,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       await transaction.saveDelivery(terminal);
 
       if (
+        current.expectedRegistrationId === delivery.expectedRegistrationId &&
         providerOutcome?.kind === "http-error" &&
         providerOutcome.httpStatus === 404 &&
         providerOutcome.code === "UNREGISTERED"
@@ -581,7 +590,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
     outcome: Extract<NotificationProviderOutcome, { kind: "http-error" }>,
   ): Promise<void> {
     const current = await transaction.readEndpoint(delivery.endpointId);
-    if (current?.householdId !== delivery.householdId || current.memberId !== delivery.recipientMemberId) return;
+    if (!matchesReservation(current, delivery)) return;
     const decision = decideEndpointInactivation({
       current,
       expectedRegistrationVersion: delivery.expectedRegistrationVersion,

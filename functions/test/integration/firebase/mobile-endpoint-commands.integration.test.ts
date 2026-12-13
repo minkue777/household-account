@@ -1,6 +1,9 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FirebaseDeliveryAssuranceStore, FirebaseDeliveryMembershipQuery } from '../../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters';
+import { createDeliveryAssuranceApplication } from '../../../src/contexts/notifications/application/deliveryAssuranceApplication';
+import { createNotificationTargetPlanner } from '../../../src/contexts/notifications/public';
 import { createNotificationHouseholdCommandHandlers } from '../../../src/bootstrap/commands/notificationHouseholdCommandHandlers';
 import type { HouseholdCommandActor } from '../../../src/bootstrap/commands/householdCommand';
 
@@ -50,4 +53,71 @@ emulator('실제 SDK 설치 등록·해제', () => {
     expect((await reference.get()).exists).toBe(false);
     expect((await db.doc(`notificationEndpoints/${other.endpointId}`).get()).exists).toBe(true);
   }, 30_000);
+
+  it.each([
+    ['queued', false, false],
+    ['membership', false, false],
+    ['after-send', true, false],
+    ['legacy-queue', false, false],
+    ['legacy-result', true, false],
+    ['current', true, true],
+    ['legacy-endpoint', true, true],
+  ] as const)('[T-PUSH-006][PUSH-008] 같은 설치의 등록과 전송이 겹쳐도 현재 등록의 404만 반영한다 %s',
+    async (phase, sent, inactivated) => {
+      const handlers = createNotificationHouseholdCommandHandlers(db);
+      const now = '2026-12-13T00:00:00.000Z';
+      const fid = `installation-${phase}`;
+      const actor = { principalUid: 'uid', householdId: phase, actingMemberId: 'recipient', capabilities: ['household.write'] };
+      const execute = (command: string, payload: Record<string, unknown>) => handlers.get(command)!.execute({
+        principalUid: actor.principalUid, actor, requestedAt: now,
+        envelope: { contractVersion: 'household-command.v1', command, commandId: crypto.randomUUID(),
+          idempotencyKey: crypto.randomUUID(), householdId: actor.householdId, payload },
+      });
+      const register = async () => execute('notifications.register-endpoint.v1', { fid, platform: 'ios-pwa' }) as
+        Promise<{ endpointId: string; registrationVersion: number }>;
+      await db.doc(`households/${phase}/members/recipient`).set({ status: 'active' });
+      const initial = await register();
+      const endpoint = db.doc(`notificationEndpoints/${initial.endpointId}`);
+      if (phase === 'legacy-endpoint') await endpoint.update({ registrationId: FieldValue.delete() });
+      const first = (await endpoint.get()).data()!;
+      const replace = async () => {
+        expect(await execute('notifications.remove-endpoint.v1', { fid, reason: 'logout' })).toMatchObject({ kind: 'removed' });
+        expect(await register()).toEqual(initial);
+      };
+      const store = new FirebaseDeliveryAssuranceStore(db);
+      const membership = new FirebaseDeliveryMembershipQuery(db);
+      const reservation = async () => (await db.collection('notificationDeliveries').where('householdId', '==', phase).get()).docs[0];
+      const clearReservationIdentity = async () => (await reservation()).ref.update({ expectedRegistrationId: FieldValue.delete() });
+      const sendOne = vi.fn(async () => {
+        if (phase === 'after-send') await replace();
+        if (phase === 'legacy-result') await clearReservationIdentity();
+        return { kind: 'http-error' as const, httpStatus: 404, code: 'UNREGISTERED' };
+      });
+      const delivery = createDeliveryAssuranceApplication(createNotificationTargetPlanner(), membership, store, { sendOne }, { now: () => now });
+      const accepted = await delivery.accept({
+        eventId: `notify-${phase}`, eventType: 'HouseholdNotificationRequested.v1', producer: 'household-finance.ledger',
+        occurredAt: now, householdId: phase, transactionId: 'tx', requesterMemberId: 'requester',
+      });
+      if (accepted.kind !== 'Queued') throw new Error('DELIVERY_NOT_QUEUED');
+      const queued = await reservation();
+      if (phase === 'legacy-queue') await clearReservationIdentity();
+      if (phase === 'queued') await replace();
+      if (phase === 'membership') vi.spyOn(membership, 'status').mockImplementationOnce(async () => {
+        await replace();
+        return 'active';
+      });
+      const [id] = accepted.deliveryIds;
+      const result = await delivery.deliver(id);
+      expect(result).toEqual(sent ? { kind: 'PermanentFailure', code: 'FID_UNREGISTERED' } : { kind: 'StaleTarget', code: 'ENDPOINT_CHANGED' });
+      expect(await delivery.deliver(id)).toEqual(result);
+      expect(sendOne).toHaveBeenCalledTimes(sent ? 1 : 0);
+      const latest = (await endpoint.get()).data()!;
+      expect(latest).toMatchObject({ registrationVersion: 1, bindingVersion: 1, status: inactivated ? 'inactive' : 'active' });
+      expect(queued.get('expectedRegistrationId')).toEqual(expect.any(String));
+      if (phase !== 'legacy-endpoint') expect(queued.get('expectedRegistrationId')).toBe(first.registrationId);
+      if (['queued', 'membership', 'after-send'].includes(phase)) expect(latest.registrationId).not.toBe(first.registrationId);
+      expect(initial).not.toHaveProperty('registrationId');
+      if (inactivated) expect(latest.expiresAt.toDate()).toBeInstanceOf(Date);
+      else expect(latest).not.toHaveProperty('expiresAt');
+    });
 });

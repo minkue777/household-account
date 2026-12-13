@@ -47,6 +47,8 @@ export interface StoredAssuredDelivery {
   recipientMemberId: string;
   endpointId: string;
   payload: NotificationTarget["payload"];
+  /** Older queued deliveries do not prove which registration they targeted. */
+  expectedRegistrationId?: string;
   expectedRegistrationVersion: number;
   expectedBindingVersion: number;
   status: "queued" | "sending" | DeliveryTerminalStatus;

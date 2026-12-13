@@ -7,6 +7,7 @@ import type {
 
 export interface RegisterMobileEndpointFact {
   endpointId: string;
+  registrationId: string;
   fid: string;
   binding: MobileEndpointBinding;
   platform: MobilePlatform;
@@ -38,6 +39,7 @@ export function decideEndpointRegistration(
       result: "created",
       endpoint: {
         endpointId: registration.endpointId,
+        registrationId: registration.registrationId,
         fid: registration.fid,
         householdId: registration.binding.householdId,
         memberId: registration.binding.memberId,
@@ -57,6 +59,7 @@ export function decideEndpointRegistration(
     result: sameBinding ? "refreshed" : "stale-binding-recovered",
     endpoint: {
       ...current,
+      registrationId: registration.registrationId,
       fid: registration.fid,
       householdId: registration.binding.householdId,
       memberId: registration.binding.memberId,

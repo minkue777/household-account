@@ -21,7 +21,7 @@ const now = "2026-09-06T01:00:00.000Z";
 function setup() {
   const memory = new InMemoryFirestore();
   const database = memory as unknown as firestore.Firestore;
-  const endpoint = { householdId: "house", memberId: "member", fid: "fid", platform: "ios-pwa", status: "active", registrationVersion: 1, bindingVersion: 1, deviceInfo: {}, registeredAt: "2026-09-01T00:00:00.000Z", lastConfirmedAt: "2026-09-01T00:00:00.000Z" };
+  const endpoint = { householdId: "house", memberId: "member", fid: "fid", platform: "ios-pwa", status: "active", registrationId: "registration", registrationVersion: 1, bindingVersion: 1, deviceInfo: {}, registeredAt: "2026-09-01T00:00:00.000Z", lastConfirmedAt: "2026-09-01T00:00:00.000Z" };
   memory.seed("notificationEndpoints/endpoint", endpoint);
   memory.seed("households/house/members/member", { lifecycleState: "active" });
   const store = new FirebaseDeliveryAssuranceStore(database);
