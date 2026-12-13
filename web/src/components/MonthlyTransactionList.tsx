@@ -59,7 +59,9 @@ export default function MonthlyTransactionList({
               type="button"
               aria-expanded={expanded}
               onClick={() => onExpandedMonthChange(expanded ? null : month)}
-              className="flex min-h-12 w-full flex-wrap items-center gap-x-1.5 rounded-lg px-1.5 py-2 text-left text-sm aria-expanded:bg-emerald-50 [@media(hover:hover)]:hover:bg-slate-100 transition-colors"
+              className={`flex min-h-12 w-full flex-wrap items-center gap-x-1.5 rounded-lg px-1.5 py-2 text-left text-sm transition-colors ${
+                expanded ? 'bg-emerald-50' : '[@media(hover:hover)]:hover:bg-slate-100'
+              }`}
             >
               <ChevronRight aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-90' : ''}`} />
               <span className="font-medium text-slate-800">{year}년 {Number(monthNumber)}월</span>

@@ -225,12 +225,16 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   await expect(months.nth(0)).not.toHaveCSS('outline-style', 'none');
   await page.keyboard.press('Enter');
   await expect(months.nth(0)).toHaveAttribute('aria-expanded', 'true');
+  await expect(months.nth(0)).toHaveCSS('background-color', 'rgb(236, 253, 245)');
   await page.keyboard.press('Enter');
   await expect(months.nth(0)).toHaveAttribute('aria-expanded', 'false');
   await months.nth(0).click();
   await expect(detail.getByText('통계 0개월', { exact: true })).toBeVisible();
+  await months.nth(0).hover();
+  await expect(months.nth(0)).toHaveCSS('background-color', 'rgb(236, 253, 245)');
   await months.nth(1).click();
   await expect(detail.getByText('통계 -2개월', { exact: true })).toBeVisible();
+  await expect(months.nth(0)).toHaveCSS('background-color', monthBackground);
   await expect(detail.getByText('통계 0개월', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('category-monthly.png') });
   await detail.getByRole('button', { name: '닫기', exact: true }).click();
@@ -300,6 +304,7 @@ test.describe('지출 통계 모바일 터치', () => {
     await month.tap();
     await expect(expense).toBeVisible();
     await expect(month).toHaveAttribute('aria-expanded', 'true');
+    await expect(month).toHaveCSS('background-color', 'rgb(236, 253, 245)');
     await month.tap();
     await expect(expense).toHaveCount(0);
     await expect(month).toHaveAttribute('aria-expanded', 'false');
