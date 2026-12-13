@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import com.household.account.R
 import kotlin.math.PI
 import kotlin.math.cos
@@ -22,6 +23,8 @@ private const val ANIMATION_SECONDS = 3
 class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(context, attrs) {
     private val density = resources.displayMetrics.density
     private val scene by lazy { requireNotNull(context.getDrawable(R.drawable.startup_night)) }
+    private val lights by lazy { requireNotNull(context.getDrawable(R.drawable.startup_lights)).mutate() }
+    private val glints by lazy { requireNotNull(context.getDrawable(R.drawable.startup_glints)).mutate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flakes = FloatArray(120).also { values ->
         val random = Random(25)
@@ -33,6 +36,9 @@ class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(c
         interpolator = LinearInterpolator()
         addUpdateListener {
             val elapsedSeconds = it.animatedFraction * ANIMATION_SECONDS
+            val pulse = .5 - .5 * cos(2 * PI * it.animatedFraction)
+            lights.alpha = (255 * (.45 + .55 * pulse)).roundToInt()
+            glints.alpha = (255 * (1 - .75 * pulse)).roundToInt()
             for (i in 0 until dots.childCount) {
                 val lift = (0.5 + 0.5 * cos(2 * PI * (elapsedSeconds - i / 3f))).toFloat()
                 dots.getChildAt(i).apply {
@@ -49,11 +55,13 @@ class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(c
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val short = height <= 450 * density
         val maxWidth = width - paddingLeft - paddingRight
-        val artWidth = if (short) minOf(width * .64f, height * .55f)
-            else minOf(width * .91f, height * .43f, 384 * density)
-        findViewById<View>(R.id.startupArtwork).layoutParams.apply {
+        val artwork = findViewById<ImageView>(R.id.startupArtwork)
+        val ratio = artwork.drawable.intrinsicWidth.toFloat() / artwork.drawable.intrinsicHeight
+        val artWidth = if (short) minOf(width * .64f, height * .39f)
+            else minOf(width * .68f, height * .28f * ratio, 324 * density)
+        artwork.layoutParams.apply {
             this.width = artWidth.roundToInt().coerceAtMost(maxWidth).coerceAtLeast(1)
-            this.height = (this.width * 5f / 8).roundToInt()
+            this.height = (this.width / ratio).roundToInt()
         }
         val content = findViewById<View>(R.id.startupContent)
         (content.layoutParams as LayoutParams).bottomMargin = (height * .063f).roundToInt()
@@ -64,13 +72,27 @@ class WinterStartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(c
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if (isVisible && ValueAnimator.areAnimatorsEnabled()) motion.start() else motion.cancel()
+        if (!isVisible) motion.cancel()
+        else if (ValueAnimator.areAnimatorsEnabled()) motion.start()
+        else {
+            lights.alpha = 204
+            glints.alpha = 204
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        scene.setBounds(0, 0, w, h)
+        // 두 조명 리소스는 배경에서 마을이 있는 70~88% 높이만 담습니다.
+        lights.setBounds(0, (h * .70f).roundToInt(), w, (h * .88f).roundToInt())
+        glints.setBounds(lights.bounds)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        scene.setBounds(0, 0, width, height)
         scene.draw(canvas)
+        lights.draw(canvas)
+        glints.draw(canvas)
         val progress = motion.animatedFraction
         paint.color = Color.WHITE
         for (i in flakes.indices step 3) {

@@ -473,7 +473,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const artwork = restarted.getByRole('status').locator('img');
         await expect(artwork).toBeVisible();
         await expect.poll(() => artwork.evaluate((image: HTMLImageElement) =>
-          image.complete && image.naturalWidth === 1536 && image.naturalHeight === 960)).toBe(true);
+          image.complete && image.naturalWidth === 1345 && image.naturalHeight === 1169)).toBe(true);
         const viewport = restarted.viewportSize()!;
         const artworkLayouts = [];
         for (const size of [
@@ -498,9 +498,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
             const titleStyle = getComputedStyle(root.querySelector('h1')!);
             const subtitleStyle = getComputedStyle(root.querySelector('p')!);
             const dots = root.querySelector('.startup-dots')!.getBoundingClientRect();
+            const village = root.querySelector('.startup-village')!;
             return { x: box.x, width: box.width, height: box.height,
               titleGap: title.top - box.bottom, titleColor: titleStyle.color, subtitleColor: subtitleStyle.color,
               background: getComputedStyle(root).backgroundImage,
+              lights: getComputedStyle(village, '::before').backgroundImage,
+              glints: getComputedStyle(village, '::after').backgroundImage,
               padding: parseFloat(getComputedStyle(root).paddingLeft),
               screenWidth: screen.width, screenHeight: screen.height,
               groupTop: group.top, groupBottom: group.bottom,
@@ -516,11 +519,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
           // WebKit에서는 브라우저 도구 막대를 제외한 100dvh와 기기 높이가 다를 수 있다.
           const { screenHeight, screenWidth } = layout;
           const short = size.height <= 450;
-          const width = short ? Math.min(size.width * .64, screenHeight * .55)
-            : Math.min(screenWidth - 48, size.width * .91, screenHeight * .43, 384);
+          const width = short ? Math.min(size.width * .64, screenHeight * .39)
+            : Math.min(screenWidth - 48, size.width * .68, screenHeight * .28 * 1345 / 1169, 324);
           expect(layout.width).toBeCloseTo(width, 1);
-          expect(layout.height).toBeCloseTo(layout.width * 5 / 8, 1);
-          expect(layout.physicalWidth).toBeLessThanOrEqual(1536);
+          expect(layout.height).toBeCloseTo(layout.width * 1169 / 1345, 1);
+          expect(layout.physicalWidth).toBeLessThanOrEqual(1345);
+          const scene = size.width > size.height ? '-wide' : size.name === 'tablet' ? '-tablet' : '';
+          expect(layout.lights).toContain(`startup-lights${scene}.`);
+          expect(layout.glints).toContain(`startup-glints${scene}.`);
           expect(layout.background).toContain(size.width > size.height ? 'startup-wide'
             : size.name === 'tablet' ? 'startup-tablet' : 'startup-night');
           expect(layout.titleColor).toBe('rgb(255, 250, 240)');

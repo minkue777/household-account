@@ -4,12 +4,36 @@
 
 [data-startup-screen] {
   background: #061944 url('../assets/startup-night.webp') center / 100% 100% no-repeat;
+  --village-lights: url('../assets/startup-lights.webp');
+  --village-glints: url('../assets/startup-glints.webp');
 }
 @media (min-aspect-ratio: 2/3) {
-  [data-startup-screen] { background-image: url('../assets/startup-tablet.webp'); }
+  [data-startup-screen] {
+    background-image: url('../assets/startup-tablet.webp');
+    --village-lights: url('../assets/startup-lights-tablet.webp');
+    --village-glints: url('../assets/startup-glints-tablet.webp');
+  }
 }
 @media (orientation: landscape) {
-  [data-startup-screen] { background-image: url('../assets/startup-wide.webp'); }
+  [data-startup-screen] {
+    background-image: url('../assets/startup-wide.webp');
+    --village-lights: url('../assets/startup-lights-wide.webp');
+    --village-glints: url('../assets/startup-glints-wide.webp');
+  }
+}
+
+/* 배경 전체를 다시 그리지 않고 마을이 있는 구간의 밝기만 바꿉니다. */
+[data-startup-mode="brand"] .startup-village::before,
+[data-startup-mode="brand"] .startup-village::after {
+  content: '';
+  position: absolute;
+  inset: 70% 0 12%;
+  background: var(--village-lights) center / 100% 100% no-repeat;
+  opacity: .8;
+  pointer-events: none;
+}
+[data-startup-mode="brand"] .startup-village::after {
+  background-image: var(--village-glints);
 }
 
 [data-startup-mode="pending"] .startup-brand {
@@ -35,8 +59,9 @@
 }
 
 .startup-illustration {
-  width: min(91vw, 43dvh, 384px);
-  aspect-ratio: 8 / 5;
+  width: min(68vw, 28dvh * 1345 / 1169, 324px);
+  aspect-ratio: 1345 / 1169;
+  filter: contrast(1.055) saturate(1.012);
 }
 
 .startup-title {
@@ -73,13 +98,15 @@
 }
 
 @media (max-height: 450px) {
-  .startup-illustration { width: min(64vw, 55dvh); }
+  .startup-illustration { width: min(64vw, 39dvh); }
   .startup-title { font-size: 25px; margin-top: 1.4dvh; }
   .startup-subtitle { font-size: 13px; margin-top: 2px; }
   .startup-dots { bottom: max(4dvh, env(safe-area-inset-bottom, 0px) + 8px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .startup-village::before { animation: village-lights 3s ease-in-out both; }
+  .startup-village::after { animation: village-glints 3s ease-in-out both; }
   [data-startup-mode="brand"]::before,
   [data-startup-mode="brand"]::after {
     content: '';
@@ -105,6 +132,14 @@
   .startup-dots span { animation: startup-pulse 1s ease-in-out infinite; }
   .startup-dots span:nth-child(2) { animation-delay: -.67s; }
   .startup-dots span:nth-child(3) { animation-delay: -.33s; }
+}
+@keyframes village-lights {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}
+@keyframes village-glints {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .25; }
 }
 @keyframes startup-snow { to { transform: translate(-24px, 48px); } }
 @keyframes startup-comet {

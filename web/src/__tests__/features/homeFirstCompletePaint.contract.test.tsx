@@ -274,7 +274,7 @@ describe('first home complete paint contract', () => {
     act(() => jest.advanceTimersByTime(300));
     prepareHome();
     view.rerender(startupHome());
-    expect(homeImages()).toEqual(expect.arrayContaining(['/winter/bear-santa.webp', '/winter/bells.webp', '/winter/lamp.webp']));
+    expect(homeImages()).toEqual(expect.arrayContaining(['/winter/winking-santa.webp', '/winter/bells.webp', '/winter/lamp.webp']));
     flushFrame(); flushFrame();
     expect(screen.getByRole('status')).toHaveTextContent('로딩중...');
     expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();

@@ -305,7 +305,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
       <>
         <AppLoadingScreen />
         {homeReady && !startupDisplayReady && <>
-          <link rel="preload" as="image" href="/winter/bear-santa.webp" />
+          <link rel="preload" as="image" href="/winter/winking-santa.webp" />
           <link rel="preload" as="image" href="/winter/bells.webp" />
           <link rel="preload" as="image" href="/winter/lamp.webp" />
         </>}

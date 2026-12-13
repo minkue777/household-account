@@ -13,7 +13,7 @@ export default function WinterPageHeader({ title, backTo = '/' }: { title: strin
       </div>
       <h1 className="text-white">{title}</h1>
       <div className="winter-mascot">
-        <img src="/winter/bear-santa.webp" alt="" />
+        <img src="/winter/winking-santa.webp" alt="" />
       </div>
     </header>
   );

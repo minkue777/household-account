@@ -138,7 +138,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
   const appleIcon = page.locator('link[rel="apple-touch-icon"]');
   await expect(appleIcon).toHaveAttribute('sizes', '180x180');
   const iconUrl = await appleIcon.getAttribute('href');
-  expect(iconUrl).toBe('/icons/household-bear-apple-touch.png');
+  expect(iconUrl).toBe('/icons/household-pajamas-apple-touch.png');
   const apple = await request.get(iconUrl!);
   expect(apple.headers()['content-type']).toContain('image/png');
   const icon = await apple.body();
@@ -147,7 +147,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/santa-1170x2532.jpg',
+    href: '/launch/sled-1170x2532.jpg',
   });
   await Promise.all(launches.map(async ({ href }) => {
     const image = await request.get(href!);

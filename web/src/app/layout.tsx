@@ -51,12 +51,12 @@ export default function RootLayout({
   return (
     <html lang="ko" className={startupFont.variable}>
       <head>
-        <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-bear-apple-touch.png" />
-        <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-bear-192.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-pajamas-apple-touch.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
         {iphoneScreens.map(([width, height, scale]) => (
           <link key={`${width}-${height}-${scale}`} rel="apple-touch-startup-image"
             media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`}
-            href={`/launch/santa-${width * scale}x${height * scale}.jpg`} />
+            href={`/launch/sled-${width * scale}x${height * scale}.jpg`} />
         ))}
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />

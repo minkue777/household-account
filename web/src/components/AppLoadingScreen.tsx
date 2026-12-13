@@ -19,6 +19,7 @@ export default function AppLoadingScreen() {
 
   return (
     <div role="status" aria-busy="true" data-startup-screen data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center overflow-hidden p-6">
+      <div className="startup-village" aria-hidden="true" />
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         {/* Fill the name before the parser can expose a cached image. Client updates use the store above. */}
@@ -26,8 +27,8 @@ export default function AppLoadingScreen() {
         <Image
           src={brandIcon}
           alt=""
-          width={384}
-          height={240}
+          width={1345}
+          height={1169}
           priority
           unoptimized
           className="startup-illustration order-1 h-auto max-w-full object-contain"

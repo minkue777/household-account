@@ -226,13 +226,14 @@ class MainActivityInstrumentationTest {
             assertEquals(padding, screen.paddingLeft)
             assertEquals(padding, screen.paddingTop)
             val short = screen.height <= 450 * density
-            val expectedWidth = if (short) minOf(screen.width * .64f, screen.height * .55f)
-                else minOf(screen.width * .91f, screen.height * .43f, 384 * density)
+            val expectedWidth = if (short) minOf(screen.width * .64f, screen.height * .39f)
+                else minOf(screen.width * .68f, screen.height * .28f * 1345 / 1169, 324 * density)
             assertEquals(minOf(expectedWidth, screen.width - 2f * padding), artwork.width.toFloat(), 1f)
-            assertEquals("썰매 원본 비율", artwork.width * 5f / 8, artwork.height.toFloat(), 1f)
-            assertEquals(1536, artwork.drawable.intrinsicWidth)
-            assertEquals(960, artwork.drawable.intrinsicHeight)
-            assertTrue("화면이 커져도 최대 384dp", artwork.width <= 384 * density + 1)
+            assertEquals("썰매 원본 비율", artwork.width * 1169f / 1345, artwork.height.toFloat(), 1f)
+            assertEquals(1345, artwork.drawable.intrinsicWidth)
+            assertEquals(1169, artwork.drawable.intrinsicHeight)
+            assertTrue("화면이 커져도 최대 324dp", artwork.width <= 324 * density + 1)
+            if (!short) assertTrue("마을과 제목 공간 확보", artwork.height <= screen.height * .28f + 1)
             assertEquals("그림 가운데 배치", content.width / 2f, artwork.left + artwork.width / 2f, 1f)
             assertEquals("하단 마을 위에 배치", screen.height * .437f, content.top + content.height / 2f, 1.1f)
             assertEquals("가구명이 없으면 다른 가구 이름 대신 앱 이름 표시", "모두의 가계부", householdName.text.toString())
@@ -261,6 +262,7 @@ class MainActivityInstrumentationTest {
             val displayedImage = RectF(artwork.drawable.bounds)
             artwork.imageMatrix.mapRect(displayedImage)
             assertTrue("물리 픽셀도 원본을 확대하지 않음", displayedImage.width() <= artwork.drawable.intrinsicWidth)
+            assertTrue("물리 픽셀 높이도 원본을 확대하지 않음", displayedImage.height() <= artwork.drawable.intrinsicHeight)
             displayedImage.offset((content.left + artwork.left).toFloat(), (content.top + artwork.top).toFloat())
             assertTrue("24dp 여백 안에 전체 원본 보존", displayedImage.left >= padding - 1 &&
                 displayedImage.top >= padding - 1 && displayedImage.right <= screen.width - padding + 1 &&
@@ -310,7 +312,7 @@ class MainActivityInstrumentationTest {
                         artworkHidden = activity.findViewById<View>(R.id.startupImage).visibility == View.GONE
                     }
                     artworkHidden && evaluateWebView(scenario,
-                        "document.images[0].complete && document.images[0].naturalWidth === 1536 && document.images[0].naturalHeight === 960") == "true"
+                        "document.images[0].complete && document.images[0].naturalWidth === 1345 && document.images[0].naturalHeight === 1169") == "true"
                 }
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)

@@ -33,7 +33,7 @@ function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
         onPointerDown={onAssetIntent}
         onFocus={onAssetIntent}
       >
-        <img src="/winter/bear-santa.webp" alt={isAssets ? '홈으로 이동' : '자산으로 이동'} />
+        <img src="/winter/winking-santa.webp" alt={isAssets ? '홈으로 이동' : '자산으로 이동'} />
       </Link>
       <div className="winter-actions">{children}</div>
     </header>
