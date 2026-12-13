@@ -196,7 +196,7 @@ export function LoanRepaymentFields({
 
       <div className="border-b border-slate-100 py-3">
         <p className="mb-2 text-sm font-medium text-slate-600">상환방식</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-pwa-draft-value={repaymentMethodValue}>
           {LOAN_REPAYMENT_METHODS.map((method) => (
             <button
               key={method}

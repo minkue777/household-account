@@ -45,7 +45,7 @@ export default function ExpenseTagInput({
   };
 
   return (
-    <div className="expense-row expense-tags min-w-0">
+    <div className="expense-row expense-tags min-w-0" data-pwa-draft-value={JSON.stringify(tags)}>
       <label htmlFor={inputId} className="mb-1 block text-sm font-medium text-slate-700">
         <Tag aria-hidden="true" />
         태그

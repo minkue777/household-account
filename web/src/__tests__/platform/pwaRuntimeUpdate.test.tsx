@@ -1,3 +1,5 @@
+import ExpenseTagInput from '@/components/expense/ExpenseTagInput';
+import { LoanRepaymentFields } from '@/components/assets/AssetFormFields';
 import { useState } from 'react';
 import CategorySelector from '@/components/common/CategorySelector';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -256,5 +258,60 @@ describe('실제 PWA 업데이트 React composition', () => {
     expect(removeInstalling).toHaveBeenCalledWith('statechange', expect.any(Function));
     complete();
     expect(mockReload).not.toHaveBeenCalled();
+  });
+
+  function ButtonDraft({ field }: { field: string }) {
+    const [mode, setMode] = useState<'원리금균등상환' | '원금균등상환' | '만기일시상환'>('원리금균등상환');
+    const [tags, setTags] = useState<string[]>(field === '태그 제거' ? ['식자재'] : []);
+    const [input, setInput] = useState('');
+    if (field === '상환방식') {
+      return <LoanRepaymentFields balanceValue="1000000" interestRateValue="3" repaymentMethodValue={mode}
+        monthlyPaymentValue="100000" paymentDayValue="18" onRepaymentMethodChange={setMode}
+        onInterestRateChange={() => {}} onMonthlyPaymentChange={() => {}} onPaymentDayChange={() => {}} />;
+    }
+    return <ExpenseTagInput tags={tags} onChange={setTags} availableTags={['식자재']}
+      inputValue={input} onInputChange={setInput} />;
+  }
+
+  describe.each([
+    ['태그 추가', '#식자재', '식자재 태그 제거'],
+    ['태그 제거', '식자재 태그 제거', '#식자재'],
+    ['상환방식', '원금균등상환', '원리금균등상환'],
+  ])('%s만 변경할 때', (field, change, revert) => {
+    it.each(['요청 전', '교체 중'])('%s 변경을 보호하고 재승인할 때만 갱신한다', async phase => {
+      render(<><PwaRuntimeUpdate /><ButtonDraft field={field} /></>);
+      await screen.findByText('갱신');
+      if (phase === '교체 중') await clickUpdate();
+      fireEvent.click(screen.getByRole('button', { name: change }));
+      if (phase === '요청 전') {
+        await clickUpdate();
+        expect(mockConfirm).toHaveBeenCalledTimes(1);
+        expect(activationMessages()).toHaveLength(0);
+      } else {
+        complete();
+      }
+      expect(mockReload).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: revert })).toBeInTheDocument();
+      mockConfirm.mockResolvedValueOnce(true);
+      if (phase === '요청 전') {
+        await clickUpdate();
+        complete();
+      } else {
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: '적용' })); });
+      }
+      expect(activationMessages()).toHaveLength(1);
+      expect(mockReload).toHaveBeenCalledTimes(1);
+    });
+
+    it('원래 값으로 되돌리면 확인 없이 한 번만 갱신한다', async () => {
+      render(<><PwaRuntimeUpdate /><ButtonDraft field={field} /></>);
+      await screen.findByText('갱신');
+      fireEvent.click(screen.getByRole('button', { name: change }));
+      fireEvent.click(screen.getByRole('button', { name: revert }));
+      await clickUpdate();
+      complete();
+      expect(mockConfirm).not.toHaveBeenCalled();
+      expect(mockReload).toHaveBeenCalledTimes(1);
+    });
   });
 });
