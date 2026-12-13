@@ -9,17 +9,15 @@ import {
   addStockHolding,
   deleteStockHolding,
   type PositionCreateAttempt,
-  refreshAllMarketValues,
   updateAsset,
   updateAssetOrders,
   updateStockHolding,
 } from '@/lib/assetService';
+import { refreshAllMarketValues } from '@/features/portfolio/application/marketRefresh';
 import type { Asset, StockHolding } from '@/types/asset';
 import { resetClientOptimisticProjections } from '@/composition/resetClientOptimisticProjections';
 
-jest.mock('@/composition/clientSessionScope', () => ({
-  requireClientSessionScope: () => ({ householdId: 'house-1', memberId: 'member-1' }),
-}));
+import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 
 jest.mock('@/features/portfolio/application/portfolioCommands', () => ({
   portfolioCommands: {
@@ -90,12 +88,14 @@ function holding(overrides: Partial<StockHolding> = {}): StockHolding {
 
 describe('portfolio asset service optimistic contract', () => {
   beforeEach(() => {
+    setClientSessionScope({ householdId: 'house-1', memberId: 'member-1', sessionGeneration: 1, principalUid: 'uid' });
     resetReplySources();
     jest.clearAllMocks();
     resetClientOptimisticProjections();
   });
 
   afterEach(() => {
+    clearClientSessionScope();
     resetClientOptimisticProjections();
   });
 
@@ -503,6 +503,26 @@ describe('portfolio asset service optimistic contract', () => {
     deleteCommand.reject(new Error('DELETE_FAILED'));
     await expect(deletePending).rejects.toThrow('DELETE_FAILED');
     expect(rendered.at(-1)?.[0].id).toBe('position-1');
+  });
+
+  test.each([
+    { sessionGeneration: 2 },
+    { memberId: 'other', principalUid: 'other' },
+    { accessMode: 'administrator-readonly' as const },
+  ])('시세 갱신 실패가 같은 가구의 새 세션 %j에 영향을 주지 않는다', async next => {
+    const old = deferred<number>();
+    const current = deferred<number>();
+    mockedCommands.refreshMarketValues.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    const first = refreshAllMarketValues();
+    setClientSessionScope({ householdId: 'house-1', memberId: 'member-1', sessionGeneration: 1, principalUid: 'uid', ...next });
+    const second = refreshAllMarketValues();
+    old.reject(new Error('이전 요청'));
+    await expect(first).rejects.toThrow('이전 요청');
+    expect(second).not.toBe(first);
+    expect(refreshAllMarketValues()).toBe(second);
+    expect(mockedCommands.refreshMarketValues).toHaveBeenCalledTimes(2);
+    current.resolve(1);
+    await second;
   });
 
   test('페이지 중복 mount가 겹쳐도 전체 시세 갱신 command는 한 번만 실행한다', async () => {

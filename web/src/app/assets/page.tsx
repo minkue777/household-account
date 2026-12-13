@@ -3,10 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AssetsHeader } from '@/components/HomeHeader';
 import { Asset, AssetOwnerOption, AssetType, isGoldEtfSubType } from '@/types/asset';
-import {
-  subscribeToAssets,
-  refreshAllMarketValues,
-} from '@/lib/assetService';
+import { subscribeToAssets } from '@/lib/assetService';
+import { refreshAllMarketValues } from '@/features/portfolio/application/marketRefresh';
 import AssetSummaryCard from '@/components/assets/AssetSummaryCard';
 import AssetList from '@/components/assets/AssetList';
 import AssetAddModal from '@/components/assets/AssetAddModal';

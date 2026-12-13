@@ -13,7 +13,8 @@ jest.mock('@/composition/webCommandRuntime', () => ({ getHouseholdCommandClient:
 jest.mock('@/composition/webQueryRuntime', () => ({ getHouseholdQueryClient: () => ({ execute: jest.fn() }) }));
 jest.mock('@/platform/read-model/firestoreAssetOwnerProfileReadModel', () => ({ subscribeToAssetOwnerProfiles: (...args: unknown[]) => mockProfiles(...args) }));
 jest.mock('@/composition/stockInstrumentCatalogRuntime', () => ({ warmStockInstrumentCatalog: jest.fn() }));
-jest.mock('@/lib/assetService', () => ({ subscribeToAssets: jest.fn(), refreshAllMarketValues: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/lib/assetService', () => ({ subscribeToAssets: jest.fn() }));
+jest.mock('@/features/portfolio/application/marketRefresh', () => ({ refreshAllMarketValues: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/platform/read-model/assetDailyChangeReadModel', () => ({ readPreviousAssetDailySummary: jest.fn() }));
 jest.mock('@/lib/utils/useHouseholdHoldingSnapshots', () => ({ useHouseholdHoldingSnapshots: () => ({ stockHoldings: [], cryptoHoldings: [], stockHoldingsReady: true, cryptoHoldingsReady: true }) }));
 jest.mock('@/components/assets/AssetList', () => ({ __esModule: true, default: ({ assets }: { assets: Asset[] }) => <div>{assets.map(item => <span key={item.id} data-testid={`asset-owner-${item.id}`}>{item.owner}</span>)}</div> }));
@@ -23,7 +24,8 @@ jest.mock('@/components/assets/AssetHistoryModal', () => ({ __esModule: true, de
 jest.mock('@/components/common/ModalOverlay', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 import AssetsPage from '@/app/assets/page';
-import { refreshAllMarketValues, subscribeToAssets } from '@/lib/assetService';
+import { subscribeToAssets } from '@/lib/assetService';
+import { refreshAllMarketValues } from '@/features/portfolio/application/marketRefresh';
 import { readPreviousAssetDailySummary } from '@/platform/read-model/assetDailyChangeReadModel';
 import { writeAssetOwnerProfileSnapshot, writeAssetSnapshot, writeDailyAssetChangeSnapshot } from '@/features/portfolio/application/portfolioReadSnapshot';
 import { ALL_MEMBERS_OPTION } from '@/lib/assets/memberOptions';

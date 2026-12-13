@@ -1529,25 +1529,6 @@ export async function getAllStockHoldings(): Promise<StockHolding[]> {
   return snapshot.docs.map(document => mapStockData(document.id, document.data()));
 }
 
-const refreshAllMarketValuesInFlight = new Map<string, Promise<void>>();
-
-export function refreshAllMarketValues(): Promise<void> {
-  const householdId = getHouseholdId();
-  const existing = refreshAllMarketValuesInFlight.get(householdId);
-  if (existing) return existing;
-
-  const inFlight = portfolioCommands
-    .refreshMarketValues(householdId, 'all')
-    .then(() => undefined)
-    .finally(() => {
-      if (refreshAllMarketValuesInFlight.get(householdId) === inFlight) {
-        refreshAllMarketValuesInFlight.delete(householdId);
-      }
-    });
-  refreshAllMarketValuesInFlight.set(householdId, inFlight);
-  return inFlight;
-}
-
 export async function refreshAssetMarketValues(
   assetId: string,
   assetClass: 'stock' | 'crypto' | 'physical-gold'
