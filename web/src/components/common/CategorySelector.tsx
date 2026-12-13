@@ -1,6 +1,5 @@
 'use client';
 
-import { Check } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryAccent } from '@/features/category-budget/categoryPalette';
 
@@ -54,15 +53,11 @@ export default function CategorySelector({
                  aria-pressed:border-rose-700 aria-pressed:bg-rose-50 aria-pressed:text-rose-800 aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
           }`}
         >
-          {!compact && value === key ? (
-            <Check aria-hidden strokeWidth={3} className="size-2.5 shrink-0 scale-150" />
-          ) : (
-            <span
-              aria-hidden
-              className={`shrink-0 rounded-full ${compact ? 'size-3' : 'size-2.5'}`}
-              style={{ backgroundColor: categoryAccent(color) }}
-            />
-          )}
+          <span
+            aria-hidden
+            className={`shrink-0 rounded-full ${compact ? 'size-3' : 'size-2.5'}`}
+            style={{ backgroundColor: categoryAccent(color) }}
+          />
           <span className="break-keep [overflow-wrap:anywhere]">{label}</span>
         </button>
       ))}

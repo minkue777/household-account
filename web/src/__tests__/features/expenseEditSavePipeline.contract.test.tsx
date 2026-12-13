@@ -99,7 +99,9 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     fireEvent.click(screen.getByRole('button', { name: '거래 선택' }));
     expect(screen.getByPlaceholderText('메모를 입력하세요')).toHaveValue('최신 원본');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '식비', pressed: true })).toBeVisible();
+    const selected = screen.getByRole('button', { name: '식비', pressed: true });
+    expect(selected).toBeVisible();
+    expect(selected.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: '#ef4444' });
   });
 
   test('[MER-005] 카테고리와 기억 선택을 한 번 전달하고 서버 응답 전에 편집 화면을 숨긴다', async () => {

@@ -96,9 +96,11 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
       const second = screen.getByRole('button', { name: '식비/외식', pressed: false });
       expect(first).toHaveTextContent('식비/장보기');
       expect(second).toHaveTextContent('식비/외식');
+      expect(second.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: '#CBAA91' });
       fireEvent.click(second);
       expect(first).toHaveAttribute('aria-pressed', 'false');
       expect(second).toHaveAttribute('aria-pressed', 'true');
+      expect(second.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: '#CBAA91' });
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: '추가' })); });
       expect(onAdd).toHaveBeenCalledWith('동네 식당', 13500, 'out', '2026-12-12', undefined, undefined);
     } finally {
