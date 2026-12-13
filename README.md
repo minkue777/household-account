@@ -6,7 +6,9 @@
 
 **에이전트에게 보낼 문장**
 
-> https://github.com/minkue777/household-account 를 제 GitHub 계정에 포크하고, 이미 포크가 있으면 그걸 사용해 주세요. 제 포크를 복제하고 루트 README.md의 개인 설치 절차대로 제 Firebase에 배포해 주세요. 제가 직접 해야 하는 로그인이나 결제 계정 연결이 필요하면 알려 주세요. 끝나면 제 포크 주소, 프로젝트 ID, 가계부 접속 주소를 알려 주세요.
+> https://github.com/minkue777/household-account 를 제 GitHub 계정에 포크하고, 이미 포크가 있으면 그걸 사용해 주세요. 제 포크를 복제하고 루트 README.md의 개인 설치 절차대로 제 Firebase에 배포해 주세요. 제가 직접 해야 하는 콘솔 설정과 로그인은 화면 순서대로 안내해 주세요. 끝나면 제 포크 주소, 프로젝트 ID, 가계부 접속 주소와 보안 규칙 확인 방법을 알려 주세요.
+
+처음 설치한다면 [소유자가 준비할 항목](#소유자가-처음-한-번-할-일)과 [배포 후 보안 규칙 확인](#배포-후-보안-규칙-확인)을 참고하세요. 이미 테스트 모드를 선택했다면 [설정이 예상과 다를 때](#설정이-예상과-다를-때)를 확인하세요.
 
 설치 후에는 [카드 결제 자동 등록](#카드-결제-자동-등록), [내 기능 개발과 재배포](#내-기능-개발과-재배포), [원본 업데이트 가져오기](#원본-업데이트-가져오기)를 참고하세요.
 
@@ -53,26 +55,139 @@ npm --prefix tools/independent start
 
 ### 개인 Firebase에 설치
 
-1. [Firebase 콘솔](https://console.firebase.google.com/)에서 조직에 속하지 않고 본인만 소유한 전용 프로젝트를 준비합니다. 첫 설치에는 등록된 앱과 Firestore 컬렉션이 없어야 합니다. 웹 앱은 설치 도구가 만들고 Android 앱은 웹 설치 후 등록합니다. 소유자가 직접 [Blaze 요금제](https://firebase.google.com/docs/functions/get-started?hl=ko)를 연결합니다. 사용량에 따라 요금이 발생할 수 있습니다.
-2. Authentication에서 [Google 로그인](https://firebase.google.com/docs/auth/web/google-signin?hl=ko)과 지원 이메일을 설정하고 승인 도메인에 `PROJECT_ID.web.app`이 있는지 확인합니다. 기본 Firestore 데이터베이스는 Standard · Native · `(default)`로 만들고 Storage 기본 버킷도 만듭니다. 둘 다 프로덕션 모드를 선택합니다.
-3. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)를 준비합니다. 인증이 필요하면 소유자가 본인 PC에서 `gcloud auth application-default login`을 실행합니다. 인증 파일이나 토큰은 전달받지 않습니다.
-4. 다음 단계부터 `PROJECT_ID`에는 Firebase 프로젝트 설정에 표시되는 **내 프로젝트 ID**를 사용합니다. 프로젝트 이름이나 숫자로 된 프로젝트 번호와 구분하세요.
+**처음에는 Firestore와 Storage를 각각 만들고 두 곳 모두 ‘프로덕션 모드로 시작’을 선택하세요.** 규칙 편집기에 코드를 붙여 넣을 필요가 없습니다. 설치 도구가 [실제 배포](#배포-대상-확인과-설치) 때 내 프로젝트에 가계부용 규칙을 게시합니다. 이미 설치했다면 새로 만들지 말고 [같은 프로젝트를 갱신](#내-기능-개발과-재배포)하세요.
+
+| 단계 | 누가 하나요? | 완료 기준 |
+| --- | --- | --- |
+| 프로젝트 준비 | 소유자 | 개인 프로젝트, 결제 계정, Google 로그인과 승인 도메인 설정 |
+| 데이터 저장소 준비 | 소유자 | 빈 Firestore `(default)`와 Storage 기본 버킷을 생성하고 초기 접근 제한 확인 |
+| 대상 확인 | 에이전트 | 소유자·접속 주소·신규 설치 또는 갱신 여부 확인. 이 단계에서는 규칙이 바뀌지 않음 |
+| 실제 설치 | 에이전트 | 웹 앱 등록, Firestore 규칙·색인과 Storage 규칙 적용, 서버와 웹 배포 |
+| 첫 사용 | 소유자 | [게시된 규칙 확인](#배포-후-보안-규칙-확인) 후 전용 주소에서 로그인하고 가계부 생성 |
+
+#### 프로덕션 모드란
+
+Firebase가 **가계부를 배포하기 전까지 사용할 첫 보안 규칙**을 정하는 선택입니다. 보안 규칙은 앱에서 어떤 데이터를 읽거나 바꿀 수 있는지 정합니다. 이 선택은 결제 요금제나 앱 공개 여부와 별개입니다. 나중에 규칙을 게시하면 새 규칙이 적용되므로 모드를 바꾸려고 데이터베이스를 다시 만들 필요가 없습니다.
+
+| 선택 | Firestore · 지출과 자산 등을 저장하는 데이터베이스 | Storage · 파일을 저장하는 공간 |
+| --- | --- | --- |
+| 프로덕션 모드 또는 잠금 모드 | 웹·모바일 앱에서 직접 읽고 쓰는 요청을 모두 거부합니다. | 비로그인 접근을 제한합니다. 초기 규칙에 따라 로그인한 사용자는 파일을 읽고 쓸 수 있습니다. |
+| 테스트 모드 | 규칙이 열려 있는 동안 로그인하지 않은 사람도 데이터를 읽거나 덮어쓸 수 있습니다. | 규칙이 열려 있는 동안 외부에서 파일을 읽거나 쓸 수 있습니다. |
+
+콘솔의 선택지 이름이 다르면 화면에 표시된 초기 규칙을 확인하세요. `if false`는 해당 요청을 거부하고, `request.auth != null`은 로그인을 요구합니다. **로그인만 확인하는 규칙으로는 어느 가구의 구성원인지 구분할 수 없습니다.** 기한이 붙은 테스트 규칙도 만료 전에는 접근이 열릴 수 있습니다. [Firebase의 초기 규칙 설명](https://firebase.google.com/docs/rules/basics)과 [Firestore 모드별 차이](https://firebase.google.com/docs/firestore/quickstart)를 참고하세요.
+
+#### 소유자가 처음 한 번 할 일
+
+**위치 선택 전에 확인하세요.** 주로 한국에서 사용한다면 가계부 서버와 같은 **서울(`asia-northeast3`)**을 권장합니다. [Firestore 위치](https://firebase.google.com/docs/firestore/locations?hl=ko)와 [Storage 위치](https://firebase.google.com/docs/storage/locations?hl=ko)는 각각 생성 후 변경할 수 없습니다. 이미 다른 위치를 선택했다면 위치만을 이유로 데이터를 삭제하지 마세요.
+
+1. **가계부 전용 프로젝트를 준비하세요.** [Firebase 콘솔](https://console.firebase.google.com/)에서 본인 Google 계정으로 프로젝트를 만듭니다. 회사나 학교 조직·폴더에 속하지 않고 본인만 관리하는 프로젝트를 사용하세요. 첫 설치에는 등록된 앱과 Firestore 컬렉션이 없어야 합니다. 콘솔에서 웹 앱을 미리 추가하지 마세요. 설치 도구가 웹 앱을 등록하며 Android 앱은 웹 설치 후에 등록합니다.
+2. **프로젝트 ID와 결제 설정을 확인하세요.** 프로젝트 설정 → 일반에서 **프로젝트 ID**를 복사합니다. 아래의 모든 `PROJECT_ID`를 이 값으로 바꾸세요. 표시 이름이나 숫자로 된 프로젝트 번호와 구분하세요. 소유자 계정으로 [Blaze 요금제](https://firebase.google.com/docs/functions/get-started?hl=ko)에 결제 계정을 연결하세요. 사용량에 따라 요금이 발생할 수 있습니다.
+3. **Google 로그인을 켜세요.** Authentication → 로그인 방법에서 [Google](https://firebase.google.com/docs/auth/web/google-signin?hl=ko)을 선택하고 사용 설정, 지원 이메일 선택, 저장을 마칩니다. Authentication → 설정 → 승인된 도메인에서 `PROJECT_ID.web.app`을 확인하세요. 없으면 `https://`나 경로 없이 도메인만 추가합니다.
+4. **Firestore를 만드세요.** Firestore Database → 데이터베이스 만들기에서 **Standard**를 선택합니다. 데이터베이스 ID는 **`(default)`**, 모드를 묻는 경우 **Native**를 선택하세요. 위치를 확인한 다음 보안 규칙에서 **프로덕션 모드로 시작**을 선택하고 생성합니다. ‘컬렉션 시작’ 화면이 나오면 그대로 두세요. 테스트 문서나 가구를 직접 만들지 마세요.
+5. **Storage를 따로 만드세요.** Storage → 시작하기에서 파일을 보관할 **기본 버킷**의 위치를 확인하고 보안 규칙에서 **프로덕션 모드로 시작**을 선택합니다. 생성 후 파일 탭에서 버킷 이름을 확인하세요. 새 기본 버킷은 `PROJECT_ID.firebasestorage.app` 형식이며 설치 도구는 기존 `PROJECT_ID.appspot.com` 형식도 지원합니다. 빈 상태로 두세요. [기본 버킷 만들기](https://firebase.google.com/docs/storage/android/start)
+6. **소유자 계정으로 배포를 인증하세요.** 본인 PC에 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)를 설치하고 인증이 필요하면 `gcloud auth application-default login`을 실행하세요. 브라우저에서 위 프로젝트를 소유한 계정을 선택합니다. 인증 파일, 토큰, 개인 키를 채팅이나 GitHub에 올리지 마세요.
 
 ### 배포 대상 확인과 설치
+
+**먼저 대상을 확인합니다.** 저장소 루트에서 실행하세요.
 
 ```sh
 npm --prefix tools/independent start -- PROJECT_ID
 ```
 
-이 명령은 원격 설정을 변경하지 않습니다. 소유자, 접속 주소, `새 개인 설치` 또는 `기존 개인 설치 갱신` 표시를 확인하세요. 배포 요청과 대상이 일치하면 출력된 명령을 대화형 터미널에서 실행하세요. 웹 푸시가 필요하면 명령 끝에 `--vapid 공개키`를 추가합니다.
+이 명령은 원격 설정을 변경하지 않습니다. 출력된 소유자 이메일과 `https://PROJECT_ID.web.app`이 내 것인지, 처음이라면 `새 개인 설치`, 재배포라면 `기존 개인 설치 갱신`으로 표시되는지 확인하세요. 이 단계에서 소유권, 결제, 기본 Firestore, Google 로그인과 승인 도메인 등을 확인합니다. **Storage 기본 버킷 생성 여부와 두 서비스에 게시된 규칙 내용은 따로 확인해야 합니다.**
+
+**이제 실제로 배포합니다.** 대상이 맞으면 출력된 명령을 실행하세요. 두 곳에 같은 프로젝트 ID를 입력합니다. 웹 푸시가 필요하면 명령 끝에 `--vapid 공개키`를 추가합니다.
 
 ```sh
 npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
 ```
 
-종료 코드 0과 ‘설치 완료’를 확인하고 전용 주소 `https://PROJECT_ID.web.app`을 전달합니다. 소유자가 Google 로그인 후 처음 한 번만 ‘가계부 만들기’를 누릅니다. 아이폰은 이 주소를 Safari에서 열어 홈 화면에 추가하세요. 서버 응답과 웹 파일 검증 결과를 실제 로그인 성공과 구분하세요.
+**처음 설치할 때와 갱신할 때 모두** [개인 설치 도구](tools/independent/setup.mjs)가 현재 로컬 커밋에서 아래 파일을 가져와 [Firebase 배포 설정](firebase.json)에 따라 적용합니다. 포크 생성, GitHub 푸시, 로컬 검증, 대상 확인만으로는 적용되지 않습니다.
+
+| 파일 | 적용 결과 |
+| --- | --- |
+| [firestore.rules](firestore.rules) | 지출·자산 등 가구 자료의 직접 조회는 활성 가구의 활성 구성원이나 해당 프로젝트의 시스템 관리자에게 허용합니다. 본인 전용 문서와 서버 전용 기록에는 별도 제한이 있습니다. 앱의 직접 쓰기는 차단하고 정상적인 지출 등록·수정은 서버가 처리합니다. |
+| [storage.rules](storage.rules) | 종목 검색에 쓰는 `market-catalog/v1/` 아래의 파일만 공개 읽기를 허용합니다. 앱에서 다른 파일을 읽거나 어떤 경로에든 직접 쓰는 요청은 거부합니다. 이 공개 경로에 개인 파일을 올리지 마세요. |
+| [firestore.indexes.json](firestore.indexes.json) | 여러 조건으로 자료를 조회하고 정렬할 때 필요한 색인을 구성합니다. 색인은 조회 권한을 부여하지 않습니다. |
+
+**콘솔에서만 고친 규칙은 다음 배포 때 저장소의 규칙으로 덮어씁니다.** 유지할 변경은 내 포크의 해당 파일에 반영하고 검증·커밋한 뒤 배포하세요. [Firebase 규칙 배포 안내](https://firebase.google.com/docs/rules/manage-deploy)
+
+에이전트는 종료 코드 0과 ‘설치 완료’를 확인하고 전용 주소 `https://PROJECT_ID.web.app`을 전달합니다. 기본 검증은 로그인하지 않은 조회 요청에 대한 서버의 거부 응답과 배포 버전, 웹 파일 일치 여부 등을 확인합니다. 실제 사용자 로그인과 게시된 규칙 원문 대조는 아래에서 확인합니다.
 
 사용자 홈의 `.household-account/PROJECT_ID/`에 개인 설정이 저장됩니다. 같은 PC에서 재배포할 때 자동으로 재사용합니다. 이 폴더와 Android 서명 키는 저장소 밖에 백업하세요. 펀드 기준가 중계는 기본적으로 꺼져 있습니다.
+
+### 배포 후 보안 규칙 확인
+
+1. [Firebase 콘솔](https://console.firebase.google.com/) 상단에서 배포에 사용한 **프로젝트 ID**를 다시 확인하세요. 다음 단계는 조회만 하면 됩니다. 규칙을 편집하거나 ‘게시’를 다시 누를 필요가 없습니다.
+2. **Firestore Database → `(default)` → 규칙**에서 현재 게시된 버전을 [firestore.rules](firestore.rules)와 대조하세요. `activeMembership`, `canReadHousehold`, `ledgerTransactions`가 보이는지 확인합니다. 초기 차단 규칙 한 줄이나 기한이 있는 테스트 규칙만 남아 있다면 배포 결과를 확인하세요.
+3. **Storage → 기본 버킷 → 규칙**에서 [storage.rules](storage.rules)와 대조하세요. `market-catalog/v1/`의 읽기 허용과 나머지 경로의 읽기·쓰기 차단을 함께 확인합니다. 마지막 줄의 차단 규칙만 보고 모든 경로가 비공개라고 판단하지 마세요.
+4. **Firestore Database → 색인**에서 [복합 색인 상태](https://firebase.google.com/docs/firestore/query-data/indexing)를 확인하세요. 생성 중이면 완료까지 몇 분이 걸릴 수 있습니다.
+5. **전용 주소에서 첫 로그인을 확인하세요.** 소유자가 Google 로그인 후 처음 한 번만 ‘가계부 만들기’를 누릅니다. 새로고침 후 같은 가구가 열리는지 확인하세요. 기존 사용자는 원래 가구를 확인합니다. 아이폰은 이 주소를 Safari에서 열어 홈 화면에 추가하세요.
+
+<details>
+<summary>선택 사항 · 실제 지출을 만들지 않고 규칙을 시험하는 방법</summary>
+
+Firestore 규칙 탭에서 [규칙 테스트 도구(Rules Playground)](https://firebase.google.com/docs/rules/simulator)를 엽니다. 편집 중인 내용이 없는 상태에서 아래 예시는 가상의 사용자 ID와 문서 경로로 실행하세요. 경로 입력란에 이미 데이터베이스 경로가 보이면 그 뒤에 문서 경로만 입력합니다.
+
+| 요청 | 로그인 설정 | 문서 경로 | 예상 결과 |
+| --- | --- | --- | --- |
+| 단일 문서 읽기(`get`) | 인증 끔 | `users/demo-user` | 거부 |
+| 단일 문서 읽기(`get`) | 인증 켬, UID `demo-user` | `users/demo-user` | 허용 |
+| 단일 문서 읽기(`get`) | 인증 켬, UID `demo-user` | `users/another-user` | 거부 |
+| 문서 생성(`create`) | 인증 켬, UID `demo-user` | `users/demo-user` | 거부 |
+
+시뮬레이션은 규칙의 허용 여부를 보여 줍니다. 문서를 실제로 만들거나 사용자 계정을 등록할 필요가 없습니다. 이 예시는 본인 문서 접근만 확인하므로 실제 로그인과 가구 권한 확인도 진행하세요.
+
+</details>
+
+**원본 개발자가 내 가계부를 볼 수 있나요?** 포크해도 원본 개발자에게 내 Firebase 프로젝트 권한이 생기지 않습니다. 가구원은 앱에서 초대하고 Firebase 프로젝트 관리 권한은 공유하지 마세요. [서버와 Google Cloud 권한](https://firebase.google.com/docs/firestore/security/get-started)은 앱 보안 규칙과 별개입니다. 프로젝트 소유자 등 데이터 접근 권한이 있는 사람은 콘솔에서 데이터를 볼 수 있습니다.
+
+### 설정이 예상과 다를 때
+
+| 상황 | 확인하고 조치할 내용 |
+| --- | --- |
+| 실수로 테스트 모드를 선택했습니다. | 실제 자료를 넣기 전에 두 서비스의 규칙 탭을 각각 확인하세요. 빈 전용 프로젝트라면 위 절차로 가계부 규칙을 바로 배포하고 게시 결과를 확인하세요. 당장 배포할 수 없다면 아래의 임시 차단 방법을 사용하세요. |
+| 테스트 모드에서 이미 실사용 자료를 넣었습니다. | 추가 입력을 멈추고 현재 게시된 규칙과 공개 범위를 확인하세요. 해당 앱에 맞는 검증된 규칙으로 공개 접근을 닫고, 열려 있던 기간의 접근 기록과 데이터 변경 여부를 확인하세요. 규칙을 바꿔도 과거의 접근이나 변경이 취소되지는 않습니다. |
+| 대상 확인은 성공했는데 규칙이 그대로입니다. | `start`는 확인만 합니다. 같은 프로젝트 ID로 `run deploy`가 완료됐는지 확인하세요. |
+| 처음 설치하다 중단됐는데 ‘기존 개인 설치 갱신’이 뜹니다. | 웹 앱 등록까지 성공하면 이렇게 표시될 수 있습니다. 프로젝트 ID, 소유자, 저장된 설정과 첫 오류를 확인하고 원인을 해결한 뒤 같은 대상으로 다시 진행하세요. 일부 단계가 이미 적용됐을 수 있습니다. |
+| 다른 앱이나 기존 데이터가 있다고 나옵니다. | 기존 앱·컬렉션·파일을 지우지 마세요. 첫 설치에는 비어 있는 전용 프로젝트를 준비하세요. 이미 운영 중인 프로젝트라면 소유자와 기존 설치 설정부터 확인하세요. |
+| 배포 직후 권한 오류가 납니다. | 프로젝트 ID, 게시된 규칙, 로그인 계정과 가구 가입 상태를 확인하세요. [Firestore 규칙 전파](https://firebase.google.com/docs/firestore/security/get-started)는 새 요청에 최대 1분, 기존 실시간 연결에 최대 10분이 걸릴 수 있습니다. 잠시 후 앱을 다시 열어 확인하고 계속 실패하면 오류가 난 서비스와 요청 경로를 확인하세요. 테스트 모드로 열지 마세요. |
+
+<details>
+<summary>예외 상황 · 빈 프로젝트에서 테스트 규칙을 당장 닫아야 할 때만</summary>
+
+이미 사용하는 앱이나 데이터가 있으면 아래 규칙을 일괄 적용하지 마세요. 기존 사용자의 접근도 중단됩니다. **처음 만든 빈 전용 프로젝트에서 실제 배포가 지연될 때만** 테스트 모드로 만든 서비스의 규칙 탭을 열고 해당 서비스용 규칙을 게시하세요. 두 서비스의 규칙은 별개입니다.
+
+**Firestore Database → 규칙**에 사용하는 임시 차단 규칙입니다.
+
+```text
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```
+
+**Storage → 규칙**에 사용하는 임시 차단 규칙입니다.
+
+```text
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```
+
+임시 차단 규칙을 저장소에 커밋하지 마세요. 준비가 끝나면 [개인 배포](#배포-대상-확인과-설치)를 진행해 가계부 규칙으로 교체하고 [게시 상태](#배포-후-보안-규칙-확인)를 확인하세요.
+
+</details>
 
 ## 내 기능 개발과 재배포
 
