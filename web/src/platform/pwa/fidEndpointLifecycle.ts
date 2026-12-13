@@ -11,7 +11,7 @@ import { ensurePwaServiceWorker, ensurePwaMessagingServiceWorker, retireLegacyPw
 import { expenseNotificationData } from './notificationPayload';
 import { formatPwaEndpointRegistrationErrorCode, type PwaEndpointRegistrationPhase } from './pwaEndpointRegistrationDiagnostic';
 
-const VAPID_KEY = 'BLI2AoMlLXi5yMOfCAPdup52iEoPoItcWzFQws-Vb5xviQ9VA1ex7oTLZ9M5kqDccQoYAiMaNSUQZSjURD98y3k';
+const VAPID_KEY = process.env.NEXT_PUBLIC_WEB_PUSH_KEY || '';
 const CLEANUP_KEY = 'pwa-endpoint-cleanup.v1';
 const ROOT_BINDING_KEY = 'pwa-fid-root-binding.v1';
 interface ActiveEndpointBinding { fid: string; scope: ClientSessionScope; registrationVersion: number }
@@ -75,7 +75,7 @@ function publishEndpointState(state: PwaFidEndpointRegistrationState): void {
   endpointState = state;
   endpointStateListeners.forEach(listener => listener(state));
 }
-function eligibleRuntime(): boolean { return Platform.isIOSPWA() && Platform.supportsPushNotification(); }
+function eligibleRuntime(): boolean { return Boolean(VAPID_KEY) && Platform.isIOSPWA() && Platform.supportsPushNotification(); }
 function sameScope(a: ClientSessionScope | undefined, b: ClientSessionScope): boolean {
   return !!a && a.principalUid === b.principalUid && a.householdId === b.householdId
     && a.memberId === b.memberId && a.sessionGeneration === b.sessionGeneration

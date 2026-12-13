@@ -128,7 +128,7 @@ function activeFixture(
       householdId,
       memberId,
       linkedPrincipalUid: principalUid,
-      displayName: "민규",
+      displayName: "도윤",
       lifecycleState: "active",
       aggregateVersion: 3,
     },
@@ -203,7 +203,7 @@ describe("Firebase signed-in user resolver", () => {
               householdId,
               memberId,
               linkedPrincipalUid: "uid-other",
-              displayName: "민규",
+              displayName: "도윤",
               lifecycleState: "active",
               aggregateVersion: 3,
             },
@@ -222,7 +222,7 @@ describe("Firebase signed-in user resolver", () => {
       membership: {
         householdId,
         memberId,
-        displayName: "민규",
+        displayName: "도윤",
         aggregateVersion: 3,
         status: "active",
         capabilities: ["household.read"],
@@ -236,7 +236,7 @@ describe("Firebase signed-in user resolver", () => {
         database(activeFixture({
           household: {
             lifecycleState: "active",
-            name: "또니망고네 가계부",
+            name: "햇살나무네 가계부",
             createdAt: { toDate: () => new Date("2026-07-23T00:00:00.000Z") },
             defaultCategoryKey: "etc",
             homeSummaryConfig: {
@@ -244,8 +244,8 @@ describe("Firebase signed-in user resolver", () => {
               rightCard: "yearlySpent",
             },
             members: [
-              { id: memberId, name: "민규", aggregateVersion: 3 },
-              { id: "member-2", name: "진선", aggregateVersion: 2 },
+              { id: memberId, name: "도윤", aggregateVersion: 3 },
+              { id: "member-2", name: "서연", aggregateVersion: 2 },
             ],
           },
         })),
@@ -255,12 +255,12 @@ describe("Firebase signed-in user resolver", () => {
       kind: "membership-found",
       household: {
         id: householdId,
-        name: "또니망고네 가계부",
+        name: "햇살나무네 가계부",
         createdAt: "2026-07-23T00:00:00.000Z",
         defaultCategoryKey: "etc",
         members: [
-          { id: memberId, name: "민규", aggregateVersion: 3 },
-          { id: "member-2", name: "진선", aggregateVersion: 2 },
+          { id: memberId, name: "도윤", aggregateVersion: 3 },
+          { id: "member-2", name: "서연", aggregateVersion: 2 },
         ],
       },
     });
@@ -269,11 +269,11 @@ describe("Firebase signed-in user resolver", () => {
   it("구형 표시용 가구원 버전이 없어도 가구명을 반환하고 canonical 버전은 보존한다", async () => {
     const source = database(activeFixture({
       household: {
-        name: "또니망고네",
+        name: "햇살나무네",
         createdAt: new Date("2026-07-23T00:00:00.000Z"),
         members: [
-          { id: memberId, name: "민규" },
-          { id: "member-2", name: "진선", aggregateVersion: 7 },
+          { id: memberId, name: "도윤" },
+          { id: "member-2", name: "서연", aggregateVersion: 7 },
         ],
       },
     }));
@@ -282,10 +282,10 @@ describe("Firebase signed-in user resolver", () => {
       membership: { memberId, aggregateVersion: 3 },
       household: {
         id: householdId,
-        name: "또니망고네",
+        name: "햇살나무네",
         members: [
-          { id: memberId, name: "민규", aggregateVersion: 1 },
-          { id: "member-2", name: "진선", aggregateVersion: 7 },
+          { id: memberId, name: "도윤", aggregateVersion: 1 },
+          { id: "member-2", name: "서연", aggregateVersion: 7 },
         ],
       },
     });
@@ -294,9 +294,9 @@ describe("Firebase signed-in user resolver", () => {
   it.each([null, 0, -1, 1.5, "1"])("표시용 가구원의 명시된 잘못된 버전 %s는 보정하지 않는다", async aggregateVersion => {
     const resolution = await resolveFirebaseSignedInUser(database(activeFixture({
       household: {
-        name: "또니망고네",
+        name: "햇살나무네",
         createdAt: new Date("2026-07-23T00:00:00.000Z"),
-        members: [{ id: memberId, name: "민규", aggregateVersion }],
+        members: [{ id: memberId, name: "도윤", aggregateVersion }],
       },
     })), principalUid);
 

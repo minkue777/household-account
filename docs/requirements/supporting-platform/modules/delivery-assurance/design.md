@@ -115,4 +115,4 @@ CI job 실행과 실제 운영 Firebase 배포는 서로 다른 외부 실행입
 
 서버의 `deployment` metadata는 releaseId·commitSha·artifactSha256를 담으며 기존 Query의 거부 응답에도 이 공개 식별자만 포함합니다. 인증 없이 가구 데이터나 권한을 제공하지 않습니다. marker JSON 자체만 artifact hash에서 제외하여 자기 참조를 피하고 실행 코드는 hash에 포함합니다. 기본 smoke는 runtime marker와 비로그인 Query 거부를 확인하고, token을 명시한 선택적 smoke는 실제 인증·가구 Query 성공까지 확인합니다. Native App Check·수집·bridge 전체 경로는 독립 CI/Emulator/E2E와 외부 설정 확인이 담당합니다.
 
-[DEC-046](../../../governance/decisions.md#dec-046)에 따라 manifest와 provenance는 자동 TTL 없이 보존하며 Secret 원문은 제외합니다. [DEC-050](../../../governance/decisions.md#dec-050)에 따라 Cloud binding은 `household-account-6f300`만 허용하고 자동 업무 검증은 Emulator에서 수행합니다.
+[DEC-046](../../../governance/decisions.md#dec-046)에 따라 manifest와 provenance는 자동 TTL 없이 보존하며 Secret 원문은 제외합니다. [DEC-050](../../../governance/decisions.md#dec-050)에 따라 Cloud binding은 `config/project.local.json`의 프로젝트 ID와 모든 배포 대상이 일치할 때만 허용하고 자동 업무 검증은 Emulator에서 수행합니다.

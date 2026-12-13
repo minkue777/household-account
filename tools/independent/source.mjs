@@ -6,21 +6,18 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
-export const sourceProject = 'household-account-6f300';
-export const sourceNumber = '530451947649';
-const sourceOrigin = 'https://household-account-app-demo-v1.vercel.app/';
-const projectToken = '__PRIVATE_PROJECT__';
 const included = [
   /^(?:\.gitignore|\.vercelignore|firebase\.json|firestore\.rules|firestore\.indexes\.json|storage\.rules)$/,
   /^(?:web|functions(?:-access-session|-payment-capture)?)\/package(?:-lock)?\.json$/,
   /^functions-(?:access-session|payment-capture)\/index\.js$/,
   /^functions\/(?:src\/.+\.ts|tsconfig\.json|vitest\.config\.ts)$/,
   /^functions\/scripts\/(?:deploy-firebase|firebase-deploy-scope)\.(?:mjs|d\.mts)$/,
+  /^functions\/scripts\/project-config\.cjs$/,
   /^functions\/test\/architecture\/(?:firestore-indexes|firestore-ttl-policy|functions-deployment-codebase|production-dependency-direction|runtime-app-check-boundary)\.test\.ts$/,
   /^tools\/build\/(?:clean-functions-output|copy-functions-contracts|prepare-functions-codebase)\.mjs$/,
   /^contracts\/(?:schemas|fixtures\/operations)\/.+\.json$/,
   /^web\/(?:next-env\.d\.ts|next\.config\.js|postcss\.config\.js|tailwind\.config\.ts|tsconfig\.json|\.gitignore)$/,
-  /^web\/scripts\/(?:productionSecurityPolicy|finalize-production-artifact)\.cjs$/,
+  /^web\/scripts\/(?:project-config|productionSecurityPolicy|finalize-production-artifact)\.cjs$/,
   /^web\/(?:src|public|worker)\/.+\.(?:tsx?|jsx?|css|json|webmanifest|png|webp|jpe?g|svg|ico|woff2?|ttf|txt)$/,
   /^android\/(?:gradle\.properties|settings\.gradle\.kts|build\.gradle\.kts|gradlew(?:\.bat)?|gradle\/wrapper\/gradle-wrapper\.(?:jar|properties)|app\/(?:build\.gradle\.kts|proguard-rules\.pro|src\/main\/.+\.(?:kt|xml|webp|png|ttf|txt)))$/,
 ];
@@ -42,17 +39,6 @@ function change(text, before, after) {
 
 function template(name, text) {
   if (name === '.gitignore') text += '\n/web/out/\n/.firebase/\n';
-  if (name.endsWith('/firebasePublicConfig.ts')) {
-    text = change(text, /\n  : \{[\s\S]*$/, '\n  : __PRIVATE_WEB_CONFIG__;\n');
-  }
-  if (name.endsWith('/fidEndpointLifecycle.ts')) {
-    text = change(text, 'return Platform.isIOSPWA() && Platform.supportsPushNotification();',
-      'return Boolean(VAPID_KEY) && Platform.isIOSPWA() && Platform.supportsPushNotification();');
-    text = change(text, /const VAPID_KEY = '[^']+';/, "const VAPID_KEY = '__PRIVATE_VAPID__';");
-  }
-  if (name === 'web/src/types/asset.ts') {
-    text = text.replaceAll("'이민규', '이진선', '이지아'", "'본인', '가족'");
-  }
   if (name === 'web/next.config.js') {
     text = change(text, 'const nextConfig = {', "const nextConfig = {\n  output: 'export', images: { unoptimized: true },");
     text = change(text, /  async headers\(\) \{[\s\S]*?\n  \},/, '  // The installer publishes the exact static CSP hashes to Hosting.');
@@ -61,15 +47,6 @@ function template(name, text) {
     text = change(text, "path.join(root, '.next/server')", "path.join(root, 'out')");
     text = change(text, 'const headers = securityHeaders(hashes);',
       "const headers = securityHeaders(hashes);\nfs.writeFileSync(path.join(root, '.next/hosting-headers.json'), JSON.stringify(headers));");
-  }
-  if (name === 'android/app/build.gradle.kts') {
-    text = change(text, sourceOrigin, 'https://__PRIVATE_PROJECT__.web.app/');
-    text = change(text, 'applicationId = "com.household.account"', 'applicationId = "com.household.account.p__PRIVATE_NUMBER__"');
-    text = change(text, 'val webAppUri = URI(webAppUrl)',
-      'require(webAppUrl == "https://__PRIVATE_PROJECT__.web.app/")\nval webAppUri = URI(webAppUrl)');
-  }
-  if (name === 'android/gradle.properties') {
-    text = change(text, /^GOOGLE_WEB_CLIENT_ID=.*$/m, 'GOOGLE_WEB_CLIENT_ID=__PRIVATE_OAUTH__');
   }
   if (name === 'functions/scripts/deploy-firebase.mjs') {
     text = change(text, 'return channel.name === resource &&',
@@ -89,7 +66,7 @@ function template(name, text) {
       ['build', 'prebuild', 'test:architecture', 'deploy'].includes(key)));
     text = JSON.stringify(pkg, null, 2) + '\n';
   }
-  return text.replaceAll(sourceProject, projectToken);
+  return text;
 }
 
 export function cleanRevision() {
@@ -119,10 +96,9 @@ export function collect(head) {
   }
   const manifest = git('show', head + ':docs/operations/firebase-release-manifest.example.json').toString();
   files.set('functions/scripts/owner.mjs', { data: git('show', head + ':tools/independent/owner.mjs') });
-  const policy = manifest.replaceAll(sourceProject, projectToken);
+  const policy = manifest.replaceAll('household-ci-example', '__PRIVATE_PROJECT__');
   function inspect(name, data) {
-    if ([sourceProject, sourceNumber, sourceOrigin, 'minkue777', '211.37.173.136', 'PRIVATE KEY-----', '이민규', '이진선', '이지아', '또니망고네', '익태송희네']
-      .some(value => data.includes(value)) || /AIza[\w-]{35}|G-P93WXQT9WT|@gmail\.com\b/.test(data.toString('utf8'))) {
+    if (/PRIVATE KEY-----|AIza[\w-]{35}|G-[A-Z0-9]{10}\b|@gmail\.com\b|https:\/\/[\w-]+\.vercel\.app\b|https?:\/\/(?!127\.0\.0\.1\b)\d+\.\d+\.\d+\.\d+/.test(data.toString('utf8'))) {
       throw Error('원본 서비스 정보 또는 비밀 키가 남아 있습니다. ' + name);
     }
   }

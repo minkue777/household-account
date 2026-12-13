@@ -23,13 +23,13 @@
 
 ```powershell
 npm --prefix functions run build
-node functions/scripts/consolidate-storage.mjs --project household-account-6f300 --plan-file "$env:TEMP\household-storage-consolidation-plan.json"
+node functions/scripts/consolidate-storage.mjs --project PROJECT_ID --plan-file "$env:TEMP\household-storage-consolidation-plan.json"
 ```
 
 계획은 읽기 전용이며 민감한 원본·변경 전 복구 자료는 저장소 밖의 private plan에만 기록합니다. 콘솔에는 문서 수·오류 유형별 건수·plan hash만 출력합니다. `issueCounts`가 비어 있고 구형 클라이언트 사용 중단이 확인된 뒤 동일 계획 hash를 명시하여 적용합니다.
 
 ```powershell
-node functions/scripts/consolidate-storage.mjs --project household-account-6f300 --plan-file "$env:TEMP\household-storage-consolidation-plan.json" --apply --expected-plan-hash <검토한-hash>
+node functions/scripts/consolidate-storage.mjs --project PROJECT_ID --plan-file "$env:TEMP\household-storage-consolidation-plan.json" --apply --expected-plan-hash <검토한-hash>
 ```
 
 전체 계획의 원본과 대상 updateTime을 첫 쓰기 전에 검증하고, 100개 이하의 변경을 묶은 transaction 안에서 다시 검증합니다. 동시 수정은 중단합니다. 이미 정확히 적용된 문서는 재실행 시 쓰지 않으므로 부분 완료 뒤 재개할 수 있습니다. 기존 문서 삭제·구성원 임의 재배정·충돌 덮어쓰기는 수행하지 않습니다. Firestore Timestamp는 계획 파일을 경유해도 원본 정밀도를 보존합니다.
@@ -90,8 +90,8 @@ node functions/scripts/consolidate-storage.mjs --project household-account-6f300
 같은 계획의 재개는 이미 삭제한 원본을 건너뜁니다.
 
 ```powershell
-node functions/scripts/cleanup-consolidated-storage.mjs --project household-account-6f300 --backup-file "$env:TEMP\household-storage-originals-backup-20260918.json"
-node functions/scripts/cleanup-consolidated-storage.mjs --project household-account-6f300 --backup-file "$env:TEMP\household-storage-originals-backup-20260918.json" --apply --expected-plan-hash <검토한-hash>
+node functions/scripts/cleanup-consolidated-storage.mjs --project PROJECT_ID --backup-file "$env:TEMP\household-storage-originals-backup-20260918.json"
+node functions/scripts/cleanup-consolidated-storage.mjs --project PROJECT_ID --backup-file "$env:TEMP\household-storage-originals-backup-20260918.json" --apply --expected-plan-hash <검토한-hash>
 ```
 
 기존 계획 파일을 덮어쓰지 않습니다. 백업은 원문 복구 자료이며, 이후 새 저장소에 발생한

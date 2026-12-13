@@ -16,7 +16,7 @@ const quote: PortfolioQuoteQueryResult = {
 };
 const props = {
   isOpen: true, onClose: jest.fn(), defaultType: 'gold' as const,
-  ownerOptions: [{ key: 'child', label: '지운', ownerRef: { kind: 'profile' as const, profileId: 'child' } }],
+  ownerOptions: [{ key: 'child', label: '라온', ownerRef: { kind: 'profile' as const, profileId: 'child' } }],
 };
 const submit = () => screen.getByRole('button', { name: '추가' });
 function fillName() {

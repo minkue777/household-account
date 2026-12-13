@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIREBASE_TARGETS, firebaseTargetsForPaths, planFirebaseDeployment, requireFirebaseDeploymentScope } from '../../scripts/firebase-deploy-scope.mjs';
+import { FIREBASE_TARGETS, firebaseTargetsForPaths, planFirebaseDeployment, readFirebaseDeploymentBaseline, requireFirebaseDeploymentScope } from '../../scripts/firebase-deploy-scope.mjs';
 
 const require = createRequire(import.meta.url);
 const { shouldBuild } = require('../../../web/scripts/vercel-ignore.cjs');
@@ -14,6 +14,21 @@ const manifest = { releaseId: 'next', artifacts: [{ sha256: 'new-artifact' }] };
 const previous = { record: { status: 'completed', smoke: { status: 'passed' }, releaseId: 'old', commitSha: base, artifact: { sha256: 'old-artifact' } } };
 
 describe('실제 배포 대상 선택', () => {
+  it('이전 배포와 승인 기록이 모두 현재 프로젝트에 속할 때만 기준점으로 사용한다', async () => {
+    const projectId = 'private-ledger-qa';
+    const record = { projectId, releaseId: 'r1', commitSha: base, manifestHash: 'hash' };
+    const release = { ...record };
+    const database = {
+      collection: (name: string) => name === 'deploymentProvenance'
+        ? { orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [{ data: () => ({ record }) }] }) }) }) }
+        : { doc: () => ({ get: async () => ({ data: () => ({ release }) }) }) },
+    };
+    await expect(readFirebaseDeploymentBaseline(database, projectId)).resolves.toMatchObject({ record });
+    await expect(readFirebaseDeploymentBaseline(database, 'another')).rejects.toThrow('DEPLOY_SCOPE_PROJECT_MISMATCH');
+    release.projectId = 'another';
+    await expect(readFirebaseDeploymentBaseline(database, projectId)).rejects.toThrow('DEPLOY_SCOPE_APPROVAL_MISMATCH');
+  });
+
   it('Vercel 배포에는 앱과 계약을 남기고 CI 성능 하네스와 외부 도구를 함께 제외한다', () => {
     const directory = mkdtempSync(join(tmpdir(), 'household-vercel-input-'));
     execFileSync('git', ['init', '--quiet'], { cwd: directory, windowsHide: true });

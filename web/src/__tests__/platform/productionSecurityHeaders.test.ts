@@ -34,7 +34,7 @@ describe('실제 production header 생성기', () => {
       const frameSources = csp.split(';').map((directive: string) => directive.trim().split(/\s+/))
         .find((directive: string[]) => directive[0] === 'frame-src').slice(1);
       expect(frameSources).toEqual([
-        `https://${emulatorSuite === 'true' ? 'demo-household-account-e2e' : 'household-account-6f300'}.firebaseapp.com`,
+        `https://${emulatorSuite === 'true' ? 'demo-household-account-e2e' : 'household-ci-example'}.firebaseapp.com`,
         'https://accounts.google.com',
         ...(emulatorSuite === 'true' ? ['http://127.0.0.1:9099'] : []),
       ]);

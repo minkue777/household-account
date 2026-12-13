@@ -17,8 +17,8 @@ describe("Google Cloud Billing BigQuery reader", () => {
   it("credits를 포함한 parameterized Standard export query 결과를 읽는다", async () => {
     const requests: Array<{ url: string; body?: Record<string, unknown> }> = [];
     const reader = new GoogleCloudBillingCostReader(
-      "household-account-6f300",
-      "household-account-6f300.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
+      "household-ci-example",
+      "household-ci-example.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
       "US",
       { getAccessToken: async () => ({ access_token: "token-a" }) },
       async (url, init) => {
@@ -54,7 +54,7 @@ describe("Google Cloud Billing BigQuery reader", () => {
     );
 
     await expect(reader.read({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
     })).resolves.toEqual({
       currency: "KRW",
@@ -85,8 +85,8 @@ describe("Google Cloud Billing BigQuery reader", () => {
   it("느린 query job은 같은 location에서 한 번 기다린 뒤 결과를 읽는다", async () => {
     let invocation = 0;
     const reader = new GoogleCloudBillingCostReader(
-      "household-account-6f300",
-      "household-account-6f300.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
+      "household-ci-example",
+      "household-ci-example.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
       "US",
       { getAccessToken: async () => ({ access_token: "token-a" }) },
       async (url) => {
@@ -111,7 +111,7 @@ describe("Google Cloud Billing BigQuery reader", () => {
     );
 
     await expect(reader.read({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
     })).resolves.toMatchObject({ currency: "KRW" });
     expect(invocation).toBe(2);
@@ -119,7 +119,7 @@ describe("Google Cloud Billing BigQuery reader", () => {
 
   it("환경 table 식별자를 SQL로 삽입하기 전에 거부한다", () => {
     expect(() => new GoogleCloudBillingCostReader(
-      "household-account-6f300",
+      "household-ci-example",
       "dataset.table`; DROP TABLE x",
       "US",
       { getAccessToken: async () => ({ access_token: "token-a" }) },
@@ -128,15 +128,15 @@ describe("Google Cloud Billing BigQuery reader", () => {
 
   it("export table이 아직 생성되지 않았으면 준비 중 상태로 구분한다", async () => {
     const reader = new GoogleCloudBillingCostReader(
-      "household-account-6f300",
-      "household-account-6f300.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
+      "household-ci-example",
+      "household-ci-example.cloud_billing_export.gcp_billing_export_v1_ABC_DEF_GHI",
       "US",
       { getAccessToken: async () => ({ access_token: "token-a" }) },
       async () => Response.json({}, { status: 404 }),
     );
 
     await expect(reader.read({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
     })).rejects.toThrow("BILLING_COST_SOURCE_NOT_READY");
   });

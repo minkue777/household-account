@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { requireOperationsProject } from './project-config.cjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applicationDefault, deleteApp, initializeApp } from 'firebase-admin/app';
@@ -43,7 +44,7 @@ export async function backfillScheduledJobStatuses(database, { definitions, appl
 async function main() {
   const position = process.argv.indexOf('--project');
   const project = position < 0 ? undefined : process.argv[position + 1];
-  if (!project || (!process.env.FIRESTORE_EMULATOR_HOST && project !== 'household-account-6f300')) throw new Error('PROJECT_REQUIRED');
+  requireOperationsProject(project);
   const app = initializeApp(process.env.FIRESTORE_EMULATOR_HOST ? { projectId: project } : { projectId: project, credential: applicationDefault() });
   try { console.log(JSON.stringify(await backfillScheduledJobStatuses(getFirestore(app), { apply: process.argv.includes('--apply') }))); }
   finally { await deleteApp(app); }

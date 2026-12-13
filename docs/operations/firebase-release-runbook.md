@@ -4,6 +4,8 @@
 
 ## 1. 후보와 실행 환경 준비
 
+개인 포크의 설치·갱신은 [개인 설치 절차](../../README.md#개인-firebase에-설치)를 따릅니다. 아래는 기존 운영 배포 절차입니다. 명령의 `PROJECT_ID`는 해당 배포용 복제본의 `config/project.local.json`에서 확인한 `projectId`로 바꿉니다. 프로젝트별 `functions/.env.PROJECT_ID`와 Google 서비스 설정은 Git에서 제외되어 있으므로 깨끗한 배포 폴더를 준비할 때도 해당 프로젝트의 로컬 설정을 사용하세요.
+
 - Node.js 22, Java 21, 저장소의 Functions·Web 의존성, 인증된 GitHub CLI와 Application Default Credentials가 필요합니다. Firebase CLI는 설치된 Web workspace의 `firebase-tools`를 사용합니다.
 - 운영자는 manifest의 `authorizedActorIds`에 등록된 GitHub 로그인 계정이어야 합니다. ADC에는 해당 Firebase 배포, Secret version metadata 읽기, Monitoring channel 읽기, 배포 승인·기록·잠금 저장소 접근 권한이 필요합니다.
 - 로컬 전체 테스트 완료를 기다리지 않고 변경을 push하여 CI를 실행합니다. 변경에 필요한 빠른 검증이나 실패 원인 재현은 로컬에서 수행할 수 있지만 전체 CI를 push 전에 반복하는 것은 필수 조건이 아닙니다. 배포하는 surface의 production build·Android 서명·실제 배포 smoke는 유지합니다.
@@ -21,7 +23,7 @@ push 이후 CI를 확인하고 실패하면 로그를 읽어 수정한 뒤 다�
 먼저 clean commit에서 읽기 전용 배포 계획을 확인합니다. 이 명령은 build·smoke·운영 쓰기를 수행하지 않습니다.
 
 ```powershell
-npm --prefix functions run deploy -- --plan --project household-account-6f300
+npm --prefix functions run deploy -- --plan --project PROJECT_ID
 ```
 
 wrapper는 가장 최근 성공 provenance의 commit부터 현재 HEAD까지 누적 변경을 비교합니다. `targets`가 비어 있으면 Firebase 배포·manifest·smoke 준비를 생략합니다. Rules, index, Storage와 세 Functions codebase는 각각 선택합니다. 공용 `functions/src`, 계약, build 도구 변경은 세 codebase 모두에 적용됩니다. 테스트·배포 도구·문서만 변경된 경우 운영 runtime을 재배포하지 않습니다. Git 이력이 없어 비교할 수 없으면 오류로 중단합니다.
@@ -39,7 +41,7 @@ Copy-Item -LiteralPath docs/operations/firebase-release-manifest.example.json `
 build 출력 다음에 표시되는 마지막 JSON의 `commitSha`, `artifact`, `dependencyLockHash`, `contractHash`, `rulesHash`, `indexesHash`를 manifest에 옮깁니다. `artifact`는 manifest의 `artifacts` 배열 원소입니다. [예시 manifest](firebase-release-manifest.example.json)의 0으로 채운 hash와 `REPLACE_WITH_*` 값은 실행 가능한 값이 아닙니다.
 
 - `releaseId`는 새 배포 식별자이며 `compatibility.releaseId`와 같아야 합니다. 기존 release에 다른 후보를 덮어쓸 수 없습니다.
-- project와 environment는 예시의 production 값으로 고정합니다. 다섯 resource binding을 모두 유지합니다.
+- 예시의 `household-ci-example`을 모두 로컬 설정의 동일한 프로젝트 ID로 바꿉니다. 환경은 `production`이고 다섯 resource binding과 Secret 경로, 모니터링 채널도 동일한 ID에 속해야 합니다. 예시 프로젝트로는 운영 배포할 수 없습니다.
 - `authorizedActorIds`는 실제 승인된 GitHub 계정, `monitoringChannelReference`는 검증되고 활성화된 실제 channel로 바꿉니다.
 - Monitoring GET의 `VERIFIED`와 검증 면제 상태(필드 생략·`VERIFICATION_STATUS_UNSPECIFIED`)는 활성 channel에 한해 허용합니다. `UNVERIFIED`, 비활성, 다른 resource 응답과 조회 실패는 차단합니다. 이는 [Google Monitoring API의 상태 의미](https://cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.notificationChannels)를 따릅니다.
 - `secretReferences`는 Secret 원문이 아닌 활성 version reference입니다. 현재 runtime에 필요한 `SHORTCUT_CREDENTIAL_PEPPER`와 `FUND_NAV_RELAY`를 반드시 포함합니다. 후자는 기준가 전용 중계의 HTTPS `url`과 인증 `token`을 담은 JSON이며, 중계 설치·인증 및 공식 기준가 조회 성공을 확인한 뒤 배포합니다. 검토와 실행 사이 version 변경을 피하려면 승인된 숫자 version을 지정합니다.
@@ -53,7 +55,7 @@ artifact hash에는 세 Functions codebase의 실제 배포 JS와 package·lock�
 
 ```powershell
 npm --prefix functions run deploy -- `
-  --project household-account-6f300 `
+  --project PROJECT_ID `
   --manifest "$env:TEMP\household-release.json" `
   --check
 ```
@@ -66,7 +68,7 @@ npm --prefix functions run deploy -- `
 
 ```powershell
 npm --prefix functions run deploy -- `
-  --project household-account-6f300 `
+  --project PROJECT_ID `
   --manifest "$env:TEMP\household-release.json"
 ```
 
@@ -87,7 +89,7 @@ wrapper는 배포 검증을 수행하고 승인과 독립 CI 참조를 `approved
 ```powershell
 node functions/scripts/prepare-smoke-session.cjs --token-file "$env:TEMP\household-smoke.id-token"
 npm --prefix functions run deploy -- `
-  --project household-account-6f300 `
+  --project PROJECT_ID `
   --manifest "$env:TEMP\household-release.json" `
   --smoke-token-file "$env:TEMP\household-smoke.id-token"
 ```

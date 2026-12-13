@@ -341,7 +341,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
     }
   });
 
-  for (const householdName of ['또니망고네', '익태송희네']) {
+  for (const householdName of ['다솜바다네', '아침햇살네']) {
     test(`[T-LED-001][T-HOME-003][T-WEBVIEW-004] ${householdName} 첫 홈은 마지막 잔액 응답까지 기다려 예산·잔액·날짜별 금액을 함께 표시한다`, async ({ page, context, request }, testInfo) => {
       await observeIndexedDbOpens(page, true);
       const { householdId } = await createHouseholdThroughUi(page, householdName, '재무 테스터');

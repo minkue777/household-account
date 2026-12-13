@@ -57,7 +57,7 @@ describe('자산 명의자 Firestore 읽기 모델 계약', () => {
         {
           id: 'profile-dependent',
           data: () => ({
-            displayName: '지아',
+            displayName: '다온',
             profileType: 'dependent',
             lifecycleState: 'active',
             aggregateVersion: 2,
@@ -77,7 +77,7 @@ describe('자산 명의자 Firestore 읽기 모델 계약', () => {
         {
           id: 'profile-member',
           data: () => ({
-            displayName: '민규',
+            displayName: '가람',
             profileType: 'member',
             linkedMemberId: 'member-1',
             lifecycleState: 'active',
@@ -119,7 +119,7 @@ describe('자산 명의자 Firestore 읽기 모델 계약', () => {
       {
         profileId: 'profile-member',
         householdId: 'house-1',
-        displayName: '민규',
+        displayName: '가람',
         profileType: 'member',
         selectionVisibility: 'visible',
         linkedMemberId: 'member-1',
@@ -129,7 +129,7 @@ describe('자산 명의자 Firestore 읽기 모델 계약', () => {
       {
         profileId: 'profile-dependent',
         householdId: 'house-1',
-        displayName: '지아',
+        displayName: '다온',
         profileType: 'dependent',
         selectionVisibility: 'visible',
         lifecycleState: 'active',

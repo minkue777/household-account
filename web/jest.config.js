@@ -1,5 +1,14 @@
 const nextJest = require('next/jest');
 
+// Unit tests are independent of the developer's Firebase project and build files.
+const { projectId, web: example } = require('../config/project.example.json');
+const web = { ...example, apiKey: 'AI' + 'za' + 't'.repeat(35) };
+const vapidPublicKey = require('node:crypto').createECDH('prime256v1').generateKeys('base64url');
+process.env.HOUSEHOLD_WEB_CONFIG = JSON.stringify({ projectId, web, vapidPublicKey });
+process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE = 'false';
+process.env.NEXT_PUBLIC_FIREBASE_CONFIG = JSON.stringify(web);
+process.env.NEXT_PUBLIC_WEB_PUSH_KEY = vapidPublicKey;
+
 const createJestConfig = nextJest({
   // Next.js 앱의 경로
   dir: './',

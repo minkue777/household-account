@@ -15,12 +15,12 @@ jest.mock('@/features/portfolio/application/portfolioQueries', () => ({
 
 const owners: AssetOwnerOption[] = [
   { key: 'household', label: '가구', ownerRef: { kind: 'household' } },
-  { key: 'jiwoon', label: '지운', ownerRef: { kind: 'profile', profileId: 'jiwoon' } },
+  { key: 'child', label: '라온', ownerRef: { kind: 'profile', profileId: 'child' } },
 ];
 
 describe('[AST-001][T-AST-010] 자산 추가 모달 첫 표시', () => {
   test.each([
-    ['jiwoon', '지운'],
+    ['child', '라온'],
     [undefined, '가구'],
     ['removed-profile', '가구'],
   ])('기본 명의 %s를 실제 Portal의 첫 commit부터 %s로 표시한다', (defaultOwnerKey, label) => {
@@ -51,9 +51,9 @@ describe('[AST-001][T-AST-010] 자산 추가 모달 첫 표시', () => {
     const selections: boolean[] = [];
     rerender(
       <Profiler id="reopen" onRender={() => {
-        selections.push(screen.queryByRole('button', { name: '지운', pressed: true }) !== null);
+        selections.push(screen.queryByRole('button', { name: '라온', pressed: true }) !== null);
       }}>
-        <AssetAddModal isOpen onClose={jest.fn()} defaultOwnerKey="jiwoon" ownerOptions={owners} />
+        <AssetAddModal isOpen onClose={jest.fn()} defaultOwnerKey="child" ownerOptions={owners} />
       </Profiler>
     );
     expect(selections.length).toBeGreaterThan(0);

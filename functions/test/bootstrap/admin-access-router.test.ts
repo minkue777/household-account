@@ -56,7 +56,7 @@ describe("systemAdmin 전용 관리자 callable 경계", () => {
     });
     expect(
       verifiedSystemAdministrator("uid-admin", {
-        email: "minkue777@gmail.com",
+        email: "operator@example.invalid",
         capabilities: ["admin.households.write"],
       }),
     ).toBeUndefined();
@@ -91,7 +91,7 @@ describe("systemAdmin 전용 관리자 callable 경계", () => {
           ...request,
           payload: {
             limit: 50,
-            email: "minkue777@gmail.com",
+            email: "operator@example.invalid",
             capabilities: ["admin.households.write"],
           },
         },

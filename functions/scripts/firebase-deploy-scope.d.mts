@@ -8,5 +8,5 @@ export function planFirebaseDeployment(input: {
   manifest?: { releaseId: string; artifacts: Array<{ sha256: string }> };
   deployAll?: boolean;
 }, git?: (args: string[]) => string): FirebaseDeploymentScope;
-export function readFirebaseDeploymentBaseline(database: unknown): Promise<unknown>;
+export function readFirebaseDeploymentBaseline(database: unknown, projectId: string): Promise<unknown>;
 export function requireFirebaseDeploymentScope(approved: unknown, current: FirebaseDeploymentScope, only: string | undefined): void;

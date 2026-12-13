@@ -8,7 +8,7 @@ describe('[REL-004] 실제 Firebase provenance adapter', () => {
   it('project lease가 같은 release를 포함한 겹치는 배포와 다른 소유자의 해제를 거부한다', async () => {
     const memory = new InMemoryFirestore();
     const store = new FirebaseDeploymentProvenanceStore(memory as unknown as Firestore);
-    const project = 'household-account-6f300';
+    const project = 'household-ci-example';
     await store.acquireDeploymentLease(project, 'owner-1', 'r1');
     await expect(store.acquireDeploymentLease(project, 'owner-2', 'r2')).rejects.toThrow('DEPLOYMENT_IN_PROGRESS');
     await expect(store.acquireDeploymentLease(project, 'owner-2', 'r1')).rejects.toThrow('DEPLOYMENT_IN_PROGRESS');
@@ -23,7 +23,7 @@ describe('[REL-004] 실제 Firebase provenance adapter', () => {
   it('동일 release 승인·배포 재생은 한 건이고 다른 artifact 덮어쓰기를 거부하며 원문 진단·TTL을 저장하지 않는다', async () => {
     const memory = new InMemoryFirestore();
     const store = new FirebaseDeploymentProvenanceStore(memory as unknown as Firestore);
-    const release = { releaseId: 'r1', manifestHash: 'm', commitSha: 'c', dependencyLockHash: 'l', contractHash: 't', rulesHash: 'r', indexesHash: 'i', projectId: 'household-account-6f300' as const, artifact: { name: 'functions', sha256: 'a' }, authorizedActorIds: ['operator'] };
+    const release = { releaseId: 'r1', manifestHash: 'm', commitSha: 'c', dependencyLockHash: 'l', contractHash: 't', rulesHash: 'r', indexesHash: 'i', projectId: 'household-ci-example' as const, artifact: { name: 'functions', sha256: 'a' }, authorizedActorIds: ['operator'] };
     await store.approve(release, { runId: 123 });
     memory.seed('approvedReleases/r1', { release: Object.fromEntries(Object.entries(release).reverse()), evidence: { runId: 123 } });
     await expect(store.approve(release, { runId: 123 })).resolves.toBeUndefined();

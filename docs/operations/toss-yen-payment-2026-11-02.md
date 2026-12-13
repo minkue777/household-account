@@ -36,7 +36,7 @@
 - 기존 조회에서 보관한 일본 토스 원문 10개(중복 포함, 고유 결제 9개)를 배포 parser로 로컬에서 읽어 모두 JPY 원금·가맹점·수신 시각 인식을 확인했다. 운영 저장이나 과거 알림 재등록은 하지 않았다.
 - 서버 선행 배포 완료 후 제품 commit을 main에 push했다. Web production build와 산출물 검증은 성공했다. 빌드 중 기존 Firebase SSR 경고가 출력됐으며 명령 exit 0과 12개 HTML·26개 CSP hash·단일 root worker 검증 완료를 확인했다.
 - 원화 환산액은 최초 등록 값으로 고정한다. 사용자 추가 확인에도 조회·환율 변동에 따른 과거 금액 재계산은 하지 않는 계약을 재확인했다.
-- 해당 제품 SHA의 [Vercel Git 배포](https://vercel.com/irubias-projects/minkue777-household-account/ATV7GMYPKTX5Qa3cpZuW2fCmHiuG)는 success이며 GitHub Production deployment `7482096256`도 완료됐다. 운영 `https://household-account-app-demo-v1.vercel.app/`와 `/sw.js`의 HTTP 200·응답 형식을 확인했다.
+- 해당 제품 SHA의 [Vercel Git 배포](https://vercel.com/irubias-projects/minkue777-household-account/ATV7GMYPKTX5Qa3cpZuW2fCmHiuG)는 success이며 GitHub Production deployment `7482096256`도 완료됐다. 운영 `https://DEPLOYMENT_HOST/`와 `/sw.js`의 HTTP 200·응답 형식을 확인했다.
 - 제품 CI [41372335385](https://github.com/minkue777/household-account/actions/runs/41372335385)는 실행 중이다. Android instrumentation job은 변경 범위 판정 성공이며 이번 변경의 새 native 실행을 주장하지 않는다. 나머지 네 검사·결과 요약은 후속 확인한다. 이 결과 기록만 바뀌는 후속 commit은 재배포 대상이 아니다.
 
 ## 원화 표시로 통일

@@ -154,8 +154,8 @@ target은 create-only이며 이미 같은 결정이 반영된 경우만 replay�
 현재 운영 전환에서 확정된 생성자 없는 과거 기록의 일괄 매핑은 다음과 같습니다.
 원본 household ID나 Member ID는 문서에 남기지 않고 실제 manifest에서만 연결합니다.
 
-- `또니망고네`: 민규 Member
-- `익태송희네`: 익태 Member
+- `예시가구A`: 승인된 가구 A의 Member
+- `예시가구B`: 승인된 가구 B의 Member
 
 이미 creator가 있는 기록은 위 일괄 매핑 대상이 아닙니다. 표시 이름 alias는 별도의
 `memberReferences`로 기존 당사자에게 연결합니다.

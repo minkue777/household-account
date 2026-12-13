@@ -1,9 +1,3 @@
-export const FAMILY_MEMBERS = ['전체', '이민규', '이진선', '이지아'] as const;
-export type FamilyMember = typeof FAMILY_MEMBERS[number];
-
-export const ASSET_OWNERS = ['가구', '이민규', '이진선', '이지아'] as const;
-export type AssetOwner = typeof ASSET_OWNERS[number];
-
 export type AssetType = 'savings' | 'stock' | 'crypto' | 'property' | 'gold' | 'loan';
 
 export type AssetOwnerRef =

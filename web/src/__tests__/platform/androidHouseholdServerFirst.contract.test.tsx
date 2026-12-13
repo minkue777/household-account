@@ -110,7 +110,7 @@ const resolution = {
   membership: {
     householdId: 'household-1',
     memberId: 'member-1',
-    displayName: '민규',
+    displayName: '가람',
     aggregateVersion: 3,
     status: 'active' as const,
     capabilities: ['household.read'],
@@ -123,7 +123,7 @@ const cachedResolution = {
     id: 'household-1',
     name: '저장된 가계부',
     createdAt: '2026-07-19T15:00:00.000Z',
-    members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+    members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
   },
 };
 
@@ -133,7 +133,7 @@ function household(name: string) {
     name,
     createdAt: new Date('2026-07-20T00:00:00+09:00'),
     homeSummaryConfig: { ...DEFAULT_HOME_SUMMARY_CONFIG },
-    members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+    members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
   };
 }
 
@@ -767,7 +767,7 @@ describe('Android 가계부 server-first 복원 계약', () => {
       membership: {
         householdId: 'household-2',
         memberId: 'member-2',
-        displayName: '진선',
+        displayName: '나래',
         aggregateVersion: 1,
         status: 'active' as const,
         capabilities: ['household.read'],
@@ -776,7 +776,7 @@ describe('Android 가계부 server-first 복원 계약', () => {
         id: 'household-2',
         name: 'B 가계부',
         createdAt: '2026-07-20T00:00:00.000Z',
-        members: [{ id: 'member-2', name: '진선', aggregateVersion: 1 }],
+        members: [{ id: 'member-2', name: '나래', aggregateVersion: 1 }],
       },
     };
     mockOnAuthChange.mockImplementation((listener) => {
@@ -795,7 +795,7 @@ describe('Android 가계부 server-first 복원 계약', () => {
             name: 'B 가계부',
             createdAt: new Date('2026-07-20T00:00:00.000Z'),
             homeSummaryConfig: { ...DEFAULT_HOME_SUMMARY_CONFIG },
-            members: [{ id: 'member-2', name: '진선', aggregateVersion: 1 }],
+            members: [{ id: 'member-2', name: '나래', aggregateVersion: 1 }],
           }
     );
     mockResolveSignedInUser

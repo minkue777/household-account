@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { requireOperationsProject } from './project-config.cjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applicationDefault, deleteApp, initializeApp } from 'firebase-admin/app';
@@ -106,8 +107,7 @@ export async function applyAssetHistoryMigration(database, plan, expectedPlanHas
 async function main() {
   const option = name => { const index = process.argv.indexOf(name); return index < 0 ? undefined : process.argv[index + 1]; };
   const projectId = option('--project');
-  if (!projectId || (!projectId.startsWith('demo-') && projectId !== 'household-account-6f300')) throw new Error('PROJECT_INVALID');
-  if (!projectId.startsWith('demo-') && process.env.FIRESTORE_EMULATOR_HOST) throw new Error('PRODUCTION_EMULATOR_MIXED');
+  requireOperationsProject(projectId);
   const apply = process.argv.includes('--apply');
   if (apply && (option('--confirm-project') !== projectId || !option('--expected-plan-hash'))) throw new Error('APPLY_SCOPE_REQUIRED');
   const app = initializeApp({ projectId, ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { credential: applicationDefault() }) });

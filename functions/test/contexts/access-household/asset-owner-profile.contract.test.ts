@@ -27,11 +27,11 @@ export function createSubject(
 }
 
 const householdId = "household-owner-profile";
-const memberId = "member-min-gyu";
-const memberProfileId = "profile-member-min-gyu";
+const memberId = "member-do-yun";
+const memberProfileId = "profile-member-do-yun";
 
 const memberActor: VerifiedProfileActor = {
-  principalUid: "google-min-gyu",
+  principalUid: "google-do-yun",
   householdId,
   actingMemberId: memberId,
   capabilities: ["household.asset-owner-profile.write"],
@@ -51,7 +51,7 @@ const baseFixture = (
     {
       principalUid: memberActor.principalUid,
       memberId,
-      displayName: "민규",
+      displayName: "도윤",
       profileId: memberProfileId,
       aggregateVersion: 1,
     },
@@ -62,8 +62,8 @@ const baseFixture = (
 
 async function createDependent(subject: AssetOwnerProfileSubject) {
   const result = await subject.createAssetOwnerProfile(memberActor, {
-    displayName: "지아",
-    idempotencyKey: "create-dependent-jia",
+    displayName: "예담",
+    idempotencyKey: "create-dependent-yedam",
   });
   expect(result.kind).toBe("success");
   if (result.kind !== "success") {
@@ -84,7 +84,7 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
         {
           profileId: memberProfileId,
           householdId,
-          displayName: "민규",
+          displayName: "도윤",
           profileType: "member",
           linkedMemberId: memberId,
           lifecycleState: "active",
@@ -109,25 +109,25 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
           {
             principalUid: memberActor.principalUid,
             memberId,
-            displayName: "민규",
-            profileId: "profile-z-min-gyu",
+            displayName: "도윤",
+            profileId: "profile-z-do-yun",
             aggregateVersion: 1,
             enteredAt: "2026-07-21T14:02:28.926Z",
           },
           {
-            principalUid: "google-jin-seon",
-            memberId: "member-jin-seon",
-            displayName: "진선",
-            profileId: "profile-y-jin-seon",
+            principalUid: "google-seo-yeon",
+            memberId: "member-seo-yeon",
+            displayName: "서연",
+            profileId: "profile-y-seo-yeon",
             aggregateVersion: 1,
             enteredAt: "2026-07-21T14:09:58.222Z",
           },
         ],
         dependentProfiles: [
           {
-            profileId: "profile-a-jia",
+            profileId: "profile-a-yedam",
             householdId,
-            displayName: "지아",
+            displayName: "예담",
             profileType: "dependent",
             lifecycleState: "active",
             aggregateVersion: 1,
@@ -142,9 +142,9 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
     expect(result.kind).toBe("success");
     if (result.kind === "success") {
       expect(result.profiles.map(({ displayName }) => displayName)).toEqual([
-        "민규",
-        "진선",
-        "지아",
+        "도윤",
+        "서연",
+        "예담",
       ]);
       expect(result.profiles[0]).not.toHaveProperty("createdAt");
     }
@@ -159,7 +159,7 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
     expect(profile).toEqual({
       profileId: expect.any(String),
       householdId,
-      displayName: "지아",
+      displayName: "예담",
       profileType: "dependent",
       lifecycleState: "active",
       aggregateVersion: expect.any(Number),
@@ -181,7 +181,7 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
         profileId: profile.profileId,
         profileType: "dependent",
         lifecycleState: "active",
-        newDisplayName: "지아",
+        newDisplayName: "예담",
       },
     });
     expect(event?.payload).not.toHaveProperty("principalUid");
@@ -189,9 +189,9 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
 
   it("[T-AST-006][T-HH-006][HH-011] dependent 이름 변경은 profileId를 유지한다", async () => {
     const existingProfile: AssetOwnerProfileView = {
-      profileId: "profile-dependent-jia",
+      profileId: "profile-dependent-yedam",
       householdId,
-      displayName: "지아",
+      displayName: "예담",
       profileType: "dependent",
       lifecycleState: "active",
       aggregateVersion: 4,
@@ -204,16 +204,16 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
 
     const result = await subject.renameAssetOwnerProfile(memberActor, {
       profileId: existingProfile.profileId,
-      displayName: "지아(변경)",
+      displayName: "예담(변경)",
       expectedVersion: existingProfile.aggregateVersion,
-      idempotencyKey: "rename-dependent-jia",
+      idempotencyKey: "rename-dependent-yedam",
     });
 
     expect(result).toEqual({
       kind: "success",
       profile: {
         ...existingProfile,
-        displayName: "지아(변경)",
+        displayName: "예담(변경)",
         aggregateVersion: existingProfile.aggregateVersion + 1,
       },
     });
@@ -225,7 +225,7 @@ describe("AssetOwnerProfile household/dependent identity 공개 계약", () => {
     ).toEqual(
       expect.objectContaining({
         profileId: existingProfile.profileId,
-        displayName: "지아(변경)",
+        displayName: "예담(변경)",
       }),
     );
   });

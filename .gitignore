@@ -38,6 +38,12 @@ web/performance-results/
 *.aab
 
 # Environment files
+/.firebaserc
+/config/project.local.json
+/config/google-services.json
+/android/app/google-services.json
+/functions*/.env.*
+!/functions*/.env.example
 .env
 .env.local
 .env.development.local

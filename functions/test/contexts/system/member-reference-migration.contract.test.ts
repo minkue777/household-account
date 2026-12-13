@@ -19,15 +19,15 @@ const householdId = "house-1";
 describe("레거시 멤버 이름 참조 전환 계약", () => {
   it("[T-SYS-006][SYS-006] 유일하게 일치하는 이름 참조를 안정 memberId로 연결하면서 원문을 보존한다", () => {
     const subject = createSubject({
-      members: [{ householdId, memberId: "member-a", displayName: "민규" }],
-      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "민규" }],
+      members: [{ householdId, memberId: "member-a", displayName: "도윤" }],
+      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "도윤" }],
     });
 
     expect(subject.resolve("asset-1")).toEqual({
       kind: "resolved",
       recordId: "asset-1",
       ownerMemberId: "member-a",
-      legacyOwnerName: "민규",
+      legacyOwnerName: "도윤",
     });
   });
 
@@ -38,8 +38,8 @@ describe("레거시 멤버 이름 참조 전환 계약", () => {
     },
     {
       members: [
-        { householdId, memberId: "member-a", displayName: "민규" },
-        { householdId, memberId: "member-b", displayName: "민규" },
+        { householdId, memberId: "member-a", displayName: "도윤" },
+        { householdId, memberId: "member-b", displayName: "도윤" },
       ],
       code: "LEGACY_MEMBER_REFERENCE_AMBIGUOUS",
     },
@@ -48,7 +48,7 @@ describe("레거시 멤버 이름 참조 전환 계약", () => {
     ({ members, code }) => {
       const subject = createSubject({
         members,
-        legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "민규" }],
+        legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "도윤" }],
       });
 
       expect(subject.resolve("asset-1")).toEqual({
@@ -60,27 +60,27 @@ describe("레거시 멤버 이름 참조 전환 계약", () => {
 
   it("[T-SYS-006][SYS-006] 연결 후 멤버 이름이 바뀌어도 소유권 ID와 과거 원문은 바뀌지 않는다", () => {
     const subject = createSubject({
-      members: [{ householdId, memberId: "member-a", displayName: "민규" }],
-      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "민규" }],
+      members: [{ householdId, memberId: "member-a", displayName: "도윤" }],
+      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "도윤" }],
     });
     subject.resolve("asset-1");
 
-    subject.renameMember({ memberId: "member-a", displayName: "민규(변경)" });
+    subject.renameMember({ memberId: "member-a", displayName: "도윤(변경)" });
 
     expect(subject.read("asset-1")).toMatchObject({
       kind: "resolved",
       ownerMemberId: "member-a",
-      legacyOwnerName: "민규",
+      legacyOwnerName: "도윤",
     });
   });
 
   it("[T-SYS-006][SYS-006] 같은 이름이 다른 가구에 있어도 현재 가구의 유일한 멤버만 연결한다", () => {
     const subject = createSubject({
       members: [
-        { householdId, memberId: "member-a", displayName: "민규" },
-        { householdId: "house-2", memberId: "member-b", displayName: "민규" },
+        { householdId, memberId: "member-a", displayName: "도윤" },
+        { householdId: "house-2", memberId: "member-b", displayName: "도윤" },
       ],
-      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "민규" }],
+      legacyRecords: [{ householdId, recordId: "asset-1", ownerName: "도윤" }],
     });
 
     expect(subject.resolve("asset-1")).toMatchObject({
@@ -91,12 +91,12 @@ describe("레거시 멤버 이름 참조 전환 계약", () => {
 
   it("[T-SYS-006][SYS-006] 이미 안정 memberId로 연결된 기록은 이름 재매칭으로 덮어쓰지 않는다", () => {
     const subject = createSubject({
-      members: [{ householdId, memberId: "member-b", displayName: "민규" }],
+      members: [{ householdId, memberId: "member-b", displayName: "도윤" }],
       legacyRecords: [
         {
           householdId,
           recordId: "asset-1",
-          ownerName: "민규",
+          ownerName: "도윤",
           ownerMemberId: "member-a",
         },
       ],
@@ -106,7 +106,7 @@ describe("레거시 멤버 이름 참조 전환 계약", () => {
       kind: "resolved",
       recordId: "asset-1",
       ownerMemberId: "member-a",
-      legacyOwnerName: "민규",
+      legacyOwnerName: "도윤",
     });
   });
 });

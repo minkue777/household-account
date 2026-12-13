@@ -34,7 +34,7 @@ const legacyHousehold = {
 const legacyMember = {
   householdId: legacyHousehold.householdId,
   memberId: "member-existing",
-  displayName: "민규",
+  displayName: "도윤",
 };
 
 const completeStorage = {

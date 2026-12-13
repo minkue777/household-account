@@ -335,8 +335,8 @@ class MainActivityInstrumentationTest {
             ) + if (name == null) emptyMap() else mapOf("household" to mapOf("id" to id, "name" to name))
             assertTrue(NativeMembershipResolver.acceptAuthoritative(context, response) is NativeMembershipResolution.Ready)
         }
-        resolve("startup-house", "또니망고네")
-        assertEquals("또니망고네", AndroidSessionMirrorStore(context).load().snapshot?.householdName)
+        resolve("startup-house", "별빛달빛네")
+        assertEquals("별빛달빛네", AndroidSessionMirrorStore(context).load().snapshot?.householdName)
         val document = LocalWebViewDocument(
             TrustedWebOrigin.APP_URL,
             "<!doctype html><html><body><img src='/native-test/held-startup.webp'></body></html>",
@@ -355,15 +355,15 @@ class MainActivityInstrumentationTest {
                     val title = activity.findViewById<TextView>(R.id.startupHouseholdName)
                     assertEquals(expected, title.text.toString())
                     val expectedPaint = Paint(title.paint).apply { typeface = activity.resources.getFont(R.font.jua_regular) }
-                    assertEquals("실제 Jua 글자 너비", expectedPaint.measureText("또니망고네 익태송희네"),
-                        title.paint.measureText("또니망고네 익태송희네"), 0f)
+                    assertEquals("실제 Jua 글자 너비", expectedPaint.measureText("별빛달빛네 푸른하늘네"),
+                        title.paint.measureText("별빛달빛네 푸른하늘네"), 0f)
                     assertEquals(Color.rgb(255, 250, 240), title.currentTextColor)
                     assertTrue("가구명 전체에 동일한 색 적용", title.text !is android.text.Spanned)
                     assertEquals(Color.rgb(227, 245, 255),
                         activity.findViewById<TextView>(R.id.startupSubtitle).currentTextColor)
                 }
                 // 아직 문서 이미지가 도착하지 않았어도 Native 첫 화면에 이름이 있습니다.
-                assertName("또니망고네")
+                assertName("별빛달빛네")
                 assertTrue(requested.await(5, TimeUnit.SECONDS))
                 InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { screenshot ->
                     File(context.getExternalFilesDir(null), "startup-native-household-name.png").outputStream().use {
@@ -383,9 +383,9 @@ class MainActivityInstrumentationTest {
                 runBlocking { resolve("startup-house", "새로운집") }
                 observeExistingBridgeReply()
                 assertName("새로운집")
-                runBlocking { resolve("other-house", "익태송희네") }
+                runBlocking { resolve("other-house", "푸른하늘네") }
                 observeExistingBridgeReply()
-                assertName("익태송희네")
+                assertName("푸른하늘네")
                 runBlocking { resolve("other-house", null) }
                 observeExistingBridgeReply()
                 assertName("모두의 가계부")
@@ -393,7 +393,7 @@ class MainActivityInstrumentationTest {
                 runBlocking { resolve("other-house", "  ") }
                 observeExistingBridgeReply()
                 assertName("모두의 가계부")
-                runBlocking { resolve("other-house", "익태송희네") }
+                runBlocking { resolve("other-house", "푸른하늘네") }
                 runBlocking { HouseholdPreferences.clearHouseholdKey(context) }
                 observeExistingBridgeReply()
                 assertName("모두의 가계부")

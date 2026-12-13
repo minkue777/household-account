@@ -60,7 +60,7 @@ description: Household-account 프로젝트의 Android APK를 GitHub Releases로
 6. 배포 확인과 정리
    - `gh release view v1.2.5 --json url,assets,tagName`
    - 최종 APK URL 형식:
-     `https://github.com/minkue777/household-account/releases/download/v1.2.5/household-account-v1.2.5.apk`
+     `https://github.com/OWNER/REPO/releases/download/v1.2.5/household-account-v1.2.5.apk`
    - 루트에 복사한 APK는 업로드 후 생성한 파일이 확실할 때만 삭제해 작업트리를 깨끗하게 유지한다.
    - 최종 응답에는 버전, 커밋 해시, 빌드 통과 여부, 릴리즈 URL을 짧게 포함한다.
 

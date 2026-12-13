@@ -31,13 +31,13 @@ const fixture = (): MemberRenameFixture => ({
     {
       principalUid: actor.principalUid,
       memberId: actor.actingMemberId,
-      displayName: "민규",
+      displayName: "도윤",
       aggregateVersion: 3,
     },
     {
       principalUid: "uid-jin",
       memberId: "member-jin",
-      displayName: "진선",
+      displayName: "서연",
       aggregateVersion: 2,
     },
   ],
@@ -51,7 +51,7 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
   it("[T-HH-004][HH-009] 자기 이름 변경은 안정 ID를 유지하고 Member와 연결 명의자의 이름만 원자 변경한다", async () => {
     const subject = createSubject();
     const result = await subject.renameSelf(actor, {
-      displayName: "  민규 새 이름  ",
+      displayName: "  도윤 새 이름  ",
       expectedVersion: 3,
       idempotencyKey: "rename-self-1",
     });
@@ -60,7 +60,7 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
       kind: "success",
       member: {
         memberId: "member-min",
-        displayName: "민규 새 이름",
+        displayName: "도윤 새 이름",
         aggregateVersion: 4,
       },
     });
@@ -69,10 +69,10 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
       expect.arrayContaining([
         {
           memberId: "member-min",
-          displayName: "민규 새 이름",
+          displayName: "도윤 새 이름",
           aggregateVersion: 4,
         },
-        expect.objectContaining({ memberId: "member-jin", displayName: "진선" }),
+        expect.objectContaining({ memberId: "member-jin", displayName: "서연" }),
       ]),
     );
     expect(after.memberOwnerProfiles).toEqual(
@@ -80,7 +80,7 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
         {
           profileId: "profile-member-min",
           linkedMemberId: "member-min",
-          displayName: "민규 새 이름",
+          displayName: "도윤 새 이름",
         },
       ]),
     );
@@ -89,7 +89,7 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
         eventType: "MemberRenamed.v1",
         householdId: "house-1",
         memberId: "member-min",
-        newDisplayName: "민규 새 이름",
+        newDisplayName: "도윤 새 이름",
       },
     ]);
   });
@@ -130,7 +130,7 @@ describe("자기 가구원 표시 이름 변경 공개 계약", () => {
     });
     await expect(
       subject.renameSelf(actor, {
-        displayName: "진선",
+        displayName: "서연",
         expectedVersion: 3,
         idempotencyKey: "rename-duplicate",
       }),

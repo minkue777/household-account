@@ -204,7 +204,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
 
   it.each([
     ["viva.republica.toss", "1,250 JPY 결제\n토스뱅크 체크카드 | TEST STORE"],
-    ["com.kakao.talk", "삼성8481승인 이*규\n78,120원 일시불\n08/08 13:33 테스트매장"],
+    ["com.kakao.talk", "삼성8481승인 김*윤\n78,120원 일시불\n08/08 13:33 테스트매장"],
     ["com.kakao.talk", "도시가스요금 청구서\n납부하실 총 금액은 48,210원\n납부마감일은 2026년 8월 15일"],
     ["gov.gyeonggi.ggcard", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원"],
   ])("실제 파서에 성공한 %s 원문만 재구성한다", async (packageName, text) => {

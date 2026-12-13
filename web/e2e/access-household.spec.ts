@@ -25,9 +25,9 @@ async function joinThroughUi(page: Page, email: string, code: string, name: stri
 }
 
 test('[HH-003][HH-006][HH-007][HH-JOIN-001] 세 Google Principal은 실제 일회용 초대 UI로 자기 Member만 생성하고 같은 원장을 공유한다', async ({ page, browser, request }) => {
-  const owner = await createHouseholdThroughUi(page, '또니망고', '망고');
+  const owner = await createHouseholdThroughUi(page, '다솜바다', '바다');
   expect(owner.householdId).toMatch(/^[a-f0-9]{32}$/);
-  expect((await readFirestoreCollection(request, 'households'))[0].fields).toMatchObject({ name: { stringValue: '또니망고네' }, initializationStatus: { stringValue: 'completed' } });
+  expect((await readFirestoreCollection(request, 'households'))[0].fields).toMatchObject({ name: { stringValue: '다솜바다네' }, initializationStatus: { stringValue: 'completed' } });
   const expense = await addExpenseThroughUi(page, request, { merchant: '세 사람이 보는 원장', amount: 9876, date: seoulDate(0, 1) });
   const code = await issueInvitation(page);
   await expect(page.getByText('5분간 유효한 초대 코드', { exact: true })).toBeVisible();
@@ -39,13 +39,13 @@ test('[HH-003][HH-006][HH-007][HH-JOIN-001] 세 Google Principal은 실제 일�
   expect(JSON.stringify(invitations)).not.toContain(code);
   expect(invitations).toHaveLength(1);
   const [secondAccount, thirdAccount] = await Promise.all([
-    createEmulatorAccount(request, 'ttoni@household.test'), createEmulatorAccount(request, 'child@household.test'),
+    createEmulatorAccount(request, 'guest@household.test'), createEmulatorAccount(request, 'child@household.test'),
   ]);
   const secondContext = await browser.newContext({ baseURL: new URL(page.url()).origin, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   const thirdContext = await browser.newContext({ baseURL: new URL(page.url()).origin, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   try {
     const secondPage = await secondContext.newPage();
-    await joinThroughUi(secondPage, 'ttoni@household.test', code, '또니');
+    await joinThroughUi(secondPage, 'guest@household.test', code, '다솜');
     await secondPage.getByTestId(/^calendar-day-/).first().click();
     await expect(secondPage.getByTestId('expense-item').filter({ hasText: '세 사람이 보는 원장' })).toContainText('9,876원');
     await expect(executeHouseholdCommand(request, { idToken: thirdAccount.idToken, command: 'access.join-household-as-self.v1', payload: { invitationCode: code, memberName: '아이' } })).rejects.toThrow();
@@ -55,7 +55,7 @@ test('[HH-003][HH-006][HH-007][HH-JOIN-001] 세 Google Principal은 실제 일�
     const thirdPage = await thirdContext.newPage();
     await joinThroughUi(thirdPage, 'child@household.test', nextCode, '아이');
     const members = await readFirestoreCollection(request, `households/${owner.householdId}/members`);
-    expect(members.map(member => textField(member, 'displayName')).sort()).toEqual(['또니', '망고', '아이']);
+    expect(members.map(member => textField(member, 'displayName')).sort()).toEqual(['다솜', '바다', '아이']);
     expect(new Set(members.map(member => textField(member, 'linkedPrincipalUid')))).toEqual(new Set([owner.uid, secondAccount.uid, thirdAccount.uid]));
     expect(await readFirestoreCollection(request, 'principalMembershipClaims')).toHaveLength(3);
     expect((await readExpenseDocuments(request)).map(documentId)).toEqual([documentId(expense)]);

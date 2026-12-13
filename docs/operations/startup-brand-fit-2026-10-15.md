@@ -6,7 +6,7 @@
 
 - 아이콘은 원본에 흰색 둥근 사각 타일이 들어 있고 Android adaptive icon이 바깥 모양을 다시 씌워 이중 배경으로 보였습니다. 지갑·사람 카드·동전 그림을 보존하면서 원본 타일을 제거합니다. Android는 투명 foreground와 단일 배경을, Web/iOS는 단일 평면 배경을 사용합니다.
 - 시작 화면의 720×1280 원본을 긴 휴대폰에 contain/fitCenter로 맞추면서 위아래에 단색 여백이 생겼습니다. 실제 Android 1080×2400 캡처에서 본문 잘림이 아니라 이미지와 여백의 경계임을 확인했습니다. 표시 영역 비율 3:8~9:16은 cover/centerCrop으로 좌우 배경만 잘라 상하를 채우고, 가로·데스크톱·범위 밖 비율은 전체 시안을 유지합니다. 제목·부제·하단 점의 중앙 영역은 보존합니다.
-- 후속으로 사용자가 제공한 `1000017849.jpg` 시안으로 교체하고 하단 ‘함께 만드는, 더 든든한 오늘’ 문구만 삭제했습니다. 지갑 그림·제목 ‘또니망고네’·부제 ‘가계부 · 자산’·점 세 개는 유지합니다.
+- 후속으로 사용자가 제공한 `1000017849.jpg` 시안으로 교체하고 하단 ‘함께 만드는, 더 든든한 오늘’ 문구만 삭제했습니다. 지갑 그림·제목 ‘예시가구A’·부제 ‘가계부 · 자산’·점 세 개는 유지합니다.
 - 사용자가 너무 빨리 사라지지 않도록 요청하여 Web 문서당 1.2초 최소 표시를 적용합니다. `StartupDisplayProvider`의 타이머 하나를 인증·홈 조회와 함께 시작하고 홈에서는 서버 자료 준비와 최소 표시가 모두 끝났을 때만 화면과 paint 계측을 완료합니다. 인증→홈 전환과 내부 route 이동은 타이머를 다시 시작하지 않습니다. 느린 자료 뒤에 1.2초를 더하지 않습니다. 인증·조회 오류와 재시도는 남은 최소시간을 기다리지 않습니다.
 - 입력은 앱 시작·인증/조회 결과·화면 크기·승인한 시안입니다. 결과는 단일 모양의 아이콘과 빈 띠 없는 세로 시작 화면입니다. 저장·권한·멱등성·업무 조회 계약은 바꾸지 않으며 네이티브 별도 타이머나 준비 Bridge를 추가하지 않습니다.
 
@@ -20,7 +20,7 @@
 
 Android adaptive foreground의 alpha를 유지하고 density별 아이콘과 Web `/icons/household-v2-{192,512,apple-touch}.png`를 생성했습니다. 기존 v1 URL은 이미 설치된 앱의 캐시 호환을 위해 보존합니다.
 
-시작 화면도 내장 imagegen으로 편집했습니다. 프롬프트는 “Remove ONLY the small Korean slogan near the bottom, '함께 만드는, 더 든든한 오늘'. Seamlessly fill that text region with the surrounding pale lavender/white gradient. Preserve the exact wallet/cards/coins illustration, Korean brand title '또니망고네', subtitle '가계부 · 자산', three colored dots, composition and boundaries.”입니다. 결과를 720×1280 JPEG로 변환한 `web/src/assets/startup-brand.jpg`와 `android/app/src/main/res/drawable-nodpi/startup_brand.jpg`는 동일한 45,702바이트 파일입니다.
+시작 화면도 내장 imagegen으로 편집했습니다. 프롬프트는 “Remove ONLY the small Korean slogan near the bottom, '함께 만드는, 더 든든한 오늘'. Seamlessly fill that text region with the surrounding pale lavender/white gradient. Preserve the exact wallet/cards/coins illustration, Korean brand title '예시가구A', subtitle '가계부 · 자산', three colored dots, composition and boundaries.”입니다. 결과를 720×1280 JPEG로 변환한 `web/src/assets/startup-brand.jpg`와 `android/app/src/main/res/drawable-nodpi/startup_brand.jpg`는 동일한 45,702바이트 파일입니다.
 
 ## 검증·추적성
 
@@ -53,7 +53,7 @@ Android v2.0.1 / versionCode 39와 Web Git 자동배포 대상입니다. Firebas
 
 사용자가 그라데이션 대신 단색 배경을 요청한 뒤 `1000017850.jpg`를 색상 기준으로 지정했습니다. 빈 배경의 대표 RGB는 `(245, 242, 253)`이므로 `#F5F2FD`로 통일합니다. 시작 화면 JPEG·Web 로딩 요소·PWA 시작 배경·Android 시작 이미지 배경·adaptive/legacy 앱 아이콘·Web/iOS 아이콘에 같은 색을 사용합니다. 지갑·제목·부제·하단 점의 배치, 삭제한 슬로건, 문서당 최소 1.2초 정책은 유지합니다.
 
-내장 imagegen으로 배경만 투명 분리했습니다. 프롬프트 핵심은 “Remove the entire gradient background, making it fully transparent. Preserve all foreground in its exact placement and scale: wallet/cards/coins, '또니망고네', '가계부 · 자산', three dots. Keep full 9:16 canvas, no trimming/repositioning, no deleted slogan.”입니다. 투명 원본은 `web/src/assets/startup-brand-foreground.png`, 동일한 단색 합성 결과는 `web/src/assets/startup-brand.jpg`와 Android `drawable-nodpi/startup_brand.jpg`입니다. JPEG 네 모서리의 실제 디코딩 값도 `(245, 242, 253)`으로 확인했습니다(720×1280, 36,955바이트).
+내장 imagegen으로 배경만 투명 분리했습니다. 프롬프트 핵심은 “Remove the entire gradient background, making it fully transparent. Preserve all foreground in its exact placement and scale: wallet/cards/coins, '예시가구A', '가계부 · 자산', three dots. Keep full 9:16 canvas, no trimming/repositioning, no deleted slogan.”입니다. 투명 원본은 `web/src/assets/startup-brand-foreground.png`, 동일한 단색 합성 결과는 `web/src/assets/startup-brand.jpg`와 Android `drawable-nodpi/startup_brand.jpg`입니다. JPEG 네 모서리의 실제 디코딩 값도 `(245, 242, 253)`으로 확인했습니다(720×1280, 36,955바이트).
 
 기존 투명 아이콘 원본으로 동일 크기·배치를 유지하여 배경만 합성합니다. 새 Web URL은 `/icons/household-v3-{192,512,apple-touch}.png`이며 기존 v1/v2 파일은 설치된 앱의 캐시 호환을 위해 보존합니다. Android는 v2.0.2 / code 40으로 발행하며 이미 공개·다운로드·서명 확인한 v2.0.1을 덮어쓰지 않습니다.
 
@@ -97,7 +97,7 @@ v2.0.1의 `38699457238`은 실제 Android를 포함한 다섯 검사·요약이 
 
 ## v2.0.5 후속: 그림·선택 가구명·부제 분리
 
-사용자는 제목과 부제가 붙어 보이고 작은 글씨가 흐린 점을 지적했으며, 또니망고네뿐 아니라 익태송희네에서도 사용할 수 있도록 가구명 분리를 요청했습니다. 문자까지 포함한 이미지를 확대·축소하는 대신 기존 그림과 실제 텍스트를 각각 표시합니다. 중간에 거절된 imagegen 시안은 사용하지 않습니다.
+사용자는 제목과 부제가 붙어 보이고 작은 글씨가 흐린 점을 지적했으며, 예시가구A뿐 아니라 예시가구B에서도 사용할 수 있도록 가구명 분리를 요청했습니다. 문자까지 포함한 이미지를 확대·축소하는 대신 기존 그림과 실제 텍스트를 각각 표시합니다. 중간에 거절된 imagegen 시안은 사용하지 않습니다.
 
 가구별 APK를 별도로 만들지 않고 기존 HouseholdContext의 선택 가구명을 사용합니다. `AppLoadingScreen`은 `household.name`을 그대로 읽어 제목으로 렌더링하며 새 가구 조회나 이름 저장소를 만들지 않습니다. 이름이 미확정인 인증 구간에는 40px 제목 공간만 남깁니다. 다른 가구의 이름이나 고정 기본 이름을 먼저 보여주지 않습니다. Native는 가구명 원본이 없으므로 40dp 공간을 비워 두고, 이름만을 위한 cache·Bridge를 추가하지 않습니다. 가구명이 준비된 Web으로 전환되면 현재 선택된 이름이 표시됩니다.
 
@@ -118,7 +118,7 @@ Web 제목에는 로컬 Jua WOFF2(368,804바이트)를 사용하고 OFL 라이�
 
 ### v2.0.5 로컬 검증
 
-관련 Jest 2파일 32개와 Web 타입 검사가 통과했습니다. 실제 Firebase Emulator와 production build를 사용하는 WebKit에서 또니망고네·익태송희네 각각의 첫 홈/마지막 잔액 검사 2개가 통과했습니다(56.2초). 두 가구 모두 390×844·360×960·240×640·844×390·1280×800에서 실문자 가구명·부제, 20px 간격, 글꼴 준비, 180/120px 그림 크기와 전체 내용 보존을 확인했습니다. 기존 전체 데이터 준비 전 홈 미표시·준비 후 바로 전환·paint 계측 조건도 통과했습니다.
+관련 Jest 2파일 32개와 Web 타입 검사가 통과했습니다. 실제 Firebase Emulator와 production build를 사용하는 WebKit에서 예시가구A·예시가구B 각각의 첫 홈/마지막 잔액 검사 2개가 통과했습니다(56.2초). 두 가구 모두 390×844·360×960·240×640·844×390·1280×800에서 실문자 가구명·부제, 20px 간격, 글꼴 준비, 180/120px 그림 크기와 전체 내용 보존을 확인했습니다. 기존 전체 데이터 준비 전 홈 미표시·준비 후 바로 전환·paint 계측 조건도 통과했습니다.
 
 실제 API 36.1 MainActivity 이미지 보류·회전·전환·복귀 검사 1개가 통과했습니다. Gradle 완료 후 기기에서 제거된 캡처를 다시 얻기 위해 동일 검사를 직접 instrumentation으로 실행했고 1개 통과(4.619초), 세로·가로 원본 캡처를 확인했습니다. Android debug·test·release 빌드도 통과했습니다(18초). 요구사항 248개·test case 235개·E2E 추적 누락 0개입니다.
 

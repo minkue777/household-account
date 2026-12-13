@@ -116,10 +116,10 @@ test('[REL-002] 실제 배포 CLI는 명시적 인자 누락과 production·Emul
   const noArguments = await runOperationsCli('deploy-firebase.mjs', []);
   expect(noArguments.code).toBe(1);
   expect(noArguments.stderr).toContain('--project와 --manifest가 필요합니다.');
-  const mixed = await runOperationsCli('deploy-firebase.mjs', ['--project', 'household-account-6f300', '--manifest', testInfo.outputPath('must-not-read.json'), '--check']);
+  const mixed = await runOperationsCli('deploy-firebase.mjs', ['--project', 'household-ci-example', '--manifest', testInfo.outputPath('must-not-read.json'), '--check']);
   expect(mixed.code).toBe(1);
   expect(mixed.stderr).toContain('PRODUCTION_EMULATOR_MIXED');
-  const guard = await runOperationsCli('deploy-firebase.mjs', ['--guard', '--project', 'household-account-6f300', '--manifest', testInfo.outputPath('must-not-read.json')]);
+  const guard = await runOperationsCli('deploy-firebase.mjs', ['--guard', '--project', 'household-ci-example', '--manifest', testInfo.outputPath('must-not-read.json')]);
   expect(guard.code).toBe(1);
   expect(guard.stderr).toContain('PRODUCTION_EMULATOR_MIXED');
   expect(mixed.stdout).toBe('');

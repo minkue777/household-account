@@ -127,14 +127,14 @@ describe("Firebase capture configuration projection", () => {
       defaultCategoryKey: "etc",
     });
     memory.seed("households/house-1/members/member-1", {
-      displayName: "민규",
+      displayName: "도윤",
     });
     memory.seed("households/house-1/members/member-2", {
-      displayName: "진선",
+      displayName: "서연",
     });
     memory.seed("registered_cards/card-2", {
       householdId: "house-1",
-      owner: "진선",
+      owner: "서연",
       cardLabel: "삼성",
       cardLastFour: "1876",
     });

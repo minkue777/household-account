@@ -1,0 +1,14 @@
+{
+  "projectId": "household-ci-example",
+  "web": {
+    "projectId": "household-ci-example",
+    "apiKey": "REPLACE_WITH_FIREBASE_WEB_API_KEY",
+    "authDomain": "household-ci-example.firebaseapp.com",
+    "appId": "1:987654321001:web:0123456789abcdef",
+    "messagingSenderId": "987654321001",
+    "storageBucket": "household-ci-example.firebasestorage.app"
+  },
+  "webAppUrl": "https://household-ci-example.web.app/",
+  "androidPackageName": "com.household.account.p987654321001",
+  "vapidPublicKey": ""
+}

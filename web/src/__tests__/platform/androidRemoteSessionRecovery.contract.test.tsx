@@ -67,7 +67,7 @@ const resolution = {
   membership: {
     householdId: 'household-1',
     memberId: 'member-1',
-    displayName: '민규',
+    displayName: '가람',
     aggregateVersion: 3,
     status: 'active' as const,
     capabilities: ['household.read'],
@@ -96,7 +96,7 @@ describe('Android 원격 세션 복구 계약', () => {
       id: 'household-1',
       name: '서버 가계부',
       createdAt: new Date('2026-07-20T00:00:00+09:00'),
-      members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+      members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
     });
     mockRefreshAndroidWebAuth.mockImplementation(async (user) => ({ user }));
   });

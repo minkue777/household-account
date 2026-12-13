@@ -37,7 +37,7 @@ describe('portfolio first-paint snapshot contract', () => {
       {
         profileId: 'profile-1',
         householdId: 'house-1',
-        displayName: '민규',
+        displayName: '가람',
         profileType: 'member' as const,
         selectionVisibility: 'visible' as const,
         linkedMemberId: 'member-1',
@@ -47,7 +47,7 @@ describe('portfolio first-paint snapshot contract', () => {
       {
         profileId: 'profile-2',
         householdId: 'house-1',
-        displayName: '지아',
+        displayName: '다온',
         profileType: 'dependent' as const,
         selectionVisibility: 'visible' as const,
         lifecycleState: 'active' as const,

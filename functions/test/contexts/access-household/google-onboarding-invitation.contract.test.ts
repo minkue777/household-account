@@ -35,7 +35,7 @@ async function createHousehold(
 ) {
   const result = await subject.createHouseholdWithSelf(principal, {
     householdName: "우리 가계부",
-    selfDisplayName: "민규",
+    selfDisplayName: "도윤",
     idempotencyKey: `create-${principal.uid}`,
   });
 
@@ -89,7 +89,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
         householdId: created.householdId,
         memberId: created.memberId,
         linkedPrincipalUid: creator.uid,
-        displayName: "민규",
+        displayName: "도윤",
       },
     ]);
     expect(state.memberships).toHaveLength(1);
@@ -118,7 +118,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
       name: "빈 가구 이름",
       input: {
         householdName: "   ",
-        selfDisplayName: "민규",
+        selfDisplayName: "도윤",
         idempotencyKey: "blank-household-name",
       },
       code: "HOUSEHOLD_NAME_REQUIRED" as const,
@@ -156,7 +156,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
     const subject = createSubject();
     const forgedInput = {
       householdName: "우리 가계부",
-      selfDisplayName: "민규",
+      selfDisplayName: "도윤",
       idempotencyKey: "forged-self-create",
       principalUid: "different-user",
       memberId: "chosen-member-id",
@@ -181,7 +181,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
 
     const joined = await subject.joinHouseholdAsSelf(invitee, {
       invitationCode: invitation.invitationCode,
-      selfDisplayName: "진선",
+      selfDisplayName: "서연",
       idempotencyKey: "join-for-capability-comparison",
     });
     expect(joined.kind).toBe("success");
@@ -206,7 +206,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
     expect(state.members).toContainEqual(
       expect.objectContaining({
         linkedPrincipalUid: invitee.uid,
-        displayName: "진선",
+        displayName: "서연",
       }),
     );
     expect(state.principalClaims).toEqual(
@@ -222,7 +222,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
 
     const result = await subject.createHouseholdWithSelf(creator, {
       householdName: "초기화 재시도 가계부",
-      selfDisplayName: "민규",
+      selfDisplayName: "도윤",
       idempotencyKey: "create-with-initialization-failure",
     });
 
@@ -255,7 +255,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
     await expect(
       subject.createHouseholdWithSelf(creator, {
         householdName: "두 번째 가계부",
-        selfDisplayName: "민규",
+        selfDisplayName: "도윤",
         idempotencyKey: "second-household-not-allowed",
       }),
     ).resolves.toEqual({
@@ -278,7 +278,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
         { uid: "google-before-boundary" },
         {
           invitationCode: beforeBoundary.invitationCode,
-          selfDisplayName: "진선",
+          selfDisplayName: "서연",
           idempotencyKey: "join-before-boundary",
         },
       ),
@@ -301,7 +301,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
       { uid: "google-at-boundary" },
       {
         invitationCode: atBoundary.invitationCode,
-        selfDisplayName: "지아",
+        selfDisplayName: "예담",
         idempotencyKey: "join-at-boundary",
       },
     );
@@ -328,7 +328,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
       { uid: "google-invitee-a" },
       {
         invitationCode: invitation.invitationCode,
-        selfDisplayName: "진선",
+        selfDisplayName: "서연",
         idempotencyKey: "join-a",
       },
     );
@@ -336,7 +336,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
       { uid: "google-invitee-b" },
       {
         invitationCode: invitation.invitationCode,
-        selfDisplayName: "지아",
+        selfDisplayName: "예담",
         idempotencyKey: "join-b",
       },
     );
@@ -371,7 +371,7 @@ describe("Google 로그인·자기 가구 생성·5분 초대 공개 계약", ()
     {
       name: "타인 identity 필드 위조",
       extra: {
-        selfDisplayName: "진선",
+        selfDisplayName: "서연",
         principalUid: "different-user",
         memberId: "chosen-member-id",
       },

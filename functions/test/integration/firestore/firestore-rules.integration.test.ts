@@ -63,7 +63,7 @@ beforeAll(async () => {
       {
         householdId: HOUSEHOLD_ID,
         profileId: "profile-member-a",
-        displayName: "민규",
+        displayName: "도윤",
         profileType: "member",
         lifecycleState: "active",
         aggregateVersion: 1,

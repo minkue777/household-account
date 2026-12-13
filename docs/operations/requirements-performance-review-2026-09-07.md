@@ -4,7 +4,7 @@
 
 사용자가 기존 개선분을 먼저 push하고 다음 최적화를 계속하도록 요청했다. 기존 개선 55개 파일은 `c764437823af2c00277889dd1861c0b60a13f53c` (`시세·지출 저장과 원장 갱신 성능 최적화`)로 main에 push했다. 앞선 세 최적화 문서의 미커밋·미배포 표기는 그 문서를 작성한 로컬 검증 시점의 상태다.
 
-Git 연동 Vercel 배포 `dpl_B6vEsyXC1WMwzmE2a6p4ZyJZe8PG`가 Ready이며 운영 주소 `https://household-account-app-demo-v1.vercel.app/`에 연결됐다. 운영 페이지와 `/sw.js`는 HTTP 200을 반환했다. 별도 CLI 업로드는 실행하지 않았다. Git push는 Firebase Functions 운영 반영이나 Android APK 릴리스를 수행하지 않는다.
+Git 연동 Vercel 배포 `dpl_B6vEsyXC1WMwzmE2a6p4ZyJZe8PG`가 Ready이며 운영 주소 `https://DEPLOYMENT_HOST/`에 연결됐다. 운영 페이지와 `/sw.js`는 HTTP 200을 반환했다. 별도 CLI 업로드는 실행하지 않았다. Git push는 Firebase Functions 운영 반영이나 Android APK 릴리스를 수행하지 않는다.
 
 정확한 위 HEAD의 [품질 게이트 실행 34127795734](https://github.com/minkue777/household-account/actions/runs/34127795734)은 Functions, Web, Web E2E, Android, Android instrumentation 5개 job 모두 성공했다.
 

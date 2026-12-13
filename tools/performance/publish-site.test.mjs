@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { buildPerformanceSite, runCli } from './publish-site.mjs';
 import { renderPerformanceReport } from './html-report.mjs';
 
-const repository = 'minkue777/household-account';
+const repository = 'example-owner/household-account';
 const sha = 'a'.repeat(40);
 const run = (id = '100', head_sha = sha, extra = {}) => ({ id, head_sha, status: 'completed', event: 'push',
   head_branch: 'main', head_repository: { full_name: repository }, ...extra });

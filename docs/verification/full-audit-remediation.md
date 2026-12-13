@@ -30,7 +30,7 @@
 
 ## Q-008 운영 분할 연결 확인 — 2026-09-06
 
-프로젝트 `household-account-6f300`의 Firestore를 읽기 전용 REST query로 확인했습니다. 조회 필드는 문서 ID·가구/분할/계보 참조·날짜·생명주기·관찰 유형으로 제한했습니다. legacy `expenses`의 분할 문서 40개, canonical `ledgerTransactions` 3,065개(문서 이름 cursor로 끝까지 조회, 분할 문서 40개), `captureRecords` 607개를 확인했습니다. 두 원장 projection은 같은 문서 ID로 합쳐 중복 집계하지 않았습니다.
+프로젝트 `PROJECT_ID`의 Firestore를 읽기 전용 REST query로 확인했습니다. 조회 필드는 문서 ID·가구/분할/계보 참조·날짜·생명주기·관찰 유형으로 제한했습니다. legacy `expenses`의 분할 문서 40개, canonical `ledgerTransactions` 3,065개(문서 이름 cursor로 끝까지 조회, 분할 문서 40개), `captureRecords` 607개를 확인했습니다. 두 원장 projection은 같은 문서 ID로 합쳐 중복 집계하지 않았습니다.
 
 - 활성 분할 그룹 8개에 원거래 ID와 연결된 승인 capture가 없었습니다. 그룹 번호는 있지만 이것만으로 원승인과 연결할 수 없습니다.
 - 8개 중 2개는 표시 날짜가 2026-08-07~2026-09-06 범위에 포함됩니다. 분할 표시일은 원승인일과 다를 수 있으므로 최근 30일 승인 취소 대상으로 확정한 수치는 아닙니다.

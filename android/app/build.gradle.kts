@@ -1,3 +1,5 @@
+import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonSlurper
 import java.io.FileInputStream
 import java.util.Properties
 import java.net.URI
@@ -15,16 +17,55 @@ val keystoreProperties = Properties().apply {
         FileInputStream(keystorePropertiesFile).use(::load)
     }
 }
-val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID")
-    .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID"))
-    .getOrElse("")
+// 웹과 네이티브가 같은 프로젝트를 사용해야 로그인·알림이 다른 서버로 전송되지 않습니다.
+fun readSettings(file: File): Map<*, *> {
+    require(file.isFile) { "config/${file.name} 파일이 필요합니다. README의 Android 앱 설치 절차를 확인하세요." }
+    return runCatching { JsonSlurper().parse(file, "UTF-8") as Map<*, *> }
+        .getOrElse { error("config/${file.name} JSON 형식을 확인하세요.") }
+}
+
+val configDirectory = rootProject.file("../config")
+val projectSettings = readSettings(configDirectory.resolve("project.local.json"))
+val firebaseWeb = projectSettings["web"] as? Map<*, *> ?: error("Firebase 웹 설정이 필요합니다.")
+val firebaseProjectId = projectSettings["projectId"] as? String ?: error("projectId가 필요합니다.")
+val projectNumber = firebaseWeb["messagingSenderId"] as? String ?: error("messagingSenderId가 필요합니다.")
+val packageName = projectSettings["androidPackageName"] as? String ?: error("androidPackageName이 필요합니다.")
+val googleServicesFile = configDirectory.resolve("google-services.json")
+val services = readSettings(googleServicesFile)
+val info = services["project_info"] as? Map<*, *> ?: error("Firebase Android 프로젝트 정보가 필요합니다.")
+require(firebaseProjectId.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")) &&
+    projectNumber.matches(Regex("[1-9][0-9]{5,19}")) &&
+    firebaseWeb["projectId"] == firebaseProjectId && info["project_id"] == firebaseProjectId &&
+    info["project_number"] == projectNumber && info["storage_bucket"] == firebaseWeb["storageBucket"] &&
+    info["storage_bucket"] in listOf("$firebaseProjectId.firebasestorage.app", "$firebaseProjectId.appspot.com")) {
+    "config/project.local.json과 config/google-services.json의 프로젝트와 기본 버킷을 확인하세요."
+}
+val client = (services["client"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.singleOrNull {
+    val clientInfo = it["client_info"] as? Map<*, *>
+    (clientInfo?.get("android_client_info") as? Map<*, *>)?.get("package_name") == packageName
+} ?: error("설정한 Android 패키지에 해당하는 Firebase 앱을 확인하세요.")
+val androidAppId = (client["client_info"] as Map<*, *>)["mobilesdk_app_id"] as? String
+val googleWebClientId = (client["oauth_client"] as? List<*>)?.filterIsInstance<Map<*, *>>()
+    ?.firstOrNull { it["client_type"] == 3 }?.get("client_id") as? String
+val androidApiKey = ((client["api_key"] as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("current_key") as? String
+require(androidAppId?.matches(Regex("1:$projectNumber:android:[a-f0-9]+")) == true &&
+    googleWebClientId?.matches(Regex("""$projectNumber-[a-z0-9]+\.apps\.googleusercontent\.com""")) == true &&
+    androidApiKey?.matches(Regex("AIza[A-Za-z0-9_-]{35}")) == true) {
+    "config/google-services.json의 Android 앱 ID, Google 로그인과 API 키를 확인하세요."
+}
+
+// 플러그인이 이전 app/google-services.json이나 변형별 파일을 다시 선택하지 않도록 고정합니다.
+androidComponents.onVariants { variant ->
+    val name = variant.name.replaceFirstChar { it.uppercase() }
+    tasks.named<GoogleServicesTask>("process${name}GoogleServices") {
+        googleServicesJsonFiles.set(listOf(googleServicesFile))
+        googleServicesJsonFiles.disallowChanges()
+    }
+}
+
 val webEnvironmentVersion = providers.gradleProperty("WEB_ENVIRONMENT_VERSION")
     .orElse(providers.environmentVariable("WEB_ENVIRONMENT_VERSION")).getOrElse("production-v1")
-val webAppUrl = providers.gradleProperty("WEB_APP_URL")
-    .orElse(providers.environmentVariable("WEB_APP_URL"))
-    .getOrElse("https://household-account-app-demo-v1.vercel.app/")
 require(webEnvironmentVersion.matches(Regex("[A-Za-z0-9._-]{1,64}")))
-val webAppUri = URI(webAppUrl)
 val notificationDiagnostics = providers.gradleProperty("notificationDiagnostics")
     .map(String::toBooleanStrict).getOrElse(false)
 val firebaseEmulatorE2e = providers.gradleProperty("firebaseE2e")
@@ -32,9 +73,16 @@ val firebaseEmulatorE2e = providers.gradleProperty("firebaseE2e")
 val firebaseWebEmulatorE2e = providers.gradleProperty("firebaseWebE2e")
     .map(String::toBoolean).getOrElse(false)
 require(!firebaseWebEmulatorE2e || firebaseEmulatorE2e) { "Firebase Web E2E requires the isolated Firebase E2E runner" }
+val webAppUrl = if (firebaseWebEmulatorE2e) {
+    providers.gradleProperty("WEB_APP_URL").get()
+} else {
+    projectSettings["webAppUrl"] as? String ?: error("webAppUrl이 필요합니다.")
+}
+val webAppUri = URI(webAppUrl)
 require(webAppUri.scheme == "https" && !webAppUri.host.isNullOrBlank() &&
-    webAppUri.userInfo == null && webAppUri.fragment == null && webAppUri.query == null) {
-    "WEB_APP_URL must be an HTTPS deployment URL without credentials, query or fragment"
+    webAppUri.userInfo == null && webAppUri.fragment == null && webAppUri.query == null && webAppUri.rawPath == "/" &&
+    (!firebaseWebEmulatorE2e || webAppUri.host == "localhost")) {
+    "webAppUrl에는 /로 끝나는 HTTPS 주소를 사용하세요. 웹 에뮬레이터는 localhost만 허용합니다."
 }
 
 android {
@@ -42,11 +90,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.household.account"
+        applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 57
-        versionName = "2.0.19"
+        versionCode = 58
+        versionName = "2.0.20"
 
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("String", "WEB_ENVIRONMENT_VERSION", "\"$webEnvironmentVersion\"")

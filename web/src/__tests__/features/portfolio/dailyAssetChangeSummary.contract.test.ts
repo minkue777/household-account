@@ -2,8 +2,8 @@ import { calculateRealtimeDailyAssetChanges } from '@/features/portfolio/applica
 
 describe('자산 일간 변동 단일 요약 계산 계약', () => {
   const ownerProfiles = [
-    { profileId: 'profile-min', displayName: '민규' },
-    { profileId: 'profile-jin', displayName: '진선' },
+    { profileId: 'profile-min', displayName: '가람' },
+    { profileId: 'profile-jin', displayName: '나래' },
   ];
 
   test('[T-PERF-HOLD-002][JOB-AST-002] 전일 요약 한 건과 현재 자산으로 전체 및 모든 명의자의 변동을 함께 계산한다', () => {
@@ -52,7 +52,7 @@ describe('자산 일간 변동 단일 요약 계산 계약', () => {
         {
           type: 'savings',
           currentBalance: 1_100,
-          owner: '진선',
+          owner: '나래',
         },
       ],
       previous: {

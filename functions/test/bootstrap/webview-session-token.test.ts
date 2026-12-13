@@ -21,7 +21,7 @@ describe("[T-WEBVIEW-001][AND-005] 실제 WebView Firebase session 발급 계약
       membership: {
         householdId: "household-1",
         memberId: "member-1",
-        displayName: "민규",
+        displayName: "도윤",
         aggregateVersion: 3,
         status: "active" as const,
         capabilities: ["household.read"],
@@ -44,7 +44,7 @@ describe("[T-WEBVIEW-001][AND-005] 실제 WebView Firebase session 발급 계약
         membership: {
           householdId: "household-1",
           memberId: "member-1",
-          displayName: "민규",
+          displayName: "도윤",
           aggregateVersion: 3,
           status: "active",
           capabilities: ["household.read"],

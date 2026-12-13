@@ -21,7 +21,7 @@ export type DeploymentTargetResolution =
         | {
             readonly environment: "production";
             readonly mode: "cloud-project";
-            readonly projectId: "household-account-6f300";
+            readonly projectId: string;
           }
         | {
             readonly environment: "development" | "test";

@@ -144,6 +144,22 @@ describe('iPhone PWA FID endpoint 등록 계약', () => {
     expect(Notification.requestPermission).not.toHaveBeenCalled();
   });
 
+  it('웹 푸시 공개 키가 없는 개인 설치에서는 권한 요청과 자동 등록을 시작하지 않는다', async () => {
+    const original = process.env.NEXT_PUBLIC_WEB_PUSH_KEY;
+    try {
+      process.env.NEXT_PUBLIC_WEB_PUSH_KEY = '';
+      jest.resetModules();
+      const withoutPush = require('@/platform/pwa/fidEndpointLifecycle');
+      await expect(withoutPush.requestAndActivatePwaFidEndpoint()).resolves.toBe(false);
+      await expect(withoutPush.activatePwaFidEndpoint()).resolves.toBe(false);
+      expect(Notification.requestPermission).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+      expect(mockRegisterEndpoint).not.toHaveBeenCalled();
+    } finally {
+      process.env.NEXT_PUBLIC_WEB_PUSH_KEY = original;
+    }
+  });
+
   it.each([{ memberId: 'other' }, { sessionGeneration: 8 }, { accessMode: 'administrator-readonly' }])(
     '[T-PUSH-008] 권한 응답 전에 세션이 %j로 바뀌면 이전 요청을 등록하지 않는다',
     async change => {

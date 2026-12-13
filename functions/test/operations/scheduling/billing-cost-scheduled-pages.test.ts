@@ -26,7 +26,7 @@ describe("billing cost scheduled page", () => {
   it("BigQuery 비용을 요약해 저장하고 완료 receipt를 남긴다", async () => {
     const save = vi.fn();
     const page = createBillingCostScheduledPages({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
       source: {
         read: vi.fn(async () => ({
@@ -55,7 +55,7 @@ describe("billing cost scheduled page", () => {
   it("조회 실패를 일반 사용자 화면과 분리된 target 실패로 기록한다", async () => {
     const onFailure = vi.fn();
     const page = createBillingCostScheduledPages({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
       source: { read: vi.fn(async () => { throw new Error("HTTP_500"); }) },
       store: { save: vi.fn() },
@@ -75,7 +75,7 @@ describe("billing cost scheduled page", () => {
   it("export table 생성 대기 중에는 장애를 열지 않고 정상 생략한다", async () => {
     const onFailure = vi.fn();
     const page = createBillingCostScheduledPages({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
       source: {
         read: vi.fn(async () => {

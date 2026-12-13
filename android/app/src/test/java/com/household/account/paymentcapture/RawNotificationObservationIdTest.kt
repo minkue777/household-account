@@ -9,8 +9,8 @@ import java.time.Instant
 class RawNotificationObservationIdTest {
     @Test
     fun `같은 날 fallback 누적 A에서 A와 B로 갱신되면 A의 ID와 payload를 유지한다`() {
-        val firstBlock = "[이민규] [오후 2:48] ${samsungMessage("198,000", "13:23")}"
-        val secondBlock = "[이민규] [오후 2:49] ${samsungMessage("4,050", "13:26")}"
+        val firstBlock = "[김가람] [오후 2:48] ${samsungMessage("198,000", "13:23")}"
+        val secondBlock = "[김가람] [오후 2:49] ${samsungMessage("4,050", "13:26")}"
         val firstUpdate = fallbackCandidates(
             Instant.parse("2026-08-08T05:48:10Z").toEpochMilli(),
             firstBlock
@@ -39,13 +39,13 @@ class RawNotificationObservationIdTest {
         val body = samsungMessage("198,000", "13:23")
         val first = candidate(
             snapshotPostedAtMillis = 10_000L,
-            title = "이민규 (새 메시지 3개)",
+            title = "김가람 (새 메시지 3개)",
             messagePostedAtMillis = 1_000L,
             body = body
         )
         val reposted = candidate(
             snapshotPostedAtMillis = 50_001L,
-            title = "이민규",
+            title = "김가람",
             messagePostedAtMillis = 1_000L,
             body = body
         )
@@ -67,10 +67,10 @@ class RawNotificationObservationIdTest {
     @Test
     fun `카드 후보는 title이 바뀌어도 같은 structured 메시지 ID와 payload를 쓴다`() {
         val body = samsungMessage("198,000", "13:23")
-        val first = candidate(10_000L, "이민규", 1_000L, body)
+        val first = candidate(10_000L, "김가람", 1_000L, body)
         val changedTitle = candidate(
             50_001L,
-            "이민규 (새 메시지 3개)",
+            "김가람 (새 메시지 3개)",
             1_000L,
             body
         )
@@ -88,12 +88,12 @@ class RawNotificationObservationIdTest {
         val body = samsungMessage("198,000", "13:23")
         val textCandidate = fallbackCandidate(
             snapshotPostedAtMillis = postedAtMillis,
-            title = "이민규",
+            title = "김가람",
             text = body
         )
         val bigTextCandidate = fallbackCandidate(
             snapshotPostedAtMillis = postedAtMillis,
-            title = "이민규",
+            title = "김가람",
             bigText = body
         )
 
@@ -126,8 +126,8 @@ class RawNotificationObservationIdTest {
     @Test
     fun `fallback은 게시 시각이 바뀌면 같은 본문도 새 ID를 쓴다`() {
         val body = samsungMessage("198,000", "13:23")
-        val first = fallbackCandidate(10_000L, "이민규", text = body)
-        val reposted = fallbackCandidate(50_001L, "이민규", text = body)
+        val first = fallbackCandidate(10_000L, "김가람", text = body)
+        val reposted = fallbackCandidate(50_001L, "김가람", text = body)
 
         val firstEnvelope = kakaoEnvelope(first)
         val repostedEnvelope = kakaoEnvelope(reposted)
@@ -138,15 +138,15 @@ class RawNotificationObservationIdTest {
 
     @Test
     fun `fallback은 다음 해의 동일 MM DD 본문과 ID가 충돌하지 않는다`() {
-        val body = "[이민규] [오후 2:48] ${samsungMessage("198,000", "13:23")}"
+        val body = "[김가람] [오후 2:48] ${samsungMessage("198,000", "13:23")}"
         val first = fallbackCandidate(
             Instant.parse("2026-08-08T05:48:00Z").toEpochMilli(),
-            "이민규",
+            "김가람",
             text = body
         )
         val nextYear = fallbackCandidate(
             Instant.parse("2027-08-08T05:48:00Z").toEpochMilli(),
-            "이민규",
+            "김가람",
             text = body
         )
 
@@ -158,16 +158,16 @@ class RawNotificationObservationIdTest {
 
     @Test
     fun `메시지 시각이나 후보 본문이 다르면 서로 다른 ID다`() {
-        val first = candidate(10_000L, "이민규", 1_000L, samsungMessage("198,000", "13:23"))
+        val first = candidate(10_000L, "김가람", 1_000L, samsungMessage("198,000", "13:23"))
         val differentBody = candidate(
             10_000L,
-            "이민규",
+            "김가람",
             1_000L,
             samsungMessage("4,050", "13:26")
         )
         val differentMessageTime = candidate(
             10_000L,
-            "이민규",
+            "김가람",
             2_000L,
             samsungMessage("198,000", "13:23")
         )

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb, configure, installationRequest } from './configure.mjs';
+import { androidConfig, buildManifest, checkProject, checkPushKey, checkWeb, configure, installationRequest, projectSettings, saveLocalProject } from './configure.mjs';
 import { ensureSecret, installationTarget, ownerIdentity, ownChannel, projectInfo } from './owner.mjs';
 import { collect, prepare } from './source.mjs';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { planFirebaseDeployment } from '../../functions/scripts/firebase-deploy-scope.mjs';
 
 const project = 'my-private-home';
-const number = '987654321001';
+const number = '987654321002';
 const web = { apiKey: 'AI' + 'za' + 'x'.repeat(35), projectId: project, messagingSenderId: number,
   appId: '1:' + number + ':web:abcd', authDomain: project + '.firebaseapp.com',
   storageBucket: project + '.firebasestorage.app' };
@@ -33,20 +33,20 @@ test('설치본에는 앱 소스와 검증용 파일만 들어가고 원래 저�
     assert.doesNotMatch(name, /(?:^|\/)(?:\.git|\.env[^/]*|\.firebaserc|google-services\.json|local\.properties|keystore\.properties|node_modules|.*\.(?:jks|apk|pem|key|p12))$/);
     assert.doesNotMatch(name, /(?:^|\/)\.\.(?:\/|$)|^\/|\\/);
   }
-  assert.match(read('web/src/platform/firebase/firebasePublicConfig.ts'), /__PRIVATE_WEB_CONFIG__/);
-  assert.match(read('android/app/build.gradle.kts'), /applicationId = "com.household.account.p__PRIVATE_NUMBER__"/);
-  assert.match(read('web/src/platform/pwa/fidEndpointLifecycle.ts'), /Boolean\(VAPID_KEY\)/);
+  assert.ok(!files.has('config/project.local.json'));
+  assert.ok(!files.has('config/google-services.json'));
+  assert.ok(files.has('web/scripts/project-config.cjs') && files.has('functions/scripts/project-config.cjs'));
   assert.ok(files.has('functions/scripts/owner.mjs') && files.has('web/package-lock.json'));
   assert.ok(!files.has('package.json') && !files.has('setup.mjs'));
   assert.ok(!files.has('web/src/app/api/dividend/save/route.ts'));
   assert.ok(!files.has('web/src/app/expenses/[expenseId]/edit/route.ts'));
 });
 
-test('원래 운영 ID와 번호, 테스트 ID, 잘못된 ID를 배포 대상으로 받지 않는다', () => {
-  for (const value of ['household-account-6f300', 'demo-home', 'abc', '../other', 'x;a-bcd', '-abcde']) {
+test('예약된 ID와 번호, 테스트 ID, 잘못된 ID를 배포 대상으로 받지 않는다', () => {
+  for (const value of ['household-ci-example', 'demo-home', 'abc', '../other', 'x;a-bcd', '-abcde']) {
     assert.throws(() => checkProject(value));
   }
-  const original = '530451947649';
+  const original = '987654321001';
   assert.throws(() => checkWeb(project, original, { ...web, messagingSenderId: original,
     appId: '1:' + original + ':web:abcd' }));
 });
@@ -175,7 +175,7 @@ test('복제본의 검사·대상 조회·Android 준비는 배포 요청과 구
   assert.equal(deploy.directory, android.directory);
   assert.notEqual(plan.directory, installationRequest(['--setup', 'another-home']).directory);
   for (const args of [
-    ['--deploy'], ['--setup', 'household-account-6f300'], ['--android', '../other'],
+    ['--deploy'], ['--setup', 'household-ci-example'], ['--android', '../other'],
     ['--setup', '--deploy', project], ['--deploy', project], ['--deploy', project, '--confirm', 'another-home'],
     ['--setup', project, '--confirm', project], ['--deploy', project, '--confirm', project, '--force'],
     ['--deploy', project, '--confirm', project, '--vapid', 'invalid'],
@@ -253,11 +253,20 @@ test('복제한 소스에서 새 작업 폴더를 직접 구성하고 원본과 
   const readSite = name => readFileSync(join(site, name), 'utf8');
   assert.equal(manifest.firebaseProjectId, project);
   assert.deepEqual(JSON.parse(readSite('.firebaserc')), { projects: { default: project } });
-  assert.ok(readSite('web/src/platform/firebase/firebasePublicConfig.ts').includes(web.appId));
+  const local = JSON.parse(readSite('config/project.local.json'));
+  assert.deepEqual(local, { projectId: project, web, vapidPublicKey: '',
+    webAppUrl: 'https://' + project + '.web.app/', androidPackageName: 'com.household.account.p' + number });
+  assert.deepEqual(projectSettings({ project, number, web, unknown: 'ignore' }), local);
   assert.ok(readSite('functions/scripts/deploy-firebase.mjs').includes(project));
-  assert.ok(readSite('android/app/build.gradle.kts').includes(project + '.web.app'));
+  for (const file of ['web/src/platform/firebase/firebasePublicConfig.ts', 'web/src/platform/pwa/fidEndpointLifecycle.ts',
+    'web/scripts/productionSecurityPolicy.cjs', 'android/app/build.gradle.kts', 'android/gradle.properties']) {
+    assert.equal(readSite(file), read(file));
+  }
+  assert.ok(!existsSync(join(site, 'config/google-services.json')));
   assert.ok(!existsSync(join(site, 'android/app/google-services.json')));
-  assert.match(read('web/src/platform/firebase/firebasePublicConfig.ts'), /__PRIVATE_WEB_CONFIG__/);
+  const wrong = { ...web, appId: '1:' + number + ':web:98765' };
+  assert.throws(() => saveLocalProject(site, { project, number, web: wrong }), /배포 대상/);
+  assert.deepEqual(JSON.parse(readSite('config/project.local.json')), local);
   writeFileSync(join(site, '.firebaserc'), 'keep');
   assert.throws(() => prepare(site, files));
   assert.equal(readSite('.firebaserc'), 'keep');

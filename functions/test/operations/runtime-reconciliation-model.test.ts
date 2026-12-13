@@ -32,7 +32,7 @@ describe("runtime reconciliation 보존 업무 사실 비교", () => {
         [normalizers.asset("asset-1", {
           name: "적금",
           type: "savings",
-          owner: "민규",
+          owner: "도윤",
           currentBalance: 1_000_000,
         })],
         [normalizers.asset("asset-1", {

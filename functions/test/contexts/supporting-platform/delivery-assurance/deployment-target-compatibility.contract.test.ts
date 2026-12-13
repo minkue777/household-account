@@ -25,7 +25,7 @@ export type DeploymentTargetResolution =
         | {
             environment: "production";
             mode: "cloud-project";
-            projectId: "household-account-6f300";
+            projectId: string;
           }
         | {
             environment: "development" | "test";
@@ -93,36 +93,36 @@ const productionBindings = (): DeploymentTargetCandidate["bindings"] => [
     resource: "firebase-api",
     target: {
       kind: "cloud-project",
-      projectId: "household-account-6f300",
-      httpsOrigin: "https://household-account-6f300.web.app",
+      projectId: "household-ci-example",
+      httpsOrigin: "https://household-ci-example.web.app",
     },
   },
   {
     resource: "rules",
     target: {
       kind: "cloud-project",
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
     },
   },
   {
     resource: "indexes",
     target: {
       kind: "cloud-project",
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
     },
   },
   {
     resource: "secret",
     target: {
       kind: "cloud-project",
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
     },
   },
   {
     resource: "monitoring-channel",
     target: {
       kind: "cloud-project",
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
     },
   },
 ];
@@ -131,7 +131,7 @@ const targetCandidate = (
   overrides: Partial<DeploymentTargetCandidate> = {},
 ): DeploymentTargetCandidate => ({
   environment: "production",
-  explicitProjectId: "household-account-6f300",
+  explicitProjectId: "household-ci-example",
   bindings: productionBindings(),
   ...overrides,
 });
@@ -187,7 +187,7 @@ describe("운영 대상 resolution과 공유 계약 호환 창 공개 계약", (
       target: {
         environment: "production",
         mode: "cloud-project",
-        projectId: "household-account-6f300",
+        projectId: "household-ci-example",
       },
     });
   });
@@ -206,7 +206,7 @@ describe("운영 대상 resolution과 공유 계약 호환 창 공개 계약", (
                 resource: "firebase-api" as const,
                 target: {
                   kind: "cloud-project" as const,
-                  projectId: "household-account-6f300",
+                  projectId: "household-ci-example",
                   httpsOrigin: "https://another-project.web.app",
                 },
               }
@@ -217,6 +217,20 @@ describe("운영 대상 resolution과 공유 계약 호환 창 공개 계약", (
     {
       name: "다른 cloud project",
       candidate: targetCandidate({ explicitProjectId: "another-project" }),
+    },
+    {
+      name: "모든 리소스와 주소가 함께 다른 프로젝트로 바뀐 경우",
+      candidate: targetCandidate({
+        explicitProjectId: "another-project",
+        bindings: productionBindings().map(({ resource }) => ({
+          resource,
+          target: {
+            kind: "cloud-project" as const,
+            projectId: "another-project",
+            httpsOrigin: "https://another-project.web.app",
+          },
+        })),
+      }),
     },
     {
       name: "production과 Emulator 혼합",

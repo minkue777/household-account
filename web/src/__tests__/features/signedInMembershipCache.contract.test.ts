@@ -11,7 +11,7 @@ const resolution = {
   membership: {
     householdId: 'household-1',
     memberId: 'member-1',
-    displayName: '민규',
+    displayName: '가람',
     aggregateVersion: 3,
     status: 'active' as const,
     capabilities: ['household.read'],
@@ -33,7 +33,7 @@ const resolutionWithHousehold: Parameters<typeof writeSignedInMembershipCache>[1
       leftCard: 'monthlyRemainingBudget',
       rightCard: 'monthlySpent',
     },
-    members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+    members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
   },
 };
 
@@ -91,7 +91,7 @@ describe('로그인 Membership cache 계약', () => {
           id: 'household-1',
           name: '이전 가계부',
           createdAt: '2026-07-20T00:00:00.000Z',
-          members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+          members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
         },
       })
     );

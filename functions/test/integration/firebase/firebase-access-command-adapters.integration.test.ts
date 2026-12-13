@@ -83,13 +83,13 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
         principalUid,
         command: "access.create-household-with-self.v1",
         commandId: "create-legacy-startup",
-        payload: { householdName: "또니망고네", memberName: "민규" },
+        payload: { householdName: "햇살나무네", memberName: "도윤" },
       })) as { householdId: string; memberId: string };
     const household = database.doc(`households/${created.householdId}`);
     const legacyMembers = [
-      { id: created.memberId, name: "민규" },
-      { id: "legacy-member-2", name: "진선" },
-      { id: "legacy-member-3", name: "지운" },
+      { id: created.memberId, name: "도윤" },
+      { id: "legacy-member-2", name: "서연" },
+      { id: "legacy-member-3", name: "가온" },
     ];
     await household.update({ members: legacyMembers });
     await household.collection("members").doc(created.memberId).update({ aggregateVersion: 3 });
@@ -109,7 +109,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
         membership: { householdId: created.householdId, memberId: created.memberId, aggregateVersion: 3 },
         household: {
           id: created.householdId,
-          name: "또니망고네",
+          name: "햇살나무네",
           members: legacyMembers.map(member => ({ ...member, aggregateVersion: 1 })),
         },
       },
@@ -158,7 +158,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           principalUid: creatorUid,
           command: "access.create-household-with-self.v1",
           commandId: "create-household-1",
-          payload: { householdName: "테스트", memberName: "민규" },
+          payload: { householdName: "테스트", memberName: "도윤" },
         }),
       )) as { householdId: string; memberId: string };
 
@@ -199,10 +199,10 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
     expect(created.householdId).toMatch(/^[0-9a-f]{32}$/u);
     expect(member.data()).toMatchObject({
       linkedPrincipalUid: creatorUid,
-      displayName: "민규",
+      displayName: "도윤",
     });
     expect(membership.data()).toMatchObject({ memberId: created.memberId });
-    expect(view.data()).toMatchObject({ memberId: created.memberId, displayName: "민규" });
+    expect(view.data()).toMatchObject({ memberId: created.memberId, displayName: "도윤" });
     expect(claim.data()).toMatchObject({
       householdId: created.householdId,
       memberId: created.memberId,
@@ -262,7 +262,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           principalUid: inviteeUid,
           command: "access.join-household-as-self.v1",
           commandId: "join-household-1",
-          payload: { invitationCode: invitation.invitationCode, memberName: "진선" },
+          payload: { invitationCode: invitation.invitationCode, memberName: "서연" },
         }),
       )) as { householdId: string; memberId: string };
     expect(joined.householdId).toBe(created.householdId);
@@ -302,7 +302,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           principalUid: inviteeUid,
           command: "access.create-household-with-self.v1",
           commandId: "duplicate-principal-household",
-          payload: { householdName: "중복 가계부", memberName: "진선" },
+          payload: { householdName: "중복 가계부", memberName: "서연" },
         }),
       ),
     ).rejects.toMatchObject({ code: "PRINCIPAL_ALREADY_JOINED" });
@@ -316,7 +316,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           actor,
           command: "access.create-asset-owner-profile.v1",
           commandId: "create-dependent-profile-1",
-          payload: { displayName: "지아" },
+          payload: { displayName: "예담" },
         }),
       )) as { profileId: string };
     expect(
@@ -326,7 +326,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           .doc(dependent.profileId)
           .get()
       ).data(),
-    ).toMatchObject({ profileType: "dependent", displayName: "지아" });
+    ).toMatchObject({ profileType: "dependent", displayName: "예담" });
     expect(
       await householdReference.collection("members").doc(dependent.profileId).get(),
     ).toMatchObject({ exists: false });
@@ -458,7 +458,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
     const householdReference = database.collection("households").doc(householdId);
     await householdReference.set({
       name: "기존 가계부",
-      members: [{ id: memberId, name: "민규", aggregateVersion: 3 }],
+      members: [{ id: memberId, name: "도윤", aggregateVersion: 3 }],
       createdAt: new Date("2020-01-01T00:00:00.000Z"),
     });
     await householdReference.collection("ledgerTransactions").doc("old-ledger").set({
@@ -491,14 +491,14 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           payload: {
             legacyHouseholdId: householdId,
             legacyMemberId: memberId,
-            legacyMemberName: "민규",
+            legacyMemberName: "도윤",
           },
         }),
       );
     expect(result).toEqual({ householdId, memberId });
     expect(
       (await householdReference.collection("members").doc(memberId).get()).data(),
-    ).toMatchObject({ linkedPrincipalUid: principalUid, displayName: "민규" });
+    ).toMatchObject({ linkedPrincipalUid: principalUid, displayName: "도윤" });
     expect(
       (await householdReference.collection("memberships").doc(principalUid).get()).data(),
     ).toMatchObject({ householdId, memberId });
@@ -516,7 +516,7 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
           payload: {
             legacyHouseholdId: householdId,
             legacyMemberId: memberId,
-            legacyMemberName: "민규",
+            legacyMemberName: "도윤",
           },
         }),
       ),

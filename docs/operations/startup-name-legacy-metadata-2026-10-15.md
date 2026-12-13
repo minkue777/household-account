@@ -2,7 +2,7 @@
 
 ## 확인한 원인
 
-v2.0.7 후에도 가구명이 늦게 나타난다는 보고로 실제 운영 조회와 호출 경로를 다시 확인했습니다. 또니망고네의 표시용 `household.members` 3개에는 ID·이름이 있지만 `aggregateVersion`이 없었습니다. 생성 시각과 가구 이름은 존재했습니다. 운영 문서는 읽기만 했습니다.
+v2.0.7 후에도 가구명이 늦게 나타난다는 보고로 실제 운영 조회와 호출 경로를 다시 확인했습니다. 예시가구A의 표시용 `household.members` 3개에는 ID·이름이 있지만 `aggregateVersion`이 없었습니다. 생성 시각과 가구 이름은 존재했습니다. 운영 문서는 읽기만 했습니다.
 
 서버의 `householdView`는 표시 목록의 버전이 하나라도 없으면 가구 metadata 전체를 생략했습니다. Web은 별도 가구 조회에서 누락 버전을 1로 읽어 이름을 표시했지만, Native는 서버 응답에 이름이 없어 암호화 SessionMirror에 저장하지 못했습니다. 따라서 한 번 접속한 뒤에도 같은 문제가 반복될 수 있었습니다. 이전 Native 검사는 이름이 있는 응답 Map을 직접 준비하여 이 실제 서버 경계를 놓쳤습니다.
 
@@ -39,7 +39,7 @@ Firebase manifest `release-20261015-startup-name-91f6296`의 배포 전 검사�
 
 ## 첫 그림 frame의 빈 이름과 HTML 파싱 순서
 
-[제품 CI 38715579310](https://github.com/minkue777/household-account/actions/runs/38715579310)에서 `ios-startup.spec.ts:393`의 또니망고네·익태송희네 두 검사가 실패했습니다. 제목은 뒤에 정상 표시됐지만, 이미지가 준비된 최초 frame 기록에 빈 제목이 있었습니다. `img.complete`·`naturalWidth`만으로 실제 paint까지 확정할 수 없으며 CI filmstrip에는 그림만 나타난 장면이 잡히지 않았습니다. 앞서 로컬에서 통과한 2건과 이번 CI 실패를 모두 유지합니다.
+[제품 CI 38715579310](https://github.com/minkue777/household-account/actions/runs/38715579310)에서 `ios-startup.spec.ts:393`의 예시가구A·예시가구B 두 검사가 실패했습니다. 제목은 뒤에 정상 표시됐지만, 이미지가 준비된 최초 frame 기록에 빈 제목이 있었습니다. `img.complete`·`naturalWidth`만으로 실제 paint까지 확정할 수 없으며 CI filmstrip에는 그림만 나타난 장면이 잡히지 않았습니다. 앞서 로컬에서 통과한 2건과 이번 CI 실패를 모두 유지합니다.
 
 별도 재현은 실제 production HTML·CSP·CSS·이미지·글꼴을 사용한 WebKit에서 수행했습니다. Next JS 청크를 차단하고 body 끝 이름 스크립트 직전에서 HTML 전송을 보류하자, 그림·부제·점이 보이는데 제목은 비어 있는 스크린샷을 얻었습니다. 이때 그림은 198×198px, `visibility=visible`·`display=block`·`opacity=1`이고 글꼴도 `loaded`였습니다. HTML 뒤쪽을 재개하면 이름이 채워졌습니다. 따라서 전송·파싱 중단 위치에 따라 생기는 제품의 표시 공백은 재현됐으며, CI의 특정 frame이 실제 paint됐는지는 이 재현과 구분합니다. 운영 가구 데이터는 조회하거나 변경하지 않았습니다.
 
@@ -47,7 +47,7 @@ Firebase manifest `release-20261015-startup-name-91f6296`의 배포 전 검사�
 
 재현 스크립트는 `%TEMP%/household-startup-split-html-proof-20261015.cjs`, 관측값은 같은 이름의 `.json`, 화면은 `%TEMP%/household-startup-{before,after}-name-proof-20261015.png`에 보존했습니다. 스크린샷 도구가 문서 끝까지 글꼴 준비를 기다리지 않도록 도구의 폰트 대기만 끄고, 실제 브라우저의 글꼴·그림 상태는 별도로 기록했습니다. 로컬 서버와 브라우저는 종료했습니다.
 
-저장소 회귀는 실제 HTML 분할 전송 대신 이름 초기화 앞에 임시 외부 blocking script를 넣어 HTML 파서를 중단하고, 별도로 JS 청크를 보류합니다. 첫 시도는 기대한 첫 그림 frame 검사를 통과했으나 임시 script가 DOM에 남아 React hydration 418/423 오류가 발생했습니다. fixture가 실행 직후 자신을 제거하도록 수정한 뒤 production build·실제 Emulator·WebKit 두 가구 검사가 2 passed(54.1초)였습니다. 기존 인증·전체 홈 준비·최소 2초·정상 hydration·CSP 검사를 유지했습니다. 최초 실패와 수정 후 결과는 `%TEMP%/household-startup-parser-order-e2e-20261015.log`, `%TEMP%/household-startup-parser-order-e2e-fixed-20261015.log`에 보존합니다. 이전 CI `38716870276`은 익태송희네의 같은 첫 frame assertion 1건 실패·113건 통과로 끝났으며 다른 새 실패는 없었습니다.
+저장소 회귀는 실제 HTML 분할 전송 대신 이름 초기화 앞에 임시 외부 blocking script를 넣어 HTML 파서를 중단하고, 별도로 JS 청크를 보류합니다. 첫 시도는 기대한 첫 그림 frame 검사를 통과했으나 임시 script가 DOM에 남아 React hydration 418/423 오류가 발생했습니다. fixture가 실행 직후 자신을 제거하도록 수정한 뒤 production build·실제 Emulator·WebKit 두 가구 검사가 2 passed(54.1초)였습니다. 기존 인증·전체 홈 준비·최소 2초·정상 hydration·CSP 검사를 유지했습니다. 최초 실패와 수정 후 결과는 `%TEMP%/household-startup-parser-order-e2e-20261015.log`, `%TEMP%/household-startup-parser-order-e2e-fixed-20261015.log`에 보존합니다. 이전 CI `38716870276`은 예시가구B의 같은 첫 frame assertion 1건 실패·113건 통과로 끝났으며 다른 새 실패는 없었습니다.
 
 ## 가구명이 없을 때의 앱 이름 표시
 

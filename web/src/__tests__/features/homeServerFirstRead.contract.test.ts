@@ -236,7 +236,7 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
       data: () => ({
         name: '서버 가계부',
         createdAt: new Date('2026-07-26T00:00:00.000Z'),
-        members: [{ id: 'member-1', name: '민규', aggregateVersion: 3 }],
+        members: [{ id: 'member-1', name: '가람', aggregateVersion: 3 }],
       }),
     });
 

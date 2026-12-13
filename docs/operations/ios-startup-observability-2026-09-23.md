@@ -89,7 +89,7 @@ prefetch fallback은 여전히 존재합니다. 따라서 전체 홈이 늦을 �
 
 ### 읽기 전용 규모 확인
 
-2026-09-23 22:28 KST에 또니망고네의 운영 원장을 Firestore aggregate `count()`로
+2026-09-23 22:28 KST에 예시가구A의 운영 원장을 Firestore aggregate `count()`로
 확인했습니다. 상태·기간 복합 count는 기존 인덱스가 없어 `FAILED_PRECONDITION(9)`으로
 조회하지 못했으며 인덱스나 운영 문서를 변경하지 않았습니다.
 

@@ -64,7 +64,7 @@ class RawNotificationForwardingPolicyTest {
         assertTrue(
             RawNotificationForwardingPolicy.shouldForward(
                 RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
-                "이민규",
+                "김가람",
                 """
                     삼성8481승인 이*규
                     198,000원 일시불
@@ -83,7 +83,7 @@ class RawNotificationForwardingPolicyTest {
         assertTrue(
             RawNotificationForwardingPolicy.shouldForward(
                 RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
-                "이민규",
+                "김가람",
                 "삼성8481승인취소 198,000원 08/08 14:01 신세계사우스시티"
             )
         )
@@ -92,7 +92,7 @@ class RawNotificationForwardingPolicyTest {
                 merchant,
                 RawNotificationForwardingPolicy.shouldForward(
                     RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
-                    "이민규",
+                    "김가람",
                     "삼성8481승인 198,000원 08/08 13:23 $merchant"
                 )
             )

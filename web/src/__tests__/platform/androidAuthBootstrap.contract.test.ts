@@ -35,7 +35,7 @@ describe('Android WebView auth bootstrap contract', () => {
       membership: {
         householdId: 'household-1',
         memberId: 'member-1',
-        displayName: '민규',
+        displayName: '가람',
         aggregateVersion: 3,
         status: 'active' as const,
         capabilities: ['household.read'],

@@ -9,7 +9,7 @@ const tokenPath = outputIndex < 0 || !process.argv[outputIndex + 1] ? undefined 
 const r = createRequire(join(root, 'functions/package.json'));
 const { initializeApp, applicationDefault } = r('firebase-admin/app');
 const { getAuth } = r('firebase-admin/auth');
-const projectId = 'household-account-6f300';
+const { readProjectConfig } = require('./project-config.cjs');
 const nonce = randomBytes(32).toString('hex');
 
 async function main() {
@@ -17,6 +17,8 @@ async function main() {
   const fromRoot = relative(root, tokenPath);
   if (fromRoot !== '..' && !fromRoot.startsWith('..' + sep) && !isAbsolute(fromRoot)) throw new Error('SMOKE_TOKEN_MUST_BE_OUTSIDE_REPOSITORY');
   if (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST) throw new Error('PRODUCTION_EMULATOR_MIXED');
+  const { projectId, web: { apiKey } } = readProjectConfig();
+  if (!/^AIza[\w-]{35}$/.test(apiKey)) throw new Error('WEB_FIREBASE_CONFIG_REQUIRED');
   const credential = applicationDefault();
   const { access_token } = await credential.getAccessToken();
   const identityResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -42,9 +44,6 @@ async function main() {
       if (!['auth/id-token-expired', 'auth/id-token-revoked'].includes(error.code)) throw error;
     }
   }
-  const configSource = readFileSync(join(root, 'web/src/platform/firebase/firebasePublicConfig.ts'), 'utf8');
-  const apiKey = [...configSource.matchAll(/apiKey: '([^']+)'/g)].at(-1)?.[1];
-  if (!apiKey || apiKey === 'demo-api-key') throw new Error('WEB_FIREBASE_CONFIG_REQUIRED');
   const sdkVersion = JSON.parse(readFileSync(join(root, 'web/package.json'), 'utf8')).dependencies.firebase.replace(/^[~^]/, '');
   if (!/^\d+\.\d+\.\d+$/.test(sdkVersion)) throw new Error('PINNED_FIREBASE_SDK_REQUIRED');
   const config = { apiKey, authDomain: `${projectId}.firebaseapp.com`, projectId };

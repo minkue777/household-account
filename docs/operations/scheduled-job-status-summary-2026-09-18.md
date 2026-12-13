@@ -28,7 +28,7 @@
 
 ```powershell
 npm --prefix functions run build
-node functions/scripts/backfill-scheduled-job-statuses.mjs --project household-account-6f300
+node functions/scripts/backfill-scheduled-job-statuses.mjs --project PROJECT_ID
 ```
 
 검토 후 명시적으로 적용합니다. 알려진 job별 실행 기록과 현재 요약을 동일 transaction에서
@@ -36,7 +36,7 @@ node functions/scripts/backfill-scheduled-job-statuses.mjs --project household-a
 이미 있으면 그대로 보존하고, 변경이 없는 재실행은 쓰지 않습니다.
 
 ```powershell
-node functions/scripts/backfill-scheduled-job-statuses.mjs --project household-account-6f300 --apply
+node functions/scripts/backfill-scheduled-job-statuses.mjs --project PROJECT_ID --apply
 ```
 
 최초에는 서버 배포 직전 초기화하고, 새 writer 배포 직후 다시 실행하여 전환 중 기록까지

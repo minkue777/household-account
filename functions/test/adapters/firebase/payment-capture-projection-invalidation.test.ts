@@ -21,7 +21,7 @@ function command(sequence: number, commandName: string) {
 
 function subject(memory: InMemoryFirestore) {
   memory.seed("households/house-1/members/member-1", {
-    displayName: "민규",
+    displayName: "도윤",
   });
   memory.seed(projectionPath, {
     householdId: "house-1",

@@ -43,9 +43,9 @@ describe("Android raw notification Firebase decoder", () => {
       notification: {
         postedAt: "2026-08-08T14:49:00+09:00",
         title: "삼성카드",
-        text: "삼성8481승인 이*규",
-        bigText: "삼성8481승인 이*규\n78,120원 일시불",
-        textLines: ["삼성8481승인 이*규", "78,120원 일시불"],
+        text: "삼성8481승인 김*윤",
+        bigText: "삼성8481승인 김*윤\n78,120원 일시불",
+        textLines: ["삼성8481승인 김*윤", "78,120원 일시불"],
       },
     };
 

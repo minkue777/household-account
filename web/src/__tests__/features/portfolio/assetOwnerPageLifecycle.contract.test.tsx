@@ -33,8 +33,8 @@ import { ALL_MEMBERS_OPTION } from '@/lib/assets/memberOptions';
 const profile = (profileId: string, displayName: string, overrides: Partial<AssetOwnerProfileView> = {}): AssetOwnerProfileView => ({
   profileId, householdId: 'house-1', displayName, profileType: 'dependent', selectionVisibility: 'visible', lifecycleState: 'active', aggregateVersion: 1, ...overrides,
 });
-const profiles = [profile('p-a', '민규', { profileType: 'member' }), profile('p-hidden', '숨긴 명의', { selectionVisibility: 'hidden' }), profile('p-archived', '보관 명의', { lifecycleState: 'archived' })];
-const dependent = profile('p-child', '지아');
+const profiles = [profile('p-a', '가람', { profileType: 'member' }), profile('p-hidden', '숨긴 명의', { selectionVisibility: 'hidden' }), profile('p-archived', '보관 명의', { lifecycleState: 'archived' })];
+const dependent = profile('p-child', '다온');
 const asset = (id: string, currentBalance: number, profileId?: string): Asset => ({
   id, aggregateVersion: 1, householdId: 'house-1', name: id, type: 'savings', ownerRef: profileId ? { kind: 'profile', profileId } : { kind: 'household' }, currentBalance, currency: 'KRW', isActive: true, order: 0, createdAt: new Date('2026-09-01'), updatedAt: new Date('2026-09-06'),
 });
@@ -79,8 +79,8 @@ describe('[AST-009][T-AST-011] 실제 AssetsPage·명의자 command·일간 cach
       publishAssets([...assets, asset('archived-owner', 50, 'p-archived')]);
       publishProfiles([...profiles, dependent]);
     });
-    expect(screen.getByTestId('asset-owner-a')).toHaveTextContent('민규');
-    expect(screen.getByTestId('asset-owner-child')).toHaveTextContent('지아');
+    expect(screen.getByTestId('asset-owner-a')).toHaveTextContent('가람');
+    expect(screen.getByTestId('asset-owner-child')).toHaveTextContent('다온');
     expect(screen.getByTestId('asset-owner-archived-owner')).toHaveTextContent('보관 명의');
     expect(screen.queryByRole('button', { name: '보관 명의' })).not.toBeInTheDocument();
     const subscriptionCount = jest.mocked(subscribeToAssets).mock.calls.length;
@@ -97,20 +97,20 @@ describe('[AST-009][T-AST-011] 실제 AssetsPage·명의자 command·일간 cach
     });
     expect(screen.getByText(/3,300/)).toBeInTheDocument();
     expect(screen.getByText(/% \(300원\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '민규' }));
+    fireEvent.click(screen.getByRole('button', { name: '가람' }));
     expect(screen.getByText(/1,000/)).toBeInTheDocument();
     expect(screen.getByText(/% \(100원\)/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '숨긴 명의' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '보관 명의' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '자산 명의자 추가' }));
-    fireEvent.change(screen.getByPlaceholderText('이름'), { target: { value: '지아' } });
+    fireEvent.change(screen.getByPlaceholderText('이름'), { target: { value: '다온' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '추가' })); });
-    expect(mockCommand).toHaveBeenCalledWith('access.create-asset-owner-profile.v1', { displayName: '지아' }, { householdId: 'house-1' });
+    expect(mockCommand).toHaveBeenCalledWith('access.create-asset-owner-profile.v1', { displayName: '다온' }, { householdId: 'house-1' });
     await act(async () => { publishProfiles([...profiles, dependent]); });
     expect(screen.queryByRole('button', { name: /삭제|보관/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-    fireEvent.click(screen.getByRole('button', { name: '지아' }));
+    fireEvent.click(screen.getByRole('button', { name: '다온' }));
     expect(screen.getByText(/2,000/)).toBeInTheDocument();
     expect(screen.getByText(/% \(200원\)/)).toBeInTheDocument();
     expect(screen.queryByText(/% \(100원\)/)).not.toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('[AST-009][T-AST-011] 실제 AssetsPage·명의자 command·일간 cach
     const first = render(<AssetsPage />);
     expect(screen.getByText(/% \(321원\)/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '보관 명의' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '민규' }));
+    fireEvent.click(screen.getByRole('button', { name: '가람' }));
     expect(screen.getByText(/% \(123원\)/)).toBeInTheDocument();
     first.unmount();
     const sameDate = render(<AssetsPage />);

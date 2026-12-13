@@ -84,7 +84,7 @@ export default function SettingsPage() {
           <div className="divide-y divide-[#e6edf1] overflow-hidden rounded-2xl bg-white shadow-sm">
             <InvitationSettings />
             {isIOSDevice && <ShortcutSettings />}
-            {isIOSDevice && <NotificationSettings />}
+            {isIOSDevice && process.env.NEXT_PUBLIC_WEB_PUSH_KEY && <NotificationSettings />}
             <QuickEditOverlaySettings
               householdId={household?.id}
               memberId={currentMember?.id}

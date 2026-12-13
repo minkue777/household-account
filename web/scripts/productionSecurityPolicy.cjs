@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { webProject } = require('./project-config.cjs');
 
 function inlineScriptHashes(html) {
   return Array.from(html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))
@@ -7,9 +8,7 @@ function inlineScriptHashes(html) {
 }
 
 function securityHeaders(hashes = []) {
-  const projectId = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE === 'true'
-    ? process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID : 'household-account-6f300';
-  if (!/^[a-z0-9-]+$/.test(projectId || '')) throw new Error('CSP_FIREBASE_PROJECT_INVALID');
+  const { projectId } = webProject().web;
   const emulatorOrigins = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE === 'true'
     ? ' http://127.0.0.1:9099 http://127.0.0.1:8080 http://127.0.0.1:5001 ws://127.0.0.1:9099' : '';
   const csp = [

@@ -6,7 +6,7 @@ export interface ApprovedRelease {
   readonly contractHash: string;
   readonly rulesHash: string;
   readonly indexesHash: string;
-  readonly projectId: "household-account-6f300";
+  readonly projectId: string;
   readonly artifact: { readonly name: string; readonly sha256: string };
   readonly authorizedActorIds: readonly string[];
 }
@@ -48,7 +48,7 @@ export interface PublicDeploymentRecord {
   readonly contractHash: string;
   readonly rulesHash: string;
   readonly indexesHash: string;
-  readonly projectId: "household-account-6f300";
+  readonly projectId: string;
   readonly actorId: string;
   readonly artifact: { readonly name: string; readonly sha256: string };
   readonly status: "completed" | "failed";

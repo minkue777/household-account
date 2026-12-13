@@ -43,16 +43,16 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
   }
 
   it('인증 전에는 저장된 이름을 표시하되 페이지는 열지 않고, 갱신·삭제를 즉시 반영한다', () => {
-    rememberHousehold('또니망고네');
+    rememberHousehold('다솜바다네');
     mockSession = { household: null, isLoading: true, isAuthenticated: false, sessionError: null, sessionState: 'resolving' };
     render(guardedPage());
-    expect(screen.getByRole('heading')).toHaveTextContent('또니망고네');
+    expect(screen.getByRole('heading')).toHaveTextContent('다솜바다네');
     act(() => jest.advanceTimersByTime(3_500));
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
     expect(screen.queryByTestId('household-login')).not.toBeInTheDocument();
-    act(() => rememberHousehold('익태송희네', 'household-2'));
-    expect(screen.getByRole('heading')).toHaveTextContent('익태송희네');
-    expect(screen.queryByText('또니망고네')).not.toBeInTheDocument();
+    act(() => rememberHousehold('아침햇살네', 'household-2'));
+    expect(screen.getByRole('heading')).toHaveTextContent('아침햇살네');
+    expect(screen.queryByText('다솜바다네')).not.toBeInTheDocument();
     act(() => clearSignedInMembershipCache());
     expect(screen.getByRole('heading').textContent).toBe('모두의 가계부');
   });
@@ -148,7 +148,7 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     expect(screen.getByRole('heading').textContent).toBe('모두의 가계부');
     expect(screen.getByText('가계부 · 자산관리')).toBeVisible();
 
-    for (const name of ['또니망고네', '익태송희네', '함께 쓰는 가계부']) {
+    for (const name of ['다솜바다네', '아침햇살네', '함께 쓰는 가계부']) {
       mockSession.household = { name };
       view.rerender(guardedPage());
       expect(screen.getByRole('heading')).toHaveTextContent(name);

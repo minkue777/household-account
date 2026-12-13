@@ -2,7 +2,7 @@
   "releaseId": "release-YYYYMMDD-CHANGE_ID",
   "commitSha": "0000000000000000000000000000000000000000",
   "environment": "production",
-  "firebaseProjectId": "household-account-6f300",
+  "firebaseProjectId": "household-ci-example",
   "artifacts": [
     {
       "name": "firebase-functions",
@@ -15,27 +15,27 @@
   "indexesHash": "0000000000000000000000000000000000000000000000000000000000000000",
   "contractVersion": "household-command.v1+household-query.v1",
   "authorizedActorIds": ["REPLACE_WITH_GITHUB_LOGIN"],
-  "monitoringChannelReference": "projects/household-account-6f300/notificationChannels/REPLACE_WITH_CHANNEL_ID",
+  "monitoringChannelReference": "projects/household-ci-example/notificationChannels/REPLACE_WITH_CHANNEL_ID",
   "secretReferences": [
-    "projects/household-account-6f300/secrets/SHORTCUT_CREDENTIAL_PEPPER/versions/latest",
-    "projects/household-account-6f300/secrets/FUND_NAV_RELAY/versions/latest"
+    "projects/household-ci-example/secrets/SHORTCUT_CREDENTIAL_PEPPER/versions/latest",
+    "projects/household-ci-example/secrets/FUND_NAV_RELAY/versions/latest"
   ],
   "target": {
     "environment": "production",
-    "explicitProjectId": "household-account-6f300",
+    "explicitProjectId": "household-ci-example",
     "bindings": [
       {
         "resource": "firebase-api",
         "target": {
           "kind": "cloud-project",
-          "projectId": "household-account-6f300",
-          "httpsOrigin": "https://household-account-6f300.web.app"
+          "projectId": "household-ci-example",
+          "httpsOrigin": "https://household-ci-example.web.app"
         }
       },
-      { "resource": "rules", "target": { "kind": "cloud-project", "projectId": "household-account-6f300" } },
-      { "resource": "indexes", "target": { "kind": "cloud-project", "projectId": "household-account-6f300" } },
-      { "resource": "secret", "target": { "kind": "cloud-project", "projectId": "household-account-6f300" } },
-      { "resource": "monitoring-channel", "target": { "kind": "cloud-project", "projectId": "household-account-6f300" } }
+      { "resource": "rules", "target": { "kind": "cloud-project", "projectId": "household-ci-example" } },
+      { "resource": "indexes", "target": { "kind": "cloud-project", "projectId": "household-ci-example" } },
+      { "resource": "secret", "target": { "kind": "cloud-project", "projectId": "household-ci-example" } },
+      { "resource": "monitoring-channel", "target": { "kind": "cloud-project", "projectId": "household-ci-example" } }
     ]
   },
   "compatibility": {

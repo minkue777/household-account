@@ -1,4 +1,5 @@
 const workerVersion = process.env.VERCEL_GIT_COMMIT_SHA || require('node:crypto').randomUUID();
+const { web, vapidPublicKey } = require('./scripts/project-config.cjs').webProject();
 const withPWA = require('next-pwa')({
   dest: 'public',
   // AppProviders registers this worker after the first useful ledger paint.
@@ -51,7 +52,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_PWA_WORKER_VERSION: workerVersion,
     NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE: process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE || 'false',
-    NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '',
+    NEXT_PUBLIC_FIREBASE_CONFIG: JSON.stringify(web),
+    NEXT_PUBLIC_WEB_PUSH_KEY: vapidPublicKey,
     NEXT_PUBLIC_E2E_TEST_MODE: process.env.NEXT_PUBLIC_E2E_TEST_MODE || 'false',
   },
   async headers() {

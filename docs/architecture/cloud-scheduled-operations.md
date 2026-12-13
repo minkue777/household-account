@@ -2,7 +2,7 @@
 
 > 상태: 운영 중 — 요구사항 구현·테스트·운영 배포 완료  
 > 기준일: 2026-08-02  
-> 대상 프로젝트: `household-account-6f300`  
+> 대상 프로젝트: `PROJECT_ID`  
 > 기준 시간대: `Asia/Seoul`  
 > 상위 설계: [목표 Clean Architecture](target-clean-architecture.md)  
 > 운영 공통 계약: [외부 연동·운영 상세 설계](../requirements/supporting-platform/modules/external-operations/design.md)
@@ -263,7 +263,7 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 
 | 항목 | 현재 확인 결과 |
 |---|---|
-| Firebase 프로젝트 | `household-account-6f300` |
+| Firebase 프로젝트 | `PROJECT_ID` |
 | 예약 함수 | `dailyAssetSnapshot`, `dailyDividendSnapshot` 두 개만 배포됨 |
 | 런타임 | 두 함수 모두 Cloud Functions 1세대, Node.js 22, `asia-northeast3`, timeout 60초 |
 | 자산 예약 | 소스 cron `55 23 * * *`, `Asia/Seoul`; 최근 23:55 실행 로그 존재 |
@@ -373,4 +373,4 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 | billing-cost-refresh | 5분 | 2분 | 1분 30초 | 3분 | 1 × 1 |
 | scheduled-job-monitor | 2분 | 4분 | 2분 | 5분 | 200 × 20 |
 
-현재 설치된 `firebase-functions` 7.x는 `onSchedule`을 event function으로 검증하며 배포 timeout 상한을 540초로 제한합니다. 따라서 업무 처리 deadline은 480초, 결과·checkpoint 저장을 포함한 함수 timeout은 510초로 둡니다. Google Cloud의 더 긴 플랫폼 상한에 기대어 SDK 검증을 우회하지 않습니다. 한 occurrence가 이 예산에 수렴하지 않으면 deadline을 늘리지 않고 checkpoint를 보존한 continuation으로 분리합니다. 실측 결과에 따라 다음 버전에서 조정할 수 있지만 0·무한값이나 코드 곳곳의 개별 하드코딩은 허용하지 않습니다. catalog/KIND/SafeExternalHttpClient의 최대 응답 byte와 provider별 rate quota도 같은 배포 설정 경계에서 관리합니다. Cloud Monitoring notification channel은 `minkue777@gmail.com`에 연결하되 주소를 애플리케이션 코드나 Firestore에 저장하지 않습니다.
+현재 설치된 `firebase-functions` 7.x는 `onSchedule`을 event function으로 검증하며 배포 timeout 상한을 540초로 제한합니다. 따라서 업무 처리 deadline은 480초, 결과·checkpoint 저장을 포함한 함수 timeout은 510초로 둡니다. Google Cloud의 더 긴 플랫폼 상한에 기대어 SDK 검증을 우회하지 않습니다. 한 occurrence가 이 예산에 수렴하지 않으면 deadline을 늘리지 않고 checkpoint를 보존한 continuation으로 분리합니다. 실측 결과에 따라 다음 버전에서 조정할 수 있지만 0·무한값이나 코드 곳곳의 개별 하드코딩은 허용하지 않습니다. catalog/KIND/SafeExternalHttpClient의 최대 응답 byte와 provider별 rate quota도 같은 배포 설정 경계에서 관리합니다. Cloud Monitoring notification channel은 프로젝트 소유자의 알림 주소에 연결하되 주소를 애플리케이션 코드나 Firestore에 저장하지 않습니다.

@@ -1,15 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import SettingsPage from '@/app/settings/page';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
+import { isIOS } from '@/lib/pushNotificationService';
 
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ isLoading: false }) }));
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ currentMember: null, household: null, logout: jest.fn() }) }));
-jest.mock('@/lib/pushNotificationService', () => ({ isIOS: () => false }));
-jest.mock('@/components/NotificationSettings', () => () => null);
+jest.mock('@/lib/pushNotificationService', () => ({ isIOS: jest.fn(() => false) }));
+jest.mock('@/components/NotificationSettings', () => () => <span>푸시 설정</span>);
 jest.mock('@/components/settings', () => ({
   CardSettings: () => null, CategorySettings: () => null, MerchantRuleSettings: () => null,
   QuickEditOverlaySettings: () => null, RecurringExpenseSettings: () => null,
-  InvitationSettings: () => null, ShortcutSettings: () => null,
+  InvitationSettings: () => null, ShortcutSettings: () => <span>단축어 설정</span>,
 }));
 jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: jest.fn(), getAppVersion: jest.fn() } }));
 
@@ -31,4 +32,19 @@ describe('설정의 실제 Android 버전 표시', () => {
     expect(AndroidBridge.getAppVersion).not.toHaveBeenCalled();
     expect(screen.queryByText(/현재 앱 버전:/)).not.toBeInTheDocument();
   });
+});
+
+it.each([true, false])('iOS 푸시 공개 키 설정 여부(%s)에 따라 푸시만 숨기고 단축어는 유지한다', async enabled => {
+  const key = process.env.NEXT_PUBLIC_WEB_PUSH_KEY;
+  jest.mocked(AndroidBridge.isAvailable).mockReturnValue(false);
+  jest.mocked(isIOS).mockReturnValue(true);
+  try {
+    process.env.NEXT_PUBLIC_WEB_PUSH_KEY = enabled ? key : '';
+    render(<SettingsPage />);
+    expect(await screen.findByText('단축어 설정')).toBeVisible();
+    expect(Boolean(screen.queryByText('푸시 설정'))).toBe(enabled);
+  } finally {
+    process.env.NEXT_PUBLIC_WEB_PUSH_KEY = key;
+    jest.mocked(isIOS).mockReturnValue(false);
+  }
 });

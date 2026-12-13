@@ -55,10 +55,10 @@ class RawNotificationCandidateFactoryTest {
     @Test
     fun `구조화 이력이 없으면 카카오 대화 경계로 블록을 나누고 후보별 admission을 적용한다`() {
         val conversation = listOf(
-            "[이민규] [오후 2:48] 오늘 저녁에 만나요",
-            "[이민규] [오후 2:48] $first",
-            "[이민규] [오후 2:49] $second",
-            "[이민규] [오후 2:49] $third"
+            "[김가람] [오후 2:48] 오늘 저녁에 만나요",
+            "[김가람] [오후 2:48] $first",
+            "[김가람] [오후 2:49] $second",
+            "[김가람] [오후 2:49] $third"
         ).joinToString("\n")
 
         val candidates = RawNotificationCandidateFactory.create(
@@ -76,7 +76,7 @@ class RawNotificationCandidateFactoryTest {
         assertEquals(4, candidates.size)
         assertEquals(3, accepted.size)
         assertFalse(accepted.any { it.text.contains("오늘 저녁에 만나요") })
-        assertTrue(accepted[0].text.startsWith("[이민규] [오후 2:48] 삼성8481승인"))
+        assertTrue(accepted[0].text.startsWith("[김가람] [오후 2:48] 삼성8481승인"))
         assertTrue(accepted[2].text.contains("78,120원"))
     }
 
@@ -86,15 +86,15 @@ class RawNotificationCandidateFactoryTest {
             RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
             snapshot(
                 text = listOf(
-                    "[이민규] [오전 09:01] $first",
-                    "[이민규] [오후 12:59] $second",
+                    "[김가람] [오전 09:01] $first",
+                    "[김가람] [오후 12:59] $second",
                     "[${"가".repeat(81)}] [오후 1:00] $third"
                 ).joinToString("\n")
             )
         )
 
         assertEquals(2, candidates.size)
-        assertTrue(candidates[0].text.startsWith("[이민규] [오전 09:01]"))
+        assertTrue(candidates[0].text.startsWith("[김가람] [오전 09:01]"))
         assertTrue(candidates[1].text.contains("[${"가".repeat(81)}] [오후 1:00]"))
     }
 
@@ -148,7 +148,7 @@ class RawNotificationCandidateFactoryTest {
         structuredMessages: List<StructuredNotificationMessage> = emptyList()
     ) = RawNotificationSnapshot(
         postedAtMillis = 9_000L,
-        title = "이민규",
+        title = "김가람",
         text = text,
         bigText = bigText,
         textLines = textLines,

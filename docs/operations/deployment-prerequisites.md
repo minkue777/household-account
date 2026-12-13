@@ -31,7 +31,7 @@
 ```powershell
 cd functions
 node scripts/set-system-admin-claim.mjs `
-  --project household-account-6f300 `
+  --project PROJECT_ID `
   --uid FIREBASE_AUTH_UID `
   --enable
 
@@ -49,8 +49,8 @@ node scripts/set-system-admin-claim.mjs `
 
 ```powershell
 .\tools\operations\configure-cloud-monitoring.ps1 `
-  -ProjectId household-account-6f300 `
-  -NotificationChannelResource projects/household-account-6f300/notificationChannels/CHANNEL_ID
+  -ProjectId PROJECT_ID `
+  -NotificationChannelResource projects/PROJECT_ID/notificationChannels/CHANNEL_ID
 ```
 
 이 설정은 Provider 장애, 예약 작업 `MISSING/OVERDUE`, 매시간 실행되는 감시기 자체의 2시간 10분 heartbeat 부재를 감지합니다. 경보 정책은 incident 종료 알림도 켭니다.
@@ -92,7 +92,7 @@ node scripts/set-system-admin-claim.mjs `
 ```powershell
 cd functions
 npm run reconcile:legacy-runtime -- `
-  --project household-account-6f300 `
+  --project PROJECT_ID `
   --household HOUSEHOLD_ID
 ```
 

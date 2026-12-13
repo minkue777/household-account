@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { prunePerformanceArtifacts, runCli, selectArtifactsToPrune } from './prune-artifacts.mjs';
 
-const repository = 'minkue777/household-account';
+const repository = 'example-owner/household-account';
 const commit = 'a'.repeat(40);
 const report = (platform = 'web', runId = '200') => ({ runId, platform, commit, path: `${platform}.html`, artifactId: `${runId}${platform === 'web' ? '1' : '2'}` });
 const artifact = (platform = 'web', runId = '200', extra = {}) => ({ id: report(platform, runId).artifactId,

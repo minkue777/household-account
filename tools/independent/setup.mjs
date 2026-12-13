@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { buildManifest, checkPushKey, checkWeb, configure, hosting, installationRequest, json, saveJson } from './configure.mjs';
+import { buildManifest, checkPushKey, checkWeb, configure, hosting, installationRequest, json, saveJson, saveLocalProject } from './configure.mjs';
 import { appLabel, enableApi, ensureSecret, google, installationTarget, ownChannel, ownerIdentity, projectInfo } from './owner.mjs';
 import { cleanRevision, collect, prepare } from './source.mjs';
 
@@ -18,7 +19,7 @@ function exec(cwd, binary, args, capture = false) {
 
 function testSettings() {
   const project = 'private-home-qa';
-  const number = '987654321001';
+  const number = '987654321002';
   return { project, number, vapid: '',
     web: { apiKey: 'AI' + 'za' + 'x'.repeat(35), projectId: project, messagingSenderId: number,
       appId: '1:' + number + ':web:abcdef012345', authDomain: project + '.firebaseapp.com',
@@ -29,7 +30,7 @@ async function main() {
   if (!process.env.npm_execpath || Number(process.versions.node.split('.')[0]) < 22) {
     throw Error('Node.js 22 이상에서 npm --prefix tools/independent start 를 실행하세요.');
   }
-  if (Object.keys(process.env).some(k => /^(FIREBASE_TOKEN|FIREBASE_CONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_ACCESS_TOKEN|FIREBASE_CLI_EXPERIMENTS|FIREBASE_CLI_PREVIEWS|FIREBASE_.*_URL|NEXT_PUBLIC_.*|.*_EMULATOR_HOST|GIT_DIR|GIT_WORK_TREE)$/.test(k))) {
+  if (Object.keys(process.env).some(k => /^(HOUSEHOLD_WEB_CONFIG|FIREBASE_TOKEN|FIREBASE_CONFIG|GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_AUTH_ACCESS_TOKEN|FIREBASE_CLI_EXPERIMENTS|FIREBASE_CLI_PREVIEWS|FIREBASE_.*_URL|NEXT_PUBLIC_.*|.*_EMULATOR_HOST|GIT_DIR|GIT_WORK_TREE)$/.test(k))) {
     throw Error('외부 인증 파일·에뮬레이터·웹 환경 변수가 없는 개인용 터미널을 사용해 주세요.');
   }
   const request = installationRequest(process.argv.slice(2));
@@ -39,15 +40,28 @@ async function main() {
   const { directory } = request;
   const project = request.project ?? testSettings().project;
   const profile = directory && join(directory, 'my-project.json');
+  const checkout = fileURLToPath(new URL('../../', import.meta.url));
+  const localFile = join(checkout, 'config/project.local.json');
+  const local = !offline && existsSync(localFile) ? json(localFile) : undefined;
+  if (local && (local.projectId !== project || local.web?.projectId !== project ||
+      local.webAppUrl !== 'https://' + project + '.web.app/' ||
+      local.androidPackageName !== 'com.household.account.p' + local.web.messagingSenderId)) {
+    throw Error('다른 프로젝트의 작업 폴더입니다. 해당 프로젝트의 전용 복제본을 사용하세요.');
+  }
   const saved = profile && existsSync(profile) ? json(profile) : {};
+  if (local) {
+    if (saved.web && saved.web.appId !== local.web.appId) throw Error('저장된 앱과 로컬 설정이 일치하지 않습니다.');
+    Object.assign(saved, { project, number: local.web.messagingSenderId, web: local.web, vapid: local.vapidPublicKey });
+  }
   if (saved.project && saved.project !== project) throw Error('저장된 설정과 선택한 프로젝트 ID가 다릅니다.');
   console.log('독립 설치 기준', revision);
   const source = collect(revision);
   if (request.mode === 'android') {
     if (saved.project !== project) throw Error('먼저 이 프로젝트에 웹을 설치하세요.');
-    const services = join(directory, 'google-services.json');
+    const configured = join(checkout, 'config/google-services.json');
+    const services = existsSync(configured) ? configured : join(directory, 'google-services.json');
     if (!existsSync(services)) {
-      throw Error('Firebase에 com.household.account.p' + saved.number + ' 앱을 등록하고 설정 파일을 저장하세요. ' + services);
+      throw Error('Firebase에 com.household.account.p' + saved.number + ' 앱을 등록하고 설정 파일을 저장하세요. ' + configured);
     }
     const site = join(mkdtempSync(join(directory, 'mobile-')), 'site');
     prepare(site, source.files);
@@ -118,6 +132,7 @@ async function main() {
     const web = JSON.parse(cli(['apps:sdkconfig', 'WEB', app.appId], true)).result.sdkConfig;
     settings = { project, number, web: checkWeb(project, number, web), vapid, shortcut };
     mkdirSync(directory, { recursive: true, mode: 0o700 });
+    console.log('개발용 프로젝트 설정', saveLocalProject(checkout, settings));
     saveJson(profile, settings);
     console.log('개인 프로젝트 설정', profile);
   }
@@ -146,7 +161,7 @@ async function main() {
     const { createDeploymentTargetCompatibilityApplication } = require('./lib/platform/delivery-assurance/application/deploymentTargetCompatibilityApplication.js');
     await verifyCandidate(manifest, project, {
       head: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain'),
-      hashes: currentHashes(), compatibility: createDeploymentTargetCompatibilityApplication(),
+      hashes: currentHashes(), compatibility: createDeploymentTargetCompatibilityApplication(project),
     });
     console.log('로컬 검증 완료. Google 로그인 및 원격 배포는 실행하지 않았습니다.');
     console.log('개인 설치 대상 확인 명령은 npm --prefix tools/independent start -- PROJECT_ID 입니다.');

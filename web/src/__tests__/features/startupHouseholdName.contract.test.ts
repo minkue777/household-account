@@ -19,7 +19,7 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     document.body.innerHTML = '<div data-startup-screen data-startup-mode="pending"><h1 class="startup-title">모두의 가계부</h1></div>';
   });
 
-  it.each(['또니망고네', '익태송희네', '함께 쓰는 가계부', '<img src=x onerror=alert(1)>네'])('저장된 %s를 HTML 해석 없이 실제 문자로 먼저 표시한다', name => {
+  it.each(['다솜바다네', '아침햇살네', '함께 쓰는 가계부', '<img src=x onerror=alert(1)>네'])('저장된 %s를 HTML 해석 없이 실제 문자로 먼저 표시한다', name => {
     remember(name);
     expect(readStartupHouseholdName()).toBe(name);
     expect(STARTUP_HOUSEHOLD_NAME_SCRIPT).not.toContain(name);
@@ -31,7 +31,7 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
   });
 
   it('로그아웃·손상·다른 가구 ID·탈퇴 Membership·알 수 없는 저장 형식에는 표시하지 않는다', () => {
-    remember('또니망고네');
+    remember('다솜바다네');
     const stored = JSON.parse(localStorage.getItem(SIGNED_IN_MEMBERSHIP_STORAGE_KEY)!);
     for (const value of [null, '{broken', JSON.stringify({ ...stored, version: 99 }),
       JSON.stringify({ ...stored, resolution: { ...stored.resolution, household: { ...stored.resolution.household, id: 'other' } } }),
@@ -45,7 +45,7 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
   });
 
   it('관리자 조회 선택이 남아 있거나 저장소가 거부되면 본인 가구명을 노출하지 않는다', () => {
-    remember('또니망고네');
+    remember('다솜바다네');
     sessionStorage.setItem(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY, JSON.stringify({ householdId: 'other', householdName: '다른 가구' }));
     expect(readStartupHouseholdName()).toBe('');
     window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);

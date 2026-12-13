@@ -7,7 +7,9 @@ description: Household-account 개발 변경을 구현하고 commit·push, 변�
 
 이 저장소의 개발 작업은 필요한 변경을 구현하고 원격 반영·대상별 배포·CI 결과 확인까지 이어간다. 사용자는 이 기본 흐름을 승인했다. 이미 승인된 일반 commit·push·배포를 단계마다 재확인하지 않는다. 현재 요청의 보류·범위 제한이 우선이며, 다른 저장소나 운영 데이터 migration·삭제까지 허용한 것으로 확대하지 않는다.
 
-저장소 루트는 이 파일에서 `../../..`이며, GitHub 저장소는 `minkue777/household-account`, 배포 브랜치는 `main`이다. AGENTS.md에는 이 절차를 복제하지 않는다.
+저장소 루트는 이 파일에서 `../../..`이며, GitHub 저장소는 현재 작업의 `origin`에서 확인하며, 배포 브랜치는 `main`이다. AGENTS.md에는 이 절차를 복제하지 않는다.
+
+다른 소유자의 개인 포크에서는 해당 소유자의 요청 범위를 따르고 [개인 설치 및 배포 절차](../../../README.md#개인-firebase에-설치)를 사용한다.
 
 ## 1. 변경과 배포 범위 결정
 
@@ -47,8 +49,8 @@ CI에서 실제 제품 결함이 이미 확인되었다면 그 원인을 먼저 
 
 ### Firebase
 
-- 이 대상이 필요할 때만 [Firebase runbook](../../../docs/operations/firebase-release-runbook.md)을 읽는다. Functions는 `default`, `payment-capture`, `access-session` 세 codebase이며 운영 project는 `household-account-6f300`이다.
-- clean commit에서 먼저 `npm --prefix functions run deploy -- --plan --project household-account-6f300`을 실행한다. 마지막 성공 provenance부터 누적 변경으로 codebase별 Functions, `firestore:rules`, `firestore:indexes`, `storage`를 선택한다. 공용 Functions 소스는 세 codebase에 포함되므로 함께 배포한다.
+- 이 대상이 필요할 때만 [Firebase runbook](../../../docs/operations/firebase-release-runbook.md)을 읽는다. Functions는 `default`, `payment-capture`, `access-session` 세 codebase이며 운영 프로젝트 ID는 `config/project.local.json`의 `projectId`이다. 명령의 `PROJECT_ID`와 `OWNER/REPO`를 확인한 값으로 바꾼다.
+- clean commit에서 먼저 `npm --prefix functions run deploy -- --plan --project PROJECT_ID`을 실행한다. 마지막 성공 provenance부터 누적 변경으로 codebase별 Functions, `firestore:rules`, `firestore:indexes`, `storage`를 선택한다. 공용 Functions 소스는 세 codebase에 포함되므로 함께 배포한다.
 - `targets`가 비어 있으면 Firebase 배포·manifest·smoke 준비를 생략한다. wrapper·테스트·문서만 바뀌었다고 서버를 재배포하지 않는다.
 - runbook의 `npm --prefix functions run deploy -- ...` wrapper를 사용한다. build·clean HEAD/hash·호환성·actor·Secret binding·lease·서버 smoke를 유지하고 직접 `firebase deploy`로 우회하지 않는다.
 - 기본 smoke는 실제 서버의 release·commit·artifact marker와 비로그인 가구 Query의 `AUTH_REQUIRED` 거부를 확인한다. 배포마다 가계부 Google 로그인이나 smoke token을 준비하지 않는다. 운영자 GitHub·ADC 인증은 별도로 유지한다.
@@ -69,9 +71,9 @@ CI에서 실제 제품 결함이 이미 확인되었다면 그 원인을 먼저 
 push 직후 다음처럼 해당 SHA의 실행을 찾는다. 아래의 SHA·RUN_ID는 실제 조회한 값으로 대체한다.
 
 ```text
-gh run list --repo minkue777/household-account --workflow quality-gates.yml --commit SHA --event push --limit 10 --json databaseId,headSha,status,conclusion,url
-gh run view RUN_ID --repo minkue777/household-account --json headSha,status,conclusion,jobs,url
-gh run view RUN_ID --repo minkue777/household-account --log-failed
+gh run list --repo OWNER/REPO --workflow quality-gates.yml --commit SHA --event push --limit 10 --json databaseId,headSha,status,conclusion,url
+gh run view RUN_ID --repo OWNER/REPO --json headSha,status,conclusion,jobs,url
+gh run view RUN_ID --repo OWNER/REPO --log-failed
 ```
 
 - push 직후와 독립적인 구현·배포 작업을 마칠 때 결과를 확인한다. 실행 중인 E2E/CI만 남으면 반복 polling이나 진행 중이라는 메시지로 대화를 붙잡지 않고 개발·배포 완료를 먼저 보고한다.

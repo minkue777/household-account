@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { requireOperationsProject } from './project-config.cjs';
 import { createHash } from 'node:crypto';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -19,9 +20,7 @@ async function main() {
   const operation = arg('operation');
   if (arg('confirm-household') !== householdId) throw new Error('확인한 가구 ID가 다릅니다.');
   if (!/^[A-Za-z0-9._:-]+$/.test(householdId)) throw new Error('유효하지 않은 가구 ID입니다.');
-  if (projectId !== 'household-account-6f300' && !projectId.startsWith('demo-')) throw new Error('등록된 운영/Emulator 프로젝트만 허용합니다.');
-  if (projectId.startsWith('demo-') && !process.env.FIRESTORE_EMULATOR_HOST) throw new Error('테스트 프로젝트에는 Emulator가 필요합니다.');
-  if (!projectId.startsWith('demo-') && (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST)) throw new Error('운영과 Emulator 설정이 섞였습니다.');
+  requireOperationsProject(projectId);
   const app = initializeApp({ projectId, ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { credential: applicationDefault() }) });
   const token = (await readFile(arg('operator-token-file'), 'utf8')).trim();
   const operator = await getAuth(app).verifyIdToken(token, true);

@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { requireProductionProject } from './project-config.cjs';
 import { planFirebaseDeployment, readFirebaseDeploymentBaseline, requireFirebaseDeploymentScope } from './firebase-deploy-scope.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -104,7 +105,7 @@ export async function verifyFirebaseSmoke({ projectId, releaseId, queryDeploymen
 }
 
 export async function verifyCandidate(manifest, projectId, dependencies) {
-  if (projectId !== 'household-account-6f300' || manifest.firebaseProjectId !== projectId) throw new Error('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
+  if (!projectId || manifest.firebaseProjectId !== projectId) throw new Error('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
   if (manifest.environment !== 'production') throw new Error('PRODUCTION_ENVIRONMENT_REQUIRED');
   if (typeof manifest.contractVersion !== 'string' || !manifest.contractVersion.trim()) throw new Error('CONTRACT_VERSION_REQUIRED');
   if (!/^[A-Za-z0-9._-]+$/.test(manifest.releaseId ?? '')) throw new Error('RELEASE_ID_REQUIRED');
@@ -125,10 +126,11 @@ export async function verifyCandidate(manifest, projectId, dependencies) {
   };
 }
 
-export async function verifyCloudResource(credential, resource, api) {
-  if (!resource.startsWith('projects/household-account-6f300/')) throw new Error('CLOUD_RESOURCE_PROJECT_MISMATCH');
+export async function verifyCloudResource(credential, resource, projectId) {
+  const channelProject = /^projects\/([^/]+)\/notificationChannels\/[A-Za-z0-9_-]+$/.exec(resource)?.[1];
+  if (!projectId || channelProject !== projectId) throw new Error('CLOUD_RESOURCE_PROJECT_MISMATCH');
   const token = await credential.getAccessToken();
-  const response = await fetch(`https://${api}/v3/${resource}`, { headers: { authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(15000) });
+  const response = await fetch(`https://monitoring.googleapis.com/v3/${resource}`, { headers: { authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error('MONITORING_CHANNEL_UNAVAILABLE');
   const channel = await response.json();
   // Monitoring GET treats omitted/UNSPECIFIED verification as exempt, not unverified.
@@ -137,13 +139,25 @@ export async function verifyCloudResource(credential, resource, api) {
     [undefined, 'VERIFICATION_STATUS_UNSPECIFIED', 'VERIFIED'].includes(channel.verificationStatus);
 }
 
+export function requireSecretReferences(references, projectId) {
+  if (!Array.isArray(references) || !references.length) throw new Error('SECRET_BINDINGS_REQUIRED');
+  const names = new Set();
+  for (const reference of references) {
+    const match = /^projects\/([^/]+)\/secrets\/([A-Za-z0-9_-]+)\/versions\/(latest|[0-9]+)$/.exec(reference);
+    if (!match || match[1] !== projectId) throw new Error('SECRET_PROJECT_MISMATCH');
+    names.add(match[2]);
+  }
+  if (!names.has('SHORTCUT_CREDENTIAL_PEPPER')) throw new Error('SHORTCUT_SECRET_BINDING_REQUIRED');
+  if (!names.has('FUND_NAV_RELAY')) throw new Error('FUND_NAV_RELAY_SECRET_BINDING_REQUIRED');
+}
+
 async function main() {
   if (process.argv.includes('--plan')) {
-    if (arg('project') !== 'household-account-6f300') throw new Error('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
-    if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error('PRODUCTION_EMULATOR_MIXED');
+    const projectId = arg('project');
+    requireProductionProject(projectId);
     if (run('git', ['status', '--porcelain'], true)) throw new Error('CLEAN_EXACT_HEAD_REQUIRED');
-    const app = initializeApp({ projectId: arg('project'), credential: applicationDefault() });
-    const previous = await readFirebaseDeploymentBaseline(getFirestore(app));
+    const app = initializeApp({ projectId, credential: applicationDefault() });
+    const previous = await readFirebaseDeploymentBaseline(getFirestore(app), projectId);
     console.log(JSON.stringify(planFirebaseDeployment({ head: run('git', ['rev-parse', 'HEAD'], true), previous, deployAll: process.argv.includes('--all') }, args => run('git', args, true)), null, 2));
     return;
   }
@@ -160,7 +174,7 @@ async function main() {
   const projectId = arg('project') ?? (guard ? process.env.HOUSEHOLD_DEPLOY_PROJECT : undefined);
   const manifestPath = arg('manifest') ?? (guard ? process.env.HOUSEHOLD_DEPLOY_MANIFEST : undefined);
   if (!manifestPath || !projectId) throw new Error('--project와 --manifest가 필요합니다. 직접 firebase deploy 대신 npm --prefix functions run deploy -- ... 를 사용하세요.');
-  if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error('PRODUCTION_EMULATOR_MIXED');
+  requireProductionProject(projectId);
   if (guard && process.env.GCLOUD_PROJECT !== projectId) throw new Error('FIREBASE_ACTIVE_PROJECT_MISMATCH');
   const head = run('git', ['rev-parse', 'HEAD'], true);
   const dirty = run('git', ['status', '--porcelain'], true);
@@ -173,7 +187,7 @@ async function main() {
   const { createDeploymentProvenanceApplication } = await import('../lib/platform/delivery-assurance/application/deploymentProvenanceApplication.js');
   const { FirebaseDeploymentProvenanceStore } = await import('../lib/adapters/firebase/operations/firebaseDeploymentProvenance.js');
   const hashes = currentHashes();
-  const evaluation = await verifyCandidate(manifest, projectId, { dirty: run('git', ['status', '--porcelain'], true), head: run('git', ['rev-parse', 'HEAD'], true), hashes, compatibility: createDeploymentTargetCompatibilityApplication() });
+  const evaluation = await verifyCandidate(manifest, projectId, { dirty: run('git', ['status', '--porcelain'], true), head: run('git', ['rev-parse', 'HEAD'], true), hashes, compatibility: createDeploymentTargetCompatibilityApplication(projectId) });
   const actorId = JSON.parse(run('gh', ['api', 'user'], true)).login;
   requireAuthorizedActor(manifest, actorId);
   writeDeploymentMarker(manifest, hashes.artifact);
@@ -181,18 +195,15 @@ async function main() {
   const app = initializeApp({ projectId, credential });
   const database = getFirestore(app);
   const store = new FirebaseDeploymentProvenanceStore(database);
-  const previous = await readFirebaseDeploymentBaseline(database);
+  const previous = await readFirebaseDeploymentBaseline(database, projectId);
   const scope = planFirebaseDeployment({ head, previous, manifest, deployAll: manifest.deployAll === true }, args => run('git', args, true));
   if (!guard && scope.targets.length === 0) {
     console.log(JSON.stringify({ kind: 'skipped', commitSha: head, scope, ci: evaluation.ci }));
     return;
   }
-  if (!await verifyCloudResource(credential, manifest.monitoringChannelReference, 'monitoring.googleapis.com')) throw new Error('MONITORING_CHANNEL_UNVERIFIED');
-  if (!Array.isArray(manifest.secretReferences) || manifest.secretReferences.length === 0) throw new Error('SECRET_BINDINGS_REQUIRED');
-  if (!manifest.secretReferences.some(reference => /^projects\/household-account-6f300\/secrets\/SHORTCUT_CREDENTIAL_PEPPER\/versions\/(latest|[0-9]+)$/.test(reference))) throw new Error('SHORTCUT_SECRET_BINDING_REQUIRED');
-  if (!manifest.secretReferences.some(reference => /^projects\/household-account-6f300\/secrets\/FUND_NAV_RELAY\/versions\/(latest|[0-9]+)$/.test(reference))) throw new Error('FUND_NAV_RELAY_SECRET_BINDING_REQUIRED');
+  requireSecretReferences(manifest.secretReferences, projectId);
+  if (!await verifyCloudResource(credential, manifest.monitoringChannelReference, projectId)) throw new Error('MONITORING_CHANNEL_UNVERIFIED');
   for (const reference of manifest.secretReferences) {
-    if (!/^projects\/household-account-6f300\/secrets\/[A-Za-z0-9_-]+\/versions\/(latest|[0-9]+)$/.test(reference)) throw new Error('SECRET_PROJECT_MISMATCH');
     const token = await credential.getAccessToken();
     const response = await fetch(`https://secretmanager.googleapis.com/v1/${reference}`, { headers: { authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(15000) });
     if (!response.ok || (await response.json()).state !== 'ENABLED') throw new Error('SECRET_VERSION_UNAVAILABLE');
@@ -216,7 +227,7 @@ async function main() {
   const leaseOwner = randomUUID();
   await store.acquireDeploymentLease(projectId, leaseOwner, manifest.releaseId);
   // A concurrent deployment may have finished between planning and acquiring the lease.
-  const lockedScope = planFirebaseDeployment({ head, previous: await readFirebaseDeploymentBaseline(database), manifest, deployAll: manifest.deployAll === true }, args => run('git', args, true));
+  const lockedScope = planFirebaseDeployment({ head, previous: await readFirebaseDeploymentBaseline(database, projectId), manifest, deployAll: manifest.deployAll === true }, args => run('git', args, true));
   try {
     requireFirebaseDeploymentScope(lockedScope, scope, scope.targets.join(','));
   } catch (error) {
@@ -235,7 +246,7 @@ async function main() {
     ({ userAccessChecked } = await verifyFirebaseSmoke({ projectId, releaseId: manifest.releaseId, queryDeployment: scope.queryDeployment, token: smokeToken }));
   } catch (error) { failure = error; }
   const provenance = createDeploymentProvenanceApplication({ releases: store, records: store.records,
-    channels: { isVerified: reference => verifyCloudResource(credential, reference, 'monitoring.googleapis.com') },
+    channels: { isVerified: reference => verifyCloudResource(credential, reference, projectId) },
     identity: { deploymentId: id => sha256(id), fingerprint: value => sha256(JSON.stringify(value)) }, clock: { now: () => new Date().toISOString() } });
   const recorded = await provenance.recordDeploymentResult(manifest.releaseId, { manifestHash: release.manifestHash, projectId, actorId, artifact: hashes.artifact,
     smoke: failure ? { status: 'failed', artifactSha256: hashes.artifact.sha256, code: 'SMOKE_FAILED' } : { status: 'passed', artifactSha256: hashes.artifact.sha256 },

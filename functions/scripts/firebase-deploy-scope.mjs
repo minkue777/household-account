@@ -46,13 +46,13 @@ export function planFirebaseDeployment({ head, previous, manifest, deployAll = f
   return { baseReleaseId: previous?.record.releaseId ?? null, baseCommitSha: base ?? null, targets, ...(queryDeployment ? { queryDeployment } : {}) };
 }
 
-export async function readFirebaseDeploymentBaseline(database) {
+export async function readFirebaseDeploymentBaseline(database, projectId) {
   const snapshot = await database.collection('deploymentProvenance').orderBy('record.recordedAt', 'desc').limit(1).get();
   if (snapshot.empty) return undefined;
   const record = snapshot.docs[0].data().record;
-  if (record.projectId !== 'household-account-6f300') throw new Error('DEPLOY_SCOPE_PROJECT_MISMATCH');
+  if (!projectId || record.projectId !== projectId) throw new Error('DEPLOY_SCOPE_PROJECT_MISMATCH');
   const approved = (await database.collection('approvedReleases').doc(record.releaseId).get()).data();
-  if (!approved || approved.release.commitSha !== record.commitSha || approved.release.manifestHash !== record.manifestHash) throw new Error('DEPLOY_SCOPE_APPROVAL_MISMATCH');
+  if (!approved || approved.release.projectId !== projectId || approved.release.commitSha !== record.commitSha || approved.release.manifestHash !== record.manifestHash) throw new Error('DEPLOY_SCOPE_APPROVAL_MISMATCH');
   return { record, scope: approved.evidence?.scope };
 }
 

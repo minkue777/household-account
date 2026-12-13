@@ -59,12 +59,12 @@ function mappings(
     householdIdHash: createHash("sha256")
       .update(HOUSEHOLD_ID, "utf8")
       .digest("hex"),
-    memberReferences: { "민규": "member-a" },
+    memberReferences: { "도윤": "member-a" },
     ledgerNotificationRequesters: { "expense-1": "member-a" },
     recurringCreators: { "recurring-1": "member-b" },
     registeredCardOwners: { "card-1": "member-a" },
     merchantRulePriorities: { "rule-contains": 10 },
-    assetOwners: { "민규": "profile-a" },
+    assetOwners: { "도윤": "profile-a" },
     positionMarkets: { "holding-1": "KRX" },
     ...overrides,
   };
@@ -86,17 +86,17 @@ async function seedFullScope() {
     }),
     household.collection("members").doc("member-a").set({
       memberId: "member-a",
-      displayName: "민규",
+      displayName: "도윤",
       lifecycleState: "active",
     }),
     household.collection("members").doc("member-b").set({
       memberId: "member-b",
-      displayName: "진선",
+      displayName: "서연",
       lifecycleState: "active",
     }),
     household.collection("assetOwnerProfiles").doc("profile-a").set({
       profileId: "profile-a",
-      displayName: "민규",
+      displayName: "도윤",
       profileType: "member",
       linkedMemberId: "member-a",
       lifecycleState: "active",
@@ -108,7 +108,7 @@ async function seedFullScope() {
       category: "food",
       date: "2026-07-20",
       time: "12:30",
-      createdBy: "민규",
+      createdBy: "도윤",
       notifyPartnerAt: "2026-07-20T03:31:00.000Z",
       notifyPartnerBy: "legacy-requester",
       lifecycleState: "superseded",
@@ -142,7 +142,7 @@ async function seedFullScope() {
       category: "food",
       date: "2026-07-20",
       time: "13:30",
-      createdBy: "민규",
+      createdBy: "도윤",
       cardType: "main",
       cardLastFour: "국민(0027)",
       source: "manual",
@@ -155,7 +155,7 @@ async function seedFullScope() {
       category: "food",
       date: "2026-07-20",
       time: "14:00",
-      createdBy: "민규",
+      createdBy: "도윤",
       cardType: "main",
       cardDisplay: "수동",
       source: "manual",
@@ -166,7 +166,7 @@ async function seedFullScope() {
       name: "적금",
       type: "savings",
       subType: "적금",
-      owner: "민규",
+      owner: "도윤",
       currentBalance: 1_000_000,
       recurringContributionAmount: 100_000,
       recurringContributionDay: 18,
@@ -483,7 +483,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     await Promise.all([
       household.set({ lifecycleState: "active" }),
-      household.collection("members").doc("member-a").set({ displayName: "민규" }),
+      household.collection("members").doc("member-a").set({ displayName: "도윤" }),
       database.collection("recurring_expenses").doc("legacy-no-creator").set({
         householdId: HOUSEHOLD_ID,
         merchant: "정기 거래",
@@ -526,11 +526,11 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       household.set({ lifecycleState: "active" }),
       household.collection("members").doc("member-a").set({
         memberId: "member-a",
-        displayName: "민규",
+        displayName: "도윤",
       }),
       household.collection("members").doc("member-b").set({
         memberId: "member-b",
-        displayName: "진선",
+        displayName: "서연",
       }),
       database.collection("expenses").doc("expense-no-creator").set({
         householdId: HOUSEHOLD_ID,
@@ -556,7 +556,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
         amount: 20_000,
         category: "etc",
         date: "2026-07-20",
-        createdBy: "진선",
+        createdBy: "서연",
       }),
       database.collection("recurring_expenses").doc("recurring-no-creator").set({
         householdId: HOUSEHOLD_ID,
@@ -570,7 +570,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     const dryRun = await migration.dryRun({
       scope: scope("household-missing-creator"),
       mappings: mappings({
-        memberReferences: { "진선": "member-b" },
+        memberReferences: { "서연": "member-b" },
         missingCreatorMemberId: "member-a",
         recurringCreators: {},
         assetOwners: {},
@@ -657,7 +657,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       household.set({ lifecycleState: "active" }),
       household.collection("members").doc("member-a").set({
         memberId: "member-a",
-        displayName: "민규",
+        displayName: "도윤",
       }),
       household.collection("recurringPlans").doc("recurring-checkpoint").set({
         householdId: HOUSEHOLD_ID,
@@ -718,7 +718,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       household.set({ lifecycleState: "active" }),
       household.collection("members").doc("member-a").set({
         memberId: "member-a",
-        displayName: "민규",
+        displayName: "도윤",
       }),
       database.collection("registered_cards").doc("card-unmapped").set({
         householdId: HOUSEHOLD_ID,
@@ -792,7 +792,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       }),
       household.collection("assetOwnerProfiles").doc("profile-a").set({
         profileId: "profile-a",
-        displayName: "민규",
+        displayName: "도윤",
         profileType: "member",
         lifecycleState: "active",
       }),
@@ -800,7 +800,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
         householdId: HOUSEHOLD_ID,
         name: "증권계좌",
         type: "stock",
-        owner: "민규",
+        owner: "도윤",
         currentBalance: 100_000,
       }),
       database.collection("stock_holdings").doc("cash-1").set({
@@ -867,7 +867,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     await Promise.all([
       household.set({ lifecycleState: "active" }),
-      household.collection("members").doc("member-a").set({ displayName: "민규" }),
+      household.collection("members").doc("member-a").set({ displayName: "도윤" }),
       database.collection("expenses").doc("expense-drift").set({
         householdId: HOUSEHOLD_ID,
         merchant: "원본",
@@ -903,7 +903,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     await Promise.all([
       household.set({ lifecycleState: "active" }),
-      household.collection("members").doc("member-a").set({ displayName: "민규" }),
+      household.collection("members").doc("member-a").set({ displayName: "도윤" }),
       database.collection("expenses").doc("expense-conflict").set({
         householdId: HOUSEHOLD_ID,
         merchant: "legacy",

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -8,15 +9,61 @@ import { createDeploymentTargetCompatibilityApplication } from '../../src/platfo
 import { readDeploymentMarker } from '../../src/bootstrap/deploymentMarker';
 
 describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const scripts = () => Promise.all([import('../../scripts/deploy-firebase.mjs')]);
   const sha = 'a'.repeat(40);
-  const smokeInput = { projectId: 'household-account-6f300', releaseId: 'release-1',
+  const smokeInput = { projectId: 'household-ci-example', releaseId: 'release-1',
     queryDeployment: { releaseId: 'release-1', commitSha: sha, artifactSha256: 'b'.repeat(64) } };
   const boundaryBody = () => ({ result: {
     contractVersion: 'household-query-response.v1', queryId: 'smoke-release-1', deployment: smokeInput.queryDeployment,
     result: { kind: 'rejected', error: { code: 'AUTH_REQUIRED', retryable: false } },
   } });
+
+  it('배포와 운영 도구는 로컬에서 선택한 개인 프로젝트만 사용하고 설정 누락·혼합·데모 연결을 차단한다', () => {
+    vi.stubEnv('FIRESTORE_EMULATOR_HOST', undefined);
+    vi.stubEnv('FIREBASE_AUTH_EMULATOR_HOST', undefined);
+    const root = mkdtempSync(join(tmpdir(), 'household-release-project-'));
+    const module = join(root, 'functions/scripts/project-config.cjs');
+    mkdirSync(join(root, 'functions/scripts'), { recursive: true });
+    mkdirSync(join(root, 'config'));
+    copyFileSync(new URL('../../scripts/project-config.cjs', import.meta.url), module);
+    const { requireProductionProject, requireOperationsProject } = createRequire(import.meta.url)(module);
+    const project = 'private-ledger-qa';
+    const write = (id: string, webProject = id) => writeFileSync(join(root, 'config/project.local.json'), JSON.stringify({
+      projectId: id, web: { projectId: webProject, authDomain: webProject + '.firebaseapp.com',
+        storageBucket: webProject + '.firebasestorage.app', messagingSenderId: '1234567890', appId: '1:1234567890:web:abcd' },
+    }));
+    expect(() => requireProductionProject(project)).toThrow('PROJECT_CONFIG_REQUIRED');
+    write(project, 'foreign-project');
+    expect(() => requireProductionProject(project)).toThrow('PROJECT_CONFIG_MISMATCH');
+    for (const id of ['demo-sample', 'household-ci-example']) {
+      write(id);
+      expect(() => requireProductionProject(id)).toThrow('PROJECT_CONFIG_MISMATCH');
+    }
+    write(project);
+    expect(() => requireProductionProject(project)).not.toThrow();
+    expect(() => requireProductionProject('foreign-project')).toThrow('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');
+    expect(() => requireOperationsProject('demo-sample')).toThrow('Emulator');
+    vi.stubEnv('FIRESTORE_EMULATOR_HOST', '127.0.0.1:8080');
+    expect(() => requireOperationsProject('demo-sample')).not.toThrow();
+    expect(() => requireOperationsProject(project)).toThrow('PRODUCTION_EMULATOR_MIXED');
+  });
+
+  it('다른 프로젝트의 채널과 비밀 키는 조회 전에 거부하며 두 필수 비밀 키가 모두 필요하다', async () => {
+    const [script] = await scripts();
+    const credential = { getAccessToken: vi.fn() };
+    const project = 'private-ledger-qa';
+    const shortcut = `projects/${project}/secrets/SHORTCUT_CREDENTIAL_PEPPER/versions/latest`;
+    const relay = `projects/${project}/secrets/FUND_NAV_RELAY/versions/3`;
+    expect(() => script.requireSecretReferences([shortcut, relay], project)).not.toThrow();
+    expect(() => script.requireSecretReferences([shortcut], project)).toThrow('FUND_NAV_RELAY_SECRET_BINDING_REQUIRED');
+    expect(() => script.requireSecretReferences([relay], project)).toThrow('SHORTCUT_SECRET_BINDING_REQUIRED');
+    expect(() => script.requireSecretReferences([shortcut, relay, relay.replace(project, 'other')], project)).toThrow('SECRET_PROJECT_MISMATCH');
+    for (const path of ['projects/other/notificationChannels/1', `projects/${project}/notificationChannels/../../other`]) {
+      await expect(script.verifyCloudResource(credential, path, project)).rejects.toThrow('CLOUD_RESOURCE_PROJECT_MISMATCH');
+    }
+    expect(credential.getAccessToken).not.toHaveBeenCalled();
+  });
 
   it('기본 smoke는 자격 없이 실제 Query의 인증 거부와 marker만 검증하고 개인 접근을 미검증으로 남긴다', async () => {
     const [script] = await scripts();
@@ -24,7 +71,7 @@ describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', (
     await expect(script.verifyFirebaseSmoke(smokeInput)).resolves.toEqual({ userAccessChecked: false });
     expect(request).toHaveBeenCalledTimes(1);
     const [url, options] = request.mock.calls[0]!;
-    expect(url).toBe('https://asia-northeast3-household-account-6f300.cloudfunctions.net/executeHouseholdQuery');
+    expect(url).toBe('https://asia-northeast3-household-ci-example.cloudfunctions.net/executeHouseholdQuery');
     expect(options?.headers).toEqual({ 'content-type': 'application/json' });
     expect(JSON.parse(options?.body as string)).toEqual({ data: {
       contractVersion: 'household-query.v1', query: 'access.list-asset-owner-profiles.v1', queryId: 'smoke-release-1',
@@ -93,19 +140,19 @@ describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', (
     { verificationStatus: 'unknown-new-status', enabled: true, expected: false },
   ])('Monitoring 실제 GET 응답의 활성·검증 상태를 해석한다: $verificationStatus / $enabled', async ({ verificationStatus, enabled, expected }) => {
     const [script] = await scripts();
-    const resource = 'projects/household-account-6f300/notificationChannels/channel-1';
+    const resource = 'projects/household-ci-example/notificationChannels/channel-1';
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ name: resource, enabled, verificationStatus })));
-    await expect(script.verifyCloudResource({ getAccessToken: async () => ({ access_token: 'test-credential' }) }, resource, 'monitoring.googleapis.com')).resolves.toBe(expected);
+    await expect(script.verifyCloudResource({ getAccessToken: async () => ({ access_token: 'test-credential' }) }, resource, smokeInput.projectId)).resolves.toBe(expected);
     expect(request).toHaveBeenCalledWith(`https://monitoring.googleapis.com/v3/${resource}`, expect.objectContaining({ headers: { authorization: 'Bearer test-credential' } }));
   });
   it('Monitoring 권한 오류와 다른 채널 응답은 배포 허가로 사용하지 않는다', async () => {
     const [script] = await scripts();
-    const resource = 'projects/household-account-6f300/notificationChannels/channel-1';
+    const resource = 'projects/household-ci-example/notificationChannels/channel-1';
     const credential = { getAccessToken: async () => ({ access_token: 'test-credential' }) };
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 403 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ name: 'different-channel', enabled: true, verificationStatus: 'VERIFIED' })));
-    await expect(script.verifyCloudResource(credential, resource, 'monitoring.googleapis.com')).rejects.toThrow('MONITORING_CHANNEL_UNAVAILABLE');
-    await expect(script.verifyCloudResource(credential, resource, 'monitoring.googleapis.com')).resolves.toBe(false);
+    await expect(script.verifyCloudResource(credential, resource, smokeInput.projectId)).rejects.toThrow('MONITORING_CHANNEL_UNAVAILABLE');
+    await expect(script.verifyCloudResource(credential, resource, smokeInput.projectId)).resolves.toBe(false);
   });
   it('[T-REL-001][REL-001] 배포 후보는 CI 증거 없이 검증하고 CI 통과 결과를 만들지 않는다', async () => {
     const [script] = await scripts();
@@ -114,7 +161,7 @@ describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', (
     const hashes = { dependencyLockHash: manifest.dependencyLockHash, contractHash: manifest.contractHash,
       rulesHash: manifest.rulesHash, indexesHash: manifest.indexesHash, artifact: manifest.artifacts[0] };
     const result = await script.verifyCandidate(manifest, manifest.firebaseProjectId,
-      { dirty: '', head: sha, hashes, compatibility: createDeploymentTargetCompatibilityApplication() });
+      { dirty: '', head: sha, hashes, compatibility: createDeploymentTargetCompatibilityApplication("household-ci-example") });
     expect(result).toMatchObject({ kind: 'approved', deployAuthorization: { releaseId: manifest.releaseId, manifestHash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       ci: { policy: 'independent', workflow: 'quality-gates.yml', commitSha: sha, status: 'not-evaluated' } });
     expect(result).not.toHaveProperty('gateResults');
@@ -132,8 +179,8 @@ describe('[REL-001][REL-002][REL-003] 실제 배포 wrapper의 실패 차단', (
   it('dirty workspace와 변경 artifact를 policy 호출 전에 차단한다', async () => {
     const [script] = await scripts();
     const hashes = { dependencyLockHash: 'l', contractHash: 'c', rulesHash: 'r', indexesHash: 'i', artifact: { name: 'firebase-functions', sha256: 'a' } };
-    const manifest = { releaseId: 'release-1', environment: 'production', contractVersion: 'v1', compatibility: { releaseId: 'release-1' }, firebaseProjectId: 'household-account-6f300', commitSha: sha, ...hashes, artifacts: [hashes.artifact] };
-    const dependencies = { dirty: 'modified', head: sha, hashes, compatibility: createDeploymentTargetCompatibilityApplication() };
+    const manifest = { releaseId: 'release-1', environment: 'production', contractVersion: 'v1', compatibility: { releaseId: 'release-1' }, firebaseProjectId: 'household-ci-example', commitSha: sha, ...hashes, artifacts: [hashes.artifact] };
+    const dependencies = { dirty: 'modified', head: sha, hashes, compatibility: createDeploymentTargetCompatibilityApplication("household-ci-example") };
     await expect(script.verifyCandidate(manifest, manifest.firebaseProjectId, dependencies)).rejects.toThrow('CLEAN_EXACT_HEAD_REQUIRED');
     await expect(script.verifyCandidate({ ...manifest, artifacts: [] }, manifest.firebaseProjectId, { ...dependencies, dirty: '' })).rejects.toThrow('ARTIFACT_MISMATCH');
     await expect(script.verifyCandidate(manifest, undefined, { ...dependencies, dirty: '' })).rejects.toThrow('EXPLICIT_PRODUCTION_PROJECT_REQUIRED');

@@ -7,7 +7,7 @@
 - 변경된 코드의 필수 quality gate와 관련 Web/Android 테스트·production build를 먼저 통과시킵니다. 배포된 revision과 사용할 CLI build를 일치시킵니다.
 - CLI는 Firebase Admin SDK의 ADC와 별도의 Firebase 사용자 ID token을 모두 요구합니다. 서비스 계정만으로 관리자 권한을 대신할 수 없습니다. 사용자 token의 취소 여부도 검증합니다.
 - 모든 작업에 `systemAdmin: true`가 필요합니다. 영구 삭제 관련 작업은 추가로 `householdPurgePermanent: true`를 요구합니다. token 파일은 비공개 로컬 위치에 보관하고 출력·커밋·공유하지 않습니다.
-- 운영 프로젝트는 `household-account-6f300`만 허용합니다. `demo-*`는 Firestore Emulator 설정이 있어야 하며 운영 프로젝트와 Emulator 설정 혼합은 거부합니다.
+- 운영 프로젝트는 `PROJECT_ID`만 허용합니다. `demo-*`는 Firestore Emulator 설정이 있어야 하며 운영 프로젝트와 Emulator 설정 혼합은 거부합니다.
 - 가구 ID를 `--household`와 `--confirm-household`에 같은 값으로 명시합니다. 연결 교정의 Principal UID/Member ID와 운영 승인 근거를 대조합니다.
 
 다음 예제의 값을 승인된 실제 값으로 바꿉니다. 예제 자체는 실행 요청이 아닙니다.
@@ -15,7 +15,7 @@
 ```powershell
 npm --prefix functions run build
 $accessArgs = @(
-  '--project', 'household-account-6f300',
+  '--project', 'PROJECT_ID',
   '--household', '<household-id>',
   '--confirm-household', '<household-id>',
   '--operator-token-file', '<private-token-file>'

@@ -6,8 +6,10 @@ describe('production Workbox에 전달되는 실제 PWA 구성', () => {
   it('development에서는 빈 header route를 만들지 않는다', async () => {
     // Read the actual Node config without Next/Jest replacing NODE_ENV at compile time.
     const moduleValue: { exports: any } = { exports: {} };
-    require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../../next.config.js'), 'utf8'), {
-      require, module: moduleValue, process: { env: { ...process.env, NODE_ENV: 'development' } },
+    const configPath = require('node:path').resolve(__dirname, '../../../next.config.js');
+    require('node:vm').runInNewContext(require('node:fs').readFileSync(configPath, 'utf8'), {
+      require: require('node:module').createRequire(configPath),
+      module: moduleValue, process: { env: { ...process.env, NODE_ENV: 'development' } },
     });
     expect(await moduleValue.exports.headers()).toEqual([]);
   });

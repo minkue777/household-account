@@ -22,8 +22,8 @@
 ## 실행 도구
 
 ```text
-node functions/scripts/migrate-asset-history.mjs --project household-account-6f300
-node functions/scripts/migrate-asset-history.mjs --project household-account-6f300 --apply --confirm-project household-account-6f300 --expected-plan-hash <dry-run hash>
+node functions/scripts/migrate-asset-history.mjs --project PROJECT_ID
+node functions/scripts/migrate-asset-history.mjs --project PROJECT_ID --apply --confirm-project PROJECT_ID --expected-plan-hash <dry-run hash>
 ```
 
 기본은 읽기 전용 dry-run이다. apply는 같은 프로젝트·검토한 plan hash를 요구한다. 모든 원본을 검증한 뒤 누락된 날짜만 create precondition으로 추가한다. 기존 Snapshot을 덮어쓰지 않고, 완료 후 원본 hash와 모든 금액을 다시 비교한다. 중간 실패가 발생하면 새 dry-run을 검토하여 남은 날짜만 재실행한다. 오류 출력에는 원본 문서·가구 ID·금액을 넣지 않는다.

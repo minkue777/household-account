@@ -4,7 +4,6 @@ import type {
   DeploymentTargetCandidate,
 } from "./ports/in/deploymentTargetCompatibilityInputPort";
 
-const PROJECT_ID = "household-account-6f300" as const;
 const REQUIRED_RESOURCES: readonly DeploymentTargetCandidate["bindings"][number]["resource"][] = [
   "firebase-api",
   "rules",
@@ -90,7 +89,7 @@ function validSteps(plan: CompatibilityPlan): boolean {
   return true;
 }
 
-export function createDeploymentTargetCompatibilityApplication(): DeploymentTargetCompatibilityInputPort {
+export function createDeploymentTargetCompatibilityApplication(projectId: string): DeploymentTargetCompatibilityInputPort {
   return {
     async resolveDeploymentTarget(candidate) {
       if (!hasExactlyRequiredBindings(candidate)) {
@@ -98,18 +97,18 @@ export function createDeploymentTargetCompatibilityApplication(): DeploymentTarg
       }
       if (candidate.environment === "production") {
         const matches =
-          candidate.explicitProjectId === PROJECT_ID &&
+          projectId && candidate.explicitProjectId === projectId &&
           candidate.bindings.every(
             ({ resource, target }) =>
               target.kind === "cloud-project" &&
-              target.projectId === PROJECT_ID &&
+              target.projectId === projectId &&
               (resource !== "firebase-api" ||
-                target.httpsOrigin === `https://${PROJECT_ID}.web.app`),
+                target.httpsOrigin === `https://${projectId}.web.app`),
           );
         return matches
           ? {
               kind: "resolved",
-              target: { environment: "production", mode: "cloud-project", projectId: PROJECT_ID },
+              target: { environment: "production", mode: "cloud-project", projectId },
             }
           : { kind: "rejected", code: "TARGET_MISMATCH" };
       }

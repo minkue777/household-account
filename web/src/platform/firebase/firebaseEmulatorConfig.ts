@@ -1,27 +1,10 @@
-const PRODUCTION_PROJECT_ID = 'household-account-6f300';
-const DEMO_PROJECT_PREFIX = 'demo-';
+import { firebaseConfig } from './firebasePublicConfig';
+
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1']);
 
 const emulatorSuiteRequested =
   process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE === 'true';
-const configuredProjectId =
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() ?? '';
-
-if (
-  emulatorSuiteRequested
-  && (
-    !configuredProjectId.startsWith(DEMO_PROJECT_PREFIX)
-    || configuredProjectId.length <= DEMO_PROJECT_PREFIX.length
-  )
-) {
-  throw new Error(
-    'Firebase Emulator Suite는 demo- 접두사의 전용 프로젝트 ID에서만 사용할 수 있습니다.'
-  );
-}
-
-export const firebaseRuntimeProjectId = emulatorSuiteRequested
-  ? configuredProjectId
-  : PRODUCTION_PROJECT_ID;
+export const firebaseRuntimeProjectId = firebaseConfig.projectId;
 
 export const firebaseEmulatorHosts = Object.freeze({
   auth: { host: '127.0.0.1', port: 9099 },

@@ -86,7 +86,7 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
       }),
       household.collection("members").doc("member-a").set({
         linkedPrincipalUid: "uid-member",
-        displayName: "민규",
+        displayName: "도윤",
         aggregateVersion: 1,
       }),
       household.collection("memberships").doc("uid-member").set({
@@ -95,10 +95,10 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
         lifecycleState: "active",
         capabilities: ["household.asset-owner-profile.write"],
       }),
-      household.collection("assetOwnerProfiles").doc("profile-dependent-jia").set({
+      household.collection("assetOwnerProfiles").doc("profile-dependent-yedam").set({
         householdId: HOUSEHOLD_ID,
-        profileId: "profile-dependent-jia",
-        displayName: "지아",
+        profileId: "profile-dependent-yedam",
+        displayName: "예담",
         profileType: "dependent",
         lifecycleState: "active",
         aggregateVersion: 3,
@@ -126,7 +126,7 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
   it("일반 멤버 rename은 profileId를 유지해 실제 문서를 version과 함께 갱신한다", async () => {
     const references = ["assets/account", "assetSnapshots/day"].map(path =>
       database.doc(`households/${HOUSEHOLD_ID}/${path}`));
-    await Promise.all(references.map(ref => ref.set({ ownerProfileId: "profile-dependent-jia", amount: 42, aggregateVersion: 7 })));
+    await Promise.all(references.map(ref => ref.set({ ownerProfileId: "profile-dependent-yedam", amount: 42, aggregateVersion: 7 })));
     const before = await Promise.all(references.map(async ref => (await ref.get()).data()));
     const handlers = createAccessHouseholdCommandHandlers(database);
     const result = await handlers.get("access.rename-asset-owner-profile.v1")!.execute(
@@ -136,16 +136,16 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
         principalUid: memberActor.principalUid,
         actor: memberActor,
         payload: {
-          profileId: "profile-dependent-jia",
-          displayName: "지아(변경)",
+          profileId: "profile-dependent-yedam",
+          displayName: "예담(변경)",
           expectedVersion: 3,
         },
       }),
     );
     expect(await Promise.all(references.map(async ref => (await ref.get()).data()))).toEqual(before);
     expect(result).toMatchObject({
-      profileId: "profile-dependent-jia",
-      displayName: "지아(변경)",
+      profileId: "profile-dependent-yedam",
+      displayName: "예담(변경)",
       aggregateVersion: 4,
     });
     expect(
@@ -154,11 +154,11 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
           .collection("households")
           .doc(HOUSEHOLD_ID)
           .collection("assetOwnerProfiles")
-          .doc("profile-dependent-jia")
+          .doc("profile-dependent-yedam")
           .get()
       ).data(),
     ).toMatchObject({
-      displayName: "지아(변경)",
+      displayName: "예담(변경)",
       lifecycleState: "active",
       aggregateVersion: 4,
     });
@@ -173,7 +173,7 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
           id: "archive-profile-denied",
           principalUid: memberActor.principalUid,
           actor: memberActor,
-          payload: { profileId: "profile-dependent-jia", expectedVersion: 3 },
+          payload: { profileId: "profile-dependent-yedam", expectedVersion: 3 },
         }),
       ),
     ).rejects.toMatchObject({ code: "PROFILE_ARCHIVE_FORBIDDEN" });
@@ -184,14 +184,14 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
         id: "archive-profile-1",
         principalUid: administrator.principalRef,
         administrator,
-        payload: { profileId: "profile-dependent-jia", expectedVersion: 3 },
+        payload: { profileId: "profile-dependent-yedam", expectedVersion: 3 },
       }),
     );
     const profile = await database
       .collection("households")
       .doc(HOUSEHOLD_ID)
       .collection("assetOwnerProfiles")
-      .doc("profile-dependent-jia")
+      .doc("profile-dependent-yedam")
       .get();
     expect(profile.data()).toMatchObject({
       lifecycleState: "archived",
@@ -215,7 +215,7 @@ describeWithFirestoreEmulator("자산 명의자 production runtime", () => {
       }),
     ).resolves.toEqual({
       profiles: [expect.objectContaining({
-        profileId: "profile-dependent-jia",
+        profileId: "profile-dependent-yedam",
         lifecycleState: "archived",
       })],
     });

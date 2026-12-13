@@ -1,15 +1,28 @@
-import { ECDH } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { sourceNumber, sourceProject } from './source.mjs';
+import { checkWeb as checkWebConfig, checkPushKey } from '../../web/scripts/project-config.cjs';
+export { checkPushKey };
+
+// Keep the original service excluded from personal installation without publishing its settings.
+const reserved = new Set([
+  // The public example ID and sender number are reserved, too.
+  '9d3f3014511a337bdbef488012a8aa65e19a39c635740f2bdb31fc4f263966f0',
+  'a0e0a08c37010aa5bd00564c453e7645226222daff0e0b4f621630e8e6f29925',
+  'a5766ced658d07e719c5c4690eef05655877c471031576d1b9d21472dc742ade',
+  '845e90f5ef37eced19db677c18485415e3ff96423f7697298625e0db7263a064',
+]);
+function isReserved(value) {
+  return reserved.has(createHash('sha256').update(String(value)).digest('hex'));
+}
 
 export const json = path => JSON.parse(readFileSync(path, 'utf8'));
 export const saveJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 
 export function checkProject(project) {
   if (typeof project !== 'string' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
-    project.startsWith('demo-') || project === sourceProject) {
+    project.startsWith('demo-') || isReserved(project)) {
     throw Error('기존 운영·테스트 프로젝트는 사용할 수 없습니다. 새 프로젝트 ID를 확인하세요.');
   }
 }
@@ -32,26 +45,8 @@ export function installationRequest(args) {
 
 export function checkWeb(project, number, web) {
   checkProject(project);
-  if (!/^[1-9]\d{5,19}$/.test(number) || String(number) === sourceNumber ||
-    web.projectId !== project || web.messagingSenderId !== number ||
-    !new RegExp('^1:' + number + ':web:[a-f0-9]+$').test(web.appId) ||
-    web.authDomain !== project + '.firebaseapp.com' ||
-    ![project + '.firebasestorage.app', project + '.appspot.com'].includes(web.storageBucket) ||
-    !/^AIza[\w-]{35}$/.test(web.apiKey)) {
-    throw Error('Firebase 웹 앱과 프로젝트·저장소가 일치하지 않습니다. Storage 설정을 확인하세요.');
-  }
-  const { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId } = web;
-  return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
-}
-
-export function checkPushKey(value) {
-  if (!value) return;
-  try {
-    const key = Buffer.from(value, 'base64url');
-    if (key.length === 65 && key[0] === 4 && key.toString('base64url') === value &&
-        ECDH.convertKey(key, 'prime256v1').equals(key)) return;
-  } catch {}
-  throw Error('Cloud Messaging의 웹 푸시 공개 키를 확인하세요. 비공개 키를 입력하지 마세요.');
+  if (isReserved(number)) throw Error('기존 운영 프로젝트는 사용할 수 없습니다.');
+  return checkWebConfig(project, number, web);
 }
 
 export function androidConfig(project, number, googleServices) {
@@ -78,32 +73,41 @@ export function androidConfig(project, number, googleServices) {
   } };
 }
 
-export function configure(source, site, { project, number, web, vapid = '', android, shortcut = '' }) {
+export function projectSettings({ project, number, web, vapid = '' }) {
   const config = checkWeb(project, number, web);
   checkPushKey(vapid);
+  return { projectId: project, web: config, vapidPublicKey: vapid,
+    webAppUrl: 'https://' + project + '.web.app/', androidPackageName: 'com.household.account.p' + number };
+}
+
+export function saveLocalProject(site, settings) {
+  const config = projectSettings(settings);
+  const dir = join(site, 'config');
+  const path = join(dir, 'project.local.json');
+  if (existsSync(path)) {
+    const old = json(path);
+    if (old.projectId !== config.projectId || old.web?.appId !== config.web.appId ||
+        old.webAppUrl !== config.webAppUrl || old.androidPackageName !== config.androidPackageName) {
+      throw Error('기존 로컬 설정과 배포 대상이 다릅니다. 별도 복제본을 사용하세요.');
+    }
+  }
+  mkdirSync(dir, { recursive: true });
+  saveJson(path, config);
+  return path;
+}
+
+export function configure(source, site, settings) {
+  const { project, number, android, shortcut = '' } = settings;
   const app = android && androidConfig(project, number, android);
   const installUrl = shortcut || json(new URL('../../web/src/features/payment-capture/application/sharedShortcut.json', import.meta.url)).installUrl;
   if (typeof installUrl !== 'string' || !/^https:\/\/www\.icloud\.com\/shortcuts\/[a-f0-9]{32}$/i.test(installUrl)) {
     throw Error('단축어의 iCloud 링크를 확인하세요.');
   }
-  const values = {
-    __PRIVATE_PROJECT__: project, __PRIVATE_NUMBER__: number, __PRIVATE_OAUTH__: app?.clientId ?? '',
-    __PRIVATE_VAPID__: vapid, __PRIVATE_WEB_CONFIG__: JSON.stringify(config, null, 2),
-  };
-  for (const [name, { data }] of source.files) {
-    if (!/\.(ts|tsx|mjs|cjs|properties|kts)$/.test(name)) continue;
-    const path = join(site, name);
-    const original = data.toString('utf8');
-    let output = original.replace(/__PRIVATE_[A-Z_]+__/g, key => {
-      if (!Object.hasOwn(values, key)) throw Error('설정 항목이 없습니다. ' + key);
-      return values[key];
-    });
-    if (name === 'web/src/app/settings/page.tsx' && !vapid) {
-      output = output.replace('{isIOSDevice && <NotificationSettings />}', '');
-    }
-    if (output !== original) writeFileSync(path, output);
-  }
-  if (app) saveJson(join(site, 'android/app/google-services.json'), app.services);
+  saveLocalProject(site, settings);
+  if (app) saveJson(join(site, 'config/google-services.json'), app.services);
+  const deploy = 'functions/scripts/deploy-firebase.mjs';
+  writeFileSync(join(site, deploy), source.files.get(deploy).data.toString('utf8')
+    .replaceAll('__PRIVATE_PROJECT__', project).replaceAll('__PRIVATE_NUMBER__', number));
   saveJson(join(site, '.firebaserc'), { projects: { default: project } });
   const env = 'LEGACY_MEMBERSHIP_CLAIM_ENABLED=false\nSHORTCUT_CORS_ORIGINS=https://' + project + '.web.app\n' +
     'SHORTCUT_INSTALL_URL=' + installUrl + '\n';

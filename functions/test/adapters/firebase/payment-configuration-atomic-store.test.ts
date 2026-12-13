@@ -42,7 +42,7 @@ describe("Firebase payment configuration atomic adapter", () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {
       householdId: "house-1",
-      displayName: "민규",
+      displayName: "도윤",
       lifecycleState: "active",
     });
     const application = createPaymentConfigurationRuntimeApplication(
@@ -101,7 +101,7 @@ describe("Firebase payment configuration atomic adapter", () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {
       householdId: "house-1",
-      displayName: "민규",
+      displayName: "도윤",
     });
     const application = createPaymentConfigurationRuntimeApplication(
       new FirebasePaymentConfigurationAtomicStore(
@@ -172,7 +172,7 @@ describe("Firebase payment configuration atomic adapter", () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {
       householdId: "house-1",
-      displayName: "민규",
+      displayName: "도윤",
     });
     const application = createPaymentConfigurationRuntimeApplication(
       new FirebasePaymentConfigurationAtomicStore(
@@ -236,7 +236,7 @@ describe("Firebase payment configuration atomic adapter", () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {
       householdId: "house-1",
-      displayName: "이민규",
+      displayName: "김도윤",
     });
     const application = createPaymentConfigurationRuntimeApplication(
       new FirebasePaymentConfigurationAtomicStore(
@@ -284,7 +284,7 @@ describe("Firebase payment configuration atomic adapter", () => {
     const memory = new InMemoryFirestore();
     memory.seed("households/house-1/members/member-1", {
       householdId: "house-1",
-      displayName: "이민규",
+      displayName: "김도윤",
     });
     const application = createPaymentConfigurationRuntimeApplication(
       new FirebasePaymentConfigurationAtomicStore(

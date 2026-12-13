@@ -61,11 +61,11 @@ describe("Google Cloud 비용 요약", () => {
   it("[T-EXT-005][EXT-004] 원천 조회 뒤 요약을 한 번 저장한다", async () => {
     const saved: unknown[] = [];
     const result = await refreshBillingCost({
-      projectId: "household-account-6f300",
+      projectId: "household-ci-example",
       calculatedAt: "2026-08-02T06:00:00.000Z",
       source: {
         async read(input) {
-          expect(input.projectId).toBe("household-account-6f300");
+          expect(input.projectId).toBe("household-ci-example");
           return {
             currency: "KRW",
             dataUpdatedAt: "2026-08-02T05:40:00.000Z",

@@ -55,18 +55,18 @@ describe('자산 요약 구성 차트 계약', () => {
 
   test('[T-AST-011] 가구원 전환 중에는 직전 가구원의 일간 변동값을 표시하지 않는다', () => {
     const memberOptions = [
-      { key: 'member-a', label: '민규' },
-      { key: 'member-b', label: '진선' },
+      { key: 'member-a', label: '가람' },
+      { key: 'member-b', label: '나래' },
     ];
     const assets = [
       {
-        ...asset('민규 자산', 'savings', 3_000_000),
-        owner: '민규',
+        ...asset('가람 자산', 'savings', 3_000_000),
+        owner: '가람',
         ownerRef: { kind: 'profile' as const, profileId: 'member-a' },
       },
       {
-        ...asset('진선 자산', 'savings', 2_000_000),
-        owner: '진선',
+        ...asset('나래 자산', 'savings', 2_000_000),
+        owner: '나래',
         ownerRef: { kind: 'profile' as const, profileId: 'member-b' },
       },
     ];

@@ -10,7 +10,7 @@ export interface ApprovedReleaseSeed {
   contractHash: string;
   rulesHash: string;
   indexesHash: string;
-  projectId: "household-account-6f300";
+  projectId: string;
   artifact: { name: string; sha256: string };
   authorizedActorIds: readonly string[];
 }
@@ -54,7 +54,7 @@ export interface PublicDeploymentRecord {
   contractHash: string;
   rulesHash: string;
   indexesHash: string;
-  projectId: "household-account-6f300";
+  projectId: string;
   actorId: string;
   artifact: { name: string; sha256: string };
   status: "completed" | "failed";
@@ -116,13 +116,13 @@ const approvedRelease: ApprovedReleaseSeed = {
   contractHash: "contract-sha256",
   rulesHash: "rules-sha256",
   indexesHash: "indexes-sha256",
-  projectId: "household-account-6f300",
+  projectId: "household-ci-example",
   artifact: { name: "firebase-bundle", sha256: "artifact-sha256" },
   authorizedActorIds: ["operations-admin"],
 };
 
 const monitoringChannel =
-  "projects/household-account-6f300/notificationChannels/operations-email";
+  "projects/household-ci-example/notificationChannels/operations-email";
 
 const subjectFixture = (overrides: {
   approvedReleases?: readonly ApprovedReleaseSeed[];
@@ -396,7 +396,7 @@ describe("배포 결과·rollback·Secret redaction 공개 계약", () => {
       releaseId: approvedRelease.releaseId,
       result: successfulResult({
         monitoringChannelReference:
-          "projects/household-account-6f300/notificationChannels/unverified",
+          "projects/household-ci-example/notificationChannels/unverified",
       }),
       fixture: subjectFixture({ verifiedMonitoringChannels: [] }),
       code: "MONITORING_CHANNEL_UNVERIFIED" as const,

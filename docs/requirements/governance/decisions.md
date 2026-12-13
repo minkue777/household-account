@@ -384,7 +384,7 @@ Ledger는 `creatorMemberId`, `source`, `originChannel`을 필수 원장 사실�
 - provider+operation별 `ProviderHealthState`에 `lastAttemptAt`, `lastSuccessAt`, `consecutiveFailedRuns`, `failureStartedAt`, `lastResultKind`, `lastErrorCode`, `alertState`를 저장해 일시적인 로그 검색 없이 현재 장애 지속 여부를 확인할 수 있게 한다. 같은 예약 실행 내부 HTTP 재시도는 실패 run 한 번으로 계산한다.
 - `CONTRACT_FAILURE`, `INVALID_DATA`, 인증·설정 오류는 첫 실패에 즉시 경보한다. 추적 중인 Position의 예상 밖 `NO_DATA`와 `RETRYABLE_FAILURE`는 예약 갱신 3회 연속 실패 시 경보한다.
 - 다음 성공은 연속 실패 수를 0으로 초기화하고 열린 경보를 해제하며, 실패 기간과 복구 시각을 구조화 로그로 남긴다.
-- Cloud Monitoring의 장애 open 알림은 이메일 `minkue777@gmail.com`으로 보내고 복구 시 같은 channel로 resolved 알림을 보낸다. 주소는 코드에 하드코딩하지 않고 환경별 notification channel 배포 설정으로 관리한다.
+- Cloud Monitoring의 장애 open 알림은 프로젝트 소유자의 알림 이메일으로 보내고 복구 시 같은 channel로 resolved 알림을 보낸다. 주소는 코드에 하드코딩하지 않고 환경별 notification channel 배포 설정으로 관리한다.
 - 운영 조회 `GetProviderHealth`는 관리자·운영 주체만 호출할 수 있으며 일반 사용자용 시세 화면 API와 분리한다.
 
 의도:
@@ -1170,9 +1170,9 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 
 결정:
 
-- 현재는 별도의 dev·staging Firebase 프로젝트를 만들지 않고 기존 `household-account-6f300` 하나를 유일한 Cloud Firebase 프로젝트로 유지한다.
+- 현재는 별도의 dev·staging Firebase 프로젝트를 만들지 않고 설치별로 `config/project.local.json`의 `projectId` 하나를 유일한 Cloud Firebase 프로젝트로 유지한다.
 - 로컬 개발의 자동 테스트, Rules·index 검증과 파괴적인 fixture는 Firebase Emulator와 in-memory Fake에서 실행한다. 실제 가구 데이터를 테스트 fixture나 sample seed 대상으로 사용하지 않는다.
-- 단일 프로젝트여도 `.firebaserc`의 암묵적 default만 믿고 배포하지 않는다. Functions·Rules·index 배포와 Admin SDK 운영 스크립트는 `household-account-6f300` 또는 검증된 `production` binding을 명시적으로 전달하고, 대상 불일치·누락이면 실행 전에 중단한다.
+- 단일 프로젝트여도 `.firebaserc`의 암묵적 default만 믿고 배포하지 않는다. Functions·Rules·index 배포와 Admin SDK 운영 스크립트는 로컬에 지정한 프로젝트 ID와 일치하는 `production` binding을 명시적으로 전달하고, 대상 불일치·누락이면 실행 전에 중단한다.
 - Web의 기존 자동 배포 방식은 유지할 수 있다. Firebase Functions·Rules·index와 운영 데이터 변경은 대상 project, 변경 범위, 검증 결과를 확인한 명시적 배포 작업으로 실행한다.
 - 운영 데이터 수정·삭제 스크립트는 project ID를 코드에 하드코딩해 조용히 실행하지 않고 명시적 인자와 production 확인 절차를 요구한다. 읽기 전용 진단은 같은 project binding을 사용하되 데이터 변경 승인을 요구하지 않는다.
 - 외부 사용자가 늘거나, 여러 개발자가 동시에 작업하거나, 운영 데이터와 분리된 Cloud 통합 테스트·대규모 migration 사전 검증이 필요해지면 dev/prod 분리를 새 결정으로 다시 검토한다. 그 전에는 staging을 만들지 않는다.
@@ -1496,7 +1496,7 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 - Scheduler는 제한된 SystemActor로 실행 권한만 증명한다. 월별 Ledger 거래의 `creatorMemberId`는 실행 시점의 접속자·현재 가구원·SystemActor가 아니라 Plan에 저장된 최초 `creatorMemberId`를 사용한다.
 - create·update wire payload에서 `creatorMemberId`를 받지 않는다. create에서는 서버 `ActorContext.actingMemberId`를 사용하고 update·월 처리에서는 저장된 Plan 값을 사용한다.
 - creator가 없는 레거시 Plan은 배포 전 또는 전환 도중 명시적인 `planId → creatorMemberId` migration mapping을 적용한다. mapping은 같은 household에 보존된 실제 Member identity만 가리킬 수 있고, migration actor·시각·기존 Plan version을 receipt로 남긴다.
-- 운영자가 한 가구의 creator 없는 과거 Ledger 거래와 정기 거래를 모두 같은 Member에게 귀속하기로 명시적으로 확인한 경우에는 manifest의 가구 단위 `missingCreatorMemberId`를 사용할 수 있다. 이는 빈 creator에만 적용하며 기존 creator 이름·Member ID를 덮어쓰지 않고 문서별 mapping이 있으면 그 값을 우선한다. 현재 전환 결정은 `또니망고네 → 민규`, `익태송희네 → 익태`이다.
+- 운영자가 한 가구의 creator 없는 과거 Ledger 거래와 정기 거래를 모두 같은 Member에게 귀속하기로 명시적으로 확인한 경우에는 manifest의 가구 단위 `missingCreatorMemberId`를 사용할 수 있다. 이는 빈 creator에만 적용하며 기존 creator 이름·Member ID를 덮어쓰지 않고 문서별 mapping이 있으면 그 값을 우선한다. 현재 전환 결정은 `예시가구A → 민규`, `예시가구B → 익태`이다.
 - 레거시 Plan에 mapping이 없으면 유일한 활성 가구원, 최근 접속자, 현재 Scheduler 대상, 표시 이름 또는 SystemActor로 추정하지 않는다. 해당 Plan의 자동 posting은 `LEGACY_CREATOR_MAPPING_REQUIRED`로 중단하고 다른 정상 Plan 처리는 계속한다.
 - 한번 설정된 creator는 일반 Plan 수정이나 migration 재실행으로 덮어쓸 수 없다. 잘못된 mapping 교정은 일반 update가 아니라 감사 근거를 가진 별도 운영 migration으로만 수행하며 기존 생성 거래를 소급 변경하지 않는다.
 - creator는 거래 provenance이며 자동 푸시 여부를 결정하지 않는다. 정기 거래는 DEC-013에 따라 자동 푸시를 만들지 않고, 명시적 `알림 보내기`는 requester 기준으로 별도 처리한다.

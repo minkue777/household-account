@@ -13,4 +13,5 @@ export function verifyFirebaseSmoke(input: {
   queryDeployment: { releaseId: string; commitSha: string; artifactSha256: string };
   token?: string;
 }): Promise<{ userAccessChecked: boolean }>;
-export function verifyCloudResource(credential: { getAccessToken(): Promise<{ access_token: string }> }, resource: string, api: string): Promise<boolean>;
+export function verifyCloudResource(credential: { getAccessToken(): Promise<{ access_token: string }> }, resource: string, projectId: string): Promise<boolean>;
+export function requireSecretReferences(references: unknown, projectId: string): void;
