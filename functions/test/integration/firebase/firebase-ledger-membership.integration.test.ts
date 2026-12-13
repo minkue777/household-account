@@ -244,6 +244,26 @@ describe.runIf(process.env.FIRESTORE_EMULATOR_HOST)("[LED-008][HH-012] 원장 �
 
   describe("Android 자동 수집", () => {
     const denied = { code: "permission-denied" };
+    it.each([false, true])("권한 누락과 명시적 쓰기 제한을 구분하고 처리 중 권한 축소도 적용한다 (legacy=%s)", async legacy => {
+      const subject = await captureFixture(legacy);
+      const binding = legacy ? subject.membership : subject.claim;
+      for (const capabilities of [["household.read"], [], null, ["paymentCapture:submit"]]) {
+        await binding.update({ capabilities });
+        await expect(subject.raw()).rejects.toMatchObject(denied);
+        await expect(subject.typed()).rejects.toMatchObject(denied);
+      }
+      await binding.update({ capabilities: ["household.read", "household.write"] });
+      const restrict = async () => { await binding.update({ capabilities: ["household.read"] }); };
+      await expect(subject.afterCheck(subject.raw, restrict)).rejects.toMatchObject(denied);
+      await subject.expectCapture("none");
+      await binding.update({ capabilities: ["household.write"] });
+      expect((await subject.raw()).result.transactionResult?.kind).toBe("created");
+      await expect(subject.afterCheck(subject.raw, restrict)).rejects.toMatchObject(denied);
+      await binding.update({ capabilities: ["household.write"] });
+      await expect(subject.afterCheck(() => subject.raw(true), restrict)).rejects.toMatchObject(denied);
+      await subject.expectCapture("active");
+    });
+
     it.each(["raw", "typed"] as const)("승인 직전 제거 시 성공과 원장 변경을 남기지 않는다 (%s)", async path => {
       const subject = await captureFixture();
       await expect(subject.afterCheck(subject[path])).rejects.toMatchObject(denied);

@@ -14,6 +14,20 @@ const nativeToken = {
 const forbidden = { kind: "forbidden", code: "ACTIVE_HOUSEHOLD_MEMBERSHIP_REQUIRED" };
 
 describe("Firebase capture membership resolver", () => {
+  it("읽기 전용 소속에서는 결제 권한을 발급하지 않고 진단 수집의 기존 소속 정책만 유지한다", async () => {
+    const memory = new InMemoryFirestore();
+    memory.seed(`principalMembershipClaims/${principalClaimId("uid-1")}`, {
+      principalUid: "uid-1", householdId: "house-1", memberId: "member-1",
+      lifecycleState: "active", capabilities: ["household.read"],
+    });
+    const database = memory as unknown as firestore.Firestore;
+    await expect(new FirebaseCaptureMembershipResolver(database).resolve("uid-1", nativeToken))
+      .resolves.toEqual({ kind: "forbidden", code: "CAPABILITY_REQUIRED" });
+    const diagnostics = new FirebaseCaptureMembershipResolver(database, "diagnostic");
+    await expect(diagnostics.resolve("uid-1", nativeToken)).resolves.toMatchObject({ kind: "active" });
+    await expect(diagnostics.resolve("uid-1", { ...nativeToken, hcaCaptureMemberId: "other" })).resolves.toEqual(forbidden);
+  });
+
   it.each([
     { name: "일반 Auth JWT", token: undefined },
     { name: "Native JWT", token: nativeToken },

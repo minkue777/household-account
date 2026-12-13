@@ -112,7 +112,7 @@ export function createNotificationDiagnosticCallableHandler(input: {
 }
 
 const diagnosticHandler = createNotificationDiagnosticCallableHandler({
-  memberships: new FirebaseCaptureMembershipResolver(db),
+  memberships: new FirebaseCaptureMembershipResolver(db, "diagnostic"),
   diagnostics: createDiagnosticRetentionApplication(
     new FirebaseDiagnosticDocumentStore(db),
     createAndroidProviderParserApplication({ resolveOccurrenceYear: resolvePaymentOccurrenceYear }),

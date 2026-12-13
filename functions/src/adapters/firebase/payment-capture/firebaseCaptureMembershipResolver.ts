@@ -1,7 +1,7 @@
 import type * as firestore from "firebase-admin/firestore";
 
 import { CaptureMembershipLost, type CaptureApprovalActor } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
-import { membershipGeneration, principalClaimId, receiptMatchesMembership } from "../access/firebaseAccessPersistence";
+import { memberCapabilities, membershipGeneration, principalClaimId, receiptMatchesMembership } from "../access/firebaseAccessPersistence";
 
 export type CaptureMembershipResolution =
   | {
@@ -14,7 +14,7 @@ export type CaptureMembershipResolution =
   | { readonly kind: "unauthenticated"; readonly code: "AUTH_REQUIRED" }
   | {
       readonly kind: "forbidden";
-      readonly code: "ACTIVE_HOUSEHOLD_MEMBERSHIP_REQUIRED";
+      readonly code: "ACTIVE_HOUSEHOLD_MEMBERSHIP_REQUIRED" | "CAPABILITY_REQUIRED";
     };
 
 export interface CaptureMembershipResolver {
@@ -54,7 +54,24 @@ function matchesNativeMembershipHint(
 export class FirebaseCaptureMembershipResolver
   implements CaptureMembershipResolver
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly purpose: "capture" | "diagnostic" = "capture",
+  ) {}
+
+  private authorize(
+    snapshot: firestore.DocumentSnapshot,
+    principalUid: string,
+    householdId: string,
+    memberId: string,
+  ): CaptureMembershipResolution {
+    // paymentCapture:submit은 서버가 부여하는 내부 권한입니다. 명시적으로
+    // 쓰기를 제한한 가구원에게는 발급하지 않으며 진단은 기존 소속 검사만 사용합니다.
+    if (this.purpose === "capture" && !memberCapabilities(snapshot.data()).includes("household.write")) {
+      return { kind: "forbidden", code: "CAPABILITY_REQUIRED" };
+    }
+    return { kind: "active", principalUid, householdId, memberId, ...membershipGeneration(snapshot) };
+  }
 
   claimReference(principalUid: string) {
     return this.database.collection("principalMembershipClaims").doc(principalClaimId(principalUid));
@@ -86,7 +103,7 @@ export class FirebaseCaptureMembershipResolver
         memberId !== "" &&
         matchesNativeMembershipHint(authToken, householdId, memberId)
       ) {
-        return { kind: "active", principalUid, householdId, memberId, ...membershipGeneration(claimSnapshot) };
+        return this.authorize(claimSnapshot, principalUid, householdId, memberId);
       }
       return {
         kind: "forbidden",
@@ -148,7 +165,7 @@ export class FirebaseCaptureMembershipResolver
       };
     }
 
-    return { kind: "active", principalUid, householdId, memberId, ...membershipGeneration(membershipSnapshot) };
+    return this.authorize(membershipSnapshot, principalUid, householdId, memberId);
   }
 }
 
