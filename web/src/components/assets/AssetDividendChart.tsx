@@ -47,7 +47,7 @@ function AssetDividendChart({
     activeStockAccountIds?.has(holding.assetId) && supportsDividendInfo(holding)
   ) ?? [], [data, activeStockAccountIds]);
   const cachedDividendSnapshot = data?.snapshot ?? null;
-  const dividendEvents = data?.events ?? [];
+  const dividendEvents = data?.events;
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
 
   useEffect(() => {
@@ -113,7 +113,7 @@ function AssetDividendChart({
     const confirmedEventKeys = new Set(
       Object.keys(cachedDividendSnapshot?.events || {})
     );
-    return dividendEvents.filter(event =>
+    return (dividendEvents ?? []).filter(event =>
       event.status === 'announced' && event.totalAmount === null
       && event.recordDate && event.recordDate >= today && event.perShareAmount > 0
       && !confirmedEventKeys.has(event.eventId)
@@ -280,7 +280,7 @@ function AssetDividendChart({
   );
   const selectedMonthLabel = selectedMonth ? `${selectedMonth}월` : '';
   const selectedMonthTotal = selectedMonthEvents.reduce((sum, event) => sum + event.totalAmount, 0);
-  const dividendStatus = isDividendLoading ? '조회 중' : !canDisplay ? '조회 실패' : cachedDividendSnapshot === null && dividendEvents.length === 0 ? '데이터 없음' : null;
+  const dividendStatus = isDividendLoading ? '조회 중' : !canDisplay ? '조회 실패' : cachedDividendSnapshot === null && !dividendEvents?.length ? '데이터 없음' : null;
 
   if (!visible) return null;
 

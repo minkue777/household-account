@@ -139,7 +139,7 @@ export default function AssetStatsPage() {
     failed: boolean;
   }>({ key: '', failed: false });
   const [historyRead, setHistoryRead] = useState<{ key: string; history?: ChartHistoryPoint[]; failed: boolean }>({ key: '', failed: false });
-  const [revision, setRevision] = useState(0);
+  const [cacheRevision, setRevision] = useState(0);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const pendingHistoryRead = useRef<{ key: string } | null>(null);
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('3M');
@@ -152,9 +152,12 @@ export default function AssetStatsPage() {
   const actorKey = sessionScope ? assetStatisticsSessionKey(sessionScope) : null;
   const canRead = isSessionVerified && !!householdKey && sessionScope?.householdId === householdKey
     && (sessionScope.accessMode === 'administrator-readonly' || sessionScope.memberId === currentMember?.id);
-  const sourceKey = JSON.stringify([actorKey, householdKey, currentMember?.id, remoteReadEpoch, selectedPeriodRange.endDate]);
-  const cachedHistory = useMemo(() => canRead ? peekAssetStatisticsHistory(selectedPeriodRange.endDate, { cacheEpoch: remoteReadEpoch }) : undefined,
-    [canRead, sourceKey, remoteReadEpoch, selectedPeriodRange.endDate, revision]);
+  // 세션 전환과 캐시 무효화에 맞춰 같은 시점의 이력만 재사용합니다.
+  const { sourceKey, revision, cachedHistory } = useMemo(() => ({
+    sourceKey: JSON.stringify([actorKey, householdKey, currentMember?.id, remoteReadEpoch, selectedPeriodRange.endDate]),
+    revision: cacheRevision,
+    cachedHistory: canRead ? peekAssetStatisticsHistory(selectedPeriodRange.endDate, { cacheEpoch: remoteReadEpoch }) : undefined,
+  }), [actorKey, householdKey, currentMember?.id, remoteReadEpoch, selectedPeriodRange.endDate, canRead, cacheRevision]);
   const currentAssetRead = assetRead.key === sourceKey ? assetRead : undefined;
   const activeAssets = currentAssetRead?.assets ?? EMPTY_ASSETS;
   const hasCurrentAssets = currentAssetRead?.assets !== undefined;
