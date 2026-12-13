@@ -1,9 +1,9 @@
-// value는 저장값, accent는 점·차트의 표시색, badge와 badgeText는 이름표 배경색과 글자색입니다.
+// value는 저장값, accent는 점·차트의 표시색, badge는 흰 글씨 이름표의 배경색입니다.
 export const CATEGORY_COLOR_OPTIONS = [
   { value: '#4ADE80', label: '초록', badge: '#168647' },
   { value: '#F472B6', label: '분홍', badge: '#C8418B' },
   { value: '#60A5FA', label: '하늘', badge: '#2577C7' },
-  { value: '#FBBF24', label: '황금색', badge: '#FFD43D', badgeText: '#503600' },
+  { value: '#FBBF24', label: '노랑', accent: '#ECD400', badge: '#E6CA00', outline: '#665200' },
   { value: '#9CA3AF', label: '회색', badge: '#6D7480' },
   { value: '#A78BFA', label: '보라', badge: '#825DD3' },
   { value: '#2563EB', label: '파랑', badge: '#255BD6' },
@@ -19,17 +19,18 @@ export const CATEGORY_COLOR_OPTIONS = [
 ];
 
 const accents = new Map(CATEGORY_COLOR_OPTIONS.map(({ value, accent }) => [value, accent ?? value]));
-const badgeStyles = new Map(CATEGORY_COLOR_OPTIONS.map(({ value, accent, badge, badgeText }) => [
-  accent ?? value, { backgroundColor: badge, color: badgeText ?? '#FFFFFF' },
-]));
+const badges = new Map(CATEGORY_COLOR_OPTIONS.map(option => [option.accent ?? option.value, option]));
 
 export function categoryAccent(value: string) {
   return accents.get(value.toUpperCase()) ?? value;
 }
 
-export function categoryBadgeStyle(accent: string) {
-  return badgeStyles.get(accent.toUpperCase()) ?? {
-    backgroundColor: `color-mix(in srgb, ${accent} 42%, black)`,
+export function categoryBadgeStyle(accent: string, shape: 'label' | 'circle' = 'label') {
+  const option = badges.get(accent.toUpperCase());
+  return {
+    backgroundColor: shape === 'circle' ? accent : option?.badge ?? `color-mix(in srgb, ${accent} 42%, black)`,
     color: '#FFFFFF',
+    // 밝은 노랑 위에서만 획의 바깥쪽을 받쳐 흰 글자의 두께를 유지합니다.
+    ...(option?.outline && { WebkitTextStroke: `1.2px ${option.outline}`, paintOrder: 'stroke fill' }),
   };
 }

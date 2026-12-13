@@ -189,6 +189,8 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   await page.goto('/stats');
   const total = page.getByLabel('총 지출', { exact: true });
   await expect(total).toHaveText('16,500원');
+  await expect(page.getByRole('button', { name: '식비', exact: true }).locator('[aria-hidden="true"]'))
+    .toHaveCSS('background-color', 'rgb(236, 212, 0)');
   for (const [period, expected] of [['3개월', '3,300원'], ['6개월', '7,700원'], ['1년', '16,500원'], ['3개월', '3,300원']]) {
     await page.getByRole('button', { name: period, exact: true }).click();
     await expect(total).toHaveText(expected);
@@ -197,6 +199,10 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   }
   await page.getByRole('button', { name: /식비.*3,300원.*100%/ }).click();
   const detail = page.getByRole('dialog', { name: '식비 지출 내역' });
+  const foodCircle = detail.locator('[aria-hidden="true"]').filter({ hasText: /^식비$/ });
+  await expect(foodCircle).toHaveCSS('background-color', 'rgb(236, 212, 0)');
+  await expect(foodCircle).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(foodCircle).toHaveCSS('-webkit-text-stroke-color', 'rgb(102, 82, 0)');
   await expect(detail.getByText('2건 · 3,300원', { exact: true })).toBeVisible();
   const months = detail.getByRole('button', { name: /년 .*월/ });
   await expect(months).toHaveCount(2);

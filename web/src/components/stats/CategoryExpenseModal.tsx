@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import MonthlyTransactionList, { groupMonthlyTransactions } from '../MonthlyTransactionList';
 import type { Expense, Category } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
+import { categoryBadgeStyle } from '@/features/category-budget/categoryPalette';
 
 interface CategoryExpenseModalProps {
   category: Category;
@@ -41,8 +42,9 @@ export default function CategoryExpenseModal({
         <div className="winter-dialog-header flex shrink-0 items-center justify-between px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white ring-2 ring-white/75"
-              style={{ backgroundColor: getCategoryColor(category) }}
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-2 ring-white/75"
+              style={categoryBadgeStyle(getCategoryColor(category), 'circle')}
             >
               {getCategoryLabel(category).slice(0, 2)}
             </div>
