@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useLedgerYearSummary } from '@/features/ledger/useLedgerYearSummary';
 import { useLedgerHomeReadiness } from '@/features/ledger/useLedgerHomeReadiness';
 import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
@@ -88,8 +87,16 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const [selectedCurrencyType, setSelectedCurrencyType] = useState<string | null>(null);
   const [autoEditExpenseId, setAutoEditExpenseId] = useState<string | null>(null);
   const [incomeSummaryMode, setIncomeSummaryMode] = useState<'monthly' | 'yearly' | null>(null);
+  const { configuration: homeSummaryConfig, ready: preferencesReady, error: preferencesError } = useHomePreferences();
+  const needsYearlyTotal =
+    isIncome ||
+    homeSummaryConfig.leftCard === 'yearlySpent' ||
+    homeSummaryConfig.rightCard === 'yearlySpent';
   const {
     expenses,
+    displayedHousehold,
+    setDisplayedHousehold,
+    yearSummary: { expenses: yearlyExpenses, total: yearlyTotal, error: yearlyError },
     isLoading,
     serverSnapshotReady,
     readError,
@@ -102,21 +109,12 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     year: currentYear,
     month: currentMonth,
     transactionType,
+    needsYearlyTotal,
   });
 
-  const { configuration: homeSummaryConfig, ready: preferencesReady, error: preferencesError } = useHomePreferences();
-  const needsYearlyTotal =
-    isIncome ||
-    homeSummaryConfig.leftCard === 'yearlySpent' ||
-    homeSummaryConfig.rightCard === 'yearlySpent';
-
-  const { expenses: yearlyExpenses, total: yearlyTotal, error: yearlyError } = useLedgerYearSummary({
-    year: currentYear, transactionType, householdKey, enabled: needsYearlyTotal,
-    ready: isSessionVerified && serverSnapshotReady, readRefreshKey,
-  });
+  // 첫 가계부는 연간 합계까지 기다리고, 같은 가구의 내부 이동은 이미 연 홈을 유지합니다.
   const homeReady = isSessionVerified && serverSnapshotReady && categoriesServerSnapshotReady
     && localCurrencyReady && preferencesReady && (!needsYearlyTotal || yearlyTotal !== null);
-  const [displayedHousehold, setDisplayedHousehold] = useState<string | null>(null);
   const homeVisible = isSessionVerified && householdKey !== null
     && ((homeReady && startupDisplayReady) || displayedHousehold === householdKey);
   useLayoutEffect(() => {
@@ -125,7 +123,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
       if (homeReady && startupDisplayReady) return householdKey;
       return current === householdKey ? current : null;
     });
-  }, [homeReady, householdKey, isSessionVerified, startupDisplayReady]);
+  }, [homeReady, householdKey, isSessionVerified, startupDisplayReady, setDisplayedHousehold]);
   const [timedOutHousehold, setTimedOutHousehold] = useState<string | null>(null);
   useEffect(() => {
     setTimedOutHousehold(null);

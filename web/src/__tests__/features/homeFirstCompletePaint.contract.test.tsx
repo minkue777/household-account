@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import type { HomeSummaryConfig } from '@/types/household';
 
 const markWebFirstLedgerPaint = jest.fn();
@@ -32,7 +33,6 @@ let preferencesRead = {
 };
 let yearRead = { expenses: [], total: null as number | null, error: false };
 jest.mock('@/features/home-preferences/homePreferences', () => ({ useHomePreferences: () => preferencesRead }));
-jest.mock('@/features/ledger/useLedgerYearSummary', () => ({ useLedgerYearSummary: () => yearRead }));
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -64,7 +64,10 @@ jest.mock('@/contexts/CategoryContext', () => ({
 }));
 
 jest.mock('@/contexts/LedgerReadModelContext', () => ({
-  useLedgerReadModel: () => ledgerRead,
+  useLedgerReadModel: () => {
+    const [displayedHousehold, setDisplayedHousehold] = useState<string | null>(null);
+    return { ...ledgerRead, yearSummary: yearRead, displayedHousehold, setDisplayedHousehold };
+  },
 }));
 
 jest.mock('@/platform/performance/webStartupPerformance', () => ({
@@ -119,6 +122,7 @@ jest.mock('@/components/search/SearchModal', () => ({
 import LedgerPage from '@/components/home/LedgerPage';
 import HouseholdGuard from '@/components/HouseholdGuard';
 import { StartupDisplayProvider } from '@/contexts/StartupDisplayContext';
+import { StartupHandoff } from '@/contexts/StartupHandoff';
 
 describe('first home complete paint contract', () => {
   let frameCallbacks: FrameRequestCallback[];
@@ -260,6 +264,21 @@ describe('first home complete paint contract', () => {
   function startupHome() {
     return <StartupDisplayProvider><HouseholdGuard><LedgerPage transactionType="expense" /></HouseholdGuard></StartupDisplayProvider>;
   }
+
+  it('[LED-001] 자산으로 먼저 시작해도 첫 지출의 연간 합계는 기다리고, 실패하면 시작 그림 없이 재시도한다', () => {
+    const view = render(<StartupHandoff><main>자산</main></StartupHandoff>);
+    flushFrame();
+    prepareHome();
+    preferencesRead.configuration.leftCard = 'yearlySpent';
+    yearRead.total = null;
+    const home = () => <StartupHandoff><LedgerPage transactionType="expense" /></StartupHandoff>;
+    view.rerender(home());
+    expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveAttribute('data-startup-screen');
+    yearRead.error = true;
+    view.rerender(home());
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeVisible();
+  });
 
   it('[T-LED-001] 인증과 데이터가 빨리 끝나도 처음 3초는 같은 시작 화면을 유지한 뒤 홈을 계측한다', () => {
     jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });

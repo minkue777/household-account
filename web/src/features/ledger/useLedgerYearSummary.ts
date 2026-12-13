@@ -42,5 +42,5 @@ export function useLedgerYearSummary({ year, transactionType, householdKey, enab
   }, [enabled, ready, householdKey, year, transactionType, readRefreshKey]);
 
   const total = useMemo(() => expenses?.reduce((sum, expense) => sum + expense.amount, 0) ?? null, [expenses]);
-  return { expenses: expenses ?? EMPTY_EXPENSES, total, error };
+  return useMemo(() => ({ expenses: expenses ?? EMPTY_EXPENSES, total, error }), [expenses, total, error]);
 }

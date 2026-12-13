@@ -105,3 +105,18 @@ it('[T-HOME-003] 홈 설정 문서가 없다는 서버 응답도 정상 준비 �
   expect(screen.getByTestId('cards')).toHaveAttribute('data-error', 'false');
   expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/monthlyRemainingBudget');
 });
+
+it('[T-HOME-003] 같은 가구도 새 로그인 세션에서는 이전 구독의 카드 설정을 표시하지 않는다', () => {
+  const stop = subscribeToHomePreferencesDocument('house-a', jest.fn());
+  next(0, { left: 'YEARLY_EXPENSE', aggregateVersion: 3 });
+  const view = render(<Probe />);
+  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent');
+  setClientSessionScope({ principalUid: 'other', memberId: 'other', householdId: 'house-a', sessionGeneration: 2 });
+  view.rerender(<Probe />);
+  expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'false');
+  expect(screen.getByTestId('cards')).not.toHaveTextContent('yearlySpent');
+  next(1);
+  expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'true');
+  expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/monthlyRemainingBudget');
+  stop();
+});

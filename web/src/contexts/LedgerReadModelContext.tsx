@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { useLedgerYearSummary } from '@/features/ledger/useLedgerYearSummary';
 import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
 import type { LocalCurrencyBalance } from '@/lib/balanceService';
 import type { Expense, TransactionType } from '@/types/expense';
@@ -24,12 +25,24 @@ interface LedgerPeriod {
 
 interface LedgerQuery extends LedgerPeriod {
   readonly transactionType: TransactionType;
+  readonly needsYearlyTotal?: boolean;
 }
+
+type YearSummary = ReturnType<typeof useLedgerYearSummary>;
+const EMPTY_YEAR: YearSummary = { expenses: [], total: null, error: false };
 
 type LedgerReadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-interface LedgerReadModelContextValue {
+interface LedgerDisplay {
+  readonly displayedHousehold: string | null;
+  setDisplayedHousehold: React.Dispatch<React.SetStateAction<string | null>>;
+}
+
+interface LedgerReadModelContextValue extends LedgerDisplay {
   readonly activePeriod: LedgerPeriod;
+  readonly yearlyType: TransactionType | null;
+  readonly yearSummary: YearSummary;
+  selectYearlyType(type: TransactionType | null): void;
   readonly sourceHouseholdId: string | null;
   readonly transactions: Expense[];
   readonly status: LedgerReadStatus;
@@ -41,8 +54,9 @@ interface LedgerReadModelContextValue {
   prefetchAdjacentPeriods(): () => void;
 }
 
-interface LedgerReadModelView {
+interface LedgerReadModelView extends LedgerDisplay {
   readonly expenses: Expense[];
+  readonly yearSummary: YearSummary;
   readonly isLoading: boolean;
   readonly serverSnapshotReady: boolean;
   readonly readError: unknown;
@@ -99,6 +113,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     remoteReadEpoch = 0,
   } = useHousehold();
   const [activePeriod, setActivePeriod] = useState<LedgerPeriod>(currentPeriod);
+  const [displayedHousehold, setDisplayedHousehold] = useState<string | null>(null);
   const [sourceHouseholdId, setSourceHouseholdId] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Expense[]>([]);
   const [status, setStatus] = useState<LedgerReadStatus>('idle');
@@ -246,6 +261,25 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
 
   const readRefreshKey = `${remoteReadEpoch}:${nativeResumeEpoch}`;
 
+  // 홈에서 요청한 연간 카드 한 개만 월 원장과 같은 수명으로 유지합니다.
+  const [yearlyRequest, setYearlyRequest] = useState<{ householdKey: string; type: TransactionType } | null>(null);
+  const selectYearlyType = useCallback((type: TransactionType | null) => {
+    setYearlyRequest(previous => {
+      if (!householdKey || !isSessionVerified || !type) return null;
+      if (previous?.householdKey === householdKey && previous.type === type) return previous;
+      return { householdKey, type };
+    });
+  }, [householdKey, isSessionVerified]);
+  const yearlyType = yearlyRequest?.householdKey === householdKey ? yearlyRequest.type : null;
+  const yearSummary = useLedgerYearSummary({
+    year: activePeriod.year,
+    householdKey,
+    transactionType: yearlyType ?? 'expense',
+    enabled: yearlyType !== null,
+    ready: isSessionVerified && sourceHouseholdId === householdKey && status === 'ready',
+    readRefreshKey,
+  });
+
   useEffect(() => {
     if (
       !isSessionVerified
@@ -256,6 +290,8 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
       periodCacheRef.current.clear();
       prefetchingPeriodKeysRef.current.clear();
       setSourceHouseholdId(null);
+      setDisplayedHousehold(null);
+      setYearlyRequest(null);
       setTransactions([]);
       setStatus('idle');
       setError(null);
@@ -268,6 +304,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     const readQueryKey = periodCacheKey(householdKey, activePeriod);
     const preserveCurrentRead = readyQueryRef.current === readQueryKey;
     if (householdChanged) {
+      setDisplayedHousehold(null);
       periodCacheRef.current.clear();
       prefetchingPeriodKeysRef.current.clear();
     }
@@ -366,6 +403,11 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<LedgerReadModelContextValue>(() => ({
     activePeriod,
+    displayedHousehold,
+    setDisplayedHousehold,
+    yearlyType,
+    yearSummary,
+    selectYearlyType,
     sourceHouseholdId,
     transactions,
     status,
@@ -377,6 +419,10 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     prefetchAdjacentPeriods,
   }), [
     activePeriod,
+    displayedHousehold,
+    yearlyType,
+    yearSummary,
+    selectYearlyType,
     error,
     transactions,
     localCurrencyBalance,
@@ -404,10 +450,12 @@ export function useLedgerReadModel(query: LedgerQuery): LedgerReadModelView {
     );
   }
 
-  const { selectPeriod } = context;
+  const { selectPeriod, selectYearlyType } = context;
+  const yearlyType = query.needsYearlyTotal ? query.transactionType : null;
   useLayoutEffect(() => {
     selectPeriod(query);
-  }, [query.month, query.year, selectPeriod]);
+    selectYearlyType(yearlyType);
+  }, [query.month, query.year, selectPeriod, selectYearlyType, yearlyType]);
 
   const matches =
     context.sourceHouseholdId === householdKey
@@ -424,6 +472,10 @@ export function useLedgerReadModel(query: LedgerQuery): LedgerReadModelView {
 
   return {
     expenses,
+    displayedHousehold: context.displayedHousehold,
+    setDisplayedHousehold: context.setDisplayedHousehold,
+    yearSummary: context.sourceHouseholdId === householdKey && context.activePeriod.year === query.year
+      && yearlyType !== null && yearlyType === context.yearlyType ? context.yearSummary : EMPTY_YEAR,
     isLoading: !matches || context.status === 'idle' || context.status === 'loading',
     serverSnapshotReady: matches && context.status === 'ready',
     readError: matches ? context.error : null,

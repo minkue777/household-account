@@ -16,6 +16,14 @@ type Entry = {
 };
 const entries = new Map<string, Entry>();
 
+/** undefined는 아직 응답 전, null은 서버가 설정 문서 없음을 확인한 상태입니다. */
+export function getHomePreferencesSnapshot(householdId: string | null) {
+  if (!householdId) return undefined;
+  const entry = entries.get(householdId);
+  if (!entry?.loaded || entry.scope !== getClientSessionScope()) return undefined;
+  return entry.data ?? null;
+}
+
 /** Card configuration and currency selection share one ordered read/watch. */
 export function subscribeToHomePreferencesDocument(
   householdId: string,

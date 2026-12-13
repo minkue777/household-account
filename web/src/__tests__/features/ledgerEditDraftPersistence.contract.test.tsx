@@ -34,6 +34,8 @@ jest.mock('@/contexts/CategoryContext', () => ({
 jest.mock('@/contexts/LedgerReadModelContext', () => ({
   useLedgerReadModel: () => ({
     expenses: mockExpenses, isLoading: false, serverSnapshotReady: true, readError: null,
+    displayedHousehold: null, setDisplayedHousehold: jest.fn(),
+    yearSummary: { expenses: mockYearlyExpenses, total: null, error: null },
     localCurrencyBalance: { currencyType: mockCurrencyType, balance: 972_229, updatedAt: null },
     localCurrencySettled: true, localCurrencyReady: true,
     readRefreshKey: 'read-1', prefetchAdjacentPeriods: jest.fn(),
@@ -41,9 +43,6 @@ jest.mock('@/contexts/LedgerReadModelContext', () => ({
 }));
 jest.mock('@/features/home-preferences/homePreferences', () => ({
   useHomePreferences: () => ({ configuration: { leftCard: 'localCurrencyBalance', rightCard: 'monthlySpent' }, ready: true, error: false }),
-}));
-jest.mock('@/features/ledger/useLedgerYearSummary', () => ({
-  useLedgerYearSummary: () => ({ expenses: mockYearlyExpenses, total: null, error: null }),
 }));
 jest.mock('@/features/ledger/useLedgerHomeReadiness', () => ({ useLedgerHomeReadiness: jest.fn() }));
 jest.mock('@/features/ledger/useLedgerEditLink', () => ({ useLedgerEditLink: jest.fn() }));

@@ -6,11 +6,18 @@ import brandIcon from '@/assets/startup-illustration.webp';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { subscribeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
 import { readStartupHouseholdName, STARTUP_HOUSEHOLD_NAME_SCRIPT } from '@/features/access-household/application/startupHouseholdName';
-import { useNativeStartupLoading } from '@/platform/android-host/NativeStartupHandoff';
+import { useStartupComplete, useStartupLoading } from '@/contexts/StartupHandoff';
 import { useStartupDisplayMode } from '@/contexts/StartupDisplayContext';
 
 export default function AppLoadingScreen() {
-  useNativeStartupLoading();
+  if (useStartupComplete()) {
+    return <div role="status" aria-busy="true" className="p-6 text-center text-sm text-slate-500">불러오는 중…</div>;
+  }
+  return <StartupScreen />;
+}
+
+function StartupScreen() {
+  useStartupLoading();
   const displayMode = useStartupDisplayMode();
   const { household, sessionState } = useHousehold();
   const lastHouseholdName = useSyncExternalStore(subscribeSignedInMembershipCache, readStartupHouseholdName, readStartupHouseholdName);

@@ -4,7 +4,7 @@ import AppLoadingScreen from '@/components/AppLoadingScreen';
 import HouseholdGuard from '@/components/HouseholdGuard';
 import GuestPage from '@/app/guest/page';
 import { StartupDisplayProvider } from '@/contexts/StartupDisplayContext';
-import { NativeStartupHandoff } from '@/platform/android-host/NativeStartupHandoff';
+import { StartupHandoff } from '@/contexts/StartupHandoff';
 
 let mockLoginReady = false;
 let mockPathname = '/';
@@ -70,45 +70,47 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
   }
 
   it.each(['홈', '로그인', '가입', '오류'])('최초 commit이 %s 실제 화면이면 다음 frame에 한 번 보낸다', content => {
-    const view = render(<NativeStartupHandoff><main>{content}</main></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><main>{content}</main></StartupHandoff>);
     expect(postMessage).not.toHaveBeenCalled();
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(JSON.parse(postMessage.mock.calls[0][0])).toMatchObject({
       contractVersion: 'android-bridge.v1', operation: 'startup.content-ready', payload: {},
     });
-    view.rerender(<NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff>);
-    view.rerender(<NativeStartupHandoff><main>{content}</main></NativeStartupHandoff>);
+    view.rerender(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
+    expect(screen.getByRole('status')).not.toHaveAttribute('data-startup-screen');
+    expect(screen.queryByText('가계부 · 자산관리')).not.toBeInTheDocument();
+    view.rerender(<StartupHandoff><main>{content}</main></StartupHandoff>);
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
 
   it('인증 로딩에서 원장 로딩으로 교체되는 동안 보내지 않고 전체 준비 뒤에 보낸다', () => {
-    const view = render(<NativeStartupHandoff><AppLoadingScreen key="auth" /></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><AppLoadingScreen key="auth" /></StartupHandoff>);
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
     nextFrame();
-    view.rerender(<NativeStartupHandoff><AppLoadingScreen key="ledger" /></NativeStartupHandoff>);
+    view.rerender(<StartupHandoff><AppLoadingScreen key="ledger" /></StartupHandoff>);
     nextFrame();
     expect(postMessage).not.toHaveBeenCalled();
-    view.rerender(<NativeStartupHandoff><main>준비된 홈</main></NativeStartupHandoff>);
+    view.rerender(<StartupHandoff><main>준비된 홈</main></StartupHandoff>);
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
 
   it('frame 전에 새 로딩이 생기면 이전 로딩 cleanup으로 시작 화면을 내리지 않는다', () => {
-    const view = render(<NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
     nextFrame();
-    view.rerender(<NativeStartupHandoff><main>이전 화면</main></NativeStartupHandoff>);
-    view.rerender(<NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff>);
+    view.rerender(<StartupHandoff><main>이전 화면</main></StartupHandoff>);
+    view.rerender(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
     nextFrame();
     expect(postMessage).not.toHaveBeenCalled();
   });
 
   it('동적 로그인 청크가 준비될 때까지 기존 시작 화면 marker를 유지한다', () => {
-    const tree = () => <StartupDisplayProvider><NativeStartupHandoff>
+    const tree = () => <StartupDisplayProvider><StartupHandoff>
       <HouseholdGuard><main>홈</main></HouseholdGuard>
-    </NativeStartupHandoff></StartupDisplayProvider>;
+    </StartupHandoff></StartupDisplayProvider>;
     const view = render(tree());
     act(() => jest.advanceTimersByTime(3_016));
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
@@ -131,7 +133,7 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
       if (!ready) throw pending;
       return <main>준비된 페이지</main>;
     }
-    render(<NativeStartupHandoff><HouseholdGuard><DeferredPage /></HouseholdGuard></NativeStartupHandoff>);
+    render(<StartupHandoff><HouseholdGuard><DeferredPage /></HouseholdGuard></StartupHandoff>);
     nextFrame();
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', pathname === '/admin' ? 'admin' : 'brand');
@@ -146,39 +148,42 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
   it('게스트 경로에서 홈으로 이동하는 동안 빈 DOM을 준비된 화면으로 보내지 않는다', () => {
     mockPathname = '/guest';
     mockAuthenticated = true;
-    const view = render(<NativeStartupHandoff><HouseholdGuard><GuestPage /></HouseholdGuard></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><HouseholdGuard><GuestPage /></HouseholdGuard></StartupHandoff>);
     expect(mockReplace).toHaveBeenCalledWith('/');
     nextFrame();
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(postMessage).not.toHaveBeenCalled();
 
     mockPathname = '/';
-    view.rerender(<NativeStartupHandoff><HouseholdGuard><main>준비된 홈</main></HouseholdGuard></NativeStartupHandoff>);
+    view.rerender(<StartupHandoff><HouseholdGuard><main>준비된 홈</main></HouseholdGuard></StartupHandoff>);
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
 
-  it.each([undefined, false])('지원 flag=%s인 PWA·구버전 APK에는 보내지 않는다', flag => {
+  it.each([undefined, false])('지원 flag=%s인 PWA·구버전 APK는 한 번만 시작 화면을 표시하고 Native에 보내지 않는다', flag => {
     window.__HOUSEHOLD_NATIVE_STARTUP__ = flag;
-    const view = render(<NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
     nextFrame();
-    view.rerender(<NativeStartupHandoff><main>홈</main></NativeStartupHandoff>);
+    expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
+    view.rerender(<StartupHandoff><main>홈</main></StartupHandoff>);
     nextFrame();
+    view.rerender(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
+    expect(screen.getByRole('status')).not.toHaveAttribute('data-startup-screen');
     expect(postMessage).not.toHaveBeenCalled();
   });
 
   it('Native bridge가 없으면 지원 flag만으로 요청하지 않는다', () => {
     delete window.HouseholdNativeBridge;
-    render(<NativeStartupHandoff><main>홈</main></NativeStartupHandoff>);
+    render(<StartupHandoff><main>홈</main></StartupHandoff>);
     nextFrame();
     expect(postMessage).not.toHaveBeenCalled();
   });
 
   it('StrictMode effect 재시작과 로딩 cleanup은 한 번의 전환으로 수렴한다', () => {
-    const view = render(<StrictMode><NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff></StrictMode>);
+    const view = render(<StrictMode><StartupHandoff><AppLoadingScreen /></StartupHandoff></StrictMode>);
     nextFrame();
     expect(postMessage).not.toHaveBeenCalled();
-    view.rerender(<StrictMode><NativeStartupHandoff><main>홈</main></NativeStartupHandoff></StrictMode>);
+    view.rerender(<StrictMode><StartupHandoff><main>홈</main></StartupHandoff></StrictMode>);
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
@@ -187,7 +192,7 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
     let pending: FrameRequestCallback | undefined;
     jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { pending = callback; return 1; });
     const cancel = jest.spyOn(window, 'cancelAnimationFrame');
-    const view = render(<NativeStartupHandoff><AppLoadingScreen /></NativeStartupHandoff>);
+    const view = render(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
     view.unmount();
     expect(cancel).toHaveBeenCalledWith(1);
     act(() => pending?.(16));

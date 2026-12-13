@@ -5,6 +5,7 @@ import {
 } from '@/contexts/LedgerReadModelContext';
 
 const subscribeToMonthlyTransactions = jest.fn();
+const subscribeToDateRangeExpenses = jest.fn();
 const readMonthlyTransactionsForPrefetch = jest.fn();
 const subscribeToLocalCurrencyBalance = jest.fn();
 let mockPathname = '/';
@@ -23,6 +24,7 @@ jest.mock('@/contexts/HouseholdContext', () => ({
 }));
 
 jest.mock('@/lib/expenseService', () => ({
+  subscribeToDateRangeExpenses: (...args: unknown[]) => subscribeToDateRangeExpenses(...args),
   subscribeToMonthlyTransactions: (...args: unknown[]) =>
     subscribeToMonthlyTransactions(...args),
   readMonthlyTransactionsForPrefetch: (...args: unknown[]) =>
@@ -38,15 +40,18 @@ function ReadModelConsumer({
   testId,
   month = 7,
   transactionType = 'expense',
+  needsYearlyTotal = false,
 }: {
   testId: string;
   month?: number;
   transactionType?: 'expense' | 'income';
+  needsYearlyTotal?: boolean;
 }) {
   const model = useLedgerReadModel({
     year: 2026,
     month,
     transactionType,
+    needsYearlyTotal,
   });
   return (
     <>
@@ -55,6 +60,7 @@ function ReadModelConsumer({
         data-loading={String(model.isLoading)}
         data-ready={String(model.serverSnapshotReady)}
         data-count={String(model.expenses.length)}
+        data-year-total={model.yearSummary.total ?? ''}
         data-ids={model.expenses.map(({ id }) => id).join(',')}
         data-balance={String(model.localCurrencyBalance?.balance ?? '')}
         data-currency-ready={String(model.localCurrencyReady)}
@@ -77,6 +83,7 @@ describe('홈 read model 합성 계약', () => {
     mockPathname = '/';
     mockRemoteReadEpoch = 0;
     subscribeToMonthlyTransactions.mockReset();
+    subscribeToDateRangeExpenses.mockReset();
     readMonthlyTransactionsForPrefetch.mockReset();
     subscribeToLocalCurrencyBalance.mockReset();
     readMonthlyTransactionsForPrefetch.mockResolvedValue([]);
@@ -259,6 +266,30 @@ describe('홈 read model 합성 계약', () => {
     expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     expect(unsubscribeTransactions).not.toHaveBeenCalled();
     expect(unsubscribeBalance).not.toHaveBeenCalled();
+  });
+
+  it('[LED-001] 자산에 머무는 동안 연간 합계가 갱신되고 연간 카드가 사라지면 구독을 닫는다', async () => {
+    const stop = jest.fn();
+    subscribeToDateRangeExpenses.mockReturnValue(stop);
+    const home = (needsYearlyTotal: boolean) => (
+      <LedgerReadModelProvider>
+        <ReadModelConsumer testId="ledger" needsYearlyTotal={needsYearlyTotal} />
+      </LedgerReadModelProvider>
+    );
+    const view = render(home(true));
+    await waitFor(() => expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(1));
+    const publish = subscribeToDateRangeExpenses.mock.calls[0][2];
+    act(() => publish([{ amount: 1000 }]));
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-year-total', '1000');
+    view.rerender(<LedgerReadModelProvider><main>자산</main></LedgerReadModelProvider>);
+    act(() => publish([{ amount: 1000 }, { amount: 500 }]));
+    view.rerender(home(true));
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-year-total', '1500');
+    expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    view.rerender(home(false));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-year-total', '');
   });
 
   it('같은 월의 지출과 수입 전환은 원본 구독을 다시 열지 않고 메모리에서 즉시 파생한다', async () => {
