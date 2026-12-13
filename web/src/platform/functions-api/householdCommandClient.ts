@@ -1,4 +1,9 @@
 import {
+  getClientSessionScope,
+  isClientSessionWriteBlocked,
+  type ClientSessionScope,
+} from '@/composition/clientSessionScope';
+import {
   HOUSEHOLD_COMMAND_CONTRACT_VERSION,
   HouseholdCommandEnvelope,
   HouseholdCommandName,
@@ -31,6 +36,24 @@ export class HouseholdCommandError extends Error {
   }
 }
 
+export function assertSessionCommandAllowed(
+  command: HouseholdCommandName,
+  scope: ClientSessionScope | undefined
+): void {
+  if (
+    !isTenantlessCommand(command)
+    && command !== 'access.retry-household-initialization.v1'
+    && command !== 'notifications.remove-endpoint.v1'
+    && isClientSessionWriteBlocked(scope)
+  ) {
+    throw new HouseholdCommandError(
+      'SESSION_NOT_VERIFIED',
+      '가계부 연결을 다시 확인한 뒤 변경해 주세요.',
+      true
+    );
+  }
+}
+
 export function createHouseholdCommandId(prefix = 'web-command'): string {
   const id = globalThis.crypto?.randomUUID?.();
   if (id) return `${prefix}-${id}`;
@@ -59,6 +82,7 @@ export class HouseholdCommandClient {
     payload: HouseholdCommandPayloads[Name],
     options: ExecuteHouseholdCommandOptions = {}
   ): Promise<HouseholdCommandResults[Name]> {
+    assertSessionCommandAllowed(command, getClientSessionScope());
     if (
       !isTenantlessCommand(command)
       && this.resolveSessionAccessMode?.() === 'administrator-readonly'

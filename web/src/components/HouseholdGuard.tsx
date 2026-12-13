@@ -10,7 +10,7 @@ import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 const HouseholdLogin = dynamic(() => import('./HouseholdLogin'), { loading: AppLoadingScreen });
 
 export default function HouseholdGuard({ children }: { children: React.ReactNode }) {
-  const { isLoading, isAuthenticated, sessionError } = useHousehold();
+  const { isLoading, isAuthenticated, sessionError, remoteSessionStatus, retrySession } = useHousehold();
   const startupDisplayReady = useStartupDisplayReady();
   const pathname = usePathname();
   const content = <Suspense fallback={<AppLoadingScreen />}>{children}</Suspense>;
@@ -31,5 +31,15 @@ export default function HouseholdGuard({ children }: { children: React.ReactNode
     return <HouseholdLogin />;
   }
 
-  return content;
+  return <>
+    {remoteSessionStatus === 'degraded' && sessionError && (
+      <div role="alert" className="sticky top-0 z-[70] flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-950">
+        <span>{sessionError}</span>
+        <button type="button" className="shrink-0 font-semibold underline" onClick={() => void retrySession()}>
+          다시 시도
+        </button>
+      </div>
+    )}
+    {content}
+  </>;
 }

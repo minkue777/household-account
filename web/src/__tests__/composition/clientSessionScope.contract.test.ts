@@ -1,8 +1,10 @@
 import {
   clearClientSessionScope,
   getClientSessionScope,
+  isClientSessionWriteBlocked,
   requireClientSessionScope,
   setClientSessionScope,
+  setClientSessionWriteBlocked,
 } from '@/composition/clientSessionScope';
 
 describe('ClientSessionScope', () => {
@@ -36,5 +38,20 @@ describe('ClientSessionScope', () => {
     });
     clearClientSessionScope();
     expect(() => requireClientSessionScope()).toThrow(/인증된 가구 세션/);
+  });
+
+  test('권한 확인 중인 이전 세션의 차단과 해제는 같은 사용자의 재로그인에 영향을 주지 않는다', () => {
+    const identity = { principalUid: 'uid', householdId: 'house', memberId: 'member' };
+    setClientSessionScope({ ...identity, sessionGeneration: 1 });
+    const first = requireClientSessionScope();
+    setClientSessionWriteBlocked(first, true);
+    expect(isClientSessionWriteBlocked(first)).toBe(true);
+    setClientSessionScope({ ...identity, sessionGeneration: 2 });
+    const second = requireClientSessionScope();
+    setClientSessionWriteBlocked(first, true);
+    expect(isClientSessionWriteBlocked(second)).toBe(false);
+    setClientSessionWriteBlocked(second, true);
+    setClientSessionWriteBlocked(first, false);
+    expect(isClientSessionWriteBlocked(second)).toBe(true);
   });
 });

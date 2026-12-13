@@ -1,9 +1,13 @@
 import { getHouseholdCommandClient } from '@/composition/webCommandRuntime';
 import type { ClientStartupDiagnostics } from '@/platform/functions-api/clientStartupDiagnosticsContract';
+import { decodeSignedInUserResolution } from './signedInUserResolution';
 
 export const householdCommands = {
-  resolveSignedInUser() {
-    return getHouseholdCommandClient().execute('access.resolve-signed-in-user.v1', {});
+  async resolveSignedInUser() {
+    const value = await getHouseholdCommandClient().execute('access.resolve-signed-in-user.v1', {});
+    const resolution = decodeSignedInUserResolution(value);
+    if (!resolution) throw new Error('서버가 완전한 본인 Membership을 반환하지 않았습니다.');
+    return resolution;
   },
 
   recordAppVisit(input: {

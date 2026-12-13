@@ -36,11 +36,6 @@ jest.mock('@/features/access-household/application/signedInMembershipCache', () 
   clearSignedInMembershipCache: jest.fn(),
 }));
 
-jest.mock('@/composition/clientSessionScope', () => ({
-  clearClientSessionScope: jest.fn(),
-  setClientSessionScope: jest.fn(),
-}));
-
 jest.mock('@/platform/pwa/fidEndpointLifecycle', () => ({
   activatePwaFidEndpoint: jest.fn().mockResolvedValue(false),
   removePwaFidEndpointForLogout: jest.fn(),

@@ -1,3 +1,4 @@
+import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 jest.mock('@/platform/android-host/androidHostBridge', () => ({
   isAndroidHostAvailable: () => true,
 }));
@@ -55,5 +56,44 @@ describe('Android Firebase callable 인증 복구 계약', () => {
     expect(operation).toHaveBeenCalledTimes(1);
     expect(mockRefreshAndroidWebAuth).not.toHaveBeenCalled();
     expect(mockRestoreAndroidHostAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('가구 전환과 인증 복구가 겹치는 경우', () => {
+  const actor = { householdId: 'h', memberId: 'm', principalUid: 'u', sessionGeneration: 1 };
+  const next = () => setClientSessionScope({ ...actor, sessionGeneration: 2 });
+  const listener = jest.fn();
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRefreshAndroidWebAuth.mockReset();
+    setClientSessionScope(actor);
+    mockGetCurrentUser.mockReturnValue({ uid: 'u' } as never);
+    window.addEventListener(REMOTE_SESSION_RECOVERED_EVENT, listener);
+  });
+  afterEach(() => {
+    clearClientSessionScope();
+    window.removeEventListener(REMOTE_SESSION_RECOVERED_EVENT, listener);
+  });
+
+  it.each(['응답 전', '복구 중', '다른 UID', '복구 이벤트', '인증 해제'])('%s 변경 시 재전송을 막는다', async phase => {
+    const operation = jest.fn().mockRejectedValueOnce({ code: 'functions/unauthenticated' }).mockResolvedValue('late');
+    if (phase === '복구 이벤트') listener.mockImplementationOnce(next);
+    mockRefreshAndroidWebAuth.mockImplementationOnce(async () => {
+      if (phase === '복구 중') next();
+      return { user: { uid: phase === '다른 UID' ? 'new' : 'u' } } as never;
+    });
+    const pending = withFirebaseCallableRecovery(operation);
+    if (phase === '응답 전') next();
+    if (phase === '인증 해제') clearClientSessionScope();
+    await expect(pending).rejects.toThrow('SESSION_CHANGED');
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(phase === '복구 이벤트' ? 1 : 0);
+    if (phase === '응답 전' || phase === '인증 해제') expect(mockRefreshAndroidWebAuth).not.toHaveBeenCalled();
+  });
+
+  it('이전 가구의 성공 응답도 새 화면에 반환하지 않는다', async () => {
+    const pending = withFirebaseCallableRecovery(async () => '이전 가구');
+    next();
+    await expect(pending).rejects.toThrow('SESSION_CHANGED');
   });
 });

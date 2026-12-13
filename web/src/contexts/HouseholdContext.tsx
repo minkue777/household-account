@@ -28,7 +28,9 @@ import {
 import {
   clearClientSessionScope,
   getClientSessionScope,
+  isClientSessionWriteBlocked,
   setClientSessionScope,
+  setClientSessionWriteBlocked,
 } from '@/composition/clientSessionScope';
 import { resetClientOptimisticProjections } from '@/composition/resetClientOptimisticProjections';
 import { clearPwaRuntimeCaches } from '@/platform/pwa/sessionCache';
@@ -44,8 +46,8 @@ import {
   clearSignedInMembershipCache,
   readSignedInMembershipCache,
   writeSignedInMembershipCache,
-  type SignedInUserResolution,
 } from '@/features/access-household/application/signedInMembershipCache';
+import type { SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
 import {
   cancelQueuedAuthoritativeMembershipResolution,
   MEMBERSHIP_RESOLUTION_REQUESTED_EVENT,
@@ -67,10 +69,15 @@ import { REMOTE_SESSION_RECOVERED_EVENT } from '@/platform/functions-api/firebas
 import { isFirebaseEmulatorTestLoginEnabled } from '@/platform/firebase/firebaseEmulatorConfig';
 
 import { householdFromResolution, householdToResolutionView, sameHousehold } from '@/features/access-household/application/householdReadModel';
+import {
+  HOUSEHOLD_READ_TIMEOUT_MS,
+  INITIALIZATION_FAILED_MESSAGE,
+  loadInitializedHousehold,
+  requiresInitialization,
+  SESSION_RESOLUTION_TIMEOUT_MS,
+} from '@/features/access-household/application/householdInitialization';
 
 const INTERACTIVE_AUTH_BOOTSTRAP_TIMEOUT_MS = 180_000;
-const SESSION_RESOLUTION_TIMEOUT_MS = 20_000;
-const HOUSEHOLD_READ_TIMEOUT_MS = 20_000;
 const PWA_ENDPOINT_REGISTRATION_FALLBACK_MS = 15_000;
 const MEMBERSHIP_RECOVERY_RETRY_BASE_MS = 2_000;
 const MEMBERSHIP_RECOVERY_RETRY_MAX_MS = 30_000;
@@ -132,8 +139,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '가계부 세션을 복원하지 못했습니다.';
 }
 
-const INITIALIZATION_FAILED_MESSAGE = '가계부는 생성되었지만 기본 설정 초기화에 실패했습니다. 다시 시도해 주세요.';
-
 const TRANSIENT_FIRESTORE_READ_CODES = new Set([
   'aborted',
   'cancelled',
@@ -178,7 +183,15 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   const endpointRegistrationGenerationRef = useRef(0);
   const cancelEndpointRegistrationRef = useRef<(() => void) | undefined>();
 
+  const beginAuthAction = useCallback(() => {
+    const generation = ++resolutionGenerationRef.current;
+    const scope = getClientSessionScope();
+    return () => resolutionGenerationRef.current === generation && getClientSessionScope() === scope;
+  }, []);
+
   const activateRemoteSession = useCallback(() => {
+    const scope = getClientSessionScope();
+    if (!scope || scope.principalUid !== activeUserRef.current?.uid || isClientSessionWriteBlocked(scope)) return;
     setIsSessionVerified(true);
     setRemoteSessionStatus('ready');
     setSessionError(null);
@@ -226,7 +239,9 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
 
     try {
       const { getHousehold } = await import('@/lib/householdService');
+      if (resolutionGeneration !== resolutionGenerationRef.current) return;
       const token = await user.getIdTokenResult(true);
+      if (resolutionGeneration !== resolutionGenerationRef.current) return;
       if (token.claims.systemAdmin !== true) {
         throw new Error('서버에서 확인된 관리자 권한이 없습니다.');
       }
@@ -275,11 +290,27 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     } = {}
   ): Promise<RestoreSignedInUserOutcome> => {
     const resolutionGeneration = ++resolutionGenerationRef.current;
+    const previous = getClientSessionScope();
+    const preservedScope =
+      options.preserveResolvedSession && previous?.principalUid === user.uid
+      && previous.accessMode === 'member' && previous.householdId === householdRef.current?.id
+        ? previous : undefined;
     setSessionError(null);
-    if (!options.preserveResolvedSession) {
+    if (preservedScope) {
+      setClientSessionWriteBlocked(preservedScope, true);
+    } else {
       setSessionState('resolving');
       clearResolvedSession();
     }
+    let expectedScope = preservedScope;
+    const isCurrentAttempt = () =>
+      resolutionGeneration === resolutionGenerationRef.current && activeUserRef.current?.uid === user.uid;
+    const current = () => isCurrentAttempt() && getClientSessionScope() === expectedScope;
+    const preserveReadOnly = () => {
+      setSessionState('ready');
+      setRemoteSessionStatus('degraded');
+      setSessionError('가계부 연결을 확인하지 못했습니다. 편집하려면 다시 시도해 주세요.');
+    };
 
     try {
       let resolution: SignedInUserResolution;
@@ -296,18 +327,19 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           const { householdCommands } = await import(
             '@/features/access-household/application/householdCommands'
           );
+          if (!current()) return;
           resolution = await withinDeadline(
             householdCommands.resolveSignedInUser(),
             SESSION_RESOLUTION_TIMEOUT_MS,
             'SESSION_RESOLUTION_TIMEOUT'
           );
-          markWebMembershipCompleted(true);
+          if (current()) markWebMembershipCompleted(true);
         } catch (error) {
-          markWebMembershipCompleted(false);
+          if (current()) markWebMembershipCompleted(false);
           throw error;
         }
       }
-      if (resolutionGeneration !== resolutionGenerationRef.current) return;
+      if (!current()) return;
 
       if (resolution.kind === 'first-visit-required') {
         clearSignedInMembershipCache();
@@ -324,40 +356,36 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       }
 
       const membership = resolution.membership;
-      if (
-        !membership.householdId ||
-        !membership.memberId ||
-        !membership.displayName ||
-        !Number.isInteger(membership.aggregateVersion) ||
-        membership.aggregateVersion < 1
-      ) {
-        throw new Error('서버가 완전한 본인 Membership을 반환하지 않았습니다.');
-      }
       const resolvedSelf: HouseholdMember = {
         id: membership.memberId,
         name: membership.displayName,
         aggregateVersion: membership.aggregateVersion,
       };
-      const sessionGeneration = ++sessionGenerationRef.current;
-
-      setClientSessionScope({
-        sessionGeneration,
-        principalUid: user.uid,
-        householdId: membership.householdId,
-        memberId: membership.memberId,
-        accessMode: 'member',
-      });
-      setHouseholdKey(membership.householdId);
-      currentMemberRef.current = resolvedSelf;
-      setCurrentMember(resolvedSelf);
-      activateRemoteSession();
+      if (!preservedScope || preservedScope.householdId !== membership.householdId
+        || preservedScope.memberId !== membership.memberId) {
+        if (preservedScope) {
+          setSessionState('resolving');
+          clearResolvedSession();
+        }
+        setClientSessionScope({
+          sessionGeneration: ++sessionGenerationRef.current,
+          principalUid: user.uid,
+          householdId: membership.householdId,
+          memberId: membership.memberId,
+          accessMode: 'member',
+        });
+      }
+      const scope = getClientSessionScope();
+      if (!scope) throw new Error('인증된 가구 세션이 필요합니다.');
+      expectedScope = scope;
+      const { sessionGeneration } = scope;
 
       const applyHousehold = (
         loadedHousehold: Household,
         persist = true,
         forcePersist = false
       ) => {
-        if (resolutionGeneration !== resolutionGenerationRef.current) return;
+        if (!current()) return;
         const readModelSelf = loadedHousehold.members.find(
           (member) => member.id === resolvedSelf.id
         );
@@ -415,6 +443,10 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
             household: householdToResolutionView(nextHousehold),
           });
         }
+        if (isClientSessionWriteBlocked(scope)) {
+          setClientSessionWriteBlocked(scope, false);
+          activateRemoteSession();
+        }
         setSessionState('ready');
         if (
           Platform.isIOSPWA()
@@ -424,15 +456,17 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           cancelEndpointRegistrationRef.current?.();
           cancelEndpointRegistrationRef.current = scheduleAfterWebFirstLedgerPaint(
             () => {
+              if (getClientSessionScope() !== scope) return;
               cancelEndpointRegistrationRef.current = undefined;
-              if (
-                resolutionGeneration !== resolutionGenerationRef.current
-                || activeUserRef.current?.uid !== user.uid
-              ) {
-                return;
-              }
               void import('@/platform/pwa/fidEndpointLifecycle')
-                .then(({ activatePwaFidEndpoint }) => activatePwaFidEndpoint())
+                .then(({ activatePwaFidEndpoint }) => {
+                  if (getClientSessionScope() !== scope) return;
+                  if (isClientSessionWriteBlocked(scope)) {
+                    endpointRegistrationGenerationRef.current = 0;
+                    return;
+                  }
+                  return activatePwaFidEndpoint();
+                })
                 .catch(() => {
                   // 알림 endpoint 등록 실패는 로그인과 가계부 사용을 막지 않습니다.
                   // 설정 화면에서 실제 서버 등록 상태와 재연결 동작을 제공합니다.
@@ -446,26 +480,14 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      const finishInitialization = async (loaded: Household): Promise<Household> => {
-        if (loaded.initializationStatus !== 'failed' && loaded.initializationStatus !== 'pending') return loaded;
-        setSessionState('resolving');
-        const { householdCommands } = await import('@/features/access-household/application/householdCommands');
-        const result = await withinDeadline(
-          householdCommands.retryInitialization(loaded.id),
-          SESSION_RESOLUTION_TIMEOUT_MS,
-          'SESSION_RESOLUTION_TIMEOUT'
-        );
-        if (result.initializationStatus !== 'completed') throw new Error(INITIALIZATION_FAILED_MESSAGE);
-        // 초기화가 변경한 기본 카테고리와 catalog version까지 서버에서 다시 읽습니다.
-        const { getHousehold } = await import('@/lib/householdService');
-        return getHousehold(loaded.id);
-      };
       const prefetchedHousehold = householdFromResolution(resolution);
-      const resolvedHousehold = prefetchedHousehold === undefined
-        ? undefined : await finishInitialization(prefetchedHousehold);
-      if (resolutionGeneration !== resolutionGenerationRef.current) return;
+      const needsInitialization = prefetchedHousehold && requiresInitialization(prefetchedHousehold);
+      const resolvedHousehold = needsInitialization
+        ? await loadInitializedHousehold(scope, isCurrentAttempt, prefetchedHousehold)
+        : prefetchedHousehold;
+      if (!current()) return;
       const restoredFromCache =
-        options.membershipSource === 'last-verified-cache';
+        options.membershipSource === 'last-verified-cache' && !needsInitialization;
       if (!restoredFromCache && resolvedHousehold === undefined) {
         // 구형/축약 응답도 scope는 보존하고 표시 metadata는 아래 서버 read로 보강합니다.
         writeSignedInMembershipCache(user.uid, resolution);
@@ -477,62 +499,54 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         homeSummaryConfig: DEFAULT_HOME_SUMMARY_CONFIG,
         members: [resolvedSelf],
       };
-      const keepResolvedScreenWhileRefreshing =
-        options.preserveResolvedSession
-        && resolvedHousehold === undefined
-        && householdRef.current?.id === membership.householdId;
-      if (!keepResolvedScreenWhileRefreshing) {
-        applyHousehold(
-          initialHousehold,
-          !restoredFromCache && resolvedHousehold !== undefined,
-          !restoredFromCache && resolvedHousehold !== undefined
-        );
-      }
+      setClientSessionWriteBlocked(scope, false);
+      activateRemoteSession();
+      const persist = !restoredFromCache && resolvedHousehold !== undefined;
+      applyHousehold(
+        preservedScope === scope && !resolvedHousehold && householdRef.current
+          ? householdRef.current : initialHousehold,
+        persist,
+        persist
+      );
 
-      const needsBackgroundHouseholdRefresh =
-        options.membershipSource === 'last-verified-cache'
-        || resolvedHousehold === undefined;
+      const needsBackgroundHouseholdRefresh = restoredFromCache || resolvedHousehold === undefined;
       if (!needsBackgroundHouseholdRefresh) return;
 
       // 저장된 scope로 원장 읽기를 즉시 시작하고, 표시용 가구 메타데이터만 병렬 갱신합니다.
-      void import('@/lib/householdService')
-        .then(({ getHousehold }) => {
-          if (resolutionGeneration !== resolutionGenerationRef.current) return;
-          markWebHouseholdStarted();
-          return withinDeadline(
-            getHousehold(membership.householdId),
-            HOUSEHOLD_READ_TIMEOUT_MS,
-            'HOUSEHOLD_READ_TIMEOUT'
-          );
-        })
-        .then(async (loadedHousehold) => {
-          if (!loadedHousehold) return;
-          const initialized = await finishInitialization(loadedHousehold);
+      markWebHouseholdStarted();
+      void loadInitializedHousehold(scope, isCurrentAttempt)
+        .then((initialized) => {
+          if (!initialized || !current()) return;
           markWebHouseholdCompleted(true);
           applyHousehold(initialized);
         })
         .catch((error) => {
-          if (resolutionGeneration !== resolutionGenerationRef.current) return;
+          if (!current()) return;
           markWebHouseholdCompleted(false);
           if (error instanceof Error && error.message === INITIALIZATION_FAILED_MESSAGE) {
+            clearSignedInMembershipCache();
             clearResolvedSession();
             setSessionError(error.message);
             setSessionState('error');
             return;
           }
-          if (isTransientHouseholdReadFailure(error)) return;
+          if (isTransientHouseholdReadFailure(error)) {
+            if (isClientSessionWriteBlocked(scope)) preserveReadOnly();
+            return;
+          }
+          setClientSessionWriteBlocked(scope, true);
           clearSignedInMembershipCache();
           requestAuthoritativeMembershipResolution();
         });
     } catch (error) {
-      if (resolutionGeneration !== resolutionGenerationRef.current) return;
+      if (!current()) return;
       if (
-        options.preserveResolvedSession
+        preservedScope && expectedScope === preservedScope
         && isTransientHouseholdReadFailure(error)
       ) {
         // 권한 오류 뒤 재해석이 일시적으로 실패해도 현재 화면은 유지합니다.
         // 실제 가구 접근 권한은 계속 Firestore rules와 Functions에서 검증합니다.
-        setSessionState('ready');
+        preserveReadOnly();
         return 'preserved-transient-failure';
       }
       if (!isTransientHouseholdReadFailure(error)) {
@@ -549,9 +563,8 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     let unsubscribeAuth: (() => void) | undefined;
     let androidBootstrapPending = isAndroidHostAvailable();
     let androidBootstrapStarted = false;
-    let appliedAuthUid: string | null | undefined;
-    let appliedResolutionKey: string | undefined;
-    let membershipResolutionUidInFlight: string | null = null;
+    let observedAndroidUser: User | undefined;
+    let membershipResolutionInFlight: number | undefined;
     let membershipResolutionRetryId: number | undefined;
     let membershipResolutionRetryAttempt = 0;
     let membershipResolutionRetryUid: string | null = null;
@@ -566,37 +579,15 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       membershipResolutionRetryUid = null;
     };
 
-    const resolutionKey = (resolution?: SignedInUserResolution): string | undefined =>
-      resolution?.kind === 'membership-found'
-        ? `${resolution.membership.householdId}\u0000${resolution.membership.memberId}`
-        : resolution?.kind;
-
     const applyUser = (
       user: User | null,
       prefetchedResolution?: SignedInUserResolution,
-      preserveResolvedSession = false,
       membershipSource?: 'last-verified-cache' | 'authoritative-prefetch',
-      activateWhenAlreadyApplied = true
     ) => {
       if (disposed) return;
-      const nextUid = user?.uid ?? null;
-      const nextResolutionKey = resolutionKey(prefetchedResolution);
-      if (appliedAuthUid !== nextUid) {
-        cancelMembershipResolutionRetry();
-        cancelQueuedAuthoritativeMembershipResolution();
-      }
-      if (
-        appliedAuthUid === nextUid
-        && (nextResolutionKey === undefined || appliedResolutionKey === nextResolutionKey)
-      ) {
-        // 같은 UID의 ID token 갱신도 원격 연결 복구 신호입니다. 인증 오류로
-        // 종료된 listener가 다시 구독할 수 있도록 epoch를 반드시 전진시킵니다.
-        if (user && activateWhenAlreadyApplied) activateRemoteSession();
-        return;
-      }
-      appliedAuthUid = nextUid;
-      appliedResolutionKey = nextResolutionKey;
-      if (!user || !readSignedInMembershipCache(user.uid)) clearSignedInMembershipCache();
+      cancelMembershipResolutionRetry();
+      cancelQueuedAuthoritativeMembershipResolution();
+      if (!user || !prefetchedResolution) clearSignedInMembershipCache();
       activeUserRef.current = user;
       if (!user) {
         resolutionGenerationRef.current += 1;
@@ -615,7 +606,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         user,
         captureLegacySessionCandidate(),
         prefetchedResolution,
-        { preserveResolvedSession, membershipSource }
+        { membershipSource }
       );
     };
 
@@ -634,10 +625,14 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           * (2 ** Math.min(membershipResolutionRetryAttempt, 4))
       );
       membershipResolutionRetryAttempt += 1;
+      const generation = resolutionGenerationRef.current;
+      const scope = getClientSessionScope();
       membershipResolutionRetryId = window.setTimeout(() => {
         membershipResolutionRetryId = undefined;
         if (
           disposed
+          || resolutionGenerationRef.current !== generation
+          || getClientSessionScope() !== scope
           || membershipResolutionRetryUid !== principalUid
           || activeUserRef.current?.uid !== principalUid
         ) {
@@ -652,7 +647,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       if (
         disposed
         || !user
-        || membershipResolutionUidInFlight === user.uid
+        || membershipResolutionInFlight === resolutionGenerationRef.current
       ) {
         return;
       }
@@ -667,16 +662,18 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         membershipResolutionRetryAttempt = 0;
       }
       membershipResolutionRetryUid = user.uid;
-      membershipResolutionUidInFlight = user.uid;
       cancelQueuedAuthoritativeMembershipResolution();
       clearSignedInMembershipCache();
-      void restoreSignedInUser(
+      const restoration = restoreSignedInUser(
         user,
         captureLegacySessionCandidate(),
         undefined,
         { preserveResolvedSession: true }
-      ).then((outcome) => {
-        if (disposed || activeUserRef.current?.uid !== user.uid) return;
+      );
+      const generation = resolutionGenerationRef.current;
+      membershipResolutionInFlight = generation;
+      void restoration.then((outcome) => {
+        if (disposed || resolutionGenerationRef.current !== generation) return;
         cancelQueuedAuthoritativeMembershipResolution();
         if (outcome === 'preserved-transient-failure') {
           scheduleMembershipResolutionRetry(user.uid);
@@ -684,43 +681,44 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         }
         cancelMembershipResolutionRetry();
       }).finally(() => {
-        if (membershipResolutionUidInFlight === user.uid) {
-          membershipResolutionUidInFlight = null;
-        }
+        if (membershipResolutionInFlight === generation) membershipResolutionInFlight = undefined;
       });
     };
 
     const startAndroidBootstrap = () => {
       if (disposed || !androidBootstrapPending || androidBootstrapStarted) return;
       androidBootstrapStarted = true;
-      void loadAuthService().then(({ restoreAndroidHostAuth }) => withinDeadline(
-        restoreAndroidHostAuth(),
-        INTERACTIVE_AUTH_BOOTSTRAP_TIMEOUT_MS,
-        'ANDROID_AUTH_BOOTSTRAP_TIMEOUT'
-      )).then((session) => {
-        if (disposed || !androidBootstrapPending) return;
+      const current = beginAuthAction();
+      void loadAuthService().then(({ restoreAndroidHostAuth }) => {
+        if (!current()) return;
+        return withinDeadline(
+          restoreAndroidHostAuth(),
+          INTERACTIVE_AUTH_BOOTSTRAP_TIMEOUT_MS,
+          'ANDROID_AUTH_BOOTSTRAP_TIMEOUT'
+        );
+      }).then((session) => {
+        if (disposed || !androidBootstrapPending || !current()) return;
         markWebAuthCompleted(true);
-        const resolvedMembership = session?.signedInUserResolution;
-        if (session?.user && resolvedMembership?.kind === 'membership-found') {
-          writeSignedInMembershipCache(
-            session.user.uid,
-            resolvedMembership
-          );
-        } else if (resolvedMembership?.kind === 'first-visit-required') {
-          clearSignedInMembershipCache();
+        androidBootstrapPending = false;
+        if (observedAndroidUser && observedAndroidUser.uid !== session?.user.uid) {
+          handleAuthChange(observedAndroidUser);
+          return;
         }
+        const resolvedMembership = session?.signedInUserResolution;
         applyUser(
           session?.user ?? null,
           resolvedMembership,
-          false,
-          resolvedMembership === undefined ? undefined : 'authoritative-prefetch',
-          false
+          resolvedMembership === undefined ? undefined : 'authoritative-prefetch'
         );
-        androidBootstrapPending = false;
       }).catch((error) => {
-        if (disposed || !androidBootstrapPending) return;
-        markWebAuthCompleted(false);
+        if (disposed || !androidBootstrapPending || !current()) return;
         androidBootstrapPending = false;
+        if (observedAndroidUser && error instanceof Error && error.message === 'SESSION_CHANGED') {
+          handleAuthChange(observedAndroidUser);
+          return;
+        }
+        markWebAuthCompleted(false);
+        clearSignedInMembershipCache();
         clearResolvedSession();
         setSessionError(errorMessage(error));
         setSessionState('error');
@@ -728,9 +726,13 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     };
 
     const handleAuthChange = (user: User | null) => {
-      const cachedResolution = user
-        ? readSignedInMembershipCache(user.uid)
-        : undefined;
+      if (disposed) return;
+      if (user && activeUserRef.current?.uid === user.uid) {
+        // 토큰 갱신은 같은 세션입니다. 로그아웃을 거친 재로그인은 아래에서 새로 해석합니다.
+        activeUserRef.current = user;
+        activateRemoteSession();
+        return;
+      }
       if (user || !androidBootstrapPending) {
         markWebAuthCompleted(true);
       }
@@ -739,26 +741,20 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           // Native custom-token 교환 중 signInWithCustomToken이 observer를 먼저
           // 깨울 수 있습니다. 이때 별도 Membership Command를 시작하면 곧 도착할
           // Native의 authoritative resolution과 같은 원격 조회를 중복합니다.
-          if (androidBootstrapStarted) return;
+          if (androidBootstrapStarted) {
+            observedAndroidUser = user;
+            return;
+          }
           androidBootstrapPending = false;
-          const immediatelyUsableResolution = cachedResolution;
-          applyUser(
-            user,
-            immediatelyUsableResolution,
-            false,
-            immediatelyUsableResolution === undefined
-              ? undefined
-              : 'last-verified-cache'
-          );
         } else {
           startAndroidBootstrap();
+          return;
         }
-        return;
       }
+      const cachedResolution = user ? readSignedInMembershipCache(user.uid) : undefined;
       applyUser(
         user,
         cachedResolution,
-        false,
         cachedResolution ? 'last-verified-cache' : undefined
       );
     };
@@ -796,6 +792,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     return () => {
       disposed = true;
       resolutionGenerationRef.current += 1;
+      clearClientSessionScope();
       cancelEndpointRegistrationRef.current?.();
       cancelEndpointRegistrationRef.current = undefined;
       cancelMembershipResolutionRetry();
@@ -808,12 +805,14 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     };
   }, [
     activateRemoteSession,
+    beginAuthAction,
     clearResolvedSession,
     restoreAdministratorHouseholdView,
     restoreSignedInUser,
   ]);
 
   const signIn = useCallback(async () => {
+    const current = beginAuthAction();
     const candidate = captureLegacySessionCandidate();
     setLegacyCandidate(candidate ?? null);
     setSessionError(null);
@@ -822,15 +821,15 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         signInWithEmulatorTestSession,
         signInWithGoogleSession,
       } = await loadAuthService();
+      if (!current()) return;
       const session = activeUserRef.current
         ? { user: activeUserRef.current, signedInUserResolution: undefined }
         : isFirebaseEmulatorTestLoginEnabled()
           ? await signInWithEmulatorTestSession()
           : await signInWithGoogleSession();
+      if (!current()) return;
       const user = session?.user ?? null;
       if (!user) {
-        // 팝업 대기 중 다른 창/SDK observer가 확정한 인증을 늦은 실패로 되돌리지 않습니다.
-        if (activeUserRef.current) return;
         setSessionError('Google 로그인을 완료하지 못했습니다.');
         setSessionState('signed-out');
         return;
@@ -843,12 +842,19 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         await restoreSignedInUser(user, candidate, session?.signedInUserResolution);
       }
     } catch (error) {
+      if (!current()) return;
       setSessionError(errorMessage(error));
       setSessionState('signed-out');
     }
-  }, [restoreAdministratorHouseholdView, restoreSignedInUser]);
+  }, [beginAuthAction, restoreAdministratorHouseholdView, restoreSignedInUser]);
 
   const recoverRemoteSession = useCallback(async () => {
+    const scope = getClientSessionScope();
+    if (!scope || scope.accessMode === 'administrator-readonly' || isClientSessionWriteBlocked(scope)) return;
+    const generation = resolutionGenerationRef.current;
+    const current = () =>
+      resolutionGenerationRef.current === generation
+      && getClientSessionScope() === scope && !isClientSessionWriteBlocked(scope);
     setRemoteSessionStatus('connecting');
     try {
       const {
@@ -856,39 +862,33 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         refreshAndroidWebAuth,
         restoreAndroidHostAuth,
       } = await loadAuthService();
+      if (!current()) return;
       const currentUser = getCurrentUser();
+      if (currentUser && currentUser.uid !== scope.principalUid) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
       const session = currentUser
         ? await refreshAndroidWebAuth(currentUser)
         : await restoreAndroidHostAuth();
-      if (!session?.user) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
-
+      if (!current()) return;
+      if (session?.user.uid !== scope.principalUid) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
       const user = session.user;
-      const preserveResolvedSession =
-        activeUserRef.current?.uid === user.uid && householdKey !== null;
       activeUserRef.current = user;
-      const cachedResolution =
-        session.signedInUserResolution
-        ?? readSignedInMembershipCache(user.uid);
+      if (!session.signedInUserResolution) {
+        activateRemoteSession();
+        return;
+      }
       await restoreSignedInUser(
         user,
         captureLegacySessionCandidate(),
-        cachedResolution,
-        {
-          preserveResolvedSession,
-          membershipSource:
-            cachedResolution === undefined
-              ? undefined
-              : session.signedInUserResolution === undefined
-                ? 'last-verified-cache'
-                : 'authoritative-prefetch',
-        }
+        session.signedInUserResolution,
+        { preserveResolvedSession: true, membershipSource: 'authoritative-prefetch' }
       );
     } catch (error) {
+      if (!current()) return;
       setRemoteSessionStatus('degraded');
-      setSessionError(errorMessage(error));
+      setSessionError('로그인 정보를 확인하지 못했습니다. 다시 시도해 주세요.');
       throw error;
     }
-  }, [householdKey, restoreSignedInUser]);
+  }, [activateRemoteSession, restoreSignedInUser]);
 
   const retrySession = useCallback(async () => {
     const user = activeUserRef.current;
@@ -901,21 +901,27 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       await restoreAdministratorHouseholdView(user, adminSelection);
       return;
     }
-    await restoreSignedInUser(user, legacyCandidate ?? captureLegacySessionCandidate());
+    await restoreSignedInUser(user, legacyCandidate ?? captureLegacySessionCandidate(), undefined, {
+      preserveResolvedSession: true,
+    });
   }, [legacyCandidate, restoreAdministratorHouseholdView, restoreSignedInUser, signIn]);
 
   const confirmLegacyMembership = useCallback(async () => {
     const user = activeUserRef.current;
     if (!user || !legacyCandidate) throw new Error('연결할 기존 세션 후보가 없습니다.');
+    const current = beginAuthAction();
     setSessionState('resolving');
     setSessionError(null);
     try {
       const { householdCommands } = await import(
         '@/features/access-household/application/householdCommands'
       );
+      if (!current()) return;
       await householdCommands.claimLegacyMembership(legacyCandidate);
+      if (!current()) return;
       await restoreSignedInUser(user);
     } catch (error) {
+      if (!current()) return;
       setSessionError(errorMessage(error));
       if (typeof error === 'object' && error !== null && 'code' in error
         && (error.code === 'LEGACY_MEMBERSHIP_NOT_FOUND' || error.code === 'LEGACY_CLAIM_DISABLED')) {
@@ -927,7 +933,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-  }, [legacyCandidate, restoreSignedInUser]);
+  }, [beginAuthAction, legacyCandidate, restoreSignedInUser]);
 
   const createHouseholdForSelf = useCallback(async (
     householdName: string,
@@ -935,13 +941,16 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   ) => {
     const user = activeUserRef.current;
     if (!user) throw new Error('Google 로그인이 필요합니다.');
+    const current = beginAuthAction();
     setSessionState('resolving');
     setSessionError(null);
     try {
       const { householdCommands } = await import(
         '@/features/access-household/application/householdCommands'
       );
+      if (!current()) return;
       const created = await householdCommands.createWithSelf(householdName.trim(), memberName.trim());
+      if (!current()) return;
       if (created.initializationStatus === 'failed' || created.initializationStatus === 'pending') {
         clearSignedInMembershipCache();
         setSessionError(INITIALIZATION_FAILED_MESSAGE);
@@ -950,11 +959,12 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       }
       await restoreSignedInUser(user);
     } catch (error) {
+      if (!current()) return;
       setSessionError(errorMessage(error));
       setSessionState('first-visit');
       throw error;
     }
-  }, [restoreSignedInUser]);
+  }, [beginAuthAction, restoreSignedInUser]);
 
   const joinHouseholdAsSelf = useCallback(async (
     invitationCode: string,
@@ -962,61 +972,71 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   ) => {
     const user = activeUserRef.current;
     if (!user) throw new Error('Google 로그인이 필요합니다.');
+    const current = beginAuthAction();
     setSessionState('resolving');
     setSessionError(null);
     try {
       const { householdCommands } = await import(
         '@/features/access-household/application/householdCommands'
       );
+      if (!current()) return;
       await householdCommands.joinAsSelf(invitationCode.trim(), memberName.trim());
+      if (!current()) return;
       await restoreSignedInUser(user);
     } catch (error) {
+      if (!current()) return;
       setSessionError(errorMessage(error));
       setSessionState('first-visit');
       throw error;
     }
-  }, [restoreSignedInUser]);
+  }, [beginAuthAction, restoreSignedInUser]);
 
   const logout = useCallback(async () => {
+    const current = beginAuthAction();
     let logoutError: unknown;
     if (Platform.isIOSPWA()) {
       try {
         const { removePwaFidEndpointForLogout } = await import(
           '@/platform/pwa/fidEndpointLifecycle'
         );
+        if (!current()) return;
         await removePwaFidEndpointForLogout();
       } catch (error) {
+        if (!current()) return;
         setSessionError('알림 연결 해제에 실패했습니다. 다시 로그아웃해 주세요.');
         throw error;
       }
     }
+    if (!current()) return;
     try {
       const { logOut } = await loadAuthService();
+      if (!current()) return;
       await logOut();
     } catch (error) {
       logoutError ??= error;
-    } finally {
-      resolutionGenerationRef.current += 1;
-      activeUserRef.current = null;
-      clearResolvedSession();
-      clearLegacySessionCandidate();
-      clearAdminHouseholdViewSelection();
-      clearSignedInMembershipCache();
-      setLegacyCandidate(null);
-      setSessionError(null);
-      setSessionState('signed-out');
-      try {
-        await clearPwaRuntimeCaches();
-        if (Platform.isIOSPWA() && logoutError === undefined) {
-          const { completePwaSessionCleanup } = await import('@/platform/pwa/fidEndpointLifecycle');
-          completePwaSessionCleanup();
-        }
-      } catch (error) {
-        logoutError ??= error;
+    }
+    // SDK가 로그아웃을 먼저 통지할 수 있습니다. 다른 로그인으로 넘어간 경우만 중단합니다.
+    if (!current() && activeUserRef.current) return;
+    resolutionGenerationRef.current += 1;
+    activeUserRef.current = null;
+    clearResolvedSession();
+    clearLegacySessionCandidate();
+    clearAdminHouseholdViewSelection();
+    clearSignedInMembershipCache();
+    setLegacyCandidate(null);
+    setSessionError(null);
+    setSessionState('signed-out');
+    try {
+      await clearPwaRuntimeCaches();
+      if (Platform.isIOSPWA() && logoutError === undefined) {
+        const { completePwaSessionCleanup } = await import('@/platform/pwa/fidEndpointLifecycle');
+        completePwaSessionCleanup();
       }
+    } catch (error) {
+      logoutError ??= error;
     }
     if (logoutError) throw logoutError;
-  }, [clearResolvedSession]);
+  }, [beginAuthAction, clearResolvedSession]);
 
   const renameMember = useCallback(async (memberId: string, name: string) => {
     const trimmedName = name.trim();

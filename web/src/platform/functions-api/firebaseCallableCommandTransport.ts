@@ -6,7 +6,8 @@ import {
   HouseholdCommandResults,
   parseHouseholdCommandWireResponse,
 } from './householdCommandContract';
-import type { HouseholdCommandTransport } from './householdCommandClient';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { assertSessionCommandAllowed, type HouseholdCommandTransport } from './householdCommandClient';
 import { getFidSafeFirebaseFunctions } from './fidSafeFirebaseFunctions';
 import { withFirebaseCallableRecovery } from './firebaseCallableRecovery';
 
@@ -20,7 +21,10 @@ export class FirebaseCallableCommandTransport implements HouseholdCommandTranspo
       HouseholdCommandEnvelope<Name>,
       unknown
     >(getFidSafeFirebaseFunctions(), ENDPOINT);
-    const response = await withFirebaseCallableRecovery(() => callable(envelope));
+    const response = await withFirebaseCallableRecovery(() => {
+      assertSessionCommandAllowed(envelope.command, getClientSessionScope());
+      return callable(envelope);
+    });
     return parseHouseholdCommandWireResponse<HouseholdCommandResults[Name]>(
       response.data,
       envelope.commandId

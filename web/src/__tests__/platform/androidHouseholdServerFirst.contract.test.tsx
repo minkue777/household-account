@@ -274,6 +274,29 @@ describe('Android 가계부 server-first 복원 계약', () => {
     expect(screen.getByTestId('session-error')).toHaveTextContent('다시 로그아웃');
   });
 
+  it('[PWA-004] 알림 연결 해제 중 사용자가 바뀌면 새 사용자에게 로그아웃을 실행하지 않는다', async () => {
+    iosPwa = true;
+    let observe!: (user: User | null) => void;
+    let finish!: () => void;
+    mockOnAuthChange.mockImplementation(listener => {
+      observe = listener;
+      listener({ uid: 'uid-1' } as User);
+      return jest.fn();
+    });
+    mockResolveSignedInUser.mockResolvedValueOnce(cachedResolution).mockResolvedValueOnce({
+      ...cachedResolution, household: { ...cachedResolution.household, name: '새 가구' },
+    });
+    mockRemovePwaFidEndpoint.mockReturnValue(new Promise<void>(done => { finish = done; }));
+    render(<HouseholdProvider><Probe /></HouseholdProvider>);
+    await screen.findByText('ready:저장된 가계부:member:member-1:verified');
+    fireEvent.click(screen.getByRole('button', { name: 'logout' }));
+    await waitFor(() => expect(mockRemovePwaFidEndpoint).toHaveBeenCalledTimes(1));
+    await act(async () => observe({ uid: 'uid-2' } as User));
+    await act(async () => finish());
+    expect(logOut).not.toHaveBeenCalled();
+    expect(screen.getByText('ready:새 가구:member:member-1:verified')).toBeVisible();
+  });
+
   it('Auth observer의 첫 결과 전에는 Native 인증을 시작하지 않는다', async () => {
     androidHostAvailable = true;
     let authListener: ((user: User | null) => void) | undefined;

@@ -1,11 +1,4 @@
-import type { HouseholdCommandResults } from '@/platform/functions-api/householdCommandContract';
-
-export type SignedInUserResolution =
-  HouseholdCommandResults['access.resolve-signed-in-user.v1'];
-export type MembershipFoundResolution = Extract<
-  SignedInUserResolution,
-  { kind: 'membership-found' }
->;
+import { decodeSignedInUserResolution, type MembershipFoundResolution } from './signedInUserResolution';
 
 export const SIGNED_IN_MEMBERSHIP_STORAGE_KEY = 'household-account.signed-in-membership.v1';
 const STORAGE_KEY = SIGNED_IN_MEMBERSHIP_STORAGE_KEY;
@@ -23,70 +16,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function decodeHousehold(
-  value: unknown,
-  householdId: string
-): MembershipFoundResolution['household'] {
-  if (
-    !isRecord(value)
-    || value.id !== householdId
-    || typeof value.name !== 'string'
-    || value.name.trim() === ''
-    || typeof value.createdAt !== 'string'
-    || Number.isNaN(Date.parse(value.createdAt))
-    || !Array.isArray(value.members)
-  ) {
-    return undefined;
-  }
-
-  const members = value.members.map((candidate) => {
-    if (
-      !isRecord(candidate)
-      || typeof candidate.id !== 'string'
-      || candidate.id.trim() === ''
-      || typeof candidate.name !== 'string'
-      || candidate.name.trim() === ''
-      || !Number.isInteger(candidate.aggregateVersion)
-      || Number(candidate.aggregateVersion) < 1
-    ) {
-      return undefined;
-    }
-    return {
-      id: candidate.id,
-      name: candidate.name,
-      aggregateVersion: Number(candidate.aggregateVersion),
-    };
-  });
-  if (members.some((member) => member === undefined)) return undefined;
-
-  const rawSummary = value.homeSummaryConfig;
-  const homeSummaryConfig =
-    isRecord(rawSummary)
-    && typeof rawSummary.leftCard === 'string'
-    && typeof rawSummary.rightCard === 'string'
-      ? {
-          leftCard: rawSummary.leftCard,
-          rightCard: rawSummary.rightCard,
-        }
-      : undefined;
-
-  return {
-    id: householdId,
-    name: value.name,
-    createdAt: value.createdAt,
-    ...(typeof value.defaultCategoryKey === 'string'
-      ? { defaultCategoryKey: value.defaultCategoryKey }
-      : {}),
-    ...(homeSummaryConfig ? { homeSummaryConfig } : {}),
-    categoryCatalogVersion: Number.isInteger(value.categoryCatalogVersion) ? Number(value.categoryCatalogVersion) : 0,
-    homeSummaryConfigVersion: Number.isInteger(value.homeSummaryConfigVersion) ? Number(value.homeSummaryConfigVersion) : 0,
-    ...(typeof value.selectedLocalCurrencyType === 'string' ? { selectedLocalCurrencyType: value.selectedLocalCurrencyType } : {}),
-    ...(value.initializationStatus === 'pending' || value.initializationStatus === 'failed' || value.initializationStatus === 'completed'
-      ? { initializationStatus: value.initializationStatus } : {}),
-    members: members as NonNullable<MembershipFoundResolution['household']>['members'],
-  };
-}
-
 function decode(value: unknown): StoredMembership | undefined {
   if (
     !isRecord(value)
@@ -101,42 +30,9 @@ function decode(value: unknown): StoredMembership | undefined {
   ) {
     return undefined;
   }
-  const resolution = value.resolution;
-  if (!isRecord(resolution) || resolution.kind !== 'membership-found') return undefined;
-  const membership = resolution.membership;
-  if (
-    !isRecord(membership)
-    || typeof membership.householdId !== 'string'
-    || membership.householdId.trim() === ''
-    || typeof membership.memberId !== 'string'
-    || membership.memberId.trim() === ''
-    || typeof membership.displayName !== 'string'
-    || membership.displayName.trim() === ''
-    || !Number.isInteger(membership.aggregateVersion)
-    || Number(membership.aggregateVersion) < 1
-    || membership.status !== 'active'
-    || !Array.isArray(membership.capabilities)
-    || membership.capabilities.some((capability) => typeof capability !== 'string')
-  ) {
-    return undefined;
-  }
-  const household = decodeHousehold(resolution.household, membership.householdId);
-  return {
-    version: value.version,
-    principalUid: value.principalUid,
-    resolution: {
-      kind: 'membership-found',
-      membership: {
-        householdId: membership.householdId,
-        memberId: membership.memberId,
-        displayName: membership.displayName,
-        aggregateVersion: Number(membership.aggregateVersion),
-        status: 'active',
-        capabilities: [...membership.capabilities] as string[],
-      },
-      ...(household ? { household } : {}),
-    },
-  };
+  const resolution = decodeSignedInUserResolution(value.resolution);
+  if (resolution?.kind !== 'membership-found') return;
+  return { version: value.version, principalUid: value.principalUid, resolution };
 }
 
 function readStoredMembership(): StoredMembership | undefined {

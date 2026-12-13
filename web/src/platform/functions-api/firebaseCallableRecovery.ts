@@ -1,3 +1,4 @@
+import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
 
 export const REMOTE_SESSION_RECOVERED_EVENT =
@@ -30,18 +31,27 @@ function isAuthenticationFailure(error: unknown): boolean {
   return errorCode(error) === 'functions/unauthenticated';
 }
 
-async function recoverAndroidFirebaseSession(): Promise<void> {
+function assertCurrent(scope: ClientSessionScope | undefined) {
+  if (getClientSessionScope() !== scope) throw new Error('SESSION_CHANGED');
+}
+
+async function recoverAndroidFirebaseSession(scope: ClientSessionScope | undefined): Promise<void> {
   const {
     getCurrentUser,
     refreshAndroidWebAuth,
     restoreAndroidHostAuth,
   } = await import('@/lib/authService');
 
+  assertCurrent(scope);
   const currentUser = getCurrentUser();
+  if (scope && currentUser && currentUser.uid !== scope.principalUid) throw new Error('SESSION_CHANGED');
   const session = currentUser
     ? await refreshAndroidWebAuth(currentUser)
     : await restoreAndroidHostAuth();
+  assertCurrent(scope);
   if (!session?.user) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
+  const expectedUid = scope?.principalUid ?? currentUser?.uid;
+  if (expectedUid && session.user.uid !== expectedUid) throw new Error('SESSION_CHANGED');
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(REMOTE_SESSION_RECOVERED_EVENT));
@@ -56,11 +66,17 @@ async function recoverAndroidFirebaseSession(): Promise<void> {
 export async function withFirebaseCallableRecovery<T>(
   operation: () => Promise<T>
 ): Promise<T> {
+  const scope = getClientSessionScope();
+  let result: T;
   try {
-    return await operation();
+    result = await operation();
   } catch (error) {
+    assertCurrent(scope);
     if (!isAndroidHostAvailable() || !isAuthenticationFailure(error)) throw error;
-    await recoverAndroidFirebaseSession();
-    return operation();
+    await recoverAndroidFirebaseSession(scope);
+    assertCurrent(scope);
+    result = await operation();
   }
+  assertCurrent(scope);
+  return result;
 }

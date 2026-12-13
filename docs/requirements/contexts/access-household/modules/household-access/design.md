@@ -102,6 +102,13 @@
 
 기존 household key는 `LegacyHouseholdKeyAdapter`가 [DEC-021](../../../../governance/decisions.md#dec-021)의 전환 기간에 localStorage에서만 읽습니다. 새 사용자 입력 UI나 invitation으로 재사용하지 않습니다. Google 로그인과 사용자 확인 뒤 `ClaimLegacyMembership`의 일회성 단서로만 전달하고 성공하면 legacy 로그인 상태를 제거합니다.
 
+#### 로그인 시도와 초기화
+
+- 웹 명령, Android 토큰 교환, 캐시의 응답을 [같은 판독기](../../../../../../web/src/features/access-household/application/signedInUserResolution.ts)로 검증합니다. Android는 토큰 UID와 응답 UID가 일치해야 합니다. 토큰만 있는 구버전은 별도 명령을 호출합니다. `legacyClaimEnabled: false`와 설정 버전, 선택한 지역화폐, 초기화 상태를 유지합니다. 표시 정보가 없는 구형 응답은 가구 문서로 보강합니다.
+- 로그인·가입·연결·복원 시도의 세대와 가구 확정 후 활성 세션을 각각 확인합니다. 토큰만 갱신하면 세션을 유지하고 조회를 재연결합니다. 같은 UID라도 로그아웃 뒤에는 새 세션입니다. 관리자 조회는 권한 확인과 별도 세션을 거치며 회원 초기화와 알림 등록을 실행하지 않습니다.
+- [가구 초기화](../../../../../../web/src/features/access-household/application/householdInitialization.ts)는 `pending`·`failed`일 때 한 번만 명령을 보내고 완료 응답 뒤 같은 가구를 한 번 읽습니다. 대기 전후에 시도와 세션이 유지되는지 확인합니다. 재확인 중인 세션은 일반 명령을 전송하지 않습니다. 초기화 복구와 로그아웃을 위한 알림 해제는 허용합니다. 일시 실패 후 기존 화면을 보존하는 경우 편집은 재확인이 성공하면 재개합니다.
+- [로그인 회귀 검사](../../../../../../web/src/__tests__/features/access-household/sessionInitialization.contract.test.tsx)에서 SDK 경계에 합성 응답을 주고 실제 브리지·명령·가구 화면·캐시를 통과시켜 버전 7·8, 조회·초기화 횟수, 사용자 및 세션 교체, 편집 차단과 재개를 확인합니다.
+
 ### 3.4 주요 DTO와 Read Model
 
 | 타입 | 필수 필드 | 규칙 |

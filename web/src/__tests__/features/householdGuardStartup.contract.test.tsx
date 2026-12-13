@@ -172,6 +172,19 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
     expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
   });
 
+  it('연결 재확인이 일시 실패하면 현재 화면을 유지하고 재시도를 제공한다', () => {
+    mockPathname = '/';
+    const view = render(guardedPage());
+    const page = screen.getByTestId('page-content');
+    const retrySession = jest.fn();
+    Object.assign(mockSession, { remoteSessionStatus: 'degraded', sessionError: '연결 오류', retrySession });
+    view.rerender(guardedPage());
+    expect(screen.getByTestId('page-content')).toBe(page);
+    expect(screen.getByRole('alert')).toHaveTextContent('연결 오류');
+    act(() => screen.getByRole('button', { name: '다시 시도' }).click());
+    expect(retrySession).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['/admin', '/admin/households'])('%s는 인증·최소시간 대기를 우회한다', pathname => {
     mockPathname = pathname;
     mockSession = { household: null, isLoading: true, isAuthenticated: false, sessionError: null, sessionState: 'resolving' };

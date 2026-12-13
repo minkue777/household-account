@@ -1,26 +1,12 @@
 import type { Household } from '@/types/household';
-import type { SignedInUserResolution } from './signedInMembershipCache';
+import type { SignedInUserResolution } from './signedInUserResolution';
 import { resolveHomeSummaryConfig } from '@/features/home-preferences/application/homeSummaryConfig';
 
 export function householdFromResolution(
   resolution: Extract<SignedInUserResolution, { kind: 'membership-found' }>
 ): Household | undefined {
   const value = resolution.household;
-  if (
-    !value
-    || value.id !== resolution.membership.householdId
-    || value.name.trim() === ''
-    || Number.isNaN(Date.parse(value.createdAt))
-    || value.members.some(
-      (member) =>
-        member.id.trim() === ''
-        || member.name.trim() === ''
-        || !Number.isInteger(member.aggregateVersion)
-        || member.aggregateVersion < 1
-    )
-  ) {
-    return undefined;
-  }
+  if (!value) return;
   return {
     id: value.id,
     name: value.name,

@@ -23,40 +23,11 @@ interface AndroidBridgeRequestMap {
   };
 }
 
-export type AndroidSignedInUserResolution =
-  | {
-      kind: 'membership-found';
-      membership: {
-        householdId: string;
-        memberId: string;
-        displayName: string;
-        aggregateVersion: number;
-        status: 'active';
-        capabilities: string[];
-      };
-      household?: {
-        id: string;
-        name: string;
-        createdAt: string;
-        defaultCategoryKey?: string;
-        homeSummaryConfig?: {
-          leftCard: string;
-          rightCard: string;
-        };
-        members: Array<{
-          id: string;
-          name: string;
-          aggregateVersion: number;
-        }>;
-      };
-    }
-  | { kind: 'first-visit-required'; choices: Array<'create' | 'join'> };
-
 interface AndroidBridgeResultMap {
   'auth.sign-in': {
     customToken: string;
     principalUid?: string;
-    signedInUserResolution?: AndroidSignedInUserResolution;
+    signedInUserResolution?: unknown;
   };
   'auth.sign-out': Record<string, never>;
   'session.refresh': { householdId: string; memberId: string; sessionGeneration: number };

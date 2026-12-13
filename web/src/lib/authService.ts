@@ -15,9 +15,10 @@ import {
   User,
 } from 'firebase/auth';
 import { app } from './firebaseApp';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { recordClientStartupTiming } from '@/platform/performance/clientStartupDiagnostics';
+import { decodeSignedInUserResolution, type SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
 import {
-  type AndroidSignedInUserResolution,
   isAndroidHostAvailable,
   requestAndroidHost,
 } from '@/platform/android-host/androidHostBridge';
@@ -30,7 +31,7 @@ import {
 
 export interface AuthenticatedWebSession {
   user: User;
-  signedInUserResolution?: AndroidSignedInUserResolution;
+  signedInUserResolution?: SignedInUserResolution;
 }
 
 function createAuth() {
@@ -76,123 +77,13 @@ const googleProvider = new GoogleAuthProvider();
 const ANDROID_WEB_AUTH_REFRESH_TIMEOUT_MS = 5_000;
 const GOOGLE_POPUP_TIMEOUT_MS = 180_000;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-const HOME_SUMMARY_CARD_KEYS = new Set([
-  'localCurrencyBalance',
-  'monthlyRemainingBudget',
-  'monthlySpent',
-  'yearlySpent',
-]);
-
-function parseHouseholdView(
-  value: unknown
-): Extract<AndroidSignedInUserResolution, { kind: 'membership-found' }>['household'] {
-  if (
-    !isRecord(value)
-    || typeof value.id !== 'string'
-    || value.id.trim() === ''
-    || typeof value.name !== 'string'
-    || typeof value.createdAt !== 'string'
-    || Number.isNaN(Date.parse(value.createdAt))
-    || !Array.isArray(value.members)
-  ) {
-    return undefined;
-  }
-  const members = value.members.map((candidate) => {
-    if (
-      !isRecord(candidate)
-      || typeof candidate.id !== 'string'
-      || candidate.id.trim() === ''
-      || typeof candidate.name !== 'string'
-      || !Number.isInteger(candidate.aggregateVersion)
-      || Number(candidate.aggregateVersion) < 1
-    ) {
-      return undefined;
-    }
-    return {
-      id: candidate.id,
-      name: candidate.name,
-      aggregateVersion: Number(candidate.aggregateVersion),
-    };
-  });
-  if (members.some((member) => member === undefined)) return undefined;
-
-  const rawSummary = value.homeSummaryConfig;
-  const homeSummaryConfig =
-    isRecord(rawSummary)
-    && HOME_SUMMARY_CARD_KEYS.has(String(rawSummary.leftCard))
-    && HOME_SUMMARY_CARD_KEYS.has(String(rawSummary.rightCard))
-      ? {
-          leftCard: String(rawSummary.leftCard),
-          rightCard: String(rawSummary.rightCard),
-        }
-      : undefined;
-  return {
-    id: value.id,
-    name: value.name,
-    createdAt: new Date(value.createdAt).toISOString(),
-    ...(typeof value.defaultCategoryKey === 'string'
-      ? { defaultCategoryKey: value.defaultCategoryKey }
-      : {}),
-    ...(homeSummaryConfig ? { homeSummaryConfig } : {}),
-    members: members as NonNullable<
-      Extract<AndroidSignedInUserResolution, { kind: 'membership-found' }>['household']
-    >['members'],
-  };
-}
-
-function parseSignedInUserResolution(value: unknown): AndroidSignedInUserResolution | null {
-  if (!isRecord(value)) return null;
-  if (value.kind === 'first-visit-required') {
-    if (
-      !Array.isArray(value.choices)
-      || value.choices.length !== 2
-      || !value.choices.includes('create')
-      || !value.choices.includes('join')
-    ) {
-      return null;
-    }
-    return { kind: 'first-visit-required', choices: ['create', 'join'] };
-  }
-  if (value.kind !== 'membership-found' || !isRecord(value.membership)) return null;
-  const membership = value.membership;
-  if (
-    typeof membership.householdId !== 'string'
-    || membership.householdId.trim() === ''
-    || typeof membership.memberId !== 'string'
-    || membership.memberId.trim() === ''
-    || typeof membership.displayName !== 'string'
-    || membership.displayName.trim() === ''
-    || typeof membership.aggregateVersion !== 'number'
-    || !Number.isInteger(membership.aggregateVersion)
-    || membership.aggregateVersion < 1
-    || membership.status !== 'active'
-    || !Array.isArray(membership.capabilities)
-    || membership.capabilities.some((capability) => typeof capability !== 'string')
-  ) {
-    return null;
-  }
-  const household = parseHouseholdView(value.household);
-  return {
-    kind: 'membership-found',
-    membership: {
-      householdId: membership.householdId,
-      memberId: membership.memberId,
-      displayName: membership.displayName,
-      aggregateVersion: membership.aggregateVersion,
-      status: 'active',
-      capabilities: membership.capabilities as string[],
-    },
-    ...(household ? { household } : {}),
-  };
-}
-
 async function signInFromAndroidHost(): Promise<AuthenticatedWebSession> {
+  const previous = auth.currentUser;
+  const scope = getClientSessionScope();
   const response = await requestAndroidHost('auth.sign-in', {});
+  if (auth.currentUser !== previous || getClientSessionScope() !== scope) throw new Error('SESSION_CHANGED');
   const result = await signInWithCustomToken(auth, response.customToken);
+  if (auth.currentUser && auth.currentUser.uid !== result.user.uid) throw new Error('SESSION_CHANGED');
   const hasPrincipal = typeof response.principalUid === 'string';
   const hasResolution = response.signedInUserResolution !== undefined;
   if (!hasPrincipal && !hasResolution) {
@@ -200,11 +91,11 @@ async function signInFromAndroidHost(): Promise<AuthenticatedWebSession> {
     return { user: result.user };
   }
 
-  const resolution = parseSignedInUserResolution(response.signedInUserResolution);
+  const resolution = decodeSignedInUserResolution(response.signedInUserResolution);
   if (
     !hasPrincipal
     || response.principalUid !== result.user.uid
-    || resolution === null
+    || resolution === undefined
   ) {
     await signOut(auth).catch(() => {});
     throw new Error('Android 인증 세션과 Membership 해석 결과가 일치하지 않습니다.');
@@ -224,6 +115,8 @@ export async function restoreAndroidHostAuth(): Promise<AuthenticatedWebSession 
 export async function refreshAndroidWebAuth(
   existingUser: User
 ): Promise<AuthenticatedWebSession> {
+  const scope = getClientSessionScope();
+  const previous = auth.currentUser;
   try {
     await withinDeadline(
       existingUser.getIdToken(true),
@@ -232,6 +125,7 @@ export async function refreshAndroidWebAuth(
     );
     return { user: existingUser };
   } catch {
+    if (getClientSessionScope() !== scope || auth.currentUser !== previous) throw new Error('SESSION_CHANGED');
     const restored = await restoreAndroidHostAuth();
     if (!restored) throw new Error('ANDROID_AUTH_RESTORE_REQUIRED');
     return restored;
@@ -293,6 +187,7 @@ export async function signInWithGoogle(): Promise<User | null> {
  */
 export async function logOut(): Promise<void> {
   let logoutError: unknown;
+  const previous = auth.currentUser;
   if (isAndroidHostAvailable()) {
     try {
       await requestAndroidHost('auth.sign-out', {});
@@ -300,6 +195,7 @@ export async function logOut(): Promise<void> {
       logoutError = error;
     }
   }
+  if (auth.currentUser !== previous) throw new Error('SESSION_CHANGED');
   try {
     await signOut(auth);
   } catch (error) {
