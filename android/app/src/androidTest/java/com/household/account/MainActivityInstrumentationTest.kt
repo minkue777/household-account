@@ -1066,11 +1066,19 @@ class MainActivityInstrumentationTest {
         }
     }
 
-    private fun tapWebNavigation(scenario: ActivityScenario<MainActivity>) {
+    // Match the mobile page's viewport and tap policy so WebView need not wait for a double tap.
+    private val navigationHead = """<head>
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+        <style>#navigation { position:fixed; inset:0; width:100%; height:100%; touch-action:manipulation }</style>
+    </head>"""
+
+    private fun tapWebNavigation(scenario: ActivityScenario<MainActivity>, destination: String) {
+        lateinit var tappedView: WebView
         waitUntil("시작 화면 종료 후 WebView 중앙에 이동 버튼 표시") {
             var visible = false
             scenario.onActivity { activity ->
                 val view = activity.findViewById<WebView>(R.id.webView)
+                tappedView = view
                 visible = view.isShown && view.hasWindowFocus() &&
                     activity.findViewById<View>(R.id.startupImage).visibility == View.GONE
             }
@@ -1080,15 +1088,21 @@ class MainActivityInstrumentationTest {
             """.trimIndent()) == "true"
         }
         onView(withId(R.id.webView)).perform(click())
+        waitUntil("실제 터치로 WebView history 생성") {
+            scenario.onActivity { activity ->
+                assertSame("탭 후 경로 확인 전에 WebView가 교체됨", tappedView, activity.findViewById<WebView>(R.id.webView))
+            }
+            evaluateWebViewText(scenario, "window.trustedTap === true && location.href") == destination
+        }
     }
 
     @Test
     fun realWebViewBridgeIsOriginBoundAndHistoryBackKeepsTheActivityOpen() {
         val untrustedUrl = "https://untrusted-native-test.invalid/"
-        val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, """<!doctype html><html><body>
+        val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, """<!doctype html><html>$navigationHead<body>
             <input id="draft">
-            <button id="navigation" style="position:fixed;inset:0;width:100%;height:100%"
-              onclick="history.pushState({}, '', '/native-test/second')">다음 화면</button><script>
+            <button id="navigation"
+              onclick="window.trustedTap = event.isTrusted; history.pushState({}, '', '/native-test/second')">다음 화면</button><script>
                 window.bridgeResult = null;
                 HouseholdNativeBridge.onmessage = function(event) { window.bridgeResult = JSON.parse(event.data); };
                 HouseholdNativeBridge.postMessage(JSON.stringify({contractVersion:'android-bridge.v1',
@@ -1105,10 +1119,7 @@ class MainActivityInstrumentationTest {
                     JSONObject.quote(BuildConfig.VERSION_NAME)
             }
             evaluateWebView(scenario, "document.getElementById('draft').value = 'keep-draft'")
-            tapWebNavigation(scenario)
-            waitUntil("실제 WebView history 생성") {
-                evaluateWebView(scenario, "location.pathname") == "\"/native-test/second\""
-            }
+            tapWebNavigation(scenario, "${TrustedWebOrigin.APP_ORIGIN}/native-test/second")
             waitUntil("사용자 입력으로 생성된 WebView history 반영") {
                 var canGoBack = false
                 scenario.onActivity { activity -> canGoBack = activity.findViewById<WebView>(R.id.webView).canGoBack() }
@@ -1140,9 +1151,9 @@ class MainActivityInstrumentationTest {
     fun permissionRechecksAndActivityRecreationRetainTheCurrentTrustedNavigation() {
         val initialUrl = TrustedWebOrigin.APP_URL
         val secondUrl = "$initialUrl#second"
-        val document = LocalWebViewDocument(initialUrl, """<!doctype html><html><body>
-            <button id="navigation" style="position:fixed;inset:0;width:100%;height:100%"
-              onclick="history.pushState({}, '', '#second')">다음 화면</button><script>
+        val document = LocalWebViewDocument(initialUrl, """<!doctype html><html>$navigationHead<body>
+            <button id="navigation"
+              onclick="window.trustedTap = event.isTrusted; history.pushState({}, '', '#second')">다음 화면</button><script>
                 window.bridgeVersion = null;
                 HouseholdNativeBridge.onmessage = function(event) {
                   window.bridgeVersion = JSON.parse(event.data).result.value.version;
@@ -1163,10 +1174,7 @@ class MainActivityInstrumentationTest {
             scenario.onActivity { activity -> original = activity.findViewById(R.id.webView) }
             showWebAfterPermissionGrant(scenario)
             waitForDocument(initialUrl)
-            tapWebNavigation(scenario)
-            waitUntil("다음 navigation 생성") {
-                evaluateWebViewText(scenario, "location.href") == secondUrl
-            }
+            tapWebNavigation(scenario, secondUrl)
             waitUntil("Native WebView URL 반영") {
                 var currentUrl: String? = null
                 scenario.onActivity { activity -> currentUrl = activity.findViewById<WebView>(R.id.webView).url }
