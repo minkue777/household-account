@@ -134,6 +134,26 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
   const manifest = await (await request.get('/manifest.json')).json();
   expect(manifest).toMatchObject({ start_url: '/', display: 'standalone', orientation: 'portrait' });
   expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']));
+  expect(manifest.background_color).toBe('#061944');
+  const appleIcon = page.locator('link[rel="apple-touch-icon"]');
+  await expect(appleIcon).toHaveAttribute('sizes', '180x180');
+  const iconUrl = await appleIcon.getAttribute('href');
+  expect(iconUrl).toBe('/icons/household-bear-apple-touch.png');
+  const apple = await request.get(iconUrl!);
+  expect(apple.headers()['content-type']).toContain('image/png');
+  const icon = await apple.body();
+  expect([icon.readUInt32BE(16), icon.readUInt32BE(20)]).toEqual([180, 180]);
+  const launches = await page.locator('link[rel="apple-touch-startup-image"]').evaluateAll(links =>
+    links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
+  expect(launches).toContainEqual({
+    media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
+    href: '/launch/santa-1170x2532.jpg',
+  });
+  await Promise.all(launches.map(async ({ href }) => {
+    const image = await request.get(href!);
+    expect(image.ok()).toBe(true);
+    expect(image.headers()['content-type']).toContain('image/jpeg');
+  }));
   expect((await request.get('/firebase-messaging-sw.js')).status()).toBe(404);
   await expect(page.getByRole('button', { name: /\uB85C\uADF8\uC778/ }).first()).toBeVisible();
   const fonts = await page.evaluate(async () => {

@@ -9,10 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.graphics.Color
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -370,11 +366,7 @@ class MainActivity : AppCompatActivity() {
         // 표시용 로컬 읽기 실패가 앱 시작이나 실제 인증 복원을 막지 않게 합니다.
         val name = runCatching { HouseholdPreferences.snapshot(applicationContext)?.householdName }
             .getOrNull()?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
-        findViewById<TextView>(R.id.startupHouseholdName).text = SpannableString(name).apply {
-            if (name.endsWith("네")) {
-                setSpan(ForegroundColorSpan(Color.rgb(151, 85, 233)), name.length - 1, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
+        findViewById<TextView>(R.id.startupHouseholdName).text = name
     }
 
     private fun showWebView() {

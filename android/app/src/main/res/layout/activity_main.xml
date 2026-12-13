@@ -10,7 +10,7 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <FrameLayout
+    <com.household.account.startup.WinterStartupLayout
         android:id="@+id/startupImage"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -29,8 +29,8 @@
 
             <ImageView
                 android:id="@+id/startupArtwork"
-                android:layout_width="@dimen/startup_artwork_size"
-                android:layout_height="@dimen/startup_artwork_size"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter"
                 android:src="@drawable/startup_illustration" />
@@ -43,7 +43,7 @@
                 android:fontFamily="@font/jua_regular"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:textColor="#36578B"
+                android:textColor="#FFFAF0"
                 android:textSize="@dimen/startup_title_text_size"
                 android:textStyle="normal"
                 android:importantForAccessibility="no" />
@@ -55,22 +55,26 @@
                 android:layout_marginTop="@dimen/startup_subtitle_margin_top"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.18"
+                android:letterSpacing="0.155"
                 android:text="@string/startup_subtitle"
-                android:textColor="#52698F"
+                android:textColor="#E3F5FF"
                 android:textSize="@dimen/startup_subtitle_text_size"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <View
+        <LinearLayout
             android:id="@+id/startupDots"
             android:layout_width="37dp"
             android:layout_height="7dp"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="@dimen/startup_dots_bottom_margin"
-            android:background="@drawable/startup_dots"
-            android:importantForAccessibility="no" />
-    </FrameLayout>
+            android:orientation="horizontal"
+            android:clipChildren="false"
+            android:importantForAccessibility="no">
+            <View android:layout_width="7dp" android:layout_height="7dp" android:background="@drawable/startup_dot" />
+            <View android:layout_width="7dp" android:layout_height="7dp" android:layout_marginStart="8dp" android:background="@drawable/startup_dot" />
+            <View android:layout_width="7dp" android:layout_height="7dp" android:layout_marginStart="8dp" android:background="@drawable/startup_dot" />
+        </LinearLayout>
+    </com.household.account.startup.WinterStartupLayout>
 
     <LinearLayout
         android:id="@+id/permissionLayout"

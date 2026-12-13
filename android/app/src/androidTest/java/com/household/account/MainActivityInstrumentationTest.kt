@@ -15,8 +15,6 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
@@ -227,12 +225,16 @@ class MainActivityInstrumentationTest {
             assertEquals(ImageView.ScaleType.FIT_CENTER, artwork.scaleType)
             assertEquals(padding, screen.paddingLeft)
             assertEquals(padding, screen.paddingTop)
-            val expectedArtworkSize = activity.resources.getDimensionPixelSize(R.dimen.startup_artwork_size)
-            assertEquals(expectedArtworkSize, artwork.width)
-            assertEquals(expectedArtworkSize, artwork.height)
-            assertTrue("화면이 커져도 최대 198dp", artwork.width <= 198 * density + 1)
+            val short = screen.height <= 450 * density
+            val expectedWidth = if (short) minOf(screen.width * .64f, screen.height * .55f)
+                else minOf(screen.width * .91f, screen.height * .43f, 384 * density)
+            assertEquals(minOf(expectedWidth, screen.width - 2f * padding), artwork.width.toFloat(), 1f)
+            assertEquals("썰매 원본 비율", artwork.width * 5f / 8, artwork.height.toFloat(), 1f)
+            assertEquals(1536, artwork.drawable.intrinsicWidth)
+            assertEquals(960, artwork.drawable.intrinsicHeight)
+            assertTrue("화면이 커져도 최대 384dp", artwork.width <= 384 * density + 1)
             assertEquals("그림 가운데 배치", content.width / 2f, artwork.left + artwork.width / 2f, 1f)
-            assertEquals("구성 전체 세로 가운데 배치", screen.height / 2f, content.top + content.height / 2f, 1f)
+            assertEquals("하단 마을 위에 배치", screen.height * .437f, content.top + content.height / 2f, 1.1f)
             assertEquals("가구명이 없으면 다른 가구 이름 대신 앱 이름 표시", "모두의 가계부", householdName.text.toString())
             assertEquals("앱 이름은 한 줄로 표시", 1, householdName.lineCount)
             assertEquals("앱 이름을 말줄임하지 않음", 0, householdName.layout.getEllipsisCount(0))
@@ -250,7 +252,7 @@ class MainActivityInstrumentationTest {
             assertEquals("부제의 줄 높이",
                 activity.resources.getDimensionPixelSize(R.dimen.startup_subtitle_height), subtitle.height)
             assertEquals("점은 화면 하단에 독립 배치",
-                padding + activity.resources.getDimensionPixelSize(R.dimen.startup_dots_bottom_margin), screen.height - dots.bottom)
+                maxOf(padding.toFloat(), screen.height * (if (short) .04f else .07f)), (screen.height - dots.bottom).toFloat(), 1f)
             assertEquals("점 가운데 배치", screen.width / 2f, dots.left + dots.width / 2f, 1f)
             assertEquals("점 크기", 7 * density, dots.height.toFloat(), 1f)
             assertTrue("중앙 브랜드와 하단 점이 겹치지 않음", content.bottom < dots.top)
@@ -308,7 +310,7 @@ class MainActivityInstrumentationTest {
                         artworkHidden = activity.findViewById<View>(R.id.startupImage).visibility == View.GONE
                     }
                     artworkHidden && evaluateWebView(scenario,
-                        "document.images[0].complete && document.images[0].naturalWidth === 1254") == "true"
+                        "document.images[0].complete && document.images[0].naturalWidth === 1536 && document.images[0].naturalHeight === 960") == "true"
                 }
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
@@ -355,15 +357,10 @@ class MainActivityInstrumentationTest {
                     val expectedPaint = Paint(title.paint).apply { typeface = activity.resources.getFont(R.font.jua_regular) }
                     assertEquals("실제 Jua 글자 너비", expectedPaint.measureText("또니망고네 익태송희네"),
                         title.paint.measureText("또니망고네 익태송희네"), 0f)
-                    assertEquals(Color.rgb(54, 87, 139), title.currentTextColor)
-                    val colored = title.text as Spanned
-                    val spans = colored.getSpans(0, colored.length, ForegroundColorSpan::class.java)
-                    assertEquals(if (expected.endsWith("네")) 1 else 0, spans.size)
-                    spans.singleOrNull()?.let {
-                        assertEquals(expected.length - 1, colored.getSpanStart(it))
-                        assertEquals(expected.length, colored.getSpanEnd(it))
-                        assertEquals(Color.rgb(151, 85, 233), it.foregroundColor)
-                    }
+                    assertEquals(Color.rgb(255, 250, 240), title.currentTextColor)
+                    assertTrue("가구명 전체에 동일한 색 적용", title.text !is android.text.Spanned)
+                    assertEquals(Color.rgb(227, 245, 255),
+                        activity.findViewById<TextView>(R.id.startupSubtitle).currentTextColor)
                 }
                 // 아직 문서 이미지가 도착하지 않았어도 Native 첫 화면에 이름이 있습니다.
                 assertName("또니망고네")

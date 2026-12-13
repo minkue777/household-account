@@ -18,29 +18,24 @@ export default function AppLoadingScreen() {
   const title = householdName || '모두의 가계부';
 
   return (
-    <div role="status" aria-busy="true" data-startup-screen data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center bg-[#f5f2fd] p-6">
+    <div role="status" aria-busy="true" data-startup-screen data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center overflow-hidden p-6">
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
-        <h1 className="startup-title order-2 max-w-full break-words text-[#36578b]">
-          <span suppressHydrationWarning>{title.endsWith('네') ? title.slice(0, -1) : title}</span>
-          <span suppressHydrationWarning className="text-[#9755e9]">{title.endsWith('네') ? '네' : ''}</span>
-        </h1>
+        <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         {/* Fill the name before the parser can expose a cached image. Client updates use the store above. */}
         <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
         <Image
           src={brandIcon}
           alt=""
-          width={198}
-          height={198}
+          width={384}
+          height={240}
           priority
           unoptimized
           className="startup-illustration order-1 h-auto max-w-full object-contain"
         />
-        <p className="startup-subtitle order-3 text-[#52698f]">가계부 · 자산관리</p>
+        <p className="startup-subtitle order-3">가계부 · 자산관리</p>
       </div>
       <div aria-hidden="true" className="startup-dots absolute flex gap-2">
-        <span className="h-[7px] w-[7px] rounded-full bg-[#9755e9]" />
-        <span className="h-[7px] w-[7px] rounded-full bg-[#4c90ee]" />
-        <span className="h-[7px] w-[7px] rounded-full bg-[#d7c7f4]" />
+        <span /><span /><span />
       </div>
       <span className="startup-status sr-only text-gray-500">로딩중...</span>
     </div>

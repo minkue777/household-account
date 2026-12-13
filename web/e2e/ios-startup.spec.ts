@@ -473,7 +473,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const artwork = restarted.getByRole('status').locator('img');
         await expect(artwork).toBeVisible();
         await expect.poll(() => artwork.evaluate((image: HTMLImageElement) =>
-          image.complete && image.naturalWidth === 1254 && image.naturalHeight === 1254)).toBe(true);
+          image.complete && image.naturalWidth === 1536 && image.naturalHeight === 960)).toBe(true);
         const viewport = restarted.viewportSize()!;
         const artworkLayouts = [];
         for (const size of [
@@ -482,6 +482,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           { name: 'narrow-mobile', width: 360, height: 960, fit: 'contain' },
           { name: 'small-window', width: 240, height: 640, fit: 'contain' },
           { name: 'landscape', width: 844, height: 390, fit: 'contain' },
+          { name: 'tablet', width: 768, height: 1024, fit: 'contain' },
           { name: 'desktop', width: 1280, height: 800, fit: 'contain' },
         ]) {
           await restarted.setViewportSize({ width: size.width, height: size.height });
@@ -498,6 +499,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
             const subtitleStyle = getComputedStyle(root.querySelector('p')!);
             const dots = root.querySelector('.startup-dots')!.getBoundingClientRect();
             return { x: box.x, width: box.width, height: box.height,
+              titleGap: title.top - box.bottom, titleColor: titleStyle.color, subtitleColor: subtitleStyle.color,
+              background: getComputedStyle(root).backgroundImage,
               padding: parseFloat(getComputedStyle(root).paddingLeft),
               screenWidth: screen.width, screenHeight: screen.height,
               groupTop: group.top, groupBottom: group.bottom,
@@ -510,19 +513,29 @@ test.describe('첫 홈 별도 서버 조회', () => {
           });
           expect(layout.padding).toBe(24);
           expect(layout.x + layout.width / 2).toBeCloseTo(layout.screenWidth / 2, 1);
-          expect(layout.width).toBeCloseTo(layout.screenHeight < 400 ? 120 : Math.min(size.width * .5077, 198), 1);
-          expect(layout.height).toBeCloseTo(layout.width, 1);
-          expect(layout.physicalWidth).toBeLessThanOrEqual(1254);
+          // WebKit에서는 브라우저 도구 막대를 제외한 100dvh와 기기 높이가 다를 수 있다.
+          const { screenHeight, screenWidth } = layout;
+          const short = size.height <= 450;
+          const width = short ? Math.min(size.width * .64, screenHeight * .55)
+            : Math.min(screenWidth - 48, size.width * .91, screenHeight * .43, 384);
+          expect(layout.width).toBeCloseTo(width, 1);
+          expect(layout.height).toBeCloseTo(layout.width * 5 / 8, 1);
+          expect(layout.physicalWidth).toBeLessThanOrEqual(1536);
+          expect(layout.background).toContain(size.width > size.height ? 'startup-wide'
+            : size.name === 'tablet' ? 'startup-tablet' : 'startup-night');
+          expect(layout.titleColor).toBe('rgb(255, 250, 240)');
+          expect(layout.subtitleColor).toBe('rgb(227, 245, 255)');
           expect(layout.groupTop).toBeGreaterThanOrEqual(24 - 0.05);
           expect(layout.groupBottom).toBeLessThanOrEqual(layout.screenHeight - 24 + 0.05);
-          expect(layout.titleHeight).toBeCloseTo(layout.titleFontSize * 4 / 3, 1);
-          expect(layout.subtitleGap).toBeCloseTo(8, 1);
-          expect(layout.titleFontSize).toBeCloseTo(Math.max(24, Math.min(size.width * .0846, 33)), 1);
-          expect(layout.subtitleFontSize).toBeCloseTo(Math.max(14, Math.min(size.width * .0436, 17)), 1);
-          expect(layout.subtitleWeight).toBe('700');
-          expect(layout.subtitleFamily).toBe('sans-serif');
+          expect(layout.titleHeight).toBeCloseTo(layout.titleFontSize * 1.22, 1);
+          expect(layout.titleGap).toBeCloseTo(short ? screenHeight * .014 : Math.min(screenHeight * .04, size.width * .08), 1);
+          expect(layout.subtitleGap).toBeCloseTo(short ? 2 : Math.min(size.width * .0225, screenHeight * .014), 1);
+          expect(layout.titleFontSize).toBeCloseTo(short ? 25 : Math.max(24, Math.min(size.width * .106, screenHeight * .0575, 44)), 1);
+          expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, screenHeight * .023, 17)), 1);
+          expect(layout.subtitleWeight).toBe('580');
+          expect(layout.subtitleFamily).toContain('Pretendard Variable');
           expect(layout.dotsTop).toBeGreaterThan(layout.groupBottom + 16);
-          expect(layout.dotsBottomInset).toBeCloseTo(size.height < 400 ? 24 : 64, 1);
+          expect(layout.dotsBottomInset).toBeCloseTo(screenHeight * (short ? .04 : .07), 1);
           expect(layout.fontLoaded).toBe(true);
           artworkLayouts.push({ ...size, ...layout });
           await restarted.screenshot({ path: testInfo.outputPath(`startup-brand-${size.name}.png`) });

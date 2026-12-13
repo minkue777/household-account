@@ -36,6 +36,13 @@ export const viewport: Viewport = {
   userScalable: false,
 }
 
+// iOS는 웹 문서가 실행되기 전에 화면 크기에 맞는 정적 그림을 선택합니다.
+const iphoneScreens = [
+  [320, 568, 2], [375, 667, 2], [414, 736, 3], [375, 812, 2], [375, 812, 3],
+  [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 2], [414, 896, 3],
+  [420, 912, 3], [428, 926, 3], [430, 932, 3], [440, 956, 3],
+]
+
 export default function RootLayout({
   children,
 }: {
@@ -44,8 +51,13 @@ export default function RootLayout({
   return (
     <html lang="ko" className={startupFont.variable}>
       <head>
-        <link rel="apple-touch-icon" href="/icons/household-v3-apple-touch.png" />
-        <link rel="icon" type="image/png" href="/icons/household-v3-192.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-bear-apple-touch.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-bear-192.png" />
+        {iphoneScreens.map(([width, height, scale]) => (
+          <link key={`${width}-${height}-${scale}`} rel="apple-touch-startup-image"
+            media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`}
+            href={`/launch/santa-${width * scale}x${height * scale}.jpg`} />
+        ))}
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />
           <link rel="preconnect" href="https://firestore.googleapis.com" />

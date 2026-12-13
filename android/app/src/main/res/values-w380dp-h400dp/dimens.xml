@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="startup_artwork_size">198dp</dimen>
-    <dimen name="startup_title_height">44dp</dimen>
-    <dimen name="startup_title_text_size">33sp</dimen>
-    <dimen name="startup_title_margin_top">-6dp</dimen>
-    <dimen name="startup_subtitle_text_size">17sp</dimen>
-    <dimen name="startup_subtitle_height">26dp</dimen>
-    <dimen name="startup_subtitle_margin_top">8dp</dimen>
+    <dimen name="startup_title_height">51dp</dimen>
+    <dimen name="startup_title_text_size">41sp</dimen>
+    <dimen name="startup_title_margin_top">30dp</dimen>
+    <dimen name="startup_subtitle_text_size">16sp</dimen>
+    <dimen name="startup_subtitle_height">24dp</dimen>
+    <dimen name="startup_subtitle_margin_top">9dp</dimen>
 </resources>

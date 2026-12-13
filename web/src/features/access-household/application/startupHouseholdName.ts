@@ -36,9 +36,7 @@ function paintStartupHouseholdName(readName: () => string, readMode: () => strin
   const title = document.querySelector('.startup-title');
   if (!title) return;
   title.closest('[data-startup-screen]')?.setAttribute('data-startup-mode', readMode());
-  const name = readName() || '모두의 가계부';
-  title.children[0].textContent = name.endsWith('네') ? name.slice(0, -1) : name;
-  title.children[1].textContent = name.endsWith('네') ? '네' : '';
+  title.textContent = readName() || '모두의 가계부';
 }
 
 // 사용자 값은 HTML에 포함하지 않습니다. 기기의 기존 cache를 읽고 textContent로만 넣습니다.
