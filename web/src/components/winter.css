@@ -1,12 +1,19 @@
 .winter-page {
   --sky-height: clamp(94px, 27vw, 122px);
+  --winter-landscape:
+    url('/winter/drift.svg') center bottom / 100% 22px no-repeat,
+    url('/winter/night.svg') center top / auto var(--sky-height) repeat-x,
+    linear-gradient(#f0f5fa var(--sky-height), #dcecfb 190px, #dfebfbe0 420px, #e6edfa99 900px);
   padding-bottom: 54px;
   background:
     url('/winter/lamp.webp') right 9px bottom 1px / auto 47px no-repeat,
     url('/winter/gifts.svg') left 8px bottom 1px / auto 41px no-repeat,
-    url('/winter/drift.svg') center bottom / 100% 22px no-repeat,
-    url('/winter/night.svg') center top / auto var(--sky-height) repeat-x,
-    linear-gradient(#f0f5fa var(--sky-height), #dcecfb 190px, #dfebfbe0 420px, #e6edfa99 900px);
+    var(--winter-landscape);
+}
+
+.winter-page[data-transaction-type="income"] {
+  padding-bottom: 28px;
+  background: var(--winter-landscape);
 }
 
 .winter-header {

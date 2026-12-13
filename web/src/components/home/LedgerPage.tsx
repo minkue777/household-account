@@ -305,7 +305,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         {homeReady && !startupDisplayReady && <>
           <link rel="preload" as="image" href="/winter/winking-santa.webp" />
           <link rel="preload" as="image" href="/winter/bells.webp" />
-          <link rel="preload" as="image" href="/winter/lamp.webp" />
+          {!isIncome && <link rel="preload" as="image" href="/winter/lamp.webp" />}
         </>}
       </>
     );
@@ -320,7 +320,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   }
 
   return (
-    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
+    <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8" data-transaction-type={transactionType}>
       <div className="mx-auto max-w-7xl">
         <HomeHeader
           onSearchClick={() => { setSearchKeyword(''); setShowSearchModal(true); }}
