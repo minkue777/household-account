@@ -21,6 +21,28 @@ test('[T-WEBVIEW-004][AND-012] 미사용 기능을 로드하지 않으며 기다
   expect(load).toHaveBeenCalledTimes(1);
 });
 
+test('[T-WEBVIEW-004][AND-012] 카테고리 창을 열고 닫아도 첫 요청을 공유하고 닫힌 동안 준비된 창은 즉시 다시 열린다', async () => {
+  let finish!: () => void;
+  const load = jest.fn(async () => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return { default: ({ category }: { category: string }) => <p>{category}</p> };
+  });
+  const Detail = deferHomeContent(load, '카테고리 내역');
+  const view = render(<Detail category="식비" />);
+  expect(load).toHaveBeenCalledTimes(1);
+  view.rerender(<></>);
+  view.rerender(<Detail category="생활비" />);
+  expect(screen.getByRole('status')).toBeVisible();
+  view.rerender(<></>);
+  await act(async () => finish());
+  expect(view.container).toBeEmptyDOMElement();
+
+  view.rerender(<Detail category="육아비" />);
+  expect(screen.getByText('육아비')).toBeVisible();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
 test('[T-WEBVIEW-004][AND-012] 코드 로드 실패는 홈을 유지하고 사용자 재시도로 실제 loader를 다시 호출한다', async () => {
   const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {

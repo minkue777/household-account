@@ -1,9 +1,9 @@
 'use client';
 
-import { Component, lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
+import { Component, type ComponentType, type ReactNode } from 'react';
 
 interface DeferredState<Props extends object> {
-  Content: ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>;
+  Content: ComponentType<Props> | undefined;
   failed: boolean;
 }
 
@@ -17,32 +17,32 @@ export function deferHomeContent<Props extends object>(
     </div>
   ),
 ) {
-  type ContentModule = { default: ComponentType<Props> };
   let resolved: ComponentType<Props> | undefined;
-  let pending: Promise<ContentModule> | undefined;
-  const loadShared = (): Promise<ContentModule> => {
-    if (pending) return pending;
-    let request: Promise<ContentModule>;
-    try { request = load(); } catch (error) { request = Promise.reject(error); }
-    pending = request.then(module => {
-      resolved = module.default;
-      return module;
-    }, error => {
-      pending = undefined;
-      // A rejected React.lazy is permanent; future mounts/retries need a fresh one.
-      SharedContent = lazy(loadShared);
-      throw error;
-    });
-    return pending;
+  let pending: Promise<void> | undefined;
+  const prepare = async () => {
+    resolved = (await load()).default;
   };
-  let SharedContent = lazy(loadShared);
 
   return class DeferredHomeContent extends Component<Props, DeferredState<Props>> {
-    // A preloaded module bypasses the extra Promise turn on its first mount.
-    state: DeferredState<Props> = { Content: resolved ?? SharedContent, failed: false };
+    state: DeferredState<Props> = { Content: resolved, failed: false };
 
     static preload(): Promise<void> {
-      return loadShared().then(() => undefined);
+      return pending ??= prepare().catch(error => {
+        pending = undefined;
+        throw error;
+      });
+    }
+
+    componentDidMount() {
+      if (!this.state.Content) this.loadContent();
+    }
+
+    private loadContent() {
+      // 첫 클릭에도 Suspense의 전환 대기 없이 준비된 코드를 바로 표시한다.
+      void DeferredHomeContent.preload().then(
+        () => this.setState({ Content: resolved }),
+        () => this.setState({ failed: true }),
+      );
     }
 
     static getDerivedStateFromError() {
@@ -50,7 +50,8 @@ export function deferHomeContent<Props extends object>(
     }
 
     retry = () => {
-      this.setState({ Content: resolved ?? SharedContent, failed: false });
+      this.setState({ Content: resolved, failed: false });
+      if (!resolved) this.loadContent();
     };
 
     render() {
@@ -64,13 +65,8 @@ export function deferHomeContent<Props extends object>(
           </div>
         );
       }
-      // Both eager and lazy variants use the loader's same Props contract.
-      const Content = this.state.Content as ComponentType<Props>;
-      return (
-        <Suspense fallback={fallback}>
-          <Content key="content" {...this.props} />
-        </Suspense>
-      );
+      const { Content } = this.state;
+      return Content ? <Content {...this.props} /> : fallback;
     }
   };
 }

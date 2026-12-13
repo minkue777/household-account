@@ -11,7 +11,7 @@ async function observeReturn(page: Page) {
     let loading = false;
     let firstAmount: string | undefined;
     const observer = new MutationObserver(records => {
-      for (const record of records) for (const node of record.addedNodes) {
+      for (const record of records) for (const node of Array.from(record.addedNodes)) {
         if (!(node instanceof Element)) continue;
         const contains = (selector: string) => node.matches(selector) || node.querySelector(selector);
         if (contains('[data-startup-screen]')) startupPaths.push(location.pathname);
@@ -70,4 +70,23 @@ test('[LED-001] 지출·수입·설정·통계 내부 이동에는 앱 시작 �
     await expect(header.getByRole('link', { name: '자산으로 이동' })).toBeVisible();
   }
   expect((await finish()).startupPaths).toEqual([]);
+});
+
+test('[LED-001][AND-012] 첫 카테고리 상세는 코드가 도착하면 별도 타이머를 기다리지 않고 열린다', async ({ page, request }) => {
+  await page.clock.install();
+  await createHouseholdThroughUi(page);
+  await addExpenseThroughUi(page, request, { merchant: '첫 상세 확인', amount: 12300, category: '기타' });
+  const category = page.locator('.ledger-category-card').getByRole('button', { name: /^기타/ });
+  await expect(category).toContainText('12,300원');
+  await category.scrollIntoViewIfNeeded();
+
+  // 네트워크와 실제 렌더링은 그대로 두고 클릭 이후의 대기 타이머만 멈춘다.
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
+  try {
+    await category.click();
+    const detail = page.getByRole('dialog', { name: '기타', exact: true });
+    await expect(detail.getByRole('button', { name: /첫 상세 확인.*12,300원/ })).toBeVisible();
+  } finally {
+    await page.clock.resume();
+  }
 });
