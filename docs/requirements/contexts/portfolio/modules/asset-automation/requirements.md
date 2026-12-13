@@ -23,6 +23,7 @@
 - 신규·기존 자산의 자동화 최초 활성화 월 반영 기준
 - 화면 방문과 분리된 매일 00:00 due-plan Application job과 누락 월 복구
 - Plan 변경·비활성·삭제 뒤 과거 execution과 effective revision 보존
+- 개별 적금 납입·대출 상환의 금액과 약정일을 함께 0으로 저장하면 중지한다. 재개할 때는 같은 금액이라도 중지와 재개를 각각 기록하고, 중지 전 도래한 미처리 월만 당시 약정으로 복구한다. 중지 기간에 도래한 약정일은 건너뛴다.
 - 가구가 논리 삭제된 동안 적금 납입·대출 상환은 중지한다. 계획의 다음 실행일과 월별 기록을 보존하고, 가구 복원 후 미처리 월을 오래된 순서로 한 번씩 반영한다.
 
 ### 제외
@@ -111,6 +112,8 @@
 | 아직 due가 아닌 활성 Plan과 중지 전 overdue가 없는 inactive·deleted Plan / 일일 실행 / Repository 대상 page에 포함하지 않고 write 없음 | I | AUTO-003 |
 | 여러 달 누락된 Plan / 일일 실행과 checkpoint 재개 / firstApplicableMonth 이후 due 월을 오래된 순서로 모두 수렴하고 기간 상한으로 버리지 않음 | U, I, E2E | AUTO-003 |
 | Plan 금액·날짜 변경 또는 비활성·삭제 / 과거 execution 조회와 누락 월 처리 / commit된 execution은 불변이며 누락 월은 당시 effective revision 사용, 변경 이후 due만 새 설정·중지 적용 | U, I | AUTO-003 |
+| 1월 18일 10만 원 처리 후 22일 중지, 4월 2일 10만 원 또는 9만 원 재개 / 명령과 4월 18일 예약 작업을 각각 재실행 / 2·3월은 건너뛰고 초기 100만 원의 적금은 각각 120만·119만 원, 원금균등 대출은 80만·81만 원 | I | AUTO-001, LOAN-002, AUTO-003 |
+| 약정일 이전·당일·이후 또는 2월 말에 재개 / 서울 날짜로 월말을 보정한 당월 약정일이 남아 있거나 당일이면 당월부터, 지났거나 이미 처리한 월이면 다음 달부터 적용한다. 중지 전에 도래한 미처리분은 당시 조건을 보존한다. 활성 계획을 만들 수 없으면 자산 변경도 거부한다. | I | AUTO-002, AUTO-003 |
 | 3월 18일 미처리 후 3월 20일 삭제, 5월 17일 운영 복구 / 6월 20일 due 조회 / 3월·5월·6월은 오래된 순서로 처리하고 삭제 기간인 4월은 생성하지 않음 | U, I, E2E | AUTO-003, AST-006 |
 | 일반 사용자 Actor / 삭제 자산 복구 요청 / Automation resume revision과 Asset 상태 모두 write 0건 | 보안 E2E | AUTO-003, AST-006 |
 
@@ -121,3 +124,6 @@
 - [자산 생성 화면의 초기 처리 월 설정](../../../../../../web/src/components/assets/AssetAddModal.tsx)
 - [자산 화면의 자동 처리 호출](../../../../../../web/src/app/assets/page.tsx)
 - [자산 타입과 자동화 필드](../../../../../../web/src/types/asset.ts)
+- [계획 중지와 재개 정책](../../../../../../functions/src/contexts/portfolio/automation/domain/policies/assetAutomationConfiguration.ts)
+- [예약 처리 저장소](../../../../../../functions/src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore.ts)
+- [자산 변경과 예약 처리 통합 검사](../../../../../../functions/test/integration/firebase/firebase-asset-automation-schedule.integration.test.ts)

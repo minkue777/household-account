@@ -167,17 +167,12 @@ export function createPortfolioAssetCommands(
         if (automationError !== undefined) {
           return noWrite(state, error(automationError));
         }
-        const withAsset: PortfolioRuntimeState = {
+        const automationPlans = synchronizeAssetAutomationPlans(state.automationPlans, asset, metadata.occurredAt);
+        if (!automationPlans) return noWrite(state, error("INVALID_AUTOMATION_PLAN"));
+        const nextState: PortfolioRuntimeState = {
           ...state,
           assets: [...state.assets, asset],
-        };
-        const nextState: PortfolioRuntimeState = {
-          ...withAsset,
-          automationPlans: synchronizeAssetAutomationPlans(
-            withAsset.automationPlans,
-            asset,
-            metadata.occurredAt,
-          ),
+          automationPlans,
         };
         return commit(
           nextState,
@@ -324,16 +319,13 @@ export function createPortfolioAssetCommands(
         if (automationError !== undefined) {
           return noWrite(state, error(automationError));
         }
-        const withAsset = replaceAsset(state, updated);
+        const automationPlans = automationChanged
+          ? synchronizeAssetAutomationPlans(state.automationPlans, updated, metadata.occurredAt)
+          : state.automationPlans;
+        if (!automationPlans) return noWrite(state, error("INVALID_AUTOMATION_PLAN"));
         const nextState: PortfolioRuntimeState = {
-          ...withAsset,
-          automationPlans: automationChanged
-            ? synchronizeAssetAutomationPlans(
-                withAsset.automationPlans,
-                updated,
-                metadata.occurredAt,
-              )
-            : withAsset.automationPlans,
+          ...replaceAsset(state, updated),
+          automationPlans,
         };
         const valuationChanged =
           current.type !== updated.type ||

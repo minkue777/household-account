@@ -155,6 +155,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
         previous === undefined ||
         previous.currentRevision !== plan.currentRevision
       ) {
+        const resumed = previous?.status === "suspended" || previous?.status === "recovering-before-stop";
         transaction.create(
           household
             .collection("assetAutomationPlanRevisions")
@@ -167,6 +168,8 @@ export class FirebasePortfolioRuntimeMutationWriter {
             operation: plan.operation,
             revision: plan.currentRevision,
             effectiveFrom: plan.updatedAt,
+            ...(plan.stopEffectiveAt ? { change: "suspend" } : resumed ? { change: "resume" } : {}),
+            ...(resumed && previous.stopEffectiveAt ? { stopEffectiveAt: previous.stopEffectiveAt } : {}),
             amountInWon: plan.amountInWon,
             configuredDay: plan.configuredDay,
             ...(plan.repaymentMethod === undefined

@@ -218,6 +218,10 @@ Automation 설정을 다시 바꾸어도 이미 존재하는 월 execution claim
 
 설정 변경은 기존 revision을 덮어쓰지 않고 server effective 시각을 가진 새 revision을 추가합니다. 이미 overdue인 `nextDueDate`는 새 revision 때문에 건너뛰지 않으며 당시 revision으로 먼저 처리합니다. 납입 설정이 그대로면 다음 실행일도 유지합니다. 계획을 끄기 전 미처리 월이 있으면 `recovering-before-stop`과 `stopEffectiveAt`을 저장해 그 범위만 마칩니다. 자산 논리 삭제는 계획을 끄지 않고 자산 상태로 실행을 차단합니다.
 
+금액과 약정일을 모두 0으로 저장하면 마지막 유효한 약정을 유지하면서 `change: "suspend"` 이력을 남깁니다. 다시 켜면 같은 금액이어도 `change: "resume"` 이력에 저장된 중지 시각을 함께 기록합니다. 구형 계획의 중지 시각이 확인되지 않으면 이전 중지 구간을 추정해 과거 기록을 변경하지 않습니다.
+
+재개일은 서울 날짜로 비교합니다. 월말 보정한 약정일 당일까지는 그 달부터, 약정일이 지났으면 다음 달부터 적용합니다. 최초 적용 월과 이미 확정한 월의 경계를 유지합니다. 중지 전 미납이 있으면 가장 오래된 실행일을 유지하고, 매월 처리 직후 뒤따르는 변경 이력을 순서대로 적용합니다. 다음 약정일이 중지 시각보다 이르면 당시 조건으로 복구하고, 중지 기간 안에 들면 재개일 기준 약정일로 이동합니다. 약정일 자정이 지난 뒤 같은 날 중지·재개한 경우에도 먼저 도래한 금액은 유지합니다. 활성 계획 계산에 실패하면 자산 생성·수정은 `INVALID_AUTOMATION_PLAN`으로 거부하며 변경된 자산, 계획, 성공 기록과 이벤트를 저장하지 않습니다.
+
 ### 5.2 평가
 
 `EvaluateAutomationMonth`는 Asset snapshot, Plan, execution 존재 여부, targetMonth와 asOf만 입력받는 순수 Application Query입니다. execution이 있으면 `already-applied`, first month가 unresolved면 `needs-confirmation`, 아직 날짜가 안 됐으면 `not-due`, bullet이면 `unsupported-method`, 나머지는 delta를 포함한 `due`를 반환합니다.

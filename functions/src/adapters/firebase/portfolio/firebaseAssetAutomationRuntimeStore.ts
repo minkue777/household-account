@@ -9,13 +9,15 @@ import type {
 } from "../../../contexts/portfolio/automation/domain/model/assetAutomationRuntime";
 import { calculateEffectivePaymentDatePolicy } from "../../../contexts/portfolio/automation/domain/policies/effectivePaymentDate";
 import { calculateLoanPrincipalPaymentPolicy } from "../../../contexts/portfolio/automation/domain/policies/loanPrincipalPayment";
+import { parseYearMonth } from "../../../contexts/portfolio/automation/domain/value-objects/yearMonth";
 import {
-  nextYearMonth,
-  parseYearMonth,
-} from "../../../contexts/portfolio/automation/domain/value-objects/yearMonth";
+  followingRevisionDueDate,
+  revisionAtDueDate,
+  type AutomationScheduleRevision,
+} from "../../../contexts/portfolio/automation/domain/policies/assetAutomationConfiguration";
 import { normalizeLoanRepaymentMethod } from "../../../contexts/portfolio/automation/public";
 import { nextActiveDueDate } from "../../../contexts/portfolio/automation/domain/policies/assetAutomationRestoration";
-import { parseLocalDate, seoulDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
+import { parseLocalDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
 import { hash, optionalText as text, readAutomationRestorationHistory, record, safeVersion } from "./firebasePortfolioRuntimeValues";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 
@@ -26,16 +28,6 @@ interface PlanCursor {
   readonly v: typeof COMPLETE_CURSOR_VERSION;
   readonly nextDueDate: string;
   readonly documentPath: string;
-}
-
-interface RuntimeRevision {
-  readonly revision: number;
-  readonly effectiveFromInstant: string;
-  readonly effectiveFromMillis: number;
-  readonly amountInWon: number;
-  readonly configuredDay: number;
-  readonly annualInterestRate?: number;
-  readonly repaymentMethod?: string;
 }
 
 function timestampIso(value: unknown): string | undefined {
@@ -114,7 +106,7 @@ function duePlan(
 
 function runtimeRevision(
   snapshot: firestore.QueryDocumentSnapshot,
-): RuntimeRevision | undefined {
+): AutomationScheduleRevision | undefined {
   const data = snapshot.data();
   const revision = data.revision;
   const amountInWon = data.amountInWon;
@@ -146,8 +138,12 @@ function runtimeRevision(
     return undefined;
   }
   const interest = data.annualInterestRate;
+  const stopEffectiveAt = timestampIso(data.stopEffectiveAt);
+  if (data.change === "resume" && data.stopEffectiveAt !== undefined && !stopEffectiveAt) return undefined;
   return {
     revision,
+    ...(data.change === "suspend" || data.change === "resume" ? { change: data.change } : {}),
+    ...(stopEffectiveAt ? { stopEffectiveAt } : {}),
     effectiveFromInstant,
     effectiveFromMillis,
     amountInWon,
@@ -159,40 +155,6 @@ function runtimeRevision(
       ? {}
       : { repaymentMethod: text(data, "repaymentMethod") }),
   };
-}
-
-function effectiveRevision(
-  revisions: readonly RuntimeRevision[],
-  targetMonth: string,
-  initialActivation?: {
-    readonly firstApplicableMonth?: string;
-    readonly activationMonthDisposition?: string;
-  },
-  checkpointDate?: string,
-): { readonly revision: RuntimeRevision; readonly effectiveDate: string } | undefined {
-  return revisions
-    .flatMap((revision) => {
-      const calculated = calculateEffectivePaymentDatePolicy(
-        targetMonth,
-        revision.configuredDay,
-      );
-      if (calculated.kind !== "success") return [];
-      const revisionBoundary = checkpointDate ?? calculated.effectiveDate;
-      const dueInstant = localMidnightMillis(revisionBoundary);
-      const initialActivationOnDueDate =
-        revision.revision === 1 &&
-        initialActivation?.firstApplicableMonth === targetMonth &&
-        initialActivation.activationMonthDisposition === "applicable" &&
-        seoulDate(revision.effectiveFromInstant) === revisionBoundary;
-      return revision.effectiveFromMillis <= dueInstant || initialActivationOnDueDate
-        ? [{ revision, effectiveDate: calculated.effectiveDate }]
-        : [];
-    })
-    .sort(
-      (left, right) =>
-        right.revision.effectiveFromMillis - left.revision.effectiveFromMillis ||
-        right.revision.revision - left.revision.revision,
-    )[0];
 }
 
 function executionTargetId(plan: DueAssetAutomationPlan): string {
@@ -451,39 +413,32 @@ export class FirebaseAssetAutomationRuntimeStore
         ) {
           return markNeedsAttention("AUTOMATION_REVISION_INVALID", executionKey);
         }
-        const activation = {
-          firstApplicableMonth: text(planData, "firstApplicableMonth"),
-          activationMonthDisposition: text(
-            planData,
-            "activationMonthDisposition",
-          ),
-        };
-        const selected = effectiveRevision(
+        revisions.sort((a, b) => a.effectiveFromMillis - b.effectiveFromMillis || a.revision - b.revision);
+        const selected = revisionAtDueDate(
           revisions,
-          targetMonth,
-          activation,
           input.plan.nextDueDate,
+          text(planData, "firstApplicableMonth") === targetMonth &&
+            text(planData, "activationMonthDisposition") === "applicable",
         );
-        if (selected === undefined || selected.effectiveDate !== input.plan.nextDueDate) {
-          return markNeedsAttention(
-            selected === undefined ? "AUTOMATION_REVISION_NOT_FOUND" : "AUTOMATION_NEXT_DUE_DATE_MISMATCH",
-            executionKey,
-          );
+        if (selected === undefined) return markNeedsAttention("AUTOMATION_REVISION_NOT_FOUND", executionKey);
+        const due = calculateEffectivePaymentDatePolicy(targetMonth, selected.configuredDay);
+        if (selected.change === "suspend" || due.kind !== "success" || due.effectiveDate !== input.plan.nextDueDate) {
+          return markNeedsAttention("AUTOMATION_NEXT_DUE_DATE_MISMATCH", executionKey);
         }
 
-        let appliedAmount = selected.revision.amountInWon;
+        let appliedAmount = selected.amountInWon;
         let resultingBalance = currentBalance + appliedAmount;
         if (parsedOperation === "loan-repayment") {
           const method = normalizeLoanRepaymentMethod(
-            selected.revision.repaymentMethod ?? "",
+            selected.repaymentMethod ?? "",
           );
           if (method === undefined) {
             return markNeedsAttention("UNSUPPORTED_LOAN_REPAYMENT_METHOD", executionKey);
           }
           const repayment = calculateLoanPrincipalPaymentPolicy({
             balance: currentBalance,
-            annualInterestRate: selected.revision.annualInterestRate ?? Number.NaN,
-            monthlyPayment: selected.revision.amountInWon,
+            annualInterestRate: selected.annualInterestRate ?? Number.NaN,
+            monthlyPayment: selected.amountInWon,
             method,
           });
           if (repayment.kind === "validation-error") {
@@ -504,13 +459,11 @@ export class FirebaseAssetAutomationRuntimeStore
           return markNeedsAttention("INVALID_ASSET_BALANCE", executionKey);
         }
 
-        const parsedTargetMonth = parseYearMonth(targetMonth)!;
-        const followingMonth = nextYearMonth(parsedTargetMonth);
-        const nextRevision = effectiveRevision(revisions, followingMonth, activation);
-        if (nextRevision === undefined) {
+        const nextPayment = followingRevisionDueDate(targetMonth, selected, revisions);
+        if (nextPayment === undefined) {
           return markNeedsAttention("AUTOMATION_REVISION_NOT_FOUND", executionKey);
         }
-        const nextDueDate = nextActiveDueDate(nextRevision.effectiveDate, readAutomationRestorationHistory(planData));
+        const nextDueDate = nextActiveDueDate(nextPayment, readAutomationRestorationHistory(planData));
         if (!nextDueDate) {
           return markNeedsAttention("INVALID_AUTOMATION_RESTORATION_STATE", executionKey);
         }
@@ -564,8 +517,8 @@ export class FirebaseAssetAutomationRuntimeStore
           assetId,
           operation: parsedOperation,
           targetMonth,
-          effectiveDate: selected.effectiveDate,
-          appliedRevision: selected.revision.revision,
+          effectiveDate: due.effectiveDate,
+          appliedRevision: selected.revision,
           appliedAmountInWon: appliedAmount,
           balanceDeltaInWon: balanceDelta,
           resultingBalanceInWon: resultingBalance,
@@ -602,7 +555,7 @@ export class FirebaseAssetAutomationRuntimeStore
             assetId,
             operation: parsedOperation,
             targetMonth,
-            effectiveDate: selected.effectiveDate,
+            effectiveDate: due.effectiveDate,
             appliedAmount,
             executionId,
             resultingAssetVersion: assetVersion,

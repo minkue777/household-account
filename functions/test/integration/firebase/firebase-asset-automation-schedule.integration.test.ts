@@ -3,7 +3,9 @@ import { getFirestore, setLogFunction, type Firestore } from "firebase-admin/fir
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FirebaseAssetAutomationRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore";
+import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { createAssetAutomationScheduledApplication } from "../../../src/contexts/portfolio/automation/public";
+import { createPortfolioRuntimeApplication } from "../../../src/contexts/portfolio/core/application/portfolioRuntimeApplication";
 import { createAssetAutomationScheduledPages } from "../../../src/operations/scheduling/assetAutomationScheduledPages";
 
 const PROJECT_ID = "demo-household-account-asset-automation";
@@ -16,6 +18,53 @@ const describeWithFirestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST
 
 let app: App;
 let database: Firestore;
+
+async function openAccount(operation: "savings-contribution" | "loan-repayment", day = 18) {
+  const household = database.collection("households").doc(HOUSEHOLD_ID);
+  await household.set({ lifecycleState: "active" });
+  const commands = createPortfolioRuntimeApplication({
+    store: new FirebasePortfolioRuntimeStore(database),
+    marketQuotes: { async getQuote() { throw new Error("UNEXPECTED_PROVIDER_CALL"); } },
+  });
+  const job = createAssetAutomationScheduledApplication({ store: new FirebaseAssetAutomationRuntimeStore(database) });
+  const metadata = (id: string, date: string) => ({
+    householdId: household.id, principalUid: "uid", actorMemberId: "member",
+    commandName: id === "create" ? "portfolio.create-asset.v1" : "portfolio.update-asset.v1",
+    commandId: id, idempotencyKey: id, payloadFingerprint: id, occurredAt: `${date}T12:00:00+09:00`,
+  });
+  const savings = operation === "savings-contribution";
+  const terms = (amount: number, configuredDay: number) => savings
+    ? { recurringContributionAmount: amount, recurringContributionDay: configuredDay }
+    : { loanMonthlyPaymentAmount: amount, loanPaymentDay: configuredDay, loanInterestRate: 3.8, loanRepaymentMethod: "equal-principal" };
+  const created = await commands.createAsset({
+    metadata: metadata("create", "2026-01-01"),
+    asset: {
+      name: "자동화 계좌", type: savings ? "savings" : "loan", subType: savings ? "installment" : "credit",
+      ownerRef: { kind: "household" }, currency: "KRW", currentBalance: 1_000_000, ...terms(100_000, day),
+    },
+  });
+  if (created.kind !== "success") throw new Error(created.code);
+  const assetId = String(created.value.assetId);
+  const asset = household.collection("assets").doc(assetId);
+  const planId = `${assetId}_${operation}`;
+  const plan = household.collection("assetAutomationPlans").doc(planId);
+  const run = (asOfDate: string) => job.processPage({
+    occurrenceId: `daily:${asOfDate}`, asOfDate, processedAt: `${asOfDate}T18:00:00+09:00`, limit: 20,
+  });
+  const change = async (date: string, amount: number, configuredDay = day) => {
+    const request = {
+      metadata: metadata(`change-${date}-${amount}`, date), assetId,
+      expectedVersion: (await asset.get()).get("aggregateVersion"),
+      changes: terms(amount, amount ? configuredDay : 0),
+    };
+    const result = await commands.updateAsset(request);
+    expect(result.kind).toBe("success");
+    expect(await commands.updateAsset(request)).toEqual(result);
+  };
+  const executions = async () =>
+    (await household.collection("assetAutomationExecutions").orderBy("targetMonth").get()).docs.map(doc => doc.data());
+  return { household, assetId, asset, plan, run, change, executions, commands, metadata };
+}
 
 async function clearEmulator(): Promise<void> {
   const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -116,6 +165,121 @@ describeWithFirestoreEmulator("Firebase asset automation scheduled runtime", () 
 
   afterAll(async () => {
     if (app !== undefined) await deleteApp(app);
+  });
+
+  it.each([
+    ["savings-contribution", 100_000, 1_100_000, 1_200_000],
+    ["savings-contribution", 90_000, 1_100_000, 1_190_000],
+    ["loan-repayment", 100_000, 900_000, 800_000],
+    ["loan-repayment", 90_000, 900_000, 810_000],
+  ] as const)("[T-AUTO-003] %s 중지 후 %i원 재개 시 중지 월은 제외하고 기존 실행을 보존한다", async (operation, amount, january, april) => {
+    const { household, assetId, asset, plan, run, change, executions } = await openAccount(operation);
+    await run("2026-01-18");
+    const [first] = await executions();
+    await change("2026-01-22", 0);
+    await change("2026-04-02", amount);
+    expect((await run("2026-04-02")).results).toEqual([]);
+    expect((await asset.get()).get("currentBalance")).toBe(january);
+    expect((await plan.get()).data()).toMatchObject({
+      status: "active", nextDueDate: "2026-04-18", amountInWon: amount, currentRevision: 3,
+      firstActivatedOn: "2026-01-01", firstApplicableMonth: "2026-01",
+    });
+    expect((await run("2026-04-18")).results).toMatchObject([{ kind: "applied", targetMonth: "2026-04" }]);
+    expect((await run("2026-04-18")).results).toEqual([]);
+    expect((await asset.get()).get("currentBalance")).toBe(april);
+    const key = `${household.id}:${assetId}:${operation}`;
+    expect(await executions()).toEqual([
+      first,
+      expect.objectContaining({ executionKey: `${key}:2026-04`, appliedRevision: 3, appliedAmountInWon: amount }),
+    ]);
+    expect(first).toMatchObject({ executionKey: `${key}:2026-01`, appliedRevision: 1, appliedAmountInWon: 100_000 });
+    expect((await household.collection("assetAutomationExecutionReceipts").get()).size).toBe(2);
+    expect((await household.collection("assetAutomationPlanRevisions").orderBy("revision").get()).docs.map(doc => doc.data()))
+      .toMatchObject([{ revision: 1 }, { revision: 2, change: "suspend" }, { revision: 3, change: "resume" }]);
+  });
+
+  it.each([
+    [18, "2026-04-17", "2026-04-18"],
+    [18, "2026-04-18", "2026-04-18"],
+    [18, "2026-04-19", "2026-05-18"],
+    [31, "2026-02-28", "2026-02-28"],
+    [31, "2028-02-29", "2028-02-29"],
+  ] as const)("[T-AUTO-003] %i일 납입을 %s 재개하면 %s부터 반영한다", async (day, resumedOn, firstDue) => {
+    const { asset, plan, run, change, executions } = await openAccount("savings-contribution", day);
+    await change("2026-01-02", 0);
+    await change(resumedOn, 90_000);
+    expect((await plan.get()).get("nextDueDate")).toBe(firstDue);
+    expect((await run(firstDue)).results).toMatchObject([{ kind: "applied" }]);
+    expect(await executions()).toMatchObject([{ effectiveDate: firstDue, appliedRevision: 3 }]);
+    expect((await asset.get()).get("currentBalance")).toBe(1_090_000);
+  });
+
+  it("[T-AUTO-003] 두 번 중지하고 재개해도 각 구간의 미납 월만 당시 납입일과 금액으로 복구한다", async () => {
+    const { run, change, executions, asset } = await openAccount("savings-contribution");
+    await change("2026-02-18", 0);
+    await change("2026-05-22", 90_000, 22);
+    await change("2026-06-15", 0);
+    await change("2026-08-23", 80_000, 20);
+    expect((await run("2026-09-20")).results.map(result => result.kind)).toEqual(["applied", "applied", "applied", "applied"]);
+    expect(await executions()).toMatchObject([
+      { effectiveDate: "2026-01-18", appliedRevision: 1, appliedAmountInWon: 100_000 },
+      { effectiveDate: "2026-02-18", appliedRevision: 1, appliedAmountInWon: 100_000 },
+      { effectiveDate: "2026-05-22", appliedRevision: 3, appliedAmountInWon: 90_000 },
+      { effectiveDate: "2026-09-20", appliedRevision: 5, appliedAmountInWon: 80_000 },
+    ]);
+    expect((await asset.get()).get("currentBalance")).toBe(1_370_000);
+  });
+
+  it("[T-AUTO-003] 중지 중 미납을 마친 계획은 재개하더라도 같은 달에 다시 실행하지 않는다", async () => {
+    const { run, change, executions, asset, plan } = await openAccount("loan-repayment");
+    await change("2026-01-19", 0);
+    await run("2026-01-20");
+    expect((await plan.get()).data()).toMatchObject({ status: "suspended", lastAppliedMonth: "2026-01" });
+    await change("2026-01-22", 90_000, 25);
+    expect((await run("2026-01-25")).results).toEqual([]);
+    await run("2026-02-25");
+    expect(await executions()).toMatchObject([
+      { effectiveDate: "2026-01-18", appliedRevision: 1 },
+      { effectiveDate: "2026-02-25", appliedRevision: 3 },
+    ]);
+    expect((await asset.get()).get("currentBalance")).toBe(810_000);
+  });
+
+  it("[T-AUTO-003] 약정일에 미처리 상태로 중지 후 즉시 재개해도 자정에 도래한 금액은 유지한다", async () => {
+    const { run, change, executions } = await openAccount("savings-contribution");
+    await change("2026-01-18", 0);
+    await change("2026-01-18", 90_000);
+    await run("2026-02-18");
+    expect(await executions()).toMatchObject([
+      { effectiveDate: "2026-01-18", appliedRevision: 1, appliedAmountInWon: 100_000 },
+      { effectiveDate: "2026-02-18", appliedRevision: 3, appliedAmountInWon: 90_000 },
+    ]);
+  });
+
+  it("[T-AUTO-003] 중지 revision이 없는 구형 계획은 저장된 중지 시각으로만 복구 범위를 정한다", async () => {
+    const { run, change, executions, plan, asset } = await openAccount("savings-contribution");
+    await asset.update({ "automation.recurringContributionAmount": 0, "automation.recurringContributionDay": 0 });
+    await plan.update({ status: "recovering-before-stop", stopEffectiveAt: "2026-01-22T03:00:00Z" });
+    await change("2026-04-18", 90_000);
+    await run("2026-04-18");
+    expect(await executions()).toMatchObject([
+      { effectiveDate: "2026-01-18", appliedRevision: 1, appliedAmountInWon: 100_000 },
+      { effectiveDate: "2026-04-18", appliedRevision: 2, appliedAmountInWon: 90_000 },
+    ]);
+  });
+
+  it("[T-AUTO-003] 활성 계획을 계산할 수 없으면 자산과 계획을 함께 보존한다", async () => {
+    const { commands, asset, assetId, plan, metadata, change } = await openAccount("savings-contribution");
+    await change("2026-01-02", 0);
+    const before = await asset.get();
+    const previous = await plan.get();
+    const command = {
+      metadata: metadata("invalid", "2026-04-02"), assetId, expectedVersion: before.get("aggregateVersion"),
+      changes: { recurringContributionAmount: 90_000, recurringContributionDay: 18, lastAutoContributionMonth: "9999-12" },
+    };
+    expect(await commands.updateAsset(command)).toEqual({ kind: "error", code: "INVALID_AUTOMATION_PLAN" });
+    expect((await asset.get()).data()).toEqual(before.data());
+    expect((await plan.get()).data()).toEqual(previous.data());
   });
 
   it("삭제 중에는 월별 계획을 보존하고 다음 가구를 처리하며 복원 뒤 밀린 월을 한 번씩 반영한다", async () => {

@@ -1,5 +1,5 @@
 import { parseYearMonth, nextYearMonth } from "../value-objects/yearMonth";
-import { seoulDate } from "../value-objects/localDate";
+import { parseLocalDate, seoulDate } from "../value-objects/localDate";
 import type { AssetAutomationSubject, AssetAutomationPlan } from "../model/assetAutomationConfiguration";
 import { normalizeLoanRepaymentMethod } from "../value-objects/loanRepaymentMethod";
 import { calculateEffectivePaymentDatePolicy } from "./effectivePaymentDate";
@@ -57,27 +57,83 @@ function effectiveDate(month: string, day: number): string | undefined {
   return result.kind === "success" ? result.effectiveDate : undefined;
 }
 
-function firstDueDateAfter(
-  month: string,
-  configuredDay: number,
-  occurredAt: string,
-): string | undefined {
-  let candidateMonth: string | undefined = month;
-  for (let attempt = 0; attempt < 2 && candidateMonth !== undefined; attempt += 1) {
-    const candidate = effectiveDate(candidateMonth, configuredDay);
-    if (candidate === undefined) return undefined;
-    const candidateInstant = Date.parse(`${candidate}T00:00:00+09:00`);
-    const changedAt = Date.parse(occurredAt);
-    if (
-      !Number.isFinite(changedAt) ||
-      !Number.isFinite(candidateInstant) ||
-      candidateInstant >= changedAt
-    ) {
-      return candidate;
+/** 재개 당일은 포함하고, 일반 변경은 변경 시각 이후 도래하는 실행일에만 적용합니다. */
+function firstConfiguredDueDate(input: {
+  readonly earliestMonth: string;
+  readonly configuredDay: number;
+  readonly occurredAt: string;
+  readonly resuming: boolean;
+}): string | undefined {
+  const changedOn = seoulDate(input.occurredAt);
+  const currentMonth = changedOn.slice(0, 7);
+  const month = input.earliestMonth > currentMonth ? input.earliestMonth : currentMonth;
+  const candidate = effectiveDate(month, input.configuredDay);
+  if (candidate === undefined) return undefined;
+  if (input.resuming
+    ? candidate >= changedOn
+    : Date.parse(`${candidate}T00:00:00+09:00`) >= Date.parse(input.occurredAt)
+  ) return candidate;
+  const nextMonth = followingMonth(month);
+  return nextMonth === undefined ? undefined : effectiveDate(nextMonth, input.configuredDay);
+}
+
+export interface AutomationScheduleRevision {
+  readonly revision: number;
+  readonly amountInWon: number;
+  readonly configuredDay: number;
+  readonly repaymentMethod?: string;
+  readonly annualInterestRate?: number;
+  readonly effectiveFromInstant: string;
+  readonly effectiveFromMillis: number;
+  readonly change?: "suspend" | "resume";
+  readonly stopEffectiveAt?: string;
+}
+
+/** 적용일 자정에 이미 도래한 납입은 그날 중지·재개해도 당시 조건을 유지합니다. */
+export function revisionAtDueDate(
+  revisions: readonly AutomationScheduleRevision[],
+  dueDate: string,
+  initialMonthApplicable: boolean,
+): AutomationScheduleRevision | undefined {
+  const midnight = Date.parse(`${dueDate}T00:00:00+09:00`);
+  let selected: AutomationScheduleRevision | undefined;
+  for (const revision of revisions) {
+    if (revision.effectiveFromMillis > midnight) {
+      const initial = revision.revision === 1 && initialMonthApplicable;
+      if (!initial && revision.change !== "resume") continue;
+      if (seoulDate(revision.effectiveFromInstant) !== dueDate) continue;
+      if (selected && selected.change !== "suspend" &&
+          revision.stopEffectiveAt && Date.parse(revision.stopEffectiveAt) > midnight &&
+          effectiveDate(dueDate.slice(0, 7), selected.configuredDay) === dueDate) break;
     }
-    candidateMonth = followingMonth(candidateMonth);
+    selected = revision;
   }
-  return undefined;
+  return selected;
+}
+
+/** 이미 도래한 월은 당시 조건으로 남기고, 이후 변경·재개만 다음 실행일에 반영합니다. */
+export function followingRevisionDueDate(
+  targetMonth: string,
+  applied: AutomationScheduleRevision,
+  revisions: readonly AutomationScheduleRevision[],
+): string | undefined {
+  const month = followingMonth(targetMonth);
+  if (month === undefined) return undefined;
+  let candidate = effectiveDate(month, applied.configuredDay);
+  for (const change of revisions) {
+    if (change.revision <= applied.revision || change.change === "suspend") continue;
+    if (candidate === undefined) return undefined;
+    const resuming = change.change === "resume";
+    const boundary = resuming && change.stopEffectiveAt ? change.stopEffectiveAt : change.effectiveFromInstant;
+    if (Date.parse(`${candidate}T00:00:00+09:00`) < Date.parse(boundary)) break;
+    candidate = firstConfiguredDueDate({
+      earliestMonth: resuming ? month : candidate.slice(0, 7),
+      configuredDay: change.configuredDay,
+      occurredAt: change.effectiveFromInstant,
+      resuming,
+    });
+  }
+  return candidate;
 }
 
 function syncAutomationPlan(input: {
@@ -112,6 +168,7 @@ function syncAutomationPlan(input: {
       status: hasOverdue ? "recovering-before-stop" : "suspended",
       stopEffectiveAt: occurredAt,
       statusAfterRecovery: "suspended",
+      currentRevision: previous.currentRevision + 1,
       aggregateVersion: previous.aggregateVersion + 1,
       updatedAt: occurredAt,
     };
@@ -133,11 +190,13 @@ function syncAutomationPlan(input: {
   const lastAppliedMonth = savings
     ? asset.automation.lastAutoContributionMonth
     : asset.automation.lastAutoRepaymentMonth;
-  const nextMonth =
+  const unprocessedMonth =
     lastAppliedMonth === ""
       ? firstMonth.firstApplicableMonth
       : followingMonth(lastAppliedMonth);
-  if (nextMonth === undefined) return undefined;
+  if (unprocessedMonth === undefined || !parseYearMonth(unprocessedMonth)) return undefined;
+  const nextMonth = unprocessedMonth < firstMonth.firstApplicableMonth
+    ? firstMonth.firstApplicableMonth : unprocessedMonth;
   const repaymentMethod = savings
     ? undefined
     : normalizeLoanRepaymentMethod(asset.automation.loanRepaymentMethod);
@@ -147,8 +206,10 @@ function syncAutomationPlan(input: {
     ...(repaymentMethod === undefined ? {} : { repaymentMethod }),
     ...(savings ? {} : { annualInterestRate: asset.automation.loanInterestRate }),
   };
+  const resuming = previous?.status === "suspended" || previous?.status === "recovering-before-stop";
   const configurationChanged =
     previous === undefined ||
+    resuming ||
     previous.amountInWon !== amount ||
     previous.configuredDay !== day ||
     previous.repaymentMethod !== repaymentMethod ||
@@ -165,17 +226,15 @@ function syncAutomationPlan(input: {
     previous !== undefined &&
     previous.status !== "suspended" &&
     previous.nextDueDate <= seoulDate(occurredAt);
-  const previousDueMonth = previous?.nextDueDate.slice(0, 7);
-  const rescheduleFromMonth =
-    previousDueMonth !== undefined && parseYearMonth(previousDueMonth) !== undefined
-      ? previousDueMonth
-      : nextMonth;
   const nextDueDate = previousDueIsOverdue
     ? previous.nextDueDate
     : configurationChanged && previous !== undefined
-      ? firstDueDateAfter(rescheduleFromMonth, day, occurredAt)
+      ? firstConfiguredDueDate({
+          earliestMonth: resuming ? nextMonth : previous.nextDueDate.slice(0, 7),
+          configuredDay: day, occurredAt, resuming,
+        })
       : effectiveDate(nextMonth, day);
-  if (nextDueDate === undefined) return undefined;
+  if (nextDueDate === undefined || !parseLocalDate(nextDueDate)) return undefined;
   const planId = `${asset.assetId}_${operation}`;
   return {
     planId,
@@ -204,7 +263,7 @@ export function synchronizeAssetAutomationPlans(
   plans: readonly AssetAutomationPlan[],
   asset: AssetAutomationSubject,
   occurredAt: string,
-): readonly AssetAutomationPlan[] {
+): readonly AssetAutomationPlan[] | undefined {
   const operations: readonly AssetAutomationPlan["operation"][] = [
     "savings-contribution",
     "loan-repayment",
@@ -214,17 +273,21 @@ export function synchronizeAssetAutomationPlans(
       .filter((plan) => plan.assetId === asset.assetId)
       .map((plan) => [plan.operation, plan]),
   );
-  const replacements = operations.flatMap((operation) => {
+  const replacements = plans.filter((plan) => plan.assetId !== asset.assetId);
+  for (const operation of operations) {
+    const amount = operation === "savings-contribution"
+      ? asset.automation.recurringContributionAmount
+      : asset.automation.loanMonthlyPaymentAmount;
+    const previous = byOperation.get(operation);
+    if (amount === 0 && previous === undefined) continue;
     const plan = syncAutomationPlan({
       asset,
-      previous: byOperation.get(operation),
+      previous,
       operation,
       occurredAt,
     });
-    return plan === undefined ? [] : [plan];
-  });
-  return [
-    ...plans.filter((plan) => plan.assetId !== asset.assetId),
-    ...replacements,
-  ];
+    if (plan === undefined) return undefined;
+    replacements.push(plan);
+  }
+  return replacements;
 }
