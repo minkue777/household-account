@@ -1138,7 +1138,7 @@ Android 금융 알림 원문 형식은 Functions의 Android Raw Adapter parser�
 - household key는 신규 로그인·초대에 사용하지 않는다. 전환 기간에 기존 브라우저의 Membership claim 단서로만 허용하고 이후 endpoint를 폐쇄한다.
 - 모든 가구 범위 Use Case는 active Membership과 서버 capability를 검증한다. 생성 여부나 client role 값은 권한 근거가 아니다.
 - 관리자 allowlist와 UI 분기는 서버 권한을 대체하지 않는다.
-- 전체 관리자의 타 가구 모니터링은 일반 Membership을 만들거나 특정 Member로 가장하지 않는 `administrator-readonly` SessionScope를 사용한다. 공개 업무 Read Model과 명시적인 관리자 Query allowlist만 읽고 Household Command·시세 갱신·Notification endpoint 등록을 실행하지 않는다.
+- 전체 관리자의 타 가구 모니터링은 일반 Membership을 만들거나 특정 Member로 가장하지 않는 `administrator-readonly` SessionScope를 사용한다. 공개 업무 Read Model과 허용된 관리자 Query만 읽는다. [ADM-004](../requirements/contexts/access-household/modules/household-access/requirements.md)에 따라 서버에서 검증한 시스템 관리자는 활성 가구의 시세 갱신(`portfolio.refresh-market-values.v1`)만 예외로 요청할 수 있다. 일반 편집, 알림 수신 기기 등록과 Firestore 직접 쓰기는 거부한다.
 - Admin SDK는 Rules를 우회하므로 Application 인가를 반드시 거친다.
 - Scheduler/SystemActor는 필요한 Command만 허용하는 capability를 가진다.
 - Web API Ingress는 Firebase Auth·Membership을 필수로 검증한다. App Check는 호출 플랫폼이 증명을 안정적으로 공급하는 Native ingress에서만 추가 신호로 사용한다. schema, 문자열·body, batch, concurrency와 사용자/IP quota를 유한한 설정값으로 제한하며 검증 실패 시 외부 Provider를 호출하지 않는다.

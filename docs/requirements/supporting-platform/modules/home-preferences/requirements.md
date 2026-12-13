@@ -145,3 +145,7 @@
 - [지역화폐 서비스](../../../../../web/src/lib/balanceService.ts)
 - [카테고리·예산 서비스](../../../../../web/src/features/category-budget/application/categoryCatalog.ts)
 - [거래 서비스](../../../../../web/src/lib/expenseService.ts)
+
+### 홈 카드 구성 화면 제공 범위
+
+[DEC-061](../../../governance/decisions.md#dec-061)의 두 카드 구성 규칙은 저장된 선택과 명령의 유효성에 적용한다. [후속 결정](../../../../operations/requirements-performance-review-2026-09-07.md)에 따라 HOME-004의 설정 화면은 제공하지 않는다. [홈 설정 검사](../../../../../web/e2e/home-preferences.spec.ts)는 기본 카드, 변경 명령, 버전 충돌과 타 기기 변경 반영을 검증한다. [통계 명의자 필터](../reporting/design.md)도 화면 제공이 보류되어 있다.

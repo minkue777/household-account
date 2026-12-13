@@ -65,10 +65,11 @@
 
 1. 관리자 또는 진단 역할만 읽을 수 있다.
 2. DEC-047에 따라 Android의 package·source·title·text·bigText·textLines·fullText·발생 시각·actor scope와 Shortcut의 exact raw message·normalized message·actor scope·payload/credential hash·rejection code·수집 시각을 기능 제거 전까지 전부 보존하되 인증 token·FCM FID·가구 접근 자격 같은 별도 Secret을 추가하지 않는다.
-3. Shortcut 원문은 credential과 현재 Membership 검증이 성공한 뒤 parser가 거부한 요청만 수집한다. 정상·중복·카드 불일치·인증/인가 실패·parser 이전 schema 실패는 수집하지 않는다.
+3. [IOS-014](../contexts/payment-capture/modules/shortcut-ingestion/requirements.md)에 따라 단축어는 자격과 현재 가구원을 검증한 뒤 파서 성공·거부 모두를 진단 대상으로 삼는다. 파서 판정과 거부 사유를 구분하며 인증·인가 실패 및 파싱 전 형식 오류는 수집하지 않는다. 후속 카드 연결이나 중복 판정은 파서 성공 원문의 수집 조건이 아니다.
 4. 원문은 Cloud Logging, Domain Event, receipt, Outbox, 응답에 기록하지 않으며 `notification_debug_logs`만 명시적 예외다. 진단 저장은 best-effort이고 실패가 결제·잔액·QuickEdit·HTTP 결과를 바꾸거나 재시도시키지 않는다.
 5. 시간 TTL이나 자동 개별 삭제를 두지 않고 진단 기능 제거 시 Android·Shortcut Writer, Rules, index, 컬렉션 전체를 함께 삭제한다.
-6. parser fixture로 채택한 원문은 개인정보를 제거한 별도 테스트 fixture로 옮긴다.
+6. [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md)은 활성 출처와 지원 파서로 검증한 결제 알림만 서버 진단 대상으로 삼고 인증 정보가 감지된 알림은 제외한다. 별도 디버그 빌드에서 사용자가 시작한 기기 진단은 모든 앱의 패키지·시각·판정·비식별 형식만 메모리에 보관한다. 10분 후 또는 종료 시 지우며 서버 전송 범위는 넓히지 않는다.
+7. parser fixture로 채택한 원문은 개인정보를 제거한 별도 테스트 fixture로 옮긴다.
 
 이 데이터는 [DEC-047](../governance/decisions.md#dec-047)에 따라 기능 제거 전까지 보존하지만 목표 Domain Event나 영구 Audit Log로 마이그레이션하지 않는다.
 

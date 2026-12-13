@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHouseholdThroughUi, resetTestAccount } from './emulator';
 
+import { addExpenseThroughUi, createFinanceHousehold, documentId, findExpense, seoulDate } from './finance-helpers';
+
 test.beforeEach(async () => { await resetTestAccount(); });
 
 async function cachedBuildAsset(page: Page, selected?: { cacheName: string; url: string }) {
@@ -56,8 +58,34 @@ test('[T-PWA-006][PWA-001][PWA-002][PWA-003][PWA-008] 실제 로그인·홈 pain
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('candidate=authenticated-update');
 });
 
+async function holdWorkerFetch(page: Page) {
+  const context = page.context();
+  // Hold an actual old-worker static fetch, without replacing its lifecycle or messages.
+  // Prepare a cache miss for this one public asset; query URLs bypass the worker.
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) await (await caches.open(name)).delete('/icons/icon-512x512.png');
+  });
+  let release!: () => void;
+  const responseAllowed = new Promise<void>(resolve => { release = resolve; });
+  let workerRequest!: (value: boolean) => void;
+  const requestStarted = new Promise<boolean>(resolve => { workerRequest = resolve; });
+  await context.route('**/icons/icon-512x512.png', async route => {
+    if (route.request().serviceWorker()) {
+      workerRequest(true);
+      await responseAllowed;
+    }
+    await route.continue();
+  });
+  const pendingRead = await page.evaluateHandle(() => {
+    const result = { status: 0 };
+    void fetch('/icons/icon-512x512.png', { cache: 'reload' }).then(response => { result.status = response.status; });
+    return result;
+  });
+  return { release, pendingRead, requestStarted };
+}
+
 for (const draftField of ['이름', '색상'] as const) {
-  test(`[T-PWA-006][PWA-008] 실제 worker 전환을 기다리는 동안 바꾼 ${draftField} 초안은 다시 승인해야 폐기한다`, async ({ page, context }) => {
+  test(`[T-PWA-006][PWA-008] 실제 worker 전환을 기다리는 동안 바꾼 ${draftField} 초안은 다시 승인해야 폐기한다`, async ({ page }) => {
     await createHouseholdThroughUi(page);
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/'))?.active?.state), { timeout: 35_000 }).toBe('activated');
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('/sw.js');
@@ -70,27 +98,7 @@ for (const draftField of ['이름', '색상'] as const) {
     await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js?candidate=delayed-update', { scope: '/' }); });
     await expect(page.getByRole('button', { name: '갱신', exact: true })).toBeVisible();
 
-    // Hold an actual old-worker static fetch, without replacing its lifecycle or messages.
-    // Prepare a cache miss for this one public asset; query URLs bypass the worker.
-    await page.evaluate(async () => {
-      for (const name of await caches.keys()) await (await caches.open(name)).delete('/icons/icon-512x512.png');
-    });
-    let release!: () => void;
-    const responseAllowed = new Promise<void>(resolve => { release = resolve; });
-    let workerRequest!: (value: boolean) => void;
-    const requestStarted = new Promise<boolean>(resolve => { workerRequest = resolve; });
-    await context.route('**/icons/icon-512x512.png', async route => {
-      if (route.request().serviceWorker()) {
-        workerRequest(true);
-        await responseAllowed;
-      }
-      await route.continue();
-    });
-    const pendingRead = await page.evaluateHandle(() => {
-      const result = { status: 0 };
-      void fetch('/icons/icon-512x512.png', { cache: 'reload' }).then(response => { result.status = response.status; });
-      return result;
-    });
+    const { release, pendingRead, requestStarted } = await holdWorkerFetch(page);
     let reloads = 0;
     page.on('request', request => {
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) reloads += 1;
@@ -157,4 +165,55 @@ test('[PWA-003][PWA-004] 실제 로그아웃은 이전 runtime cache와 세션�
   expect(keys.filter(key => /signed-in-membership|session-generation/.test(key))).toEqual([]);
   await page.reload();
   await expect(page.getByRole('button', { name: '테스트 계정으로 로그인', exact: true })).toBeVisible();
+});
+
+test('[T-PWA-006][PWA-008] 실제 worker 교체 중 태그만 제거한 지출은 저장 후 갱신할 수 있다', async ({ page, request }) => {
+  await createFinanceHousehold(page, request);
+  const merchant = '갱신 테스트 상점';
+  const expense = await addExpenseThroughUi(page, request, { merchant, amount: 7100, tags: ['겨울여행'] });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL), { timeout: 35_000 }).toContain('/sw.js');
+  await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+  await page.getByTestId('calendar-day-' + seoulDate()).click();
+  const item = page.getByTestId('expense-item').getByText(merchant, { exact: true });
+  await expect(item).toBeVisible();
+  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js?candidate=tag-only', { scope: '/' }); });
+  const update = page.getByRole('button', { name: '갱신', exact: true });
+  await expect(update).toBeVisible();
+  const { release, pendingRead, requestStarted } = await holdWorkerFetch(page);
+  let reloads = 0;
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) reloads += 1;
+  });
+  try {
+    expect(await requestStarted).toBe(true);
+    await update.click();
+    await expect(page.getByRole('button', { name: '갱신 중…' })).toBeDisabled();
+    await item.click();
+    const edit = page.getByRole('dialog', { name: '지출 수정' });
+    const remove = edit.getByRole('button', { name: '겨울여행 태그 제거' });
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    release();
+    await expect.poll(() => pendingRead.evaluate(result => result.status)).toBe(200);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('candidate=tag-only');
+    const apply = page.getByRole('button', { name: '적용', exact: true });
+    await expect(apply).toBeEnabled();
+    await expect(edit).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    expect(reloads).toBe(0);
+    await edit.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await expect.poll(async () => {
+      const saved = await findExpense(request, documentId(expense));
+      return saved ? saved.fields?.tags?.arrayValue?.values ?? [] : null;
+    }).toEqual([]);
+    await apply.click();
+    await expect.poll(() => reloads).toBe(1);
+    await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+    expect(reloads).toBe(1);
+  } finally {
+    release();
+    await pendingRead.dispose();
+  }
 });
