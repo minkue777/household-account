@@ -128,7 +128,8 @@ jobs:
 
   web-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 기능 E2E와 두 브라우저의 성능 측정을 순차 실행한 뒤 에뮬레이터 종료와 보고서 업로드까지 포함한다.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
