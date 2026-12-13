@@ -299,9 +299,11 @@ jobs:
           target: google_apis
           profile: pixel_6
           # Quick Edit 연동 중 장치가 종료되던 SwiftShader GLES 경로를 호스트 Mesa로 전환합니다.
-          emulator-options: -no-window -gpu host -no-snapshot -noaudio -no-boot-anim
+          # 자동 할당된 2560MB에서는 부팅 직후 HOME 확인 중 Android 셸의 fork가 실패했습니다.
+          emulator-options: -no-window -gpu host -no-snapshot -noaudio -no-boot-anim -memory 4096
           disable-animations: true
           script: |
+            adb shell cat /proc/meminfo
             adb shell dumpsys SurfaceFlinger | grep 'GLES:'
             adb shell svc power stayon true
             adb shell settings put system screen_off_timeout 2147483647

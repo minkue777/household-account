@@ -12,3 +12,9 @@
 2026-09-09의 글자 복원 커밋 `3c4f064`에서 첫 Android job은 약 5분이 걸렸으나 실제 18개 테스트 실행은 약 45초였다. 첫 실패는 Pixel Launcher 응답 없음 창이 화면 포커스를 가린 상태였고, 두 번째 실행에서도 Launcher ANR과 테스트 프로세스 종료가 발생했다. 이번 변경은 실행 대상 정책을 수정하며, 기존 실패를 통과로 바꾸거나 테스트 assertion을 제거하지 않는다.
 
 GitHub의 [단계별 조건 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsif)을 사용한다.
+
+## 에뮬레이터 부팅과 검사 결과
+
+[CI 49056355513](https://github.com/minkue777/household-account/actions/runs/49056355513/job/150897270928)에서 Android 14가 2,560MB로 부팅한 뒤 HOME 포커스 조회 중 `fork failed: Out of memory`가 발생했다. 앱 검사 시작 전에 중단되어 결과 파일 업로드도 실패했다. 당시 메모리 소비 주체는 확인되지 않았다.
+
+에뮬레이터 RAM을 4,096MB로 지정하고 부팅 직후 게스트의 `/proc/meminfo`를 CI 로그에 남긴다. 이전 성능 수치와 비교할 때 RAM 차이를 고려한다. HOME 포커스 확인, 기본 계측, Native E2E, 성능 측정과 필수 결과 파일 검사는 모두 유지한다.
