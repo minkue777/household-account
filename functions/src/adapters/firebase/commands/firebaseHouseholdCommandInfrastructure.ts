@@ -12,22 +12,12 @@ import type {
 } from "../../../bootstrap/commands/householdCommandPorts";
 import type { HouseholdCommandActor, HouseholdCommandEnvelope, HouseholdCommandResult } from "../../../bootstrap/commands/householdCommand";
 import { canonicalJson } from '../../../platform/shared-kernel/canonicalJson';
-import { memberCapabilities, principalClaimId, sha256, stringField } from "../access/firebaseAccessPersistence";
+import { memberCapabilities, membershipGeneration, principalClaimId, receiptMatchesMembership, stringField } from "../access/firebaseAccessPersistence";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 
 const RECEIPT_CONTEXT = "household-command";
 const HOUSEHOLD_COLLECTION = "households";
 const PROCESSING_LEASE_MILLIS = 60_000;
-
-function generation(snapshot: firestore.DocumentSnapshot) {
-  // 복구 시 같은 UID와 멤버 ID로 claim을 다시 만들어도 이전 요청과 구별합니다.
-  const created = snapshot.createTime;
-  if (!created) return {};
-  const data = snapshot.data();
-  return { membershipGeneration: sha256(JSON.stringify([
-    snapshot.ref.path, created.seconds, created.nanoseconds, data?.householdId, data?.memberId, data?.aggregateVersion,
-  ])) };
-}
 
 export class Sha256HouseholdCommandHashAdapter
   implements HouseholdCommandHashPort
@@ -77,7 +67,7 @@ export class FirebaseHouseholdCommandMembershipAdapter
           householdId: input.householdId,
           actingMemberId: memberId,
           capabilities: memberCapabilities(claim),
-          ...generation(claimSnapshot),
+          ...membershipGeneration(claimSnapshot),
         },
       };
     }
@@ -118,7 +108,7 @@ export class FirebaseHouseholdCommandMembershipAdapter
         householdId: input.householdId,
         actingMemberId: memberId,
         capabilities: memberCapabilities(membership),
-        ...generation(membershipSnapshot),
+        ...membershipGeneration(membershipSnapshot),
       },
     };
   }
@@ -130,17 +120,12 @@ export class FirebaseHouseholdCommandMembershipAdapter
     receipt: firestore.DocumentSnapshot,
   ): Promise<boolean> {
     const current = await this.resolveActor(actor, { transaction, claim });
-    const previous = receipt.data()?.membershipGeneration;
-    // 세대 표식이 없는 구형 완료 기록도 재가입보다 앞서 만들어졌다면 반환하지 않습니다.
-    if (previous === undefined && receipt.createTime && claim.createTime && receipt.createTime < claim.createTime) {
-      return false;
-    }
     return current.kind === "active" &&
       actor.capabilities.includes("household.write") &&
       current.actor.capabilities.includes("household.write") &&
       current.actor.actingMemberId === actor.actingMemberId &&
       (actor.membershipGeneration === undefined || actor.membershipGeneration === current.actor.membershipGeneration) &&
-      (previous === undefined || previous === current.actor.membershipGeneration);
+      receiptMatchesMembership(receipt, claim, current.actor.membershipGeneration);
   }
 }
 

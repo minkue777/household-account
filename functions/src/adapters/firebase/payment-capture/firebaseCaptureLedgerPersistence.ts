@@ -9,6 +9,8 @@ import type {
   CaptureLedgerPersistencePort,
 } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/out/captureLedgerPersistencePort";
 import type { CaptureTransactionBranchResult } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
+import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
+import type { FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 import { captureCancellationSearchWindow, matchesCapturedApprovalCancellation } from "../../../contexts/payment-capture/android-payment-ingestion/domain/policies/capturedApprovalCancellation";
 import { normalizeCancellationMerchant } from "../../../contexts/payment-capture/android-payment-ingestion/domain/value-objects/cancellationEvidence";
 import { planCaptureLineageCancellation } from "../../../contexts/household-finance/ledger/domain/policies/captureLineageCancellationGraph";
@@ -149,7 +151,7 @@ function receiptReference(
     .doc(commandReceiptId(householdId, downstreamKey));
 }
 
-function receiptDocument(input: {
+function receiptDocument(access: FirebaseCaptureWriteAccess | undefined, input: {
   readonly householdId: string;
   readonly downstreamKey: string;
   readonly result: CaptureTransactionBranchResult;
@@ -161,6 +163,7 @@ function receiptDocument(input: {
     downstreamKey: input.downstreamKey,
     result: input.result,
     payloadFingerprint: input.payloadFingerprint,
+    ...(access ? { membershipGeneration: access.membershipGeneration } : {}),
     status: "completed",
     terminalAt: input.terminalAt,
     expiresAt: expiry(input.terminalAt),
@@ -352,7 +355,10 @@ function appendDuplicateEvent(
 export class FirebaseCaptureLedgerPersistence
   implements CaptureLedgerPersistencePort
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly access?: FirebaseCaptureWriteAccess,
+  ) {}
 
   async recordApproval(
     command: CaptureApprovalPersistenceCommand,
@@ -377,7 +383,9 @@ export class FirebaseCaptureLedgerPersistence
       [household.collection("notificationRecipientPreferences").doc(command.branch.creatorMemberId)];
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const [receiptSnapshot, claimSnapshot, preferences] = await transaction.getAll(receipt, dedup, ...preferenceRefs);
+        const [receiptSnapshot, claimSnapshot, preferences] = this.access
+          ? await this.access.read(transaction, receipt, dedup, ...preferenceRefs)
+          : await transaction.getAll(receipt, dedup, ...preferenceRefs);
         const replay = terminalResult(receiptSnapshot, payloadFingerprint, command);
         if (replay !== undefined) return replay;
 
@@ -409,7 +417,7 @@ export class FirebaseCaptureLedgerPersistence
           };
           transaction.create(
             receipt,
-            receiptDocument({
+            receiptDocument(this.access, {
               householdId: command.householdId,
               downstreamKey: command.downstreamKey,
               result,
@@ -565,7 +573,7 @@ export class FirebaseCaptureLedgerPersistence
         };
         transaction.create(
           receipt,
-          receiptDocument({
+          receiptDocument(this.access, {
             householdId: command.householdId,
             downstreamKey: command.downstreamKey,
             result,
@@ -575,7 +583,8 @@ export class FirebaseCaptureLedgerPersistence
         );
         return result;
       });
-    } catch (_error) {
+    } catch (error) {
+      if (error instanceof CaptureMembershipLost) throw error;
       return { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" };
     }
   }
@@ -592,7 +601,9 @@ export class FirebaseCaptureLedgerPersistence
     const payloadFingerprint = branchPayloadFingerprint(command);
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const receiptSnapshot = await transaction.get(receipt);
+        const receiptSnapshot = this.access
+          ? (await this.access.read(transaction, receipt))[0]
+          : await transaction.get(receipt);
         const replay = terminalResult(receiptSnapshot, payloadFingerprint, command);
         if (replay !== undefined) return replay;
         const window = captureCancellationSearchWindow(command.branch.cancellationDate);
@@ -616,7 +627,7 @@ export class FirebaseCaptureLedgerPersistence
                 };
           transaction.create(
             receipt,
-            receiptDocument({
+            receiptDocument(this.access, {
               householdId: command.householdId,
               downstreamKey: command.downstreamKey,
               result,
@@ -647,7 +658,7 @@ export class FirebaseCaptureLedgerPersistence
           };
           transaction.create(
             receipt,
-            receiptDocument({
+            receiptDocument(this.access, {
               householdId: command.householdId,
               downstreamKey: command.downstreamKey,
               result,
@@ -811,7 +822,7 @@ export class FirebaseCaptureLedgerPersistence
         };
         transaction.create(
           receipt,
-          receiptDocument({
+          receiptDocument(this.access, {
             householdId: command.householdId,
             downstreamKey: command.downstreamKey,
             result,
@@ -821,7 +832,8 @@ export class FirebaseCaptureLedgerPersistence
         );
         return result;
       });
-    } catch (_error) {
+    } catch (error) {
+      if (error instanceof CaptureMembershipLost) throw error;
       return { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" };
     }
   }

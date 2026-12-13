@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createCaptureBranchSubmissionApplication } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
+import { CaptureMembershipLost } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import type { CaptureBranchEnvelope, CaptureTransactionBranchResult } from "../../../../src/contexts/payment-capture/android-payment-ingestion/public";
 import type { CaptureSubmissionReceipt } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureSubmissionReceiptPort";
 import type { CaptureTransactionGatewayPort } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureTransactionGatewayPort";
@@ -75,6 +76,22 @@ function compositeSubject() {
 afterEach(() => vi.useRealTimers());
 
 describe("Capture branch 최종 receipt 복구", () => {
+  it("결제 권한이 사라지면 시작한 잔액 처리를 기다린 뒤 완료 기록 없이 거절한다", async () => {
+    vi.useFakeTimers();
+    const { subject, save, recordTransaction, recordBalance } = compositeSubject();
+    const denied = new CaptureMembershipLost();
+    recordTransaction.mockRejectedValueOnce(denied);
+    recordBalance.mockImplementationOnce(() => delayed(recordedBalance, 100));
+    const rejected = vi.fn();
+    const pending = subject.submit(compositeEnvelope).catch(rejected);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(rejected).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(rejected).toHaveBeenCalledWith(denied);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it.each(["transaction", "balance"] as const)(
     "%s이 먼저 끝나도 두 branch는 함께 시작하고 늦은 결과까지 기다려 300ms 대신 200ms에 한 번 확정한다",
     async first => {

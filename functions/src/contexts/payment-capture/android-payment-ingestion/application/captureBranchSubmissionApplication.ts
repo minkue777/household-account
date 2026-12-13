@@ -1,3 +1,4 @@
+import { CaptureMembershipLost } from "./ports/in/captureAuthorizationInputPort";
 import type {
   CaptureBalanceBranchResult,
   CaptureBranchEnvelope,
@@ -121,6 +122,8 @@ class DefaultCaptureBranchSubmissionApplication
       this.completeTransaction(envelope, claim.receipt.transaction),
       this.completeBalance(envelope, claim.receipt.balance),
     ]);
+    // 독립적으로 시작한 잔액 처리가 끝난 뒤 권한 상실을 전달합니다.
+    if (transaction instanceof CaptureMembershipLost) throw transaction;
     const receipt = { ...claim.receipt, transaction, balance };
     const terminalReceipt: CaptureSubmissionReceipt = {
       ...receipt,
@@ -147,7 +150,7 @@ class DefaultCaptureBranchSubmissionApplication
   private async completeTransaction(
     envelope: CaptureBranchEnvelope,
     current: CaptureReceiptBranch<CaptureTransactionBranchResult>,
-  ): Promise<CaptureReceiptBranch<CaptureTransactionBranchResult>> {
+  ): Promise<CaptureReceiptBranch<CaptureTransactionBranchResult> | CaptureMembershipLost> {
     if (
       envelope.transactionBranch === undefined ||
       current.stage === "absent" ||
@@ -161,7 +164,8 @@ class DefaultCaptureBranchSubmissionApplication
         downstreamKey: current.downstreamKey,
         branch: envelope.transactionBranch,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof CaptureMembershipLost) return error;
       result = { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" };
     }
     return completedBranch(current, result, isRetryable(result));

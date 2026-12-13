@@ -278,6 +278,10 @@ CityGas parser의 최소 성공 조건은 도시가스 청구 문구와 총액�
 
 ### 5.2 독립 branch submit
 
+Android 결제는 원문과 전환 전 입력 모두 인증한 UID·가구·멤버와 소속 문서의 생성 시각·버전으로 구분한 가입 이력을 서버 내부에서만 사용합니다. 수동 지출과 가입 이력 대조는 공유하며, 자동 수집은 기존 `paymentCapture:submit` 권한과 본인 카드 정책을 적용합니다. 클라이언트 입력, 중복 판정, 멱등 키와 입력 해시는 바꾸지 않습니다.
+
+승인·취소 트랜잭션은 첫 문서 묶음에서 소속과 원장 완료 기록을 함께 읽습니다. 전역 소속 문서가 없는 경우에만 같은 트랜잭션에서 사용자별 가구 목록과 가구·소속·멤버 원본을 대조합니다. 거래를 포함한 복합 입력과 취소는 최상위 처리 기록의 생성·재생·완료 시에도 동일하게 확인합니다. 저장한 소속 표시가 없는 구형 기록도 재가입 시점보다 앞서면 반환하지 않습니다. 그 사이 제거된 요청은 `permission-denied`로 종료합니다. 이미 시작한 처리 기록이 남더라도 완료로 바꾸지 않으며 앞서 확정된 원장 변경을 되돌리지 않습니다. 단축어 자격과 지역화폐 잔액 저장은 각자의 기존 정책을 유지합니다.
+
 1. callable Adapter가 raw schema·Firebase Auth·App Check를 검증하고 매 호출 `PrincipalMembershipClaim` 한 문서의 현재 권위로 `ActorContext`를 생성합니다. Native token의 가구·멤버 힌트가 있으면 이 결과와 일치해야 하며, 과거 token이나 메모리 cache로 권위 조회를 생략하지 않습니다. 전역 claim이 없는 전환 데이터만 view·legacy canonical 검증으로 fallback합니다.
 2. Raw Application이 source·parser를 서버에서 확정해 내부 envelope를 만든 뒤 Intake가 household 일치, source Policy, parser metadata와 최소 한 branch 존재를 검증합니다.
 3. 단일 Android 승인 branch는 `rootIdempotencyKey`를 Ledger downstream key로 사용하고 Ledger의 원자 receipt가 같은 payload를 재생하며 다른 payload를 `Conflict`로 반환합니다. balance가 함께 있거나 취소·Shortcut인 envelope만 canonical payload hash로 root receipt를 claim하고 존재 branch별 stable downstream key와 `pending` stage를 기록합니다.

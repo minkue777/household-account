@@ -2,8 +2,11 @@ export interface CaptureApprovalActor {
   readonly principalId: string;
   readonly householdId?: string;
   readonly actingMemberId?: string;
+  readonly membershipGeneration?: string;
   readonly capabilities: readonly string[];
 }
+
+export class CaptureMembershipLost extends Error {}
 
 export interface SubmitCaptureApprovalInput {
   readonly actor?: CaptureApprovalActor;

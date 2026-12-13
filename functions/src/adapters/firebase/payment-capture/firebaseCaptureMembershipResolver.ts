@@ -1,6 +1,7 @@
 import type * as firestore from "firebase-admin/firestore";
 
-import { principalClaimId } from "../access/firebasePrincipalMembershipClaim";
+import { CaptureMembershipLost, type CaptureApprovalActor } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
+import { membershipGeneration, principalClaimId, receiptMatchesMembership } from "../access/firebaseAccessPersistence";
 
 export type CaptureMembershipResolution =
   | {
@@ -8,6 +9,7 @@ export type CaptureMembershipResolution =
       readonly principalUid: string;
       readonly householdId: string;
       readonly memberId: string;
+      readonly membershipGeneration?: string;
     }
   | { readonly kind: "unauthenticated"; readonly code: "AUTH_REQUIRED" }
   | {
@@ -54,19 +56,21 @@ export class FirebaseCaptureMembershipResolver
 {
   constructor(private readonly database: firestore.Firestore) {}
 
+  claimReference(principalUid: string) {
+    return this.database.collection("principalMembershipClaims").doc(principalClaimId(principalUid));
+  }
+
   async resolve(
     principalUid: string | undefined,
     authToken?: Readonly<Record<string, unknown>>,
+    unit?: { transaction: firestore.Transaction; claim: firestore.DocumentSnapshot },
   ): Promise<CaptureMembershipResolution> {
     principalUid = principalUid?.trim();
     if (principalUid === undefined || principalUid === "") {
       return { kind: "unauthenticated", code: "AUTH_REQUIRED" };
     }
 
-    const claimSnapshot = await this.database
-      .collection("principalMembershipClaims")
-      .doc(principalClaimId(principalUid))
-      .get();
+    const claimSnapshot = unit?.claim ?? await this.claimReference(principalUid).get();
     if (claimSnapshot.exists) {
       const claim = claimSnapshot.data();
       const householdId =
@@ -82,7 +86,7 @@ export class FirebaseCaptureMembershipResolver
         memberId !== "" &&
         matchesNativeMembershipHint(authToken, householdId, memberId)
       ) {
-        return { kind: "active", principalUid, householdId, memberId };
+        return { kind: "active", principalUid, householdId, memberId, ...membershipGeneration(claimSnapshot) };
       }
       return {
         kind: "forbidden",
@@ -93,13 +97,13 @@ export class FirebaseCaptureMembershipResolver
     // Migration 호환 경로입니다. 전역 claim이 없는 기존 데이터만 canonical
     // membership과 member를 확인하고, 정상 마이그레이션된 사용자는 위의 단일
     // 문서 조회에서 종료합니다.
-    const views = await this.database
+    const query = this.database
       .collection("users")
       .doc(principalUid)
       .collection("householdMembershipViews")
       .where("lifecycleState", "==", "active")
-      .limit(2)
-      .get();
+      .limit(2);
+    const views = unit ? await unit.transaction.get(query) : await query.get();
     if (views.size !== 1) {
       return {
         kind: "forbidden",
@@ -119,12 +123,11 @@ export class FirebaseCaptureMembershipResolver
     }
 
     const household = this.database.collection("households").doc(householdId);
-    const [householdSnapshot, membershipSnapshot, memberSnapshot] =
-      await Promise.all([
-        household.get(),
-        household.collection("memberships").doc(principalUid).get(),
-        household.collection("members").doc(memberId).get(),
-      ]);
+    const binding = household.collection("memberships").doc(principalUid);
+    const member = household.collection("members").doc(memberId);
+    const [householdSnapshot, membershipSnapshot, memberSnapshot] = unit
+      ? await unit.transaction.getAll(household, binding, member)
+      : await Promise.all([household.get(), binding.get(), member.get()]);
     const membership = membershipSnapshot.data();
     const canonicalMemberId =
       typeof membership?.memberId === "string" ? membership.memberId : undefined;
@@ -135,6 +138,8 @@ export class FirebaseCaptureMembershipResolver
       !active(householdSnapshot.data()) ||
       !active(membership) ||
       !active(memberSnapshot.data()) ||
+      (membership?.principalUid !== undefined && membership.principalUid !== principalUid) ||
+      (membership?.householdId !== undefined && membership.householdId !== householdId) ||
       canonicalMemberId !== memberId
     ) {
       return {
@@ -143,6 +148,38 @@ export class FirebaseCaptureMembershipResolver
       };
     }
 
-    return { kind: "active", principalUid, householdId, memberId };
+    return { kind: "active", principalUid, householdId, memberId, ...membershipGeneration(membershipSnapshot) };
+  }
+}
+
+// Android 결제 요청마다 인증한 주체만 보관하고, 재실행되는 트랜잭션마다
+// 완료 기록과 같은 시점의 소속을 다시 확인합니다.
+export class FirebaseCaptureWriteAccess {
+  readonly membershipGeneration: string;
+
+  constructor(
+    private readonly memberships: FirebaseCaptureMembershipResolver,
+    private readonly actor: CaptureApprovalActor,
+  ) {
+    if (!actor.membershipGeneration) throw new CaptureMembershipLost();
+    this.membershipGeneration = actor.membershipGeneration;
+  }
+
+  async read(
+    transaction: firestore.Transaction,
+    receipt: firestore.DocumentReference,
+    ...others: firestore.DocumentReference[]
+  ) {
+    const uid = this.actor.principalId;
+    const [claim, ...documents] = await transaction.getAll(this.memberships.claimReference(uid), receipt, ...others);
+    const current = await this.memberships.resolve(uid, undefined, { transaction, claim });
+    if (current.kind !== "active" ||
+      current.householdId !== this.actor.householdId ||
+      current.memberId !== this.actor.actingMemberId ||
+      current.membershipGeneration !== this.membershipGeneration ||
+      !receiptMatchesMembership(documents[0], claim, this.membershipGeneration)) {
+      throw new CaptureMembershipLost();
+    }
+    return documents;
   }
 }

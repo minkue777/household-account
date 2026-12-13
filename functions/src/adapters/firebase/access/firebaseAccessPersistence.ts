@@ -16,6 +16,27 @@ export function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+export function membershipGeneration(snapshot: firestore.DocumentSnapshot) {
+  // 복구 시 같은 UID와 멤버 ID로 claim을 다시 만들어도 이전 요청과 구별합니다.
+  const created = snapshot.createTime;
+  if (!created) return {};
+  const data = snapshot.data();
+  return { membershipGeneration: sha256(JSON.stringify([
+    snapshot.ref.path, created.seconds, created.nanoseconds, data?.householdId, data?.memberId, data?.aggregateVersion,
+  ])) };
+}
+
+export function receiptMatchesMembership(
+  receipt: firestore.DocumentSnapshot,
+  claim: firestore.DocumentSnapshot,
+  generation: string | undefined,
+): boolean {
+  const previous = receipt.data()?.membershipGeneration;
+  if (previous !== undefined) return previous === generation;
+  // 세대 표식이 없는 구형 완료 기록도 재가입보다 앞서 만들어졌다면 반환하지 않습니다.
+  return !(receipt.createTime && claim.createTime && receipt.createTime < claim.createTime);
+}
+
 export function stableAccessId(prefix: string, ...parts: readonly string[]): string {
   return `${prefix}-${sha256(parts.join("\u0000")).slice(0, 32)}`;
 }

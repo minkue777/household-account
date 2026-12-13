@@ -8,6 +8,8 @@ import {
 import { FirebaseCaptureLedgerPersistence } from "../adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import {
   FirebaseCaptureMembershipResolver,
+  FirebaseCaptureWriteAccess,
+  type CaptureMembershipResolution,
   type CaptureMembershipResolver,
 } from "../adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
 import {
@@ -26,6 +28,7 @@ import { Sha256AndroidRawNotificationHasher } from "../adapters/crypto/payment-c
 import { FirebaseLocalCurrencyBalanceStore } from "../adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { createCaptureBranchSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
 import { createCaptureSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
+import { CaptureMembershipLost, type CaptureApprovalActor } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import { createCaptureTransactionGatewayApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import { createAndroidProviderParserApplication } from "../contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
 import { createAndroidRawNotificationSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/androidRawNotificationSubmissionApplication";
@@ -151,6 +154,16 @@ function rejectedBySource(
   };
 }
 
+function captureActor(membership: Extract<CaptureMembershipResolution, { kind: "active" }>): CaptureApprovalActor {
+  return {
+    principalId: membership.principalUid,
+    householdId: membership.householdId,
+    actingMemberId: membership.memberId,
+    capabilities: ["paymentCapture:submit"],
+    ...(membership.membershipGeneration ? { membershipGeneration: membership.membershipGeneration } : {}),
+  };
+}
+
 export function createCaptureSubmissionCallableHandler(input: {
   readonly memberships: CaptureMembershipResolver;
   readonly submissions: CaptureSubmissionInputPort;
@@ -192,12 +205,7 @@ export function createCaptureSubmissionCallableHandler(input: {
       }
 
       const outcome = await input.submissions.submit({
-        actor: {
-          principalId: membership.principalUid,
-          householdId: membership.householdId,
-          actingMemberId: membership.memberId,
-          capabilities: ["paymentCapture:submit"],
-        },
+        actor: captureActor(membership),
         rootIdempotencyKey: envelope.observationId,
         envelope,
       });
@@ -238,12 +246,7 @@ export function createAndroidRawNotificationCallableHandler(input: {
 
       const outcome = await measureCurrentInteractiveLatency("handler", () =>
         input.submissions.submit({
-          actor: {
-            principalId: membership.principalUid,
-            householdId: membership.householdId,
-            actingMemberId: membership.memberId,
-            capabilities: ["paymentCapture:submit"],
-          },
+          actor: captureActor(membership),
           input: raw,
         }),
       );
@@ -268,16 +271,16 @@ export function createFirebaseCaptureSubmissionPort(
     new FirebaseLocalCurrencyBalanceStore(db),
     { now: () => new Date().toISOString() },
   );
-  return createCaptureSubmissionApplication({
+  const submissions = (access?: FirebaseCaptureWriteAccess) => createCaptureSubmissionApplication({
     branches: createCaptureBranchSubmissionApplication({
       receipts: withCaptureReceiptLatency(
-        new FirebaseCaptureSubmissionReceiptStore(db),
+        new FirebaseCaptureSubmissionReceiptStore(db, undefined, access),
       ),
       payloads: new Sha256CapturePayloadFingerprint(),
       transactions: createCaptureTransactionGatewayApplication({
         configuration,
         ledger: withCapturePersistenceLatency(
-          new FirebaseCaptureLedgerPersistence(db),
+          new FirebaseCaptureLedgerPersistence(db, access),
         ),
       }),
       balances: createBalanceObservationIntakeApplication({
@@ -285,6 +288,22 @@ export function createFirebaseCaptureSubmissionPort(
       }),
     }),
   });
+  return {
+    async submit(command) {
+      const { actor, envelope } = command;
+      if (envelope.originChannel !== "android-notification" || !envelope.paymentObservation) {
+        return submissions().submit(command);
+      }
+      if (!actor) return { kind: "Unauthenticated", code: "AUTH_REQUIRED" };
+      try {
+        const access = new FirebaseCaptureWriteAccess(captureMemberships, actor);
+        return await submissions(access).submit(command);
+      } catch (error) {
+        if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
+        throw error;
+      }
+    },
+  };
 }
 
 const captureMemberships = new FirebaseCaptureMembershipResolver(db);

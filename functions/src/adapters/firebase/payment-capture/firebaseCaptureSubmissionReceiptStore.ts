@@ -13,6 +13,7 @@ import type {
 } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/out/captureSubmissionReceiptPort";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { verifiedRawCaptureFingerprint } from "../../crypto/payment-capture/verifiedRawCaptureFingerprint";
+import type { FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -165,7 +166,33 @@ export class FirebaseCaptureSubmissionReceiptStore
   constructor(
     private readonly database: firestore.Firestore,
     private readonly now: () => string = () => new Date().toISOString(),
+    private readonly access?: FirebaseCaptureWriteAccess,
   ) {}
+
+  private async claimOrLoad(reference: firestore.DocumentReference, receipt: CaptureSubmissionReceipt) {
+    const data = {
+      ...receipt,
+      schemaVersion: 1,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    const access = this.access;
+    if (access) {
+      return this.database.runTransaction(async transaction => {
+        const [snapshot] = await access.read(transaction, reference);
+        if (snapshot.exists) return snapshot;
+        transaction.create(reference, { ...data, membershipGeneration: access.membershipGeneration });
+        return undefined;
+      });
+    }
+    try {
+      await reference.create(data);
+      return undefined;
+    } catch (error) {
+      if (!alreadyExists(error)) throw error;
+      return reference.get();
+    }
+  }
 
   async claim(input: {
     readonly envelope: CaptureBranchEnvelope;
@@ -201,19 +228,8 @@ export class FirebaseCaptureSubmissionReceiptStore
               downstreamKey: input.envelope.balanceBranch.branchKey,
             },
     };
-    try {
-      await reference.create({
-        ...receipt,
-        schemaVersion: 1,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      return { kind: "claimed", receipt } as const;
-    } catch (error) {
-      if (!alreadyExists(error)) throw error;
-    }
-
-    const snapshot = await reference.get();
+    const snapshot = await this.claimOrLoad(reference, receipt);
+    if (snapshot === undefined) return { kind: "claimed", receipt };
     if (!snapshot.exists) throw new Error("CAPTURE_RECEIPT_CONCURRENTLY_REMOVED");
     const existing = fromData(snapshot.data() ?? {});
     const legacyFingerprint = `sha256:${hash(JSON.stringify(canonicalEnvelope(input.envelope)))}`;
@@ -233,7 +249,9 @@ export class FirebaseCaptureSubmissionReceiptStore
       .collection("captureSubmissionReceipts")
       .doc(receiptId(receipt.householdId, receipt.rootIdempotencyKey));
     return this.database.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(reference);
+      const snapshot = this.access
+        ? (await this.access.read(transaction, reference))[0]
+        : await transaction.get(reference);
       if (!snapshot.exists) throw new Error("CAPTURE_RECEIPT_NOT_CLAIMED");
       const current = fromData(snapshot.data() ?? {});
       if (current.payloadFingerprint !== receipt.payloadFingerprint) {
