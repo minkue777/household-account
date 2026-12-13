@@ -2,9 +2,20 @@ import { FieldValue } from "firebase-admin/firestore";
 import type { LedgerTransactionView } from "../../../contexts/household-finance/ledger/domain/model/ledgerTransaction";
 import type { RecurringLedgerPosting } from "../../../contexts/household-finance/ledger/public";
 
-/** Canonical 원장의 단일 mapper입니다. 과거 문서의 호환 필드도 같은 문서 안에서 유지합니다. */
+/** 새 원장 필드와 동일한 값을 사용하는 구형 필드를 함께 기록합니다. */
+export function ledgerAmountAndScheduleFields(
+  value: Pick<LedgerTransactionView, "amountInWon" | "accountingDate" | "localTime" | "categoryId">,
+) {
+  return {
+    amountInWon: value.amountInWon, amount: value.amountInWon,
+    accountingDate: value.accountingDate, date: value.accountingDate,
+    localTime: value.localTime, time: value.localTime,
+    categoryId: value.categoryId, category: value.categoryId,
+  };
+}
+
 export function ledgerTransactionDocument(
-  transaction: Omit<LedgerTransactionView, "cardType"> & { readonly cardType: LedgerTransactionView["cardType"] | "recurring" },
+  transaction: LedgerTransactionView,
   includeCreatedAt: boolean,
 ) {
   return {
@@ -13,15 +24,8 @@ export function ledgerTransactionDocument(
     merchant: transaction.merchant,
     memo: transaction.memo,
     tags: transaction.tags ?? [],
-    amountInWon: transaction.amountInWon,
+    ...ledgerAmountAndScheduleFields(transaction),
     ...(transaction.foreignPayment === undefined ? {} : { foreignPayment: transaction.foreignPayment }),
-    amount: transaction.amountInWon,
-    categoryId: transaction.categoryId,
-    category: transaction.categoryId,
-    accountingDate: transaction.accountingDate,
-    date: transaction.accountingDate,
-    localTime: transaction.localTime,
-    time: transaction.localTime,
     cardDisplay: transaction.cardDisplay,
     cardType: transaction.cardType,
     ...(transaction.localCurrencyType === undefined ? {} : { localCurrencyType: transaction.localCurrencyType }),
@@ -29,7 +33,9 @@ export function ledgerTransactionDocument(
     lifecycleState: transaction.lifecycleState,
     ...(transaction.deletedAt === undefined ? {} : { deletedAt: transaction.deletedAt }),
     aggregateVersion: transaction.aggregateVersion,
-    source: transaction.source ?? (transaction.cardType === "manual" ? "manual" : "captured"),
+    source: transaction.source ?? transaction.cardType,
+    ...(transaction.recurringPlanId === undefined ? {} : { recurringPlanId: transaction.recurringPlanId }),
+    ...(transaction.recurringTargetMonth === undefined ? {} : { recurringTargetMonth: transaction.recurringTargetMonth }),
     schemaVersion: 2,
     updatedAt: FieldValue.serverTimestamp(),
     ...(includeCreatedAt ? { createdAt: FieldValue.serverTimestamp() } : {}),
@@ -50,7 +56,5 @@ export function recurringLedgerDocument(householdId: string, posting: RecurringL
     }, true),
     originChannel: posting.originChannel,
     cardLastFour: "정기지출",
-    recurringPlanId: posting.recurringPlanId,
-    recurringTargetMonth: posting.recurringTargetMonth,
   };
 }

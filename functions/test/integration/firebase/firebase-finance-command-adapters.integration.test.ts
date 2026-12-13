@@ -13,7 +13,7 @@ import { createCaptureTransactionGatewayApplication } from "../../../src/context
 import { FirebaseCaptureConfigurationQuery } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
 import { FirebaseCaptureLedgerPersistence } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import { FirebaseTransformationLineageStore } from "../../../src/adapters/firebase/ledger/firebaseTransformationLineageStore";
-import { FirebaseLedgerCommandRepository } from "../../../src/adapters/firebase/ledger/firebaseLedgerCommandRepository";
+import { FirebaseLedgerCommandRepository, FirebaseLedgerTransactionReader } from "../../../src/adapters/firebase/ledger/firebaseLedgerCommandRepository";
 import { FirebaseItemSplitStore } from "../../../src/adapters/firebase/ledger/firebaseItemSplitStore";
 import { createLedgerTransformationCommands } from "../../../src/contexts/household-finance/ledger/application/commands/transformationLineageService";
 import { FirebaseCaptureSubmissionReceiptStore, Sha256CapturePayloadFingerprint } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureSubmissionReceiptStore";
@@ -466,7 +466,9 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
       .get();
     const legacy = await database.collection("expenses").doc(result.transactionId).get();
 
-    expect(canonical.data()).toMatchObject({ cardType: "manual", cardDisplay: "수동" });
+    expect(canonical.data()).toMatchObject({ source: "manual", cardType: "manual", cardDisplay: "수동" });
+    expect(await new FirebaseLedgerTransactionReader(database, HOUSEHOLD_ID).findTransaction(result.transactionId))
+      .toMatchObject({ kind: "ready", value: { source: "manual", cardType: "manual", cardDisplay: "수동" } });
     expect(legacy.exists).toBe(false);
   });
 
@@ -1572,6 +1574,34 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
       targets: [],
     });
     expect(await pages.nextPage("recurring:complete")).toBeUndefined();
+
+    const transactionId = first.ledgerTransactionId;
+    const ledger = household.collection("ledgerTransactions").doc(transactionId);
+    const reader = new FirebaseLedgerTransactionReader(database, HOUSEHOLD_ID);
+    const handlers = createLedgerHouseholdCommandHandlers(database);
+    const origin = {
+      cardType: "recurring", source: "recurring", cardDisplay: "정기지출",
+      recurringPlanId: planId, recurringTargetMonth: "2026-07",
+    };
+    expect(await reader.findTransaction(transactionId)).toMatchObject({ kind: "ready", value: { ...origin, aggregateVersion: 1 } });
+    for (const [expectedVersion, patch, tags] of [
+      [1, { tags: ["월납"] }, ["월납"]],
+      [2, { memo: "수정", cardType: "manual", source: "manual", recurringPlanId: "other" }, ["월납"]],
+      [3, { tags: [] }, []],
+    ] as const) {
+      const input = { transactionId, expectedVersion, patch };
+      const result = await execute(handlers, "ledger.update-transaction.v1", `edit-recurring-${expectedVersion}`, input);
+      const expected = { ...origin, aggregateVersion: expectedVersion + 1, memo: expectedVersion === 1 ? "자동" : "수정", tags };
+      expect(result).toMatchObject(expected);
+      expect(await reader.findTransaction(transactionId)).toMatchObject({ kind: "ready", value: expected });
+      expect((await ledger.get()).data()).toMatchObject({
+        ...expected, originChannel: "recurring", amountInWon: 33_000, amount: 33_000,
+        accountingDate: "2026-07-21", date: "2026-07-21", localTime: "00:00", time: "00:00",
+        categoryId: "etc", category: "etc", cardLastFour: "정기지출",
+      });
+    }
+    expect((await household.collection("recurringPlans").doc(planId).get()).data()?.memo).toBe("자동");
+    expect((await household.collection("ledgerTransactions").get()).size).toBe(1);
   });
 });
 

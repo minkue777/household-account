@@ -16,7 +16,10 @@ export interface LedgerTransactionCommandResult {
   accountingDate: string;
   localTime: string;
   cardDisplay: string;
-  cardType: 'manual' | 'captured';
+  cardType: 'manual' | 'captured' | 'recurring';
+  source?: string;
+  recurringPlanId?: string;
+  recurringTargetMonth?: string;
   localCurrencyType?: string;
   creatorMemberId: string;
   lifecycleState: 'active' | 'deleted';

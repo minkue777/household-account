@@ -78,7 +78,10 @@ function mapTransaction(
     data.lifecycleState === "deleted" || data.deletedAt !== undefined
       ? "deleted"
       : data.lifecycleState === "superseded" ? "superseded" : "active";
-  const cardType = data.cardType === "captured" ? "captured" : "manual";
+  const source = text(data, "source");
+  const cardType = data.cardType === "captured" || data.cardType === "recurring" || data.cardType === "manual"
+    ? data.cardType
+    : source === "recurring" ? "recurring" : "manual";
   const localCurrencyType = text(data, "localCurrencyType");
   const foreignPayment = readForeignPayment(data.foreignPayment);
   return {
@@ -93,10 +96,12 @@ function mapTransaction(
     categoryId: text(data, "categoryId", "category") || "etc",
     accountingDate: text(data, "accountingDate", "date"),
     localTime: text(data, "localTime", "time") || "00:00",
-    cardDisplay: text(data, "cardDisplay") || "수동",
+    cardDisplay: text(data, "cardDisplay") || (source === "recurring" || cardType === "recurring" ? "정기지출" : "수동"),
     cardType,
     ...(localCurrencyType === "" ? {} : { localCurrencyType }),
-    source: text(data, "source") || (cardType === "manual" ? "manual" : "captured"),
+    source: source || cardType,
+    ...(typeof data.recurringPlanId === "string" ? { recurringPlanId: data.recurringPlanId } : {}),
+    ...(typeof data.recurringTargetMonth === "string" ? { recurringTargetMonth: data.recurringTargetMonth } : {}),
     creatorMemberId: text(data, "creatorMemberId", "createdBy"),
     lifecycleState,
     ...(typeof data.deletedAt === "string" ? { deletedAt: data.deletedAt } : {}),

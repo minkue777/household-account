@@ -359,6 +359,10 @@ Recurring 쪽 `ProcessRecurringPlanParticipant`, Ledger 쪽 `RecordRecurringTran
 
 ### 7.1 논리 저장 모델
 
+`source`는 생성 경로로 수동·정기 또는 실제 자동 수집 출처를 보존합니다. `cardType`은 표시할 카드 구분으로 `manual`, `recurring`, `captured`를 사용합니다. 정기지출의 부분 수정은 `recurringPlanId`·`recurringTargetMonth`와 두 구분을 유지합니다. 클라이언트의 수정 필드로 받지 않습니다. [생성·수정·재조회 검사](../../../../../../functions/test/integration/firebase/firebase-finance-command-adapters.integration.test.ts)는 메모와 태그를 고친 뒤 응답·조회·저장 문서를 대조합니다. 기존 합치기 해제 시 공통 카드 정보를 사용하는 DEC-010과 구형 문서에서 `source=recurring`을 우선 표시하는 REC-002를 유지합니다.
+
+[공통 저장 매핑](../../../../../../functions/src/adapters/firebase/ledger/ledgerDocumentMapping.ts)은 자동 결제와 금액·회계일·시각·카테고리의 신구 필드 쌍만 공유합니다. [자동 수집 경로](../../../../../../functions/src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence.ts)는 가맹점 원문, 결제 연결 정보, 최초 외화 환산액, 취소 및 알림 정책을 계속 관리합니다.
+
 | 데이터 | 목표 key | 비고 |
 |---|---|---|
 | Transaction | `households/{householdId}/ledgerTransactions/{transactionId}` | schemaVersion, lifecycleState(active/superseded/deleted), deletedAt?, optional localCurrencyType, aggregateVersion, server timestamps; merged 거래는 평탄한 `mergeLeafIds`, `intermediateMergeHistoryIds`와 원본 표시 snapshot을 보존; deleted에는 자동 TTL 없음 |

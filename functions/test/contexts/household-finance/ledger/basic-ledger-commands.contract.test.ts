@@ -14,7 +14,7 @@ interface LedgerTransactionView {
   accountingDate: string;
   localTime: string;
   cardDisplay: string;
-  cardType: "manual" | "captured";
+  cardType: "manual" | "captured" | "recurring";
   localCurrencyType?: string;
   source?: string;
   creatorMemberId: string;

@@ -13,6 +13,7 @@ import { captureCancellationSearchWindow, matchesCapturedApprovalCancellation } 
 import { normalizeCancellationMerchant } from "../../../contexts/payment-capture/android-payment-ingestion/domain/value-objects/cancellationEvidence";
 import { planCaptureLineageCancellation } from "../../../contexts/household-finance/ledger/domain/policies/captureLineageCancellationGraph";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { ledgerAmountAndScheduleFields } from "../ledger/ledgerDocumentMapping";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { verifiedRawCaptureFingerprint } from "../../crypto/payment-capture/verifiedRawCaptureFingerprint";
 import { readForeignPayment, type ForeignPayment } from "../../../contexts/household-finance/ledger/public";
@@ -442,15 +443,13 @@ export class FirebaseCaptureLedgerPersistence
           lifecycleState: "active",
           merchant: command.branch.merchant,
           originalMerchant: command.branch.originalMerchant,
-          amountInWon: command.branch.amountInWon,
-          amount: command.branch.amountInWon,
-          categoryId: command.branch.categoryId,
-          category: command.branch.categoryId,
+          ...ledgerAmountAndScheduleFields({
+            amountInWon: command.branch.amountInWon,
+            categoryId: command.branch.categoryId,
+            accountingDate: command.branch.accountingDate,
+            localTime,
+          }),
           memo: command.branch.memo,
-          accountingDate: command.branch.accountingDate,
-          date: command.branch.accountingDate,
-          localTime,
-          time: localTime,
           cardType: "captured",
           cardDisplay: display,
           cardName: display,

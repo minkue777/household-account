@@ -88,7 +88,12 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
     const approved = await application.submit(command);
     expect(approved).toMatchObject({ kind: 'success', value: { transactionResult: { kind: 'created' } } });
     const stored = await rows('households/household-1/ledgerTransactions');
-    expect(stored).toEqual([expect.objectContaining({ amountInWon: 8500, foreignPayment })]);
+    expect(stored).toEqual([expect.objectContaining({
+      amountInWon: 8500, amount: 8500, foreignPayment, source: 'kb-card', cardType: 'captured',
+      accountingDate: '2026-07-19', date: '2026-07-19', localTime: '10:05', time: '10:05',
+      categoryId: 'etc', category: 'etc', originalMerchant: '가맹점 A',
+      originChannel: 'android-notification', notificationPolicy: 'android-quick-edit-only',
+    })]);
     expect(await application.submit(command)).toEqual(approved);
     const revisedRate = { ...foreignPayment, rateInWon: 9 };
     expect(await application.submit({ ...paymentCommand({ rootIdempotencyKey: 'yen-duplicate', originChannel: 'android-notification', amountInWon: 9000 }), foreignPayment: revisedRate }))

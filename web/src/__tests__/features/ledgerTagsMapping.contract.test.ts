@@ -25,4 +25,16 @@ describe('[T-LED-011][LED-011] 태그 조회 및 저장 응답 매핑', () => {
     expect(mapCommandTransaction({ ...result, tags: [] }, previous).tags).toEqual([]);
     expect(mapCommandTransaction({ ...result, tags: ['2026부산여행'] }).tags).toEqual(['2026부산여행']);
   });
+
+  test('정기지출 저장 응답과 구형 응답이 기존 정기지출의 카드 표시와 태그를 보존한다', () => {
+    const recurring = {
+      ...result, cardType: 'recurring', source: 'recurring', cardDisplay: '정기지출',
+      recurringPlanId: 'plan', recurringTargetMonth: '2026-09', tags: ['월납'],
+    } satisfies LedgerTransactionCommandResult;
+    const previous = mapCommandTransaction(recurring);
+    const expected = { cardType: 'recurring', cardLastFour: '정기지출', tags: ['월납'] };
+    expect(previous).toMatchObject(expected);
+    expect(mapCommandTransaction(result, previous)).toMatchObject(expected);
+    expect(mapCommandTransaction({ ...recurring, tags: [] }, previous)).toMatchObject({ ...expected, tags: [] });
+  });
 });
