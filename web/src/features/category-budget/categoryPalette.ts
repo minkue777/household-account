@@ -25,21 +25,35 @@ export function categoryAccent(value: string) {
   return accents.get(value.toUpperCase()) ?? value;
 }
 
-// 노랑·베이지 이름표가 비슷해지는 식비/외식 조합만 구분한다. 저장색과 차트는 그대로 둔다.
+// 비슷한 색을 함께 쓰는 경우에만 이름표를 구분한다. 저장색과 차트는 그대로 둔다.
 export function categoryBadgeStyle(
   accent: string,
   label: string,
   activeCategories: readonly { label: string; color: string }[],
 ) {
   const key = accent.toUpperCase();
+  const hasCategory = (name: string, color: string) =>
+    activeCategories.some(c => c.label === name && c.color.toUpperCase() === color);
   let backgroundColor = badges.get(key) ?? `color-mix(in srgb, ${accent} 42%, black)`;
   if (label === '식비' && key === categoryAccent('#FBBF24')
-      && activeCategories.some(c => c.label === '외식/배달' && c.color.toUpperCase() === '#CBAA91')) {
+      && hasCategory('외식/배달', '#CBAA91')) {
     backgroundColor = '#BE5900';
   }
   if (label === '외식/배달' && key === categoryAccent('#CBAA91')
-      && activeCategories.some(c => c.label === '식비' && c.color.toUpperCase() === '#FBBF24')) {
-    backgroundColor = '#006580';
+      && hasCategory('식비', '#FBBF24')) {
+    backgroundColor = '#704329';
+  }
+  if (label === '비상금' && key === categoryAccent('#F87171')
+      && hasCategory('식비', '#FBBF24') && hasCategory('외식/배달', '#CBAA91')) {
+    backgroundColor = '#807400';
+  }
+  if (label === '간식/커피' && key === categoryAccent('#A78BFA')
+      && hasCategory('여행', '#818CF8')) {
+    backgroundColor = '#9156C3';
+  }
+  if (label === '여행' && key === categoryAccent('#818CF8')
+      && hasCategory('간식/커피', '#A78BFA')) {
+    backgroundColor = '#384E92';
   }
   return {
     backgroundColor,

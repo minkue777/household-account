@@ -146,19 +146,24 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
     .toMatchObject({ color: { stringValue: '#FDBA74' }, budgetInWon: { integerValue: '60000' }, state: { stringValue: 'active' } });
 });
 
-test('[CAT-002] 식비와 외식 이름표를 구분하고 설정·지출·통계에서 저장색과 흰 글씨를 유지한다', async ({ page, request }) => {
+test('[CAT-002] 비슷한 색의 이름표를 구분하고 설정·지출·통계에서 저장색과 흰 글씨를 유지한다', async ({ page, request }) => {
   const householdId = await createFinanceHousehold(page, request);
   const list = await openCategorySettings(page);
-  await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
-  await page.getByPlaceholder('카테고리명').fill('외식/배달');
-  await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
-  await page.getByRole('button', { name: '베이지', exact: true }).click();
-  await page.getByRole('button', { name: '추가', exact: true }).click();
+  for (const [name, color] of [['외식/배달', '베이지'], ['비상금', '산호색'], ['간식/커피', '보라'], ['여행', '남색']]) {
+    await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
+    await page.getByPlaceholder('카테고리명').fill(name);
+    await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
+    await page.getByRole('button', { name: color, exact: true }).click();
+    await page.getByRole('button', { name: '추가', exact: true }).click();
+    await expect(list.getByRole('img', { name, exact: true })).toBeVisible();
+  }
   const colors = [
     ['식비', '#FBBF24', 'rgb(190, 89, 0)'],
-    ['외식/배달', '#CBAA91', 'rgb(0, 101, 128)'],
+    ['외식/배달', '#CBAA91', 'rgb(112, 67, 41)'],
+    ['비상금', '#F87171', 'rgb(128, 116, 0)'],
+    ['간식/커피', '#A78BFA', 'rgb(145, 86, 195)'],
+    ['여행', '#818CF8', 'rgb(56, 78, 146)'],
   ] as const;
-  await expect(list.getByRole('img', { name: '외식/배달' })).toBeVisible();
   const saved = await readStoredCategories(request, householdId);
   for (const [name, original, expected] of colors) {
     const badge = list.getByRole('img', { name, exact: true });
@@ -169,6 +174,9 @@ test('[CAT-002] 식비와 외식 이름표를 구분하고 설정·지출·통�
   }
   await addExpenseThroughUi(page, request, { merchant: '하나로마트', amount: 38900, category: '식비' });
   await addExpenseThroughUi(page, request, { merchant: '동네 식당', amount: 24000, category: '외식/배달' });
+  await addExpenseThroughUi(page, request, { merchant: '예비 지출', amount: 12000, category: '비상금' });
+  await addExpenseThroughUi(page, request, { merchant: '동네 카페', amount: 4000, category: '간식/커피' });
+  await addExpenseThroughUi(page, request, { merchant: '숙박비', amount: 80000, category: '여행' });
   await page.reload();
   await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
   await page.getByTestId(`calendar-day-${seoulDate()}`).click();
