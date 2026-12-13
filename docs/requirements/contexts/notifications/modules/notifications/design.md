@@ -247,13 +247,17 @@ Client Adapter의 `NotificationCapabilityController`는 플랫폼별로 다음�
 
 ### 5.4 가구원 제거 endpoint 정리
 
-1. `HouseholdMemberRemovedHandler`가 `(eventId, handlerName)` Inbox를 claim하고 Access producer·schema version을 검증합니다.
-2. `(householdId, memberId, endpointId)` 순서의 결정적 page로 대상 endpoint만 조회합니다.
-3. page receipt·cursor와 해당 page endpoint 삭제를 한 transaction에서 처리합니다. 같은 Event나 cursor를 다시 받아도 저장된 결과를 재생합니다.
+1. `consumeNotificationOutbox`는 원본 문서의 존재 여부와 생성 시각을 확인합니다. 이미 완료했거나 삭제·교체된 문서의 트리거는 정리 작업을 시작하지 않습니다.
+2. `HouseholdMemberRemoved.v1`은 `notificationMemberCleanupReceipts`에서 이벤트 ID의 해시로 완료 기록을 조회합니다. 기록이 있으면 기존 결과를 재생합니다. 없으면 해당 가구·멤버의 endpoint만 조회합니다.
+3. 제거 시각까지 마지막으로 등록을 확인한 endpoint 삭제와 완료 기록 생성을 한 트랜잭션으로 처리합니다. 정리와 수신 대상 판정은 `lastConfirmedAt` 또는 구형 문서의 `registeredAt`을 ISO 문자열과 Firestore Timestamp 모두에서 읽습니다. 제거 이후 등록이나 시점을 확인할 수 없는 문서는 삭제하지 않습니다. 등록 시점이 확인되지 않는 문서는 제거 후 수신 대상에서도 제외합니다.
 4. 다른 멤버 endpoint와 기존 terminal Intent·Delivery는 변경하지 않습니다. 이미 queued·sending인 Delivery도 5.3의 active Membership 재검증으로 provider 호출 전 차단합니다.
 5. `HouseholdMemberRestored.v1`은 endpoint를 복구하지 않습니다. 복구된 사용자가 지원 모바일 환경에서 다시 로그인할 때 `RegisterEndpoint`로 새 binding을 만듭니다.
 
 endpoint 정리는 Event 기반 비동기 cleanup이지만 접근·수신 차단의 정확성은 cleanup 완료에 의존하지 않습니다. Access의 Membership 전이가 먼저 commit되고 모든 신규 대상 계산과 실제 provider 호출이 그 상태를 확인합니다.
+
+완료 표시는 조회한 Outbox 문서의 수정 시각을 조건으로 갱신합니다. 정리 중 원본이 사라지거나 교체되면 쓰기가 거부되고 트리거 재시도 시 원본을 다시 검사합니다. 완료 필드만 있는 Outbox 문서를 생성하지 않습니다.
+
+[DEC-027](../../../../governance/decisions.md#dec-027)에 따라 정리 완료 기록의 `expiresAt`은 `terminalAt`에서 30일 뒤입니다. 2026년 12월 13일 확인한 [저장소 설정](../../../../../../firestore.indexes.json)과 운영 TTL 정책 17개에 `notificationMemberCleanupReceipts`는 포함되지 않았습니다. 만료일 기록만으로 자동 삭제가 보장되지 않으며 이 변경에서 TTL을 활성화하지 않습니다. [에뮬레이터 검사](../../../../../../functions/test/integration/firebase/firebase-firestore-ttl.integration.test.ts)는 완료 기록이 사라진 상황을 재현합니다. 새 알림 생성의 30일 만료와 지연된 멤버 정리를 구분하며 임시 진단 원문의 보존 정책은 변경하지 않습니다.
 
 ### 5.5 delivery status와 purge
 

@@ -43,7 +43,8 @@ export const consumeNotificationOutbox = onDocumentCreated({
   const eventType = `${eventName}.v${String(data.eventVersion)}`;
   if (!["HouseholdNotificationRequested.v1", "TransactionRecorded.v1", "CaptureDuplicateObserved.v1", "HouseholdMemberRemoved.v1"].includes(eventType)) return;
   const latest = await snapshot.ref.get();
-  if (latest.exists && notificationOutboxConsumerAlreadyTerminal(record(latest.data()))) return;
+  if (!latest.exists || !latest.createTime?.isEqual(snapshot.createTime) ||
+      notificationOutboxConsumerAlreadyTerminal(record(latest.data()))) return;
   const eventId = text(data.eventId) ?? event.params.eventId;
   const latency = startInteractiveLatencyInvocation("consumeNotificationOutbox", {
     correlationId: correlationIdFromOpaqueValue(eventId),
@@ -59,11 +60,11 @@ export const consumeNotificationOutbox = onDocumentCreated({
       const result = await dispatcher.consume({ eventId, eventType, householdId, occurredAt, aggregateId: text(data.aggregateId), payload: record(data.payload) });
       if (result.kind === "Ignored") return;
       const terminalAt = new Date().toISOString();
-      await snapshot.ref.set({
+      await snapshot.ref.update({
         notificationConsumerStatus: result.kind,
         ...("code" in result ? { notificationConsumerCode: result.code } : {}),
         notificationConsumerProcessedAt: terminalAt, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
-      }, { merge: true });
+      }, { lastUpdateTime: latest.updateTime });
       latency.complete(result.status);
     } catch (error) {
       latency.complete("failed");

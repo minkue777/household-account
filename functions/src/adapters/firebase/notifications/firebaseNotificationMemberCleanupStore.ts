@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { endpointLastConfirmedAt } from "./firebaseMobileEndpointRegistrationStore";
 
 export class FirebaseNotificationMemberCleanupStore {
   constructor(private readonly database: firestore.Firestore) {}
@@ -13,10 +14,10 @@ export class FirebaseNotificationMemberCleanupStore {
       if (previous.exists) return { replayed: true, removedEndpointCount: previous.data()?.removedEndpointCount ?? 0 };
       const endpoints = await transaction.get(this.database.collection("notificationEndpoints")
         .where("householdId", "==", householdId).where("memberId", "==", memberId));
-      const removed = endpoints.docs.filter((endpoint) => {
-        const confirmedAt = endpoint.data().lastConfirmedAt;
-        return typeof confirmedAt !== "string" || Date.parse(confirmedAt) <= Date.parse(occurredAt);
-      });
+      const removedAt = Date.parse(occurredAt);
+      const removed = endpoints.docs.filter(endpoint =>
+        Date.parse(endpointLastConfirmedAt(endpoint.data())) <= removedAt,
+      );
       for (const endpoint of removed) transaction.delete(endpoint.ref);
       const terminalAt = new Date().toISOString();
       transaction.create(receipt, { eventId, householdId, memberId, removedEndpointCount: removed.length, terminalAt, expiresAt: firestoreTtlAfter(terminalAt) });

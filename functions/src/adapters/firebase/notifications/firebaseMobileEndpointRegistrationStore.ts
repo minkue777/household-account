@@ -13,6 +13,12 @@ import {
   firestoreTtlMergeField,
 } from "../shared/firestoreTtl";
 
+/** 수신 대상 선택과 제거 이벤트 정리가 같은 등록 시각을 비교해야 합니다. */
+export function endpointLastConfirmedAt(data: firestore.DocumentData): string {
+  const value = data.lastConfirmedAt ?? data.registeredAt;
+  return typeof value === "string" ? value : firestoreInstantAsIso(value) ?? "";
+}
+
 export function mapFirebaseMobileEndpoint(
   snapshot: firestore.DocumentSnapshot,
 ): MobileNotificationEndpoint | null {
@@ -48,7 +54,7 @@ export function mapFirebaseMobileEndpoint(
         ? data.deviceInfo
         : {},
     registeredAt: String(data.registeredAt ?? data.lastConfirmedAt ?? ""),
-    lastConfirmedAt: String(data.lastConfirmedAt ?? data.registeredAt ?? ""),
+    lastConfirmedAt: endpointLastConfirmedAt(data),
     ...(typeof data.inactiveAt === "string"
       ? { inactiveAt: data.inactiveAt }
       : {}),
