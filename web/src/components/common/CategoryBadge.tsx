@@ -1,12 +1,28 @@
 import { categoryBadgeStyle } from '@/features/category-budget/categoryPalette';
+import { useCategoryContext } from '@/contexts/CategoryContext';
 
 interface CategoryBadgeProps {
   label: string;
   color: string;
   fullName?: boolean;
+  round?: boolean;
 }
 
-export default function CategoryBadge({ label, color, fullName = false }: CategoryBadgeProps) {
+export default function CategoryBadge({ label, color, fullName = false, round = false }: CategoryBadgeProps) {
+  const { activeCategories } = useCategoryContext();
+  const style = categoryBadgeStyle(color, label, activeCategories);
+  const shortName = Array.from(label).slice(0, 2).join('');
+  if (round) {
+    return (
+      <span
+        aria-hidden="true"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-2 ring-white/75"
+        style={style}
+      >
+        {shortName}
+      </span>
+    );
+  }
   return (
     <span
       title={label}
@@ -17,9 +33,9 @@ export default function CategoryBadge({ label, color, fullName = false }: Catego
           ? 'min-h-10 rounded-lg px-3 py-2 text-[13px] leading-5 [overflow-wrap:anywhere]'
           : 'h-[25px] w-[37px] whitespace-nowrap rounded-[5px] text-xs leading-[1.15]'
       }`}
-      style={categoryBadgeStyle(color)}
+      style={style}
     >
-      {fullName ? label : Array.from(label).slice(0, 2).join('')}
+      {fullName ? label : shortName}
     </span>
   );
 }

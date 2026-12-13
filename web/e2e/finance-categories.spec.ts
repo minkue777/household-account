@@ -146,6 +146,41 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·16색 선택은 잘리�
     .toMatchObject({ color: { stringValue: '#FDBA74' }, budgetInWon: { integerValue: '60000' }, state: { stringValue: 'active' } });
 });
 
+test('[CAT-002] 식비와 외식 이름표를 구분하고 설정·지출·통계에서 저장색과 흰 글씨를 유지한다', async ({ page, request }) => {
+  const householdId = await createFinanceHousehold(page, request);
+  const list = await openCategorySettings(page);
+  await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
+  await page.getByPlaceholder('카테고리명').fill('외식/배달');
+  await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
+  await page.getByRole('button', { name: '베이지', exact: true }).click();
+  await page.getByRole('button', { name: '추가', exact: true }).click();
+  const colors = [
+    ['식비', '#FBBF24', 'rgb(190, 89, 0)'],
+    ['외식/배달', '#CBAA91', 'rgb(0, 101, 128)'],
+  ] as const;
+  await expect(list.getByRole('img', { name: '외식/배달' })).toBeVisible();
+  const saved = await readStoredCategories(request, householdId);
+  for (const [name, original, expected] of colors) {
+    const badge = list.getByRole('img', { name, exact: true });
+    await expect(badge).toHaveCSS('background-color', expected);
+    await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(contrastRatio('rgb(255, 255, 255)', expected)).toBeGreaterThanOrEqual(4.5);
+    expect(textField(saved.find(doc => textField(doc, 'name') === name)!, 'color')).toBe(original);
+  }
+  await addExpenseThroughUi(page, request, { merchant: '하나로마트', amount: 38900, category: '식비' });
+  await addExpenseThroughUi(page, request, { merchant: '동네 식당', amount: 24000, category: '외식/배달' });
+  await page.reload();
+  await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+  await page.getByTestId(`calendar-day-${seoulDate()}`).click();
+  for (const [name, , expected] of colors) {
+    await expect(page.getByTestId('expense-item').getByRole('img', { name, exact: true })).toHaveCSS('background-color', expected);
+  }
+  await page.goto('/stats');
+  await page.getByRole('button', { name: /외식\/배달.*24,000원/ }).click();
+  const detail = page.getByRole('dialog', { name: '외식/배달 지출 내역' });
+  await expect(detail.getByText('외식', { exact: true })).toHaveCSS('background-color', colors[1][2]);
+});
+
 test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보관된 카테고리는 과거 거래를 보존하며 신규 선택에서 제외된다', async ({ page, request }) => {
   const householdId = await createFinanceHousehold(page, request);
   const custom = await addCategoryThroughUi(page, request, '여행비');

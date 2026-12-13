@@ -101,6 +101,27 @@ describe('CategorySettings mutation feedback contract', () => {
     jest.restoreAllMocks();
   });
 
+  test('식비와 외식을 따로 쓰는 경우에만 귤색과 바다색으로 구분하고 선택한 색은 유지한다', () => {
+    const food = category({ label: '식비', color: '#FBBF24' });
+    const dining = category({ id: 'category-2', key: 'dining', label: '외식/배달', color: '#CBAA91', order: 1 });
+    const showCategories = (...categories: CategoryDocument[]) => mockedUseCategoryContext.mockReturnValue({
+      ...mockedUseCategoryContext(), categories, activeCategories: categories,
+    });
+    showCategories(food, dining);
+    const view = render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    const badge = (name: string) => getComputedStyle(screen.getByRole('img', { name })).backgroundColor;
+    expect(badge('식비')).toBe('rgb(190, 89, 0)');
+    expect(badge('외식/배달')).toBe('rgb(0, 101, 128)');
+    showCategories(food, { ...dining, color: '#60A5FA' });
+    view.rerender(<CategorySettings />);
+    expect(badge('식비')).toBe('rgb(140, 117, 0)');
+    expect(badge('외식/배달')).toBe('rgb(37, 119, 199)');
+    showCategories({ ...food, label: '외식/배달/베이커리' });
+    view.rerender(<CategorySettings />);
+    expect(badge('외식/배달/베이커리')).toBe('rgb(140, 117, 0)');
+  });
+
   test('기존 연남색을 남색으로 표시하고 이름만 수정하면 저장된 색을 유지한다', async () => {
     const travel = category({ label: '여행', color: '#818CF8' });
     const updateCategory = jest.fn().mockResolvedValue(8);

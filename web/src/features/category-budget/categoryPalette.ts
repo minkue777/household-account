@@ -25,9 +25,24 @@ export function categoryAccent(value: string) {
   return accents.get(value.toUpperCase()) ?? value;
 }
 
-export function categoryBadgeStyle(accent: string) {
+// 노랑·베이지 이름표가 비슷해지는 식비/외식 조합만 구분한다. 저장색과 차트는 그대로 둔다.
+export function categoryBadgeStyle(
+  accent: string,
+  label: string,
+  activeCategories: readonly { label: string; color: string }[],
+) {
+  const key = accent.toUpperCase();
+  let backgroundColor = badges.get(key) ?? `color-mix(in srgb, ${accent} 42%, black)`;
+  if (label === '식비' && key === categoryAccent('#FBBF24')
+      && activeCategories.some(c => c.label === '외식/배달' && c.color.toUpperCase() === '#CBAA91')) {
+    backgroundColor = '#BE5900';
+  }
+  if (label === '외식/배달' && key === categoryAccent('#CBAA91')
+      && activeCategories.some(c => c.label === '식비' && c.color.toUpperCase() === '#FBBF24')) {
+    backgroundColor = '#006580';
+  }
   return {
-    backgroundColor: badges.get(accent.toUpperCase()) ?? `color-mix(in srgb, ${accent} 42%, black)`,
+    backgroundColor,
     color: '#FFFFFF',
   };
 }
