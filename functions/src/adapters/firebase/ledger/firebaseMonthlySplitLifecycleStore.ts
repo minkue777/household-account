@@ -4,15 +4,18 @@ import { readExpenseTags } from "../../../contexts/household-finance/ledger/doma
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 
+import type { HouseholdCommandActor } from "../../../bootstrap/commands/householdCommand";
 import type { MonthlySplitLifecycleStore } from "../../../contexts/household-finance/ledger/application/ports/monthlySplitLifecycleStore";
 import type {
   SplitLifecycleResult,
   SplitTransaction,
 } from "../../../contexts/household-finance/ledger/domain/model/monthlySplitLifecycle";
+import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 
 const RECEIPT_CONTEXT = "household-finance-ledger-monthly-split";
+const FORBIDDEN = { kind: "validation-error", code: "HOUSEHOLD_FORBIDDEN" } as const;
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -134,12 +137,17 @@ export class FirebaseMonthlySplitLifecycleStore
 {
   private loadedVersions = new Map<string, number>();
   private loadedTransactions = new Map<string, SplitTransaction>();
+  private readonly householdId: string;
+  private readonly writeActor?: HouseholdCommandActor;
 
   constructor(
     private readonly database: firestore.Firestore,
-    private readonly householdId: string,
+    household: string | HouseholdCommandActor,
     private readonly occurredAt: string,
-  ) {}
+  ) {
+    this.householdId = typeof household === "string" ? household : household.householdId;
+    if (typeof household !== "string") this.writeActor = household;
+  }
 
   private receipt(operationKey: string) {
     return this.database
@@ -149,13 +157,30 @@ export class FirebaseMonthlySplitLifecycleStore
       .doc(hash(`${this.householdId}\u0000${operationKey}`));
   }
 
+  private async authorizedReceipt(
+    transaction: firestore.Transaction,
+    reference: firestore.DocumentReference,
+  ): Promise<firestore.DocumentSnapshot | undefined> {
+    if (!this.writeActor) return transaction.get(reference);
+    const memberships = new FirebaseHouseholdCommandMembershipAdapter(this.database);
+    const [receipt, claim] = await transaction.getAll(reference, memberships.claimReference(this.writeActor.principalUid));
+    return await memberships.canWrite(transaction, this.writeActor, claim, receipt) ? receipt : undefined;
+  }
+
   async findReceipt(
     operationKey: string,
   ): Promise<SplitLifecycleResult | undefined> {
-    const snapshot = await this.receipt(operationKey).get();
-    return snapshot.exists
-      ? (snapshot.data()?.result as SplitLifecycleResult | undefined)
-      : undefined;
+    const reference = this.receipt(operationKey);
+    let snapshot = await reference.get();
+    if (!snapshot.exists) return undefined;
+    if (this.writeActor) {
+      const verified = await this.database.runTransaction(
+        transaction => this.authorizedReceipt(transaction, reference), { readOnly: true },
+      );
+      if (!verified) return FORBIDDEN;
+      snapshot = verified;
+    }
+    return snapshot.data()?.result as SplitLifecycleResult | undefined;
   }
 
   async load(
@@ -254,7 +279,8 @@ export class FirebaseMonthlySplitLifecycleStore
     try {
       return await this.database.runTransaction(async (transaction) => {
         const receiptReference = this.receipt(input.operationKey);
-        const receipt = await transaction.get(receiptReference);
+        const receipt = await this.authorizedReceipt(transaction, receiptReference);
+        if (!receipt) return FORBIDDEN;
         if (receipt.exists) return { kind: "success" } as const;
 
         const affected = [...affectedIds];
@@ -326,6 +352,7 @@ export class FirebaseMonthlySplitLifecycleStore
         }
         transaction.create(receiptReference, {
           householdId: this.householdId,
+          ...(this.writeActor?.membershipGeneration ? { membershipGeneration: this.writeActor.membershipGeneration } : {}),
           operationKey: input.operationKey,
           result: input.result,
           status: "completed",

@@ -203,22 +203,26 @@ async function activeCategories(
   return readUsableCategoryIds(database, householdId);
 }
 
+function writableActor(context: HouseholdCommandExecutionContext) {
+  if (context.actor?.principalUid !== context.principalUid ||
+      context.actor.householdId !== context.envelope.householdId ||
+      !context.actor.capabilities.includes("household.write")) {
+    throw new HouseholdCommandRejection("HOUSEHOLD_FORBIDDEN");
+  }
+  return context.actor;
+}
+
 function commandsFor(
   database: firestore.Firestore,
   context: HouseholdCommandExecutionContext,
   categories?: ReadonlySet<string> | (() => Promise<ReadonlySet<string>>),
   rememberForNextTime = false,
 ) {
-  const verifiedActor = actor(context);
-  if (context.actor?.principalUid !== context.principalUid ||
-      verifiedActor.householdId !== context.envelope.householdId ||
-      !context.actor.capabilities.includes("household.write")) {
-    throw new HouseholdCommandRejection("HOUSEHOLD_FORBIDDEN");
-  }
+  const verifiedActor = writableActor(context);
   return createBasicLedgerCommands({
     repository: new FirebaseLedgerCommandRepository(
       database,
-      context.actor,
+      verifiedActor,
       receiptPayloadHash(context),
       rememberForNextTime ? createFirebaseRememberMerchantRuleParticipant(database, verifiedActor.actingMemberId) : undefined,
     ),
@@ -503,9 +507,10 @@ export function createLedgerHouseholdCommandHandlers(
     [
       "ledger.record-manual-monthly-split.v1",
       {
+        requiresHouseholdWrite: true,
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const verifiedActor = actor(context);
+          const verifiedActor = writableActor(context);
           const transactionType = stringValue(payload, "transactionType");
           if (transactionType !== "expense" && transactionType !== "income") {
             throw new HouseholdCommandRejection("TRANSACTION_TYPE_INVALID");
@@ -531,7 +536,7 @@ export function createLedgerHouseholdCommandHandlers(
           const result = await createMonthlySplitLifecycleCommands({
             store: new FirebaseMonthlySplitLifecycleStore(
               database,
-              verifiedActor.householdId,
+              verifiedActor,
               context.requestedAt,
             ),
           }).splitNewManual({

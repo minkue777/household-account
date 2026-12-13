@@ -18,6 +18,7 @@ export interface MonthlySplitLifecycleStore {
     result: Extract<SplitLifecycleResult, { kind: "success" }>;
   }): Promise<
     | { kind: "success" }
+    | { kind: "validation-error"; code: "HOUSEHOLD_FORBIDDEN" }
     | { kind: "retryable-failure"; code: string }
   >;
 }

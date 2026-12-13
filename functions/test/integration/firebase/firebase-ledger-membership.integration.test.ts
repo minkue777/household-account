@@ -178,6 +178,70 @@ describe.runIf(process.env.FIRESTORE_EMULATOR_HOST)("[LED-008][HH-012] 원장 �
   });
   afterAll(async () => { await deleteApp(app); });
 
+  describe("수동 신규 월 분할", () => {
+    const request = { command: "ledger.record-manual-monthly-split.v1", payload: { ...expense, months: 2 } };
+    const denied = { kind: "error", retryable: false };
+
+    async function expectSplit(subject: Awaited<ReturnType<typeof fixture>>, created: boolean) {
+      const [transactions, receipts, commands, events] = await Promise.all([
+        subject.ledger.get(),
+        database.collection("commandReceipts").doc("household-finance-ledger-monthly-split")
+          .collection("receipts").where("householdId", "==", subject.household.id).get(),
+        database.collection("commandReceipts").doc("household-command")
+          .collection("receipts").where("householdId", "==", subject.household.id).get(),
+        database.collection("outboxEvents").where("householdId", "==", subject.household.id).get(),
+      ]);
+      // 숨긴 원본 하나와 분할된 두 거래를 함께 확정합니다.
+      expect(transactions.size).toBe(created ? 3 : 0);
+      expect(receipts.size).toBe(created ? 1 : 0);
+      expect(commands.docs.filter(doc => doc.data().result?.kind === "success")).toHaveLength(created ? 1 : 0);
+      expect(events.docs.filter(doc => doc.data().eventType === "TransactionRecorded")).toHaveLength(created ? 3 : 0);
+    }
+
+    it.each([false, true])("읽기만 허용한 가구원은 저장할 수 없다 (legacy=%s)", async legacy => {
+      const subject = await fixture({ legacy, capabilities: ["household.read"] });
+      expect(await subject.send(request)).toMatchObject({ ...denied, code: "HOUSEHOLD_FORBIDDEN" });
+      await expectSplit(subject, false);
+    });
+
+    it("사전 검사 뒤 제거가 먼저 확정되면 거래와 성공 기록을 남기지 않는다", async () => {
+      const subject = await fixture();
+      expect(await subject.send({ ...request, afterCheck: subject.remove })).toMatchObject(denied);
+      await expectSplit(subject, false);
+    });
+
+    it.each([false, true])("사전 검사 뒤 쓰기 권한이 사라지면 월 분할하지 않는다 (legacy=%s)", async legacy => {
+      const subject = await fixture({ legacy });
+      expect(await subject.send({ ...request, afterCheck: () =>
+        (legacy ? subject.membership : subject.claim).update({ capabilities: [] }),
+      })).toMatchObject(denied);
+      await expectSplit(subject, false);
+    });
+
+    it("사전 검사 뒤 제거·복원이 이어져도 이전 자격으로 저장하지 않는다", async () => {
+      const subject = await fixture();
+      expect(await subject.send({ ...request, afterCheck: async () => {
+        await subject.remove();
+        await subject.restore();
+      } })).toMatchObject(denied);
+      await expectSplit(subject, false);
+    });
+
+    it.each(["post", "other"])("정상 재전송은 한 번만 저장하고 제거·복원 후 이전 결과를 반환하지 않는다 (재조회 키=%s)", async idempotencyKey => {
+      const subject = await fixture();
+      const initial = await subject.send(request);
+      expect(initial).toMatchObject({ kind: "success", data: { splitGroupId: "monthly-group:post" } });
+      expect(await subject.send(request)).toEqual({ ...initial, replayed: true });
+      const replay = { ...request, idempotencyKey };
+      expect(await subject.send({ ...replay, afterCheck: subject.remove })).toMatchObject(denied);
+      await subject.restore();
+      expect(await subject.send(replay)).toMatchObject(denied);
+      // 새 라우터 키로도 분할 저장소의 과거 완료 결과를 우회 조회할 수 없습니다.
+      expect(await subject.send({ ...request, idempotencyKey: "after-restore" })).toMatchObject(denied);
+      await expectSplit(subject, true);
+    });
+  });
+
   describe("Android 자동 수집", () => {
     const denied = { code: "permission-denied" };
     it.each(["raw", "typed"] as const)("승인 직전 제거 시 성공과 원장 변경을 남기지 않는다 (%s)", async path => {

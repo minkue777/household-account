@@ -394,6 +394,7 @@ Firestore write limit을 넘을 가능성이 있으면 transaction 시작 전에
 ### 7.3 동시성
 
 - 수동 등록·수정·분류 변경·삭제·알림 요청은 라우터가 먼저 쓰기 권한을 확인합니다. [원장 저장소](../../../../../../functions/src/adapters/firebase/ledger/firebaseLedgerCommandRepository.ts)는 저장 트랜잭션을 시도할 때마다 원장·완료 기록과 함께 UID 전역 claim을 읽습니다. [동일한 접근 정책](../../../../../../functions/src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure.ts)으로 가구·멤버·활성 상태와 `household.write`를 대조합니다. claim이 없는 구형 가구는 같은 트랜잭션에서 가구와 UID별 Membership을 읽습니다.
+- 신규 수동 월 분할은 [월 분할 저장소](../../../../../../functions/src/adapters/firebase/ledger/firebaseMonthlySplitLifecycleStore.ts)가 원본과 모든 파생 거래를 확정하는 트랜잭션에서 같은 자격을 확인합니다. 라우터는 멱등 키로, 분할 저장소는 명령 ID로 이전 결과를 찾습니다. 두 경로 모두 현재 자격과 완료 당시 자격이 일치해야 성공 결과를 돌려줍니다.
 - 소속 문서의 생성 시각·경로·가구·멤버·버전을 해시한 값으로 제거·복구 전후의 자격을 구분합니다. 새 완료 기록에 이 값을 남기고, 원장과 공통 라우터 양쪽의 기존 성공 반환도 트랜잭션에서 현재 자격과 대조합니다. 명령 ID와 멱등 키가 다른 경우도 포함합니다. [제거·복구 경합 검사](../../../../../../functions/test/integration/firebase/firebase-ledger-membership.integration.test.ts)와 [저장 콜백 재시도 검사](../../../../../../functions/test/adapters/firebase/ledger-mutation-read-efficiency.test.ts)에서 성공 건수, 원본 보존과 후속 이벤트를 확인합니다.
 - 모든 수정 작업은 aggregateVersion 또는 version map precondition을 사용합니다.
 - fingerprint claim은 create-only 경합으로 한 CaptureLineage만 허용하며, 구조 변경은 같은 lineage의 current transaction refs만 version 조건으로 바꿉니다.
