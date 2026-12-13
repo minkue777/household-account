@@ -133,6 +133,25 @@ function subject(
 }
 
 describe("Household command bootstrap boundary", () => {
+  it.each([
+    ["household-command.v0", "UPDATE_REQUIRED"],
+    ["household-command.v00", "UNSUPPORTED_CONTRACT_VERSION"],
+    ["household-command.v2", "UNSUPPORTED_CONTRACT_VERSION"],
+    ["unknown", "UNSUPPORTED_CONTRACT_VERSION"],
+    [undefined, "UNSUPPORTED_CONTRACT_VERSION"],
+  ])("[PWA-008] 쓰기 계약 %s은 실행·완료 기록 없이 %s로 거부한다", async (contractVersion, code) => {
+    const fixture = subject();
+    const result = await fixture.router.execute({
+      principalUid: "uid-a",
+      request: { ...fixture.request, contractVersion },
+      requestedAt: "2026-12-13T09:00:00+09:00",
+    });
+    expect(result).toMatchObject({ kind: "error", code, retryable: false });
+    expect(fixture.executions()).toBe(0);
+    expect(fixture.receipts.claimCount).toBe(0);
+    expect(fixture.receipts.completeCount).toBe(0);
+  });
+
   it("derives the actor from Auth and Membership instead of payload identity", async () => {
     const fixture = subject();
     const result = await fixture.router.execute({

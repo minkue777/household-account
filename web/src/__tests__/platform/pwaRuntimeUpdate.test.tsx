@@ -4,8 +4,10 @@ import { useState } from 'react';
 import CategorySelector from '@/components/common/CategorySelector';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PwaRuntimeUpdate } from '@/platform/pwa/PwaRuntimeUpdate';
+import { HouseholdCommandClient } from '@/platform/functions-api/householdCommandClient';
 
 const mockConfirm = jest.fn(async () => false);
+const mockAlert = jest.fn();
 const mockReload = jest.fn();
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({
   activeCategories: [{ key: 'food', label: '식비', color: '#aaa' }, { key: 'living', label: '생활', color: '#bbb' }],
@@ -28,7 +30,7 @@ let mockRegistration = Object.assign(new EventTarget(), {
   waiting: mockWorker, installing: undefined as ReturnType<typeof mockCreateWorker> | undefined,
   update: jest.fn(async () => {}),
 });
-jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showConfirm: mockConfirm }) }));
+jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showConfirm: mockConfirm, showAlert: mockAlert }) }));
 jest.mock('@/platform/android-host/androidHostBridge', () => ({ isAndroidHostAvailable: () => false }));
 jest.mock('@/platform/performance/webStartupPerformance', () => ({ scheduleAfterWebFirstLedgerPaint: (callback: () => void) => { queueMicrotask(callback); return () => {}; } }));
 jest.mock('@/platform/pwa/browserServiceWorker', () => ({ ensurePwaServiceWorker: async () => mockRegistration, reloadPwaWindow: () => mockReload() }));
@@ -63,6 +65,31 @@ describe('실제 PWA 업데이트 React composition', () => {
     } });
   });
   afterEach(() => jest.useRealTimers());
+
+  it('[PWA-008] 승인 이후 종료된 명령 버전 거절도 새 입력처럼 안내하고 폐기 재승인을 기다린다', async () => {
+    render(<PwaRuntimeUpdate />);
+    await screen.findByText('갱신');
+    await clickUpdate();
+    const send = jest.fn().mockResolvedValue({ kind: 'rejected', error: { code: 'UPDATE_REQUIRED', retryable: false } });
+    const client = new HouseholdCommandClient({ send });
+    await act(async () => {
+      await expect(client.execute('ledger.record-manual-transaction.v1', {
+        transactionType: 'expense', merchant: '가게', categoryId: 'food', accountingDate: '2026-12-13', amountInWon: 12345,
+      }, { householdId: 'house-1', commandId: 'command-1' })).rejects.toMatchObject({ code: 'UPDATE_REQUIRED', retryable: false });
+    });
+    expect(mockAlert).toHaveBeenCalledWith(expect.stringContaining('저장할 수 없습니다'), '앱 갱신 필요');
+    complete();
+    expect(mockReload).not.toHaveBeenCalled();
+    const apply = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: '적용' })); });
+    await apply();
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(mockReload).not.toHaveBeenCalled();
+    mockConfirm.mockResolvedValueOnce(true);
+    await apply();
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(activationMessages()).toHaveLength(1);
+  });
 
   it('waiting과 다른 controller는 자동 reload하지 않고 요청한 활성화만 한 번 reload한다', async () => {
     render(<PwaRuntimeUpdate />);

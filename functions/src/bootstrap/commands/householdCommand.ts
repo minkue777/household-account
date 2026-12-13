@@ -57,6 +57,7 @@ export type HouseholdCommandResult =
 export type HouseholdCommandErrorCode =
   | "AUTH_REQUIRED"
   | "INVALID_CONTRACT"
+  | "UPDATE_REQUIRED"
   | "UNSUPPORTED_CONTRACT_VERSION"
   | "COMMAND_REQUIRED"
   | "COMMAND_NOT_SUPPORTED"

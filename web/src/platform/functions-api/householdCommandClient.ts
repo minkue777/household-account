@@ -12,6 +12,7 @@ import {
   HouseholdCommandResults,
   isTenantlessCommand,
 } from './householdCommandContract';
+import { COMMAND_UPDATE_REQUIRED_EVENT, COMMAND_UPDATE_REQUIRED_MESSAGE } from './commandUpdateRequired';
 
 export interface HouseholdCommandTransport {
   send<Name extends HouseholdCommandName>(
@@ -122,6 +123,10 @@ export class HouseholdCommandClient {
 
     const result = await this.transport.send(envelope);
     if (result.kind === 'rejected') {
+      if (result.error.code === 'UPDATE_REQUIRED') {
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event(COMMAND_UPDATE_REQUIRED_EVENT));
+        throw new HouseholdCommandError(result.error.code, COMMAND_UPDATE_REQUIRED_MESSAGE);
+      }
       throw new HouseholdCommandError(
         result.error.code,
         `명령이 거부되었습니다: ${result.error.code}`,

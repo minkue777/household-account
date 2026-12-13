@@ -14,10 +14,10 @@ interface GetValidSplitMonthsOptions {
 
 const DEFAULT_SPLIT_MONTHS_INPUT = '2';
 
-export function useMonthlySplitInput() {
+export function useMonthlySplitInput(initialMonths?: string) {
   const { showAlert } = useAppDialog();
-  const [splitMonthsInput, setSplitMonthsInput] = useState(DEFAULT_SPLIT_MONTHS_INPUT);
-  const [showSplitInput, setShowSplitInput] = useState(false);
+  const [splitMonthsInput, setSplitMonthsInput] = useState(initialMonths ?? DEFAULT_SPLIT_MONTHS_INPUT);
+  const [showSplitInput, setShowSplitInput] = useState(initialMonths !== undefined);
   const [splitMonthsError, setSplitMonthsError] = useState(false);
 
   const resetMonthlySplitInput = useCallback(() => {

@@ -71,6 +71,7 @@ function error(
 
 function parseEnvelope(raw: unknown): HouseholdCommandEnvelope | HouseholdCommandResult {
   if (!isRecord(raw)) return error("INVALID_CONTRACT");
+  if (raw.contractVersion === "household-command.v0") return error("UPDATE_REQUIRED");
   if (raw.contractVersion !== HOUSEHOLD_COMMAND_CONTRACT_VERSION) {
     return error("UNSUPPORTED_CONTRACT_VERSION");
   }

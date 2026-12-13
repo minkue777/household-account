@@ -67,6 +67,12 @@
 | PWA-007 | 결함 | production Web 응답은 최소 권한 CSP, `frame-ancestors`, `X-Content-Type-Options`, Referrer-Policy, Permissions-Policy를 적용하고 HTTPS 배포는 유효한 HSTS를 적용한다. | header 이름 존재만으로 통과시키지 않는다. wildcard framing, unsafe script, 무제한 connect, `unsafe-url`, `max-age=0` HSTS처럼 효과가 없거나 과도한 정책은 production build를 실패시킨다. | [Next config](../../../../../web/next.config.js) | C, 보안 E2E |
 | PWA-008 | 목표 명세 | 새 worker는 필수 정적 asset 준비 뒤 waiting 상태로 두고, 열린 화면을 강제로 장악하거나 시간 제한으로 reload하지 않는다. 사용자가 갱신을 승인하면 진행 상태를 표시하며 승인한 후보가 실제 controller가 된 뒤 한 번만 reload한다. 활성화 대기 중 새 입력이 생기면 보존하고 적용을 다시 승인받는다. 모든 화면을 닫고 다시 실행해도 새 버전을 사용한다. | 최초 입력 폐기 확인을 취소하면 요청하지 않는다. 활성화 요청의 전송 실패·후보 폐기는 대기를 해제하고 갱신 가능한 후보를 다시 확인한다. 지연만으로 실패·성공을 선언하거나 같은 요청을 반복 전송하지 않는다. 비호환 write는 서버가 `UPDATE_REQUIRED`로 거부하며 입력을 보존한다. navigation HTML은 network-only이며 공개 정적 asset만 최대 7일 보존한다. 금융·인증·API 응답과 임의 cross-origin 응답은 cache하지 않는다. 열린 비정적 요청을 취소하지 않으며 그 응답 때문에 worker 교체를 막지 않는다. [DEC-051](../../../governance/decisions.md#dec-051) | [Next config](../../../../../web/next.config.js), [service worker](../../../../../web/worker/index.js), [갱신 UI](../../../../../web/src/platform/pwa/PwaRuntimeUpdate.tsx) | U, I, production E2E |
 
+### PWA-008 입력 보존 범위
+
+- 지출 태그를 추가·삭제하거나 대출 상환 방식을 바꾸는 버튼도 `[data-pwa-draft-value]`의 선택값이 바뀌면 미저장 입력으로 보호합니다. 실제 서비스 워커 교체 중 태그만 제거한 지출도 저장하기 전에 새로고침하지 않습니다.
+- 지원 종료가 명시된 `household-command.v0` 요청에만 `UPDATE_REQUIRED`를 반환합니다. 알 수 없거나 누락된 버전은 기존의 `UNSUPPORTED_CONTRACT_VERSION`으로 거절합니다. 어느 쪽도 거래를 기록하거나 자동 재전송하지 않습니다.
+- 앱 갱신이 필요하다는 안내를 받은 뒤에도 입력 내용을 따로 보관할 수 있어야 합니다. 먼저 닫힌 수동 지출·수입 추가 창은 같은 세션의 가계부 화면에서 사용자가 직접 다시 열 수 있습니다. 다른 창과 새로 작성한 입력은 그대로 유지합니다.
+
 ## 7. 정상 요구사항으로 고정하지 않을 결함
 
 - 과거의 복수 root worker 등록을 다시 도입하면 서로를 대체합니다. 현재 구현은 단일 worker이며 이 항목은 재도입을 금지하는 제약입니다.

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Expense } from '@/types/expense';
+import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 
+const mockAddManualExpense = jest.fn();
 const mockUpdateExpense = jest.fn();
 const mockDeleteExpense = jest.fn();
 const mockShowAlert = jest.fn().mockResolvedValue(undefined);
@@ -10,6 +12,7 @@ let mockHouseholdKey = 'household-1';
 let mockCurrencyType = 'gyeonggi';
 
 jest.mock('@/lib/expenseService', () => ({
+  addManualExpense: (...args: unknown[]) => mockAddManualExpense(...args),
   updateExpense: (...args: unknown[]) => mockUpdateExpense(...args),
   deleteExpense: (...args: unknown[]) => mockDeleteExpense(...args),
 }));
@@ -54,7 +57,6 @@ jest.mock('@/components/Calendar', () => ({
 jest.mock('@/components/CategorySummary', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/HomeHeader', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/CategoryDetailModal', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/expense/AddExpenseModal', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/expense/IncomeSummaryModal', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/search/SearchModal', () => ({ __esModule: true, default: () => null }));
 
@@ -90,6 +92,51 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     mockHouseholdKey = 'household-1';
     mockCurrencyType = 'gyeonggi';
     mockShowAlert.mockResolvedValue(undefined);
+  });
+
+  test('[PWA-008] 수정 거절은 기존 초안을 돌려주고 앱 갱신 안내에 다시 시도 알림을 덧붙이지 않는다', async () => {
+    mockUpdateExpense.mockRejectedValueOnce({ code: 'UPDATE_REQUIRED' });
+    await openEditor();
+    fireEvent.change(screen.getByPlaceholderText('메모를 입력하세요'), { target: { value: '수정 중' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByDisplayValue('수정 중')).toBeVisible();
+    expect(mockShowAlert).not.toHaveBeenCalled();
+    expect(mockUpdateExpense).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([true, false])('[PWA-008] 추가 거절은 새 지출을 덮지 않고 같은 세션에서만 복원된다 (세션 교체 %s)', async changed => {
+    const scope = { sessionGeneration: 1, principalUid: 'user', memberId: 'member', householdId: mockHouseholdKey };
+    setClientSessionScope(scope);
+    try {
+      const save = deferred();
+      mockAddManualExpense.mockImplementationOnce(() => save.promise);
+      const view = render(<LedgerPage transactionType="expense" />);
+      fireEvent.click(screen.getByRole('button', { name: '17일' }));
+      const open = async () => fireEvent.click(await screen.findByRole('button', { name: '지출 추가' }));
+      await open();
+      fireEvent.change(await screen.findByLabelText('가맹점명'), { target: { value: '이전 가게' } });
+      fireEvent.change(screen.getByLabelText('금액'), { target: { value: '10000' } });
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      await waitFor(() => expect(mockAddManualExpense).toHaveBeenCalledTimes(1));
+      if (changed) {
+        setClientSessionScope({ ...scope, sessionGeneration: 2 });
+        view.rerender(<LedgerPage transactionType="expense" />);
+      }
+      await open();
+      fireEvent.change(await screen.findByLabelText('가맹점명'), { target: { value: '새 가게' } });
+      await act(async () => { save.reject({ code: 'UPDATE_REQUIRED' }); });
+      expect(screen.getByLabelText('가맹점명')).toHaveValue('새 가게');
+      fireEvent.click(screen.getByRole('button', { name: '취소' }));
+      if (changed) {
+        expect(screen.queryByText('작성하던 입력 다시 열기')).not.toBeInTheDocument();
+      } else {
+        fireEvent.click(screen.getByText('작성하던 입력 다시 열기'));
+        expect(await screen.findByLabelText('가맹점명')).toHaveValue('이전 가게');
+      }
+      expect(mockAddManualExpense).toHaveBeenCalledTimes(1);
+    } finally {
+      clearClientSessionScope();
+    }
   });
 
   test('선택 날짜는 최신 순으로 표시하고 다른 날짜와 연간 내역의 태그도 편집에 제안한다', async () => {

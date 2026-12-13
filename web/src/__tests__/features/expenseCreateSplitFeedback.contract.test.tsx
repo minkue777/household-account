@@ -134,6 +134,36 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
     expect(displayedSplitAmounts()).toEqual([5000, 5000]);
   });
 
+  test('[PWA-008] 갱신 거절 후 원래 태그·미완성 태그·분할 개월·메모를 복구하고 자동 전송하지 않는다', async () => {
+    const command = deferred();
+    const onAdd = jest.fn(() => command.promise);
+    const onUpdateRequired = jest.fn();
+    const props = { isOpen: true, transactionType: 'expense' as const, selectedDate: '2026-12-12', onClose: jest.fn(), onAdd, onUpdateRequired };
+    const { rerender } = render(<AddExpenseModal {...props} />);
+    fireEvent.change(screen.getByLabelText('가맹점명'), { target: { value: '시장' } });
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '13200' } });
+    fireEvent.change(screen.getByPlaceholderText('메모를 입력하세요'), { target: { value: '장보기' } });
+    fireEvent.change(screen.getByPlaceholderText('태그 입력'), { target: { value: '과일' } });
+    fireEvent.click(screen.getByRole('button', { name: '태그 추가' }));
+    fireEvent.change(screen.getByPlaceholderText('태그 입력'), { target: { value: '사과' } });
+    fireEvent.click(screen.getByRole('button', { name: '월별 분할' }));
+    fireEvent.change(screen.getByLabelText('분할 개월 수'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    rerender(<AddExpenseModal {...props} isOpen={false} />);
+    await act(async () => { command.reject({ code: 'UPDATE_REQUIRED' }); });
+    expect(onUpdateRequired).toHaveBeenCalledTimes(1);
+    expect(mockShowAlert).not.toHaveBeenCalled();
+    rerender(<AddExpenseModal {...props} initialDraft={onUpdateRequired.mock.calls[0][0]} />);
+    expect(screen.getByDisplayValue('시장')).toBeVisible();
+    expect(screen.getByDisplayValue('장보기')).toBeVisible();
+    expect(screen.getByLabelText('금액')).toHaveValue(13200);
+    expect(screen.getByRole('button', { name: '과일 태그 제거' })).toBeVisible();
+    expect(screen.getByPlaceholderText('태그 입력')).toHaveValue('사과');
+    expect(screen.getByLabelText('분할 개월 수')).toHaveValue(3);
+    expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+
   test('수동 지출 추가는 즉시 닫되 중복 전송을 막고 원격 실패를 앱 알림으로 보여준다', async () => {
     const command = deferred();
     const onAdd = jest.fn(() => command.promise);

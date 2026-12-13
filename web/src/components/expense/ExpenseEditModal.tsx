@@ -8,6 +8,7 @@ import ModalOverlay from '@/components/common/ModalOverlay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { Expense, TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
+import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
 import {
   buildExpenseUpdates,
   parsePositiveExpenseAmount,
@@ -153,7 +154,7 @@ export default function ExpenseEditModal({
       if (isOpenRef.current) onClose();
     } catch (error) {
       // A response from an abandoned editor must not affect the new selection.
-      if (!isOpenRef.current) return;
+      if (!isOpenRef.current || isCommandUpdateRequired(error)) return;
       const detail = error instanceof Error && error.message.trim() !== ''
         ? `\n\n${error.message}`
         : '';

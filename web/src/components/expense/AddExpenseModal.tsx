@@ -7,7 +7,8 @@ import ModalOverlay from '@/components/common/ModalOverlay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
-import { useExpenseFormState } from '@/lib/utils/useExpenseFormState';
+import { useExpenseFormState, type ExpenseFormStateSnapshot } from '@/lib/utils/useExpenseFormState';
+import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
 import {
   isExpenseSubmitEnabled,
   parsePositiveExpenseAmount,
@@ -22,8 +23,12 @@ import ExpenseFormFields from '@/components/expense/ExpenseFormFields';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { normalizeExpenseTags } from '@/lib/utils/expenseTags';
 
+export type AddExpenseDraft = ExpenseFormStateSnapshot & { splitMonths?: string };
+
 interface AddExpenseModalProps {
   isOpen: boolean;
+  initialDraft?: AddExpenseDraft;
+  onUpdateRequired?: (draft: AddExpenseDraft) => void;
   onClose: () => void;
   onAdd: (
     merchant: string,
@@ -46,6 +51,8 @@ export default function AddExpenseModal(props: AddExpenseModalProps) {
 function AddExpenseForm({
   onClose,
   onAdd,
+  initialDraft,
+  onUpdateRequired,
   selectedDate,
   transactionType,
   availableTags,
@@ -73,9 +80,8 @@ function AddExpenseForm({
     setDate,
     setTags,
     setTagInput,
-    resetExpenseFormState,
   } = useExpenseFormState({
-    initial: {
+    initial: initialDraft ?? {
       merchant: defaultMerchant,
       amount: '',
       category: isIncome ? 'etc' : resolveDefaultCategoryKey(activeCategories),
@@ -88,11 +94,10 @@ function AddExpenseForm({
     splitMonthsInput,
     showSplitInput,
     splitMonthsError,
-    resetMonthlySplitInput,
     toggleSplitInput,
     handleSplitMonthsInputChange,
     getValidSplitMonths,
-  } = useMonthlySplitInput();
+  } = useMonthlySplitInput(initialDraft?.splitMonths);
 
   const handleSubmit = async () => {
     if (isSubmittingRef.current) {
@@ -105,7 +110,6 @@ function AddExpenseForm({
     }
 
     let submission: Parameters<AddExpenseModalProps['onAdd']>;
-    let resetCategory: string;
     if (isIncome) {
       const item = memo.trim();
       if (!item) {
@@ -113,7 +117,6 @@ function AddExpenseForm({
       }
 
       submission = ['수입', parsedAmount, 'etc', date, item];
-      resetCategory = 'etc';
     } else {
       const normalizedMerchant = trimExpenseMerchant(merchant);
       if (!normalizedMerchant) {
@@ -143,25 +146,22 @@ function AddExpenseForm({
       ];
       const normalizedTags = normalizeExpenseTags([...tags, tagInput]);
       if (normalizedTags.length > 0) submission.push(normalizedTags);
-      resetCategory = resolveDefaultCategoryKey(activeCategories);
     }
 
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const pendingAdd = onAdd(...submission);
-
-      resetExpenseFormState({
-        merchant: defaultMerchant,
-        amount: '',
-        category: resetCategory,
-        memo: '',
-        date,
-      });
-      resetMonthlySplitInput();
       onClose();
       await pendingAdd;
     } catch (error) {
+      if (isCommandUpdateRequired(error)) {
+        onUpdateRequired?.({
+          merchant, amount, category, memo, date, tags, tagInput,
+          ...(showSplitInput ? { splitMonths: splitMonthsInput } : {}),
+        });
+        return;
+      }
       console.error(`${transactionType === 'income' ? '수입' : '지출'} 추가 오류:`, error);
       await showAlert(
         `${transactionType === 'income' ? '수입' : '지출'}을 저장하지 못했습니다. `

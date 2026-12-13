@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
+import { COMMAND_UPDATE_REQUIRED_EVENT, COMMAND_UPDATE_REQUIRED_MESSAGE } from '@/platform/functions-api/commandUpdateRequired';
 import { scheduleAfterWebFirstLedgerPaint } from '@/platform/performance/webStartupPerformance';
 import { ensurePwaServiceWorker, reloadPwaWindow } from './browserServiceWorker';
 
@@ -18,7 +19,7 @@ function editable(target: EventTarget | null): target is Editable {
 }
 
 export function PwaRuntimeUpdate() {
-  const { showConfirm } = useAppDialog();
+  const { showConfirm, showAlert } = useAppDialog();
   const [waiting, setWaiting] = useState<{ worker: ServiceWorker; version: string }>();
   const [failed, setFailed] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'ready'>('idle');
@@ -29,8 +30,19 @@ export function PwaRuntimeUpdate() {
   const confirming = useRef(false);
   const mounted = useRef(false);
   const reloaded = useRef(false);
+  const updateRequired = useRef<Event>();
 
-  const currentInputs = () => {
+  useEffect(() => {
+    const notify = (event: Event) => {
+      updateRequired.current = event;
+      void showAlert(COMMAND_UPDATE_REQUIRED_MESSAGE, '앱 갱신 필요');
+      if (!isAndroidHostAvailable()) retryCheck.current?.();
+    };
+    window.addEventListener(COMMAND_UPDATE_REQUIRED_EVENT, notify);
+    return () => window.removeEventListener(COMMAND_UPDATE_REQUIRED_EVENT, notify);
+  }, [showAlert]);
+
+  const currentInputs = useCallback(() => {
     const inputs = new Map<Editable, string>();
     dirty.current.forEach((initial, element) => {
       if (!element.isConnected) dirty.current.delete(element);
@@ -39,7 +51,7 @@ export function PwaRuntimeUpdate() {
       }
     });
     return inputs;
-  };
+  }, []);
   const failedActivation = () => {
     requested.current?.dispose();
     requested.current = undefined;
@@ -47,18 +59,18 @@ export function PwaRuntimeUpdate() {
     setWaiting(undefined);
     setFailed(true);
   };
-  const controllerChanged = () => {
+  const controllerChanged = useCallback(() => {
     const request = requested.current;
     if (!request || reloaded.current || navigator.serviceWorker.controller !== request.worker
       || request.worker.state !== 'activated') return;
-    if (Array.from(currentInputs()).some(([element, value]) => request.approved.get(element) !== value)) {
+    if (updateRequired.current || Array.from(currentInputs()).some(([element, value]) => request.approved.get(element) !== value)) {
       setPhase('ready');
       return;
     }
     reloaded.current = true;
     request.dispose();
     reloadPwaWindow();
-  };
+  }, [currentInputs]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development' || !('serviceWorker' in navigator)) return;
@@ -157,22 +169,24 @@ export function PwaRuntimeUpdate() {
       document.removeEventListener('input', changed, true);
       document.removeEventListener('change', changed, true);
     };
-  }, []);
+  }, [controllerChanged]);
 
   const activate = async () => {
     if (!waiting || confirming.current || reloaded.current || (requested.current && phase !== 'ready')) return;
     confirming.current = true;
     const previousRequest = requested.current;
     const worker = previousRequest?.worker ?? waiting.worker;
+    const rejected = updateRequired.current;
     try {
-      if (currentInputs().size && !await showConfirm({
+      if ((rejected || currentInputs().size) && !await showConfirm({
         title: '작성 중인 입력이 있습니다', message: '저장하려면 취소해 주세요. 입력을 폐기하고 새 버전을 여시겠습니까?',
         confirmLabel: '입력 폐기 후 갱신', cancelLabel: '계속 작성', variant: 'danger',
       })) return;
-      if (!mounted.current) return;
+      if (!mounted.current || updateRequired.current !== rejected) return;
       if (previousRequest) {
         if (requested.current !== previousRequest || navigator.serviceWorker.controller !== worker
           || worker.state !== 'activated') { failedActivation(); return; }
+        updateRequired.current = undefined;
         previousRequest.approved = currentInputs();
         controllerChanged();
         return;
@@ -185,6 +199,7 @@ export function PwaRuntimeUpdate() {
         if (worker.state === 'redundant') failedActivation();
         else controllerChanged();
       };
+      updateRequired.current = undefined;
       requested.current = { worker, approved: currentInputs(),
         dispose: () => worker.removeEventListener('statechange', stateChanged) };
       worker.addEventListener('statechange', stateChanged);
