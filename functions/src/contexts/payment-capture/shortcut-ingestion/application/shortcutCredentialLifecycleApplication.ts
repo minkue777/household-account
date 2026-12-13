@@ -152,6 +152,10 @@ export function createShortcutCredentialLifecycleApplication(
           ...(credential.lastUsedAt === undefined
             ? {}
             : { lastUsedAt: credential.lastUsedAt }),
+          ...(credential.cardNotificationStatus === undefined
+            ? {}
+            : { cardNotificationStatus: credential.cardNotificationStatus,
+                cardNotificationAt: credential.cardNotificationAt }),
         },
       };
     },

@@ -81,6 +81,7 @@ function credentialView(
   const issuedAt = text(data, "issuedAt");
   const keyVersion = text(data, "keyVersion");
   const status = data?.status;
+  const notification = text(data, "cardNotificationStatus");
   const capabilities = data?.capabilities;
   if (
     credentialVersion === undefined ||
@@ -106,6 +107,10 @@ function credentialView(
     issuedAt,
     keyVersion,
     status,
+    ...(notification === "recorded" || notification === "unregistered" ||
+        notification === "unsupported" || notification === "review"
+      ? { cardNotificationStatus: notification, cardNotificationAt: text(data, "cardNotificationAt") }
+      : {}),
     ...(text(data, "lastUsedAt") === undefined
       ? {}
       : { lastUsedAt: text(data, "lastUsedAt") }),

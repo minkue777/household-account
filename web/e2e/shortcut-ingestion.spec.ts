@@ -1,9 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, devices } from '@playwright/test';
-import { createHouseholdThroughUi, resetTestAccount, E2E_PROJECT_ID } from './emulator';
-import { issueShortcut, paymentCommand, ledgerRecords, records, registerCard, shortcutMessage, submitShortcut, samsungMessage } from './payment-helpers';
+import { test, expect, devices, type APIRequestContext } from '@playwright/test';
+import { callEmulatorFunction, createHouseholdThroughUi, resetTestAccount, E2E_PROJECT_ID } from './emulator';
+import { issueShortcut, ledgerRecords, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
+
+const shortcutUrl = `http://127.0.0.1:5001/${E2E_PROJECT_ID}/asia-northeast3/addExpenseFromMessage`;
+
+async function shortcutCredential(request: APIRequestContext, actor: PaymentActor) {
+  const { result } = await callEmulatorFunction<{ result: { value: { credential: Record<string, unknown> } } }>(
+    request, 'executeHouseholdQuery', {
+      contractVersion: 'household-query.v1', queryId: randomUUID(), householdId: actor.householdId,
+      query: 'shortcut.get-credential-status.v1', payload: {},
+    }, actor.idToken);
+  expect(result).toMatchObject({ kind: 'succeeded', value: { kind: 'found', credential: { masked: true } } });
+  return result.value.credential;
+}
 
 test('[T-IOS-COMPAT-001][IOS-002] Shortcut 객체 우선 키와 중첩 배열은 실제 HTTP에서 정규화되어 같은 parser·저장 경로로 이어진다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
@@ -55,15 +67,72 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
   await expect(editor.getByText(/· 국민\(1234\)$/)).toBeVisible();
 });
 
-test('[IOS-001][IOS-010][IOS-012][SYS-007] Shortcut HTTP는 method·content type·credential·스키마를 실제 ingress에서 검증해 거래를 만들지 않는다', async ({ page, request }) => {
+test('[IOS-016][IOS-015] iOS 27 카드 알림은 본인 카드 승인·취소를 처리하고 문자와 중복 저장하거나 알림 원문을 남기지 않는다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '국민', '1234');
+  await registerCard(request, actor, '삼성', '1234');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const send = (message: string) => submitShortcut(request, rawCredential, message);
+  const { title, textLines, postedAt } = rawNotification({ time: '00:00', merchant: '가맹점가' }).notification;
+  const kb = ['[카드알림]', title, ...textLines].join('\n');
+  const unauthorized = await request.post(shortcutUrl, { data: { contractVersion: 'shortcut-payment.v1', message: kb } });
+  expect(unauthorized.status()).toBe(401);
+  for (const [message, code, status] of [
+    [`${kb}\n인증번호 954321`, 'UNSUPPORTED_MESSAGE', 'unsupported'],
+    [kb.replace('1234', '5678'), 'CARD_NOT_REGISTERED_FOR_ACTOR', 'unregistered'],
+    ['[카드알림]\nKB국민카드 혜택\n포인트 이벤트 안내', 'UNSUPPORTED_MESSAGE', 'unsupported'],
+  ]) {
+    expect(await send(message)).toMatchObject({ status: 422, body: { error: { code, retryable: false } } });
+    expect((await shortcutCredential(request, actor)).cardNotificationStatus).toBe(status);
+  }
+  expect(await ledgerRecords(request)).toHaveLength(0);
+
+  const approved = await send(kb);
+  expect(approved).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
+  expect((await shortcutCredential(request, actor)).cardNotificationStatus).toBe('recorded');
+  const kbId = approved.body.transaction.transactionId;
+  expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
+    id: kbId, creatorMemberId: actor.memberId, cardDisplay: '국민(1234)', merchant: '가맹점가',
+    amountInWon: 12300, accountingDate: postedAt.slice(0, 10), localTime: '00:00',
+  })]);
+  expect(await send(kb.replace('승인', '취소'))).toMatchObject({
+    status: 200, body: { transaction: { kind: 'cancelled', transactionIds: [kbId] } },
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+
+  const sms = samsungMessage(93200).replace('00:01', '00:00');
+  const samsung = await send(sms.replace('[Web발신]', '[카드알림]\n삼성카드 승인안내'));
+  expect(samsung).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  const outbox = await records(request, 'outboxEvents');
+  expect(outbox.filter(event => event.eventType === 'TransactionRecorded')).toHaveLength(2);
+  expect(JSON.stringify(outbox)).not.toMatch(/\[카드알림\]|KB국민카드|인증번호 954321|포인트 이벤트 안내|삼성카드 승인안내|누적1,332,233원/);
+
+  const id = samsung.body.transaction.transactionId;
+  expect(await send(sms)).toMatchObject({ status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: id } } });
+  expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
+    id, creatorMemberId: actor.memberId, cardDisplay: '삼성(1234)', merchant: '테스트 주유소', amountInWon: 93200,
+  })]);
+});
+
+test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 연결 확인에 204로 응답하고 잘못된 요청은 거래 생성 없이 거부한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const credential = await issueShortcut(request, actor);
-  const url = `http://127.0.0.1:5001/${E2E_PROJECT_ID}/asia-northeast3/addExpenseFromMessage`;
-  expect((await request.get(url)).status()).toBe(405);
-  expect((await request.fetch(url, { method: 'OPTIONS' })).status()).toBe(204);
-  expect((await request.post(url, { data: 'plain body', headers: { 'content-type': 'text/plain' } })).status()).toBe(415);
+  const probe = { contractVersion: 'shortcut-payment.v1', message: '[가계부 연결 확인]' };
+  const unauthorized = await request.post(shortcutUrl, { data: probe });
+  expect(unauthorized.status()).toBe(401);
+  expect(await unauthorized.json()).toMatchObject({ error: { code: 'AUTH_REQUIRED' } });
+  const connected = await request.post(shortcutUrl, { data: probe, headers: { authorization: `Bearer ${credential.rawCredential}` } });
+  expect(connected.status()).toBe(204);
+  expect(await connected.text()).toBe('');
+  expect(await shortcutCredential(request, actor)).not.toHaveProperty('cardNotificationStatus');
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  expect((await request.get(shortcutUrl)).status()).toBe(405);
+  expect((await request.fetch(shortcutUrl, { method: 'OPTIONS' })).status()).toBe(204);
+  expect((await request.post(shortcutUrl, { data: 'plain body', headers: { 'content-type': 'text/plain' } })).status()).toBe(415);
   expect((await submitShortcut(request, 'invalid-credential', shortcutMessage())).status).toBeGreaterThanOrEqual(400);
-  const forged = await request.post(url, { headers: { authorization: `Bearer ${credential.rawCredential}` },
+  const forged = await request.post(shortcutUrl, { headers: { authorization: `Bearer ${credential.rawCredential}` },
     data: { contractVersion: 'shortcut-payment.v1', message: shortcutMessage(), householdId: 'forged', owner: 'other' } });
   expect(forged.status()).toBeGreaterThanOrEqual(400);
   const unsupported = await submitShortcut(request, credential.rawCredential, '카드사 없는 10,000원 지출');

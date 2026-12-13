@@ -33,6 +33,7 @@ export type ShortcutHttpProcessingErrorCode =
   | "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE";
 
 export type ShortcutHttpRequestProcessingResult =
+  | { readonly kind: "connection-checked" }
   | {
       readonly kind: "success";
       readonly commandId: string;

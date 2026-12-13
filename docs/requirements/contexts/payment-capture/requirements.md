@@ -2,7 +2,7 @@
 
 > 문서 유형: Business Bounded Context  
 > 소유 기능 모듈: 결제 설정, Android 결제 수집, Shortcut 결제 수집  
-> 소유 요구사항: 65개  
+> 소유 요구사항: 67개
 > 목표 구조: [목표 Clean Architecture 설계](../../../architecture/target-clean-architecture.md#5-bounded-context와-기능-모듈)
 
 ## 1. 책임과 경계
@@ -19,7 +19,7 @@ Payment Capture Context는 **외부 결제·잔액 관찰을 신뢰 가능한 �
 
 - 등록 카드와 가맹점 mapping 규칙
 - Android 알림 envelope·출처·공급자별 승인/취소 parser
-- Shortcut 요청 검증·정규화·카드 message parser
+- Shortcut 요청 검증·정규화·결제 문자 및 카드사 앱 알림 해석
 - 채널 중립 CaptureEnvelope와 branch별 CaptureDecision
 - 카드·가맹점 설정을 적용한 거래 초안
 - DEC-003 결제 fingerprint 정책
@@ -40,8 +40,8 @@ Payment Capture Context는 **외부 결제·잔액 관찰을 신뢰 가능한 �
 |---|---|---:|---|---|
 | 결제 설정 | CARD-*, MER-* | 12 | Card Registry, MerchantRuleSet, 카테고리 참조 변경 | [결제 설정](modules/payment-configuration/requirements.md) |
 | Android 결제 수집 | ING-*, PARSE-*, ING-SAVE-*, CAN-* | 38 | Android source·parser·암호화 Queue·승인·취소 후보 | [Android 결제 수집](modules/android-payment-ingestion/requirements.md) |
-| Shortcut 결제 수집 | IOS-* | 15 | HTTP 입력·정규화·Shortcut parser·응답 | [Shortcut 결제 수집](modules/shortcut-ingestion/requirements.md) |
-| 합계 |  | 65 |  |  |
+| Shortcut 결제 수집 | IOS-* | 17 | HTTP 입력·정규화·Shortcut parser·응답 | [Shortcut 결제 수집](modules/shortcut-ingestion/requirements.md) |
+| 합계 |  | 67 |  |  |
 
 ## 3. 공통 언어
 

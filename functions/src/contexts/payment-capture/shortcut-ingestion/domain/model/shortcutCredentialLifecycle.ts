@@ -19,6 +19,8 @@ export interface ShortcutCredentialActor {
   readonly capabilities: readonly ["paymentCapture:submit"];
 }
 
+export type CardNotificationStatus = "recorded" | "unregistered" | "unsupported" | "review";
+
 export interface ShortcutCredentialRecord {
   readonly credentialId: string;
   readonly credentialVersion: number;
@@ -31,6 +33,8 @@ export interface ShortcutCredentialRecord {
   readonly secretHash: string;
   readonly status: "active" | "revoked";
   readonly lastUsedAt?: string;
+  readonly cardNotificationStatus?: CardNotificationStatus;
+  readonly cardNotificationAt?: string;
   readonly revokedAt?: string;
   readonly replacedByCredentialId?: string;
 }
@@ -79,6 +83,8 @@ export type ShortcutCredentialStatusResult =
         readonly masked: true;
         readonly issuedAt: string;
         readonly lastUsedAt?: string;
+        readonly cardNotificationStatus?: CardNotificationStatus;
+        readonly cardNotificationAt?: string;
       };
     }
   | { readonly kind: "notFound" }

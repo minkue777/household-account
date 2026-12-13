@@ -78,6 +78,8 @@ export interface HouseholdQueryResults {
           masked: true;
           issuedAt: string;
           lastUsedAt?: string;
+          cardNotificationStatus?: 'recorded' | 'unregistered' | 'unsupported' | 'review';
+          cardNotificationAt?: string;
         };
       }
     | { kind: 'notFound' };

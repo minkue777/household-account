@@ -4,7 +4,7 @@ import type {
   ShortcutHttpPaymentIntakeResult,
   ShortcutHttpRequestProcessingResult,
 } from "../../../domain/model/shortcutHttpInbound";
-import type { ShortcutCredentialActor } from "../../../domain/model/shortcutCredentialLifecycle";
+import type { CardNotificationStatus, ShortcutCredentialActor } from "../../../domain/model/shortcutCredentialLifecycle";
 
 export interface ShortcutHttpCredentialAuthorizationPort {
   authorize(input: {
@@ -78,6 +78,10 @@ export interface ShortcutHttpReceiptPort {
     readonly receiptKey: string;
     readonly leaseToken: string;
     readonly result?: ShortcutHttpRequestProcessingResult;
+    readonly cardNotification?: {
+      readonly credentialId: string;
+      readonly status: CardNotificationStatus;
+    };
   }): Promise<boolean>;
   waitForCompletion(
     receiptKey: string,

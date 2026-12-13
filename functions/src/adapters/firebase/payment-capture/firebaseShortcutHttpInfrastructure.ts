@@ -266,6 +266,19 @@ export class FirebaseShortcutHttpReceiptAdapter
       const data = (await transaction.get(reference)).data();
       if (data?.status !== "processing" || data.leaseToken !== input.leaseToken) return false;
       const result = input.result;
+      // 같은 키의 최신 알림 결과 하나만 남긴다. 재시도나 이전 요청의 늦은 완료로 되돌리지 않는다.
+      if (input.cardNotification && typeof data.householdId === "string") {
+        const credential = this.database.collection("households").doc(data.householdId)
+          .collection("shortcutCredentials").doc(input.cardNotification.credentialId);
+        const current = (await transaction.get(credential)).data();
+        if (current?.status === "active" && typeof data.receivedAt === "string" &&
+            (!current.cardNotificationAt || current.cardNotificationAt <= data.receivedAt)) {
+          transaction.update(credential, {
+            cardNotificationAt: data.receivedAt,
+            cardNotificationStatus: input.cardNotification.status,
+          });
+        }
+      }
       transaction.update(reference, {
         ...(result === undefined || (result.kind === "error" && result.retryable)
           ? { status: "retryable" }

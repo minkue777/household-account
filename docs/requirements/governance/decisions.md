@@ -762,15 +762,16 @@ Shortcut도 Android와 같은 사용자 기대를 따르게 하면서, 한 가�
 > 결정일: 2026-07-15  
 > 보완일: 2026-07-20  
 > 정책 소유 Context: [Payment Capture](../contexts/payment-capture/requirements.md)·[Access & Household](../contexts/access-household/requirements.md)  
-> 영향 기능: iPhone Shortcut 인증·설치·재발급·폐기
+> 영향 기능: iPhone Shortcut 인증·설치·자동화·재발급·폐기
 
 결정:
 
 - Google 로그인과 활성 Membership을 확인한 설정 화면에서 현재 uid·memberId·householdId와 `paymentCapture:submit` capability에만 묶인 Shortcut 전용 bearer credential을 발급한다.
 - Shortcut 요청 body는 `householdId`, `createdBy`, `memberName`, `deviceOwner`, `owner`로 Actor나 가구를 선택하지 않는다. 서버는 credential claim과 현재 Membership으로 `creatorMemberId`와 householdId를 결정하며, 레거시 alias가 함께 오면 인증 근거로 사용하지 않는다.
-- 공유 Shortcut은 안정된 endpoint, POST·JSON, Authorization header, version, 메시지 전달, 응답·오류 처리를 모두 포함한 완성품으로 제공한다. 웹의 `iPhone 단축어 연결`은 credential 원문을 클립보드에 복사하고 고정된 Shortcut 설치 링크를 연다. 사용자는 가져오기 질문에 한 번 붙여넣고 Shortcut을 추가한다.
-- 결제 문자 수신을 감지해 Shortcut을 실행하는 iPhone 개인용 자동화는 기기 종속이므로 사용자가 한 번 직접 만든다. 제품은 `메시지를 받을 때 → 즉시 실행 → 설치된 가계부 Shortcut 실행` 절차를 안내한다.
-- credential 원문은 발급 응답에서 한 번만 표시하고 서버에는 강한 단방향 hash, credentialId, scope, keyVersion, 상태, issuedAt, lastUsedAt만 저장한다. 로그·분석·HTTP 응답·오류에는 원문이나 일부 문자열을 남기지 않는다.
+- 공유 Shortcut은 안정된 endpoint, POST·JSON, Authorization header, version, 메시지 전달, 응답·오류 처리를 모두 포함한 완성품으로 제공한다. 웹의 `키 발급 및 설치`는 credential 원문을 클립보드에 복사하고 고정된 Shortcut 설치 링크를 연다. 사용자는 가져오기 질문에 한 번 붙여넣고 Shortcut을 추가한다.
+- 사용자가 iPhone에서 승인·취소 문자 또는 iOS 27 카드 앱 알림 자동화를 직접 설정한다. 모두 기존 `가계부 문자등록` 단축어와 키, `shortcut-payment.v1`을 재사용한다. `[가계부 연결 확인]`은 거래 없이 서버 인증만 확인한다.
+- 카드 앱은 iPhone에서 선택·추가한다. 기기 필터는 카드사 이름을 제한하지 않고 결제 조건에 맞는 제목·본문을 `[카드알림]` 표지와 함께 전달한다. 서버는 지원하는 형식만 처리하고 원문을 저장하지 않는다. 미지원 알림은 지출로 등록하거나 소급 처리하지 않는다.
+- credential 원문은 발급 응답에서 한 번만 표시하고 서버에는 강한 단방향 hash, credentialId, scope, keyVersion, 상태, issuedAt, lastUsedAt과 최신 카드 앱 알림 수신 시각·처리 상태를 저장한다. 로그·분석·HTTP 응답·오류에는 원문이나 일부 문자열을 남기지 않는다.
 - 동일한 `IssueShortcutCredential` idempotency key가 재전송되면 새 credential을 만들거나 기존 원문을 다시 반환하지 않는다. 원문을 포함하지 않는 `AlreadyIssued(credentialId, credentialVersion)`만 재생한다. 최초 응답을 받지 못한 사용자는 새 idempotency key의 명시적 재발급을 실행하며, 새 credential 저장과 기존 활성 credential 폐기를 같은 원자적 경계에서 처리한다.
 - credential에 정기 자동 만료를 두지 않는다. 사용자가 명시적으로 폐기하거나 재발급하면 즉시 무효화하고, 재발급은 기존 활성 credential을 같은 원자적 경계에서 폐기한다. Membership 상실·가구 논리 삭제도 매 요청 검증에서 즉시 사용을 막는다.
 - PWA 로그아웃만으로 credential을 폐기하지 않는다. 자동화 자격은 웹 세션과 별도 수명주기를 가지며, 분실·기기 변경·설치 실패 시 로그인 후 명시적으로 폐기하거나 재발급한다.
@@ -780,7 +781,7 @@ Shortcut도 Android와 같은 사용자 기대를 따르게 하면서, 한 가�
 
 사용자가 복잡한 endpoint와 JSON을 직접 조립하지 않게 하면서도, 네이티브 iOS 앱 없이 가능한 범위에서 가구 키와 생성자 위조를 막고 키 유출 시 해당 사용자 자격만 독립적으로 폐기할 수 있게 한다.
 
-영향 요구사항: IOS-001, IOS-010, IOS-012, IOS-013, T-IOS-SEC-002.
+영향 요구사항: IOS-001, IOS-010, IOS-012, IOS-013, IOS-014, IOS-016, IOS-017, T-IOS-SEC-002.
 
 <a id="dec-034"></a>
 ## DEC-034 Google 계정당 하나의 가계부 Membership만 허용

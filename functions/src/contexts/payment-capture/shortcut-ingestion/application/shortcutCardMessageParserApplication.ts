@@ -4,6 +4,10 @@ import type {
   ShortcutCardMessageParseResult,
 } from "../domain/model/shortcutCardMessage";
 import { parseShortcutCardMessage } from "../domain/policies/parseShortcutCardMessage";
+import {
+  isShortcutNotification,
+  parseShortcutNotification,
+} from "../domain/policies/shortcutNotification";
 import type { ShortcutCardMessageParserInputPort } from "./ports/in/shortcutCardMessageParserInputPort";
 
 class DefaultShortcutCardMessageParserApplication
@@ -12,7 +16,10 @@ class DefaultShortcutCardMessageParserApplication
   parse(
     input: ParseShortcutCardMessageInput,
   ): ShortcutCardMessageParseResult {
-    return parseShortcutCardMessage({
+    const parse = isShortcutNotification(input.message)
+      ? parseShortcutNotification
+      : parseShortcutCardMessage;
+    return parse({
       command: input,
       resolveOccurrenceYear: resolvePaymentOccurrenceYear,
     });

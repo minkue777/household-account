@@ -9,6 +9,8 @@ import type {
   ShortcutMessageDiagnosticPort,
 } from "./ports/out/shortcutHttpInboundPorts";
 import type { ShortcutHttpRequestProcessingResult } from "../domain/model/shortcutHttpInbound";
+import { isShortcutNotification } from "../domain/policies/shortcutNotification";
+import type { CardNotificationStatus } from "../domain/model/shortcutCredentialLifecycle";
 
 export const SHORTCUT_HTTP_TIMEOUT_SECONDS = 30;
 const DIAGNOSTIC_WAIT_MS = 500;
@@ -29,6 +31,17 @@ function processingError(
   retryable = false,
 ): ShortcutHttpRequestProcessingResult {
   return { kind: "error", code, retryable };
+}
+
+function notificationStatus(result: ShortcutHttpRequestProcessingResult): CardNotificationStatus {
+  if (result.kind === "error") {
+    if (result.code === "CARD_NOT_REGISTERED_FOR_ACTOR") return "unregistered";
+    return result.retryable ? "review" : "unsupported";
+  }
+  if (result.kind === "success" && ["created", "duplicate", "cancelled"].includes(result.transaction.kind)) {
+    return "recorded";
+  }
+  return "review";
 }
 
 export function createShortcutHttpRequestProcessorApplication(
@@ -57,13 +70,18 @@ export function createShortcutHttpRequestProcessorApplication(
         return processingError("QUOTA_EXCEEDED", true);
       }
 
+      // 기존 단축어의 텍스트 입력으로 인증과 서버 접근만 확인한다.
+      if (input.normalizedMessage === "[가계부 연결 확인]") {
+        return { kind: "connection-checked" };
+      }
+      const cardNotification = isShortcutNotification(input.normalizedMessage);
       const payloadHash = dependencies.hashes.hash(input.normalizedMessage);
       const retainMessage = async (
         parserOutcome: Parameters<
           ShortcutMessageDiagnosticPort["retain"]
         >[0]["parserOutcome"],
       ): Promise<void> => {
-        if (!dependencies.messageDiagnostics) return;
+        if (cardNotification || !dependencies.messageDiagnostics) return;
         const deadline = Date.parse(input.requestedAt) + SHORTCUT_HTTP_TIMEOUT_SECONDS * 1_000 - RESPONSE_RESERVE_MS;
         const remaining = Math.max(0, Math.min(DIAGNOSTIC_WAIT_MS, deadline - Date.now()));
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -105,8 +123,12 @@ export function createShortcutHttpRequestProcessorApplication(
       if (claim.kind === "in-progress") return dependencies.receipts.waitForCompletion(receiptKey);
       const receivedAt = claim.receivedAt ?? input.requestedAt;
       const lease = { receiptKey, leaseToken: claim.leaseToken };
+      const { credentialId } = authorization.credential;
       async function finish(result: ShortcutHttpRequestProcessingResult) {
-        const saved = await dependencies.receipts.finish({ ...lease, result });
+        const saved = await dependencies.receipts.finish({
+          ...lease, result,
+          ...(cardNotification ? { cardNotification: { credentialId, status: notificationStatus(result) } } : {}),
+        });
         return saved ? result : dependencies.receipts.waitForCompletion(receiptKey);
       }
 

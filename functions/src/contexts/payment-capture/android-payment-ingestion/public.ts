@@ -3,6 +3,23 @@ import type { CityGasParserInputPort } from "./application/ports/in/cityGasParse
 import { createAndroidProviderParserApplication } from "./application/androidProviderParserApplication";
 import type { AndroidProviderParserInputPort } from "./application/ports/in/androidProviderParserInputPort";
 import { resolvePaymentOccurrenceYear } from "../intake/public";
+import {
+  kbCardProviderParser,
+  lotteCardProviderParser,
+  nhPayProviderParser,
+  samsungCardProviderParser,
+} from "./domain/parsers/cardProviderParsers";
+
+// 패키지나 발신 앱을 가정하지 않고 카드사 본문만 해석합니다.
+export const cardNotificationParsers = {
+  kb: kbCardProviderParser.parse,
+  samsung: samsungCardProviderParser.parse,
+  nh: nhPayProviderParser.parse,
+  lotte: lotteCardProviderParser.parse,
+} as const;
+
+export { bodyLines as cardNotificationLines } from "./domain/parsers/providerParsingSupport";
+
 export {
   createAndroidRawNotificationSubmissionApplication,
   type AndroidRawNotificationSubmissionDependencies,
