@@ -7,9 +7,11 @@ import type { SplitItem } from '@/lib/expenseService';
 import Portal from '../common/Portal';
 import CategorySelector from '../common/CategorySelector';
 import { useAppDialog } from '@/contexts/AppDialogContext';
+import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
 
 interface ExpenseSplitModalProps {
   expense: Expense;
+  initialSplits?: SplitItem[];
   isOpen: boolean;
   onClose: () => void;
   onSave: (splits: SplitItem[]) => Promise<void> | void;
@@ -28,12 +30,13 @@ export default function ExpenseSplitModal(props: ExpenseSplitModalProps) {
 
 function ExpenseSplitForm({
   expense,
+  initialSplits,
   isOpen,
   onClose,
   onSave,
 }: ExpenseSplitModalProps) {
   const { showAlert } = useAppDialog();
-  const [splits, setSplits] = useState<SplitItem[]>(() => [
+  const [splits, setSplits] = useState<SplitItem[]>(() => initialSplits ?? [
     { merchant: expense.merchant, amount: Math.floor(expense.amount / 2), category: expense.category, memo: '' },
     { merchant: expense.merchant, amount: expense.amount - Math.floor(expense.amount / 2), category: expense.category, memo: '' },
   ]);
@@ -110,6 +113,7 @@ function ExpenseSplitForm({
       onClose();
       await pendingSave;
     } catch (error) {
+      if (isCommandUpdateRequired(error)) return;
       console.error('지출 분리 오류:', error);
       await showAlert(
         '지출을 나누지 못했습니다. 최신 내역을 확인한 뒤 다시 시도해 주세요.',

@@ -16,7 +16,8 @@ import AppLoadingScreen from '@/components/AppLoadingScreen';
 import { deferHomeContent } from './deferredHomeContent';
 import type { SplitItem } from '@/lib/expenseService';
 import type { AddExpenseDraft } from '@/components/expense/AddExpenseModal';
-import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
 import { getSeoulCalendarParts } from '@/lib/utils/date';
 import { groupLedgerByDate } from '@/features/ledger/domain/ledgerDays';
 import { orderLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
@@ -28,6 +29,9 @@ import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 
 const AddExpenseModal = deferHomeContent(
   () => import(/* webpackChunkName: "home-add-expense" */ '@/components/expense/AddExpenseModal'), '내역 추가',
+);
+const ExpenseSplitModal = deferHomeContent(
+  () => import('@/components/expense/ExpenseSplitModal'), '지출 내역 분리',
 );
 const ExpenseDetail = deferHomeContent(
   () => import(/* webpackChunkName: "home-expense-detail" */ '@/components/expense/ExpenseDetail'), '날짜별 내역',
@@ -45,6 +49,11 @@ const IncomeSummaryModal = deferHomeContent(
 interface LedgerPageProps {
   transactionType: TransactionType;
 }
+
+type LedgerInput = { session: ClientSessionScope | undefined } & (
+  | { kind: 'add'; draft?: AddExpenseDraft }
+  | { kind: 'split'; expense: Expense; splits: SplitItem[] }
+);
 
 const FIRST_HOME_DATA_TIMEOUT_MS = 20_000;
 
@@ -69,9 +78,9 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const [currentMonth, setCurrentMonth] = useState(() => getSeoulCalendarParts().month);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const session = getClientSessionScope();
-  const [addModal, setAddModal] = useState<{ session: typeof session; draft?: AddExpenseDraft }>();
-  const [unsaved, setUnsaved] = useState<{ session: typeof session; draft: AddExpenseDraft }[]>([]);
-  const showAddModal = addModal && addModal.session === session;
+  const [input, setInput] = useState<LedgerInput>();
+  const [unsaved, setUnsaved] = useState<LedgerInput[]>([]);
+  const modal = input?.session === session ? input : undefined;
   const recoverable = unsaved.find(item => item.session === session);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -127,7 +136,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const initialReadFailed = readError != null || categoriesError != null || preferencesError
     || (localCurrencySettled && !localCurrencyReady) || (needsYearlyTotal && yearlyError)
     || (householdKey !== null && timedOutHousehold === householdKey);
-  const needsTags = !isIncome && (showAddModal || showSearchModal || selectedDate !== null);
+  const needsTags = !isIncome && (modal?.kind === 'add' || showSearchModal || selectedDate !== null);
   const availableTags = useMemo(() => {
     if (!needsTags) return [];
     const tags = new Set<string>();
@@ -270,7 +279,15 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
   const handleSplitExpense = async (expense: Expense, splits: SplitItem[]) => {
     const { splitExpense } = await import('@/lib/expenseService');
-    await splitExpense(expense, splits);
+    if (session !== getClientSessionScope()) return;
+    try {
+      await splitExpense(expense, splits);
+    } catch (error) {
+      if (isCommandUpdateRequired(error) && session === getClientSessionScope()) {
+        setUnsaved(current => [...current, { kind: 'split', session, expense, splits }]);
+      }
+      throw error;
+    }
   };
 
   const handleMergeExpenses = async (targetExpense: Expense, sourceExpense: Expense) => {
@@ -312,23 +329,32 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
           </div>
         )}
 
-        {recoverable && !showAddModal && (
+        {recoverable && !modal && (
           <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             앱 갱신이 필요해 {isIncome ? '수입' : '지출'}을 저장하지 못했습니다.{' '}
             <button type="button" className="underline" onClick={() => {
-              setAddModal(recoverable);
+              setInput(recoverable);
               setUnsaved(current => current.filter(item => item !== recoverable));
             }}>작성하던 입력 다시 열기</button>
           </div>
         )}
-        {showAddModal && (
+        {modal?.kind === 'split' && (
+          <ExpenseSplitModal
+            isOpen
+            expense={modal.expense}
+            initialSplits={modal.splits}
+            onClose={() => setInput(undefined)}
+            onSave={splits => handleSplitExpense(modal.expense, splits)}
+          />
+        )}
+        {modal?.kind === 'add' && (
           <AddExpenseModal
             isOpen={true}
-            initialDraft={addModal.draft}
+            initialDraft={modal.draft}
             onUpdateRequired={draft => {
-              if (session === getClientSessionScope()) setUnsaved(current => [...current, { session, draft }]);
+              if (session === getClientSessionScope()) setUnsaved(current => [...current, { kind: 'add', session, draft }]);
             }}
-            onClose={() => setAddModal(undefined)}
+            onClose={() => setInput(undefined)}
             onAdd={handleAddExpense}
             availableTags={availableTags}
             selectedDate={selectedDate}
@@ -406,7 +432,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
                 onTagClick={openTagSearch}
                 onExpenseUpdate={handleExpenseUpdate}
                 onDelete={handleDeleteExpense}
-                onAddExpense={() => setAddModal({ session })}
+                onAddExpense={() => setInput({ kind: 'add', session })}
                 onSplitExpense={handleSplitExpense}
                 onMergeExpenses={isIncome ? undefined : handleMergeExpenses}
                 onUnmergeExpense={isIncome ? undefined : handleUnmergeExpense}

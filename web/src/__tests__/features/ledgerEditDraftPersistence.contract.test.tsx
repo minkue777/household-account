@@ -3,6 +3,7 @@ import type { Expense } from '@/types/expense';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 
 const mockAddManualExpense = jest.fn();
+const mockSplitExpense = jest.fn();
 const mockUpdateExpense = jest.fn();
 const mockDeleteExpense = jest.fn();
 const mockShowAlert = jest.fn().mockResolvedValue(undefined);
@@ -13,6 +14,7 @@ let mockCurrencyType = 'gyeonggi';
 
 jest.mock('@/lib/expenseService', () => ({
   addManualExpense: (...args: unknown[]) => mockAddManualExpense(...args),
+  splitExpense: (...args: unknown[]) => mockSplitExpense(...args),
   updateExpense: (...args: unknown[]) => mockUpdateExpense(...args),
   deleteExpense: (...args: unknown[]) => mockDeleteExpense(...args),
 }));
@@ -137,6 +139,22 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     } finally {
       clearClientSessionScope();
     }
+  });
+
+  test('[PWA-008] 항목 분리 거절 시 금액과 메모를 그대로 다시 열 수 있다', async () => {
+    mockSplitExpense.mockRejectedValueOnce({ code: 'UPDATE_REQUIRED' });
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: '분리' }));
+    fireEvent.change(screen.getByLabelText('항목 1 금액'), { target: { value: '3400' } });
+    fireEvent.change(screen.getAllByPlaceholderText('메모 입력')[1], { target: { value: '두 번째 항목' } });
+    fireEvent.click(screen.getByRole('button', { name: '나누기' }));
+    expect(screen.queryByText('지출 내역 분리')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByText('작성하던 입력 다시 열기'));
+    expect(await screen.findByLabelText('항목 1 금액')).toHaveValue('3400');
+    expect(screen.getByLabelText('항목 2 금액')).toHaveValue('6600');
+    expect(screen.getAllByPlaceholderText('메모 입력')[1]).toHaveValue('두 번째 항목');
+    expect(mockSplitExpense).toHaveBeenCalledTimes(1);
+    expect(mockShowAlert).not.toHaveBeenCalled();
   });
 
   test('선택 날짜는 최신 순으로 표시하고 다른 날짜와 연간 내역의 태그도 편집에 제안한다', async () => {
