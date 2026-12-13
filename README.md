@@ -2,11 +2,13 @@
 
 **직접 기능을 추가하고 관리하려면 [내 GitHub 계정에 포크 만들기](https://github.com/minkue777/household-account/fork)부터 시작하세요.** 코드는 내 포크에서 관리하고 웹, 로그인, 데이터베이스, 서버와 로그는 내 Firebase 프로젝트에 둡니다. 원본 저장소 관리자에게 Firebase 권한을 줄 필요가 없습니다.
 
+> **실제로 설치하려면 가계부용 Firebase 프로젝트에 [Blaze 요금제](#blaze-요금제와-예산-알림)가 필요합니다.** 평소 쓰는 Google 계정으로 시작할 수 있습니다. 프로젝트에 결제 계정을 연결하면 사용량에 따라 비용이 발생합니다. [내 PC에서 빌드만 확인](#설치-준비)할 때는 Firebase 가입이나 결제 정보가 필요 없습니다.
+
 [공개 저장소의 포크도 공개됩니다](https://docs.github.com/ko/pull-requests/reference/forks). 결제 알림 원문·스크린샷·개인 키·서명 파일은 커밋하지 마세요.
 
 **에이전트에게 보낼 문장**
 
-> https://github.com/minkue777/household-account 를 제 GitHub 계정에 포크하고, 이미 포크가 있으면 그걸 사용해 주세요. 제 포크를 복제하고 루트 README.md의 개인 설치 절차대로 제 Firebase에 배포해 주세요. 제가 직접 해야 하는 콘솔 설정과 로그인은 화면 순서대로 안내해 주세요. 끝나면 제 포크 주소, 프로젝트 ID, 가계부 접속 주소와 보안 규칙 확인 방법을 알려 주세요.
+> https://github.com/minkue777/household-account 를 제 GitHub 계정에 포크하고, 이미 포크가 있으면 그걸 사용해 주세요. 제 포크를 복제하고 루트 README.md에 따라 먼저 로컬 검증을 해 주세요. Blaze 결제 연결과 예산 알림, Firebase 콘솔 설정, 로그인을 제가 직접 할 수 있게 순서대로 안내해 주세요. 제 프로젝트 ID와 소유자를 확인한 뒤 개인 설치 도구로 배포해 주세요. 끝나면 제 포크 주소, 가계부 접속 주소, 설정 파일 위치와 보안 규칙 확인 방법을 알려 주세요.
 
 처음 설치한다면 [소유자가 준비할 항목](#소유자가-처음-한-번-할-일)과 [배포 후 보안 규칙 확인](#배포-후-보안-규칙-확인)을 참고하세요. 이미 테스트 모드를 선택했다면 [설정이 예상과 다를 때](#설정이-예상과-다를-때)를 확인하세요.
 
@@ -45,7 +47,7 @@ git remote -v
 
 ### 설치 준비
 
-**개인 설치와 배포에는 [tools/independent](tools/independent)를 사용하세요.** 새 포크에는 운영 연결 설정이 없습니다. 최초 설치에 앱 소스 수정도, 원본 개발자의 설정 파일도 필요 없습니다. 아래 명령은 저장소 루트에서 실행합니다.
+**개인 설치와 배포에는 [tools/independent](tools/independent)를 사용하세요.** 새로 복제하면 `config/`에는 [예시 파일](config/project.example.json)만 있습니다. 그대로 두세요. 실제 배포 때 도구가 내 프로젝트 설정을 가져옵니다. 소스에서 프로젝트 ID를 찾아 바꾸거나 원본 개발자의 설정 파일을 복사할 필요가 없습니다. 아래 명령은 저장소 루트에서 실행합니다.
 
 ```sh
 npm --prefix tools/independent start
@@ -59,7 +61,7 @@ npm --prefix tools/independent start
 
 | 단계 | 누가 하나요? | 완료 기준 |
 | --- | --- | --- |
-| 프로젝트 준비 | 소유자 | 개인 프로젝트, 결제 계정, Google 로그인과 승인 도메인 설정 |
+| 프로젝트 준비 | 소유자 | 가계부 프로젝트에 Blaze 적용, Google 로그인과 승인 도메인 설정 |
 | 데이터 저장소 준비 | 소유자 | 빈 Firestore `(default)`와 Storage 기본 버킷을 생성하고 초기 접근 제한 확인 |
 | 대상 확인 | 에이전트 | 소유자·접속 주소·신규 설치 또는 갱신 여부 확인. 이 단계에서는 규칙이 바뀌지 않음 |
 | 실제 설치 | 에이전트 | 웹 앱 등록, Firestore 규칙·색인과 Storage 규칙 적용, 서버와 웹 배포 |
@@ -78,14 +80,28 @@ Firebase가 **가계부를 배포하기 전까지 사용할 첫 보안 규칙**�
 
 #### 소유자가 처음 한 번 할 일
 
+**가계부 전용 프로젝트를 준비하세요.** [Firebase 콘솔](https://console.firebase.google.com/)에서 본인 Google 계정으로 프로젝트를 만듭니다. 회사나 학교 조직·폴더에 속하지 않고 본인만 관리하는 프로젝트를 사용하세요. 첫 설치에는 등록된 앱과 Firestore 컬렉션이 없어야 합니다. 콘솔에서 웹 앱을 미리 추가하지 마세요. 설치 도구가 웹 앱을 등록하며 Android 앱은 웹 설치 후에 등록합니다.
+
+**프로젝트 ID를 확인하세요.** 프로젝트 설정 → 일반에서 **프로젝트 ID**를 복사합니다. 아래 명령과 주소의 `PROJECT_ID` 자리에만 이 값을 넣으세요. 표시 이름이나 숫자로 된 프로젝트 번호와 구분하세요.
+
+##### Blaze 요금제와 예산 알림
+
+**Blaze는 Firebase 프로젝트별로 적용되는 종량제 요금제입니다.** 별도 Google 계정을 만들 필요는 없습니다. 이 가계부는 [Cloud Functions에 서버를 배포](https://firebase.google.com/docs/functions/get-started?hl=ko)하고 [Cloud Storage 기본 버킷](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024?hl=ko)을 사용하므로 무료 Spark 요금제로는 설치를 마칠 수 없습니다. Firestore와 Storage의 ‘프로덕션 모드’는 접근 권한을 정하는 별도 설정입니다.
+
+1. [Firebase 콘솔](https://console.firebase.google.com/)에서 가계부 프로젝트를 열고 **프로젝트 설정 → 사용량 및 결제**에서 현재 요금제를 확인하세요. 이미 Blaze라면 결제 계정을 새로 만들 필요가 없습니다.
+2. Spark라면 **업그레이드 → Blaze**를 선택합니다. 본인의 Google Cloud 결제 계정을 선택하거나 새로 만들고, 연결할 프로젝트 ID를 확인한 뒤 완료하세요. [결제 계정을 연결하면 해당 프로젝트에 Blaze가 적용됩니다.](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans?hl=ko) 결제 수단은 Google 화면에서 직접 입력하세요. 설치 도구는 요금제를 변경하지 않습니다.
+3. **월 예산 알림 설정을 권장합니다.** 사용량 및 결제 → 세부정보 및 설정 → 예산 및 알림에서 기존 예산을 확인하거나 새 예산을 만드세요. 대상은 해당 가계부 프로젝트로 한정하고 월 예산과 이메일 알림 기준을 정하세요. [예산 알림](https://firebase.google.com/docs/projects/billing/avoid-surprise-bills?hl=ko)은 늦게 도착할 수 있으며 예산에 도달해도 서비스와 과금은 계속됩니다.
+
+**앱을 열지 않는 날에도 비용이 생길 수 있습니다.** 예를 들어 [기본 서버](functions/src/index.ts)는 정기 지출 처리, 자산 평가 등 예약 작업 8개를 등록합니다. [Cloud Scheduler 요금표](https://cloud.google.com/scheduler/pricing?hl=ko) 기준으로 같은 결제 계정에 다른 예약 작업이 없고 8개를 31일 유지하면, 무료 3개를 뺀 5개의 비용은 **약 0.50달러(미화)**입니다. 이 예시는 예약 작업 비용만 계산한 값입니다. 함수 실행, 데이터베이스, 파일 보관과 전송 등은 각 서비스의 요금과 무료 사용량에 따라 달라집니다.
+
+##### Google 로그인과 저장소 준비
+
 **위치 선택 전에 확인하세요.** 주로 한국에서 사용한다면 가계부 서버와 같은 **서울(`asia-northeast3`)**을 권장합니다. [Firestore 위치](https://firebase.google.com/docs/firestore/locations?hl=ko)와 [Storage 위치](https://firebase.google.com/docs/storage/locations?hl=ko)는 각각 생성 후 변경할 수 없습니다. 이미 다른 위치를 선택했다면 위치만을 이유로 데이터를 삭제하지 마세요.
 
-1. **가계부 전용 프로젝트를 준비하세요.** [Firebase 콘솔](https://console.firebase.google.com/)에서 본인 Google 계정으로 프로젝트를 만듭니다. 회사나 학교 조직·폴더에 속하지 않고 본인만 관리하는 프로젝트를 사용하세요. 첫 설치에는 등록된 앱과 Firestore 컬렉션이 없어야 합니다. 콘솔에서 웹 앱을 미리 추가하지 마세요. 설치 도구가 웹 앱을 등록하며 Android 앱은 웹 설치 후에 등록합니다.
-2. **프로젝트 ID와 결제 설정을 확인하세요.** 프로젝트 설정 → 일반에서 **프로젝트 ID**를 복사합니다. 아래의 모든 `PROJECT_ID`를 이 값으로 바꾸세요. 표시 이름이나 숫자로 된 프로젝트 번호와 구분하세요. 소유자 계정으로 [Blaze 요금제](https://firebase.google.com/docs/functions/get-started?hl=ko)에 결제 계정을 연결하세요. 사용량에 따라 요금이 발생할 수 있습니다.
-3. **Google 로그인을 켜세요.** Authentication → 로그인 방법에서 [Google](https://firebase.google.com/docs/auth/web/google-signin?hl=ko)을 선택하고 사용 설정, 지원 이메일 선택, 저장을 마칩니다. Authentication → 설정 → 승인된 도메인에서 `PROJECT_ID.web.app`을 확인하세요. 없으면 `https://`나 경로 없이 도메인만 추가합니다.
-4. **Firestore를 만드세요.** Firestore Database → 데이터베이스 만들기에서 **Standard**를 선택합니다. 데이터베이스 ID는 **`(default)`**, 모드를 묻는 경우 **Native**를 선택하세요. 위치를 확인한 다음 보안 규칙에서 **프로덕션 모드로 시작**을 선택하고 생성합니다. ‘컬렉션 시작’ 화면이 나오면 그대로 두세요. 테스트 문서나 가구를 직접 만들지 마세요.
-5. **Storage를 따로 만드세요.** Storage → 시작하기에서 파일을 보관할 **기본 버킷**의 위치를 확인하고 보안 규칙에서 **프로덕션 모드로 시작**을 선택합니다. 생성 후 파일 탭에서 버킷 이름을 확인하세요. 새 기본 버킷은 `PROJECT_ID.firebasestorage.app` 형식이며 설치 도구는 기존 `PROJECT_ID.appspot.com` 형식도 지원합니다. 빈 상태로 두세요. [기본 버킷 만들기](https://firebase.google.com/docs/storage/android/start)
-6. **소유자 계정으로 배포를 인증하세요.** 본인 PC에 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)를 설치하고 인증이 필요하면 `gcloud auth application-default login`을 실행하세요. 브라우저에서 위 프로젝트를 소유한 계정을 선택합니다. 인증 파일, 토큰, 개인 키를 채팅이나 GitHub에 올리지 마세요.
+1. **Google 로그인을 켜세요.** Authentication → 로그인 방법에서 [Google](https://firebase.google.com/docs/auth/web/google-signin?hl=ko)을 선택하고 사용 설정, 지원 이메일 선택, 저장을 마칩니다. Authentication → 설정 → 승인된 도메인에서 `PROJECT_ID.web.app`을 확인하세요. 없으면 `https://`나 경로 없이 도메인만 추가합니다.
+2. **Firestore를 만드세요.** Firestore Database → 데이터베이스 만들기에서 **Standard**를 선택합니다. 데이터베이스 ID는 **`(default)`**, 모드를 묻는 경우 **Native**를 선택하세요. 위치를 확인한 다음 보안 규칙에서 **프로덕션 모드로 시작**을 선택하고 생성합니다. ‘컬렉션 시작’ 화면이 나오면 그대로 두세요. 테스트 문서나 가구를 직접 만들지 마세요.
+3. **Storage를 따로 만드세요.** Storage → 시작하기에서 파일을 보관할 **기본 버킷**의 위치를 확인하고 보안 규칙에서 **프로덕션 모드로 시작**을 선택합니다. 생성 후 파일 탭에서 버킷 이름을 확인하세요. 새 기본 버킷은 `PROJECT_ID.firebasestorage.app` 형식이며 설치 도구는 기존 `PROJECT_ID.appspot.com` 형식도 지원합니다. 빈 상태로 두세요. [기본 버킷 만들기](https://firebase.google.com/docs/storage/android/start)
+4. **소유자 계정으로 배포를 인증하세요.** 본인 PC에 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)를 설치하고 인증이 필요하면 `gcloud auth application-default login`을 실행하세요. 브라우저에서 위 프로젝트를 소유한 계정을 선택합니다. 인증 파일, 토큰, 개인 키를 채팅이나 GitHub에 올리지 마세요.
 
 ### 배포 대상 확인과 설치
 
@@ -95,13 +111,15 @@ Firebase가 **가계부를 배포하기 전까지 사용할 첫 보안 규칙**�
 npm --prefix tools/independent start -- PROJECT_ID
 ```
 
-이 명령은 원격 설정을 변경하지 않습니다. 출력된 소유자 이메일과 `https://PROJECT_ID.web.app`이 내 것인지, 처음이라면 `새 개인 설치`, 재배포라면 `기존 개인 설치 갱신`으로 표시되는지 확인하세요. 이 단계에서 소유권, 결제, 기본 Firestore, Google 로그인과 승인 도메인 등을 확인합니다. **Storage 기본 버킷 생성 여부와 두 서비스에 게시된 규칙 내용은 따로 확인해야 합니다.**
+프로젝트 ID를 지정하면 이 단계부터 **결제 계정 연결이 활성 상태인지** 검사합니다. 원격 설정을 변경하거나 `config/project.local.json`을 생성하지 않습니다. 출력된 소유자 이메일과 `https://PROJECT_ID.web.app`이 내 것인지, 처음이라면 `새 개인 설치`, 재배포라면 `기존 개인 설치 갱신`으로 표시되는지 확인하세요. 기본 Firestore, Google 로그인과 승인 도메인도 검사합니다. **Storage 기본 버킷 생성 여부와 두 서비스에 게시된 규칙 내용은 따로 확인해야 합니다.**
 
-**이제 실제로 배포합니다.** 대상이 맞으면 출력된 명령을 실행하세요. 두 곳에 같은 프로젝트 ID를 입력합니다. 웹 푸시가 필요하면 명령 끝에 `--vapid 공개키`를 추가합니다.
+**이제 실제로 배포합니다.** 대상이 맞으면 출력된 명령을 실행하세요. 두 곳에 같은 프로젝트 ID를 입력합니다.
 
 ```sh
 npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
 ```
+
+**웹 푸시도 쓰려면** 위 명령을 실행할 때 끝에 `--vapid 공개키`를 추가하세요. Firebase 콘솔 → 프로젝트 설정 → Cloud Messaging → 웹 푸시 인증서에서 기존 **공개키**를 복사하세요. 키가 없다면 [키 쌍 생성](https://firebase.google.com/docs/cloud-messaging/web/get-started?hl=ko)을 누르세요. 비공개 키는 입력하지 마세요. 같은 폴더에서 다시 배포할 때는 저장된 공개키를 재사용합니다.
 
 **처음 설치할 때와 갱신할 때 모두** [개인 설치 도구](tools/independent/setup.mjs)가 현재 로컬 커밋에서 아래 파일을 가져와 [Firebase 배포 설정](firebase.json)에 따라 적용합니다. 포크 생성, GitHub 푸시, 로컬 검증, 대상 확인만으로는 적용되지 않습니다.
 
@@ -117,18 +135,18 @@ npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
 
 ### 내 프로젝트 설정
 
-**기본 설치에서는 직접 수정할 코드가 없습니다.** 배포할 때 설치 도구가 Firebase에서 웹 앱 설정을 받아 복제한 폴더의 `config/project.local.json`을 만듭니다. [project.example.json](config/project.example.json)은 구조를 보여 주는 가상 예시입니다. 예시를 그대로 복사해서 실제 프로젝트에 연결할 수 없습니다.
+**기본 설치에서는 직접 수정할 코드가 없습니다.** `run deploy`가 내 Firebase 웹 앱을 등록하거나 기존 앱을 찾아 설정을 저장한 뒤 빌드를 시작합니다. 파일이 생긴 뒤에도 배포가 실패할 수 있으므로 마지막에 **‘설치 완료’와 전용 주소**를 확인하세요.
 
 | 설정 위치 | 무엇을 넣나요? | 누가 준비하나요? |
 | --- | --- | --- |
-| `config/project.local.json` | 프로젝트 ID, Firebase 웹 앱 설정, 웹 주소, Android 패키지 이름, 웹 푸시 공개키 | 개인 배포 도구가 생성합니다. 웹 푸시가 필요하면 배포 명령에 `--vapid 공개키`를 추가하세요. |
+| `config/project.local.json` | 프로젝트 ID, Firebase 웹 앱 설정, 웹 주소, Android 패키지 이름, 웹 푸시 공개키 | 개인 배포 도구가 복제한 폴더에 생성합니다. [설정 예시](config/project.example.json)에서 항목을 확인할 수 있습니다. |
 | `config/google-services.json` | 본인 프로젝트에서 다운로드한 Android 설정 | Android를 쓰는 경우에만 [직접 등록](#android-앱-설치와-갱신)하세요. |
-| `~/.household-account/PROJECT_ID/` | 개인 설치 기록과 이전 버전 설정 | 도구가 사용자 홈에 보관합니다. Windows에서는 `%USERPROFILE%\.household-account\PROJECT_ID\`입니다. |
+| `~/.household-account/PROJECT_ID/my-project.json` | 재배포와 Android 준비에 쓰는 설치 설정 | 도구가 사용자 홈에 보관합니다. Windows에서는 `%USERPROFILE%\.household-account\PROJECT_ID\` 폴더입니다. |
 | Firebase Secret Manager | 단축어 인증에 쓰는 서버 비밀값, 펀드 중계 설정 | 최초 설치 때 필요한 항목을 준비합니다. 펀드 중계는 기본 비활성화입니다. |
 
 - **웹을 개발할 때** 설치 후 `npm --prefix web ci`와 `npm --prefix web run dev`를 실행합니다. 개발 서버도 설정된 내 Firebase를 사용하므로 실제 가계부 데이터가 바뀔 수 있습니다. 테스트용 데이터는 Firebase 에뮬레이터에서만 작성하세요. 환경 설정이 없으면 일반 웹 실행과 운영 배포는 중단됩니다.
 - **iPhone에서는** 공용 단축어를 그대로 사용합니다. 내 가계부에서 복사한 연결 정보를 설치할 때 한 번 붙여 넣으면 됩니다. 서버 주소와 인증 헤더를 직접 편집하지 마세요. 이 단축어와 서버는 서울 리전(`asia-northeast3`)을 사용합니다.
-- **다른 PC에서 이어갈 때** 같은 포크를 복제한 뒤 본인의 백업을 복원하거나 같은 프로젝트 ID로 [대상 확인과 갱신](#배포-대상-확인과-설치)을 진행하세요. 웹 푸시를 사용하고 백업이 없다면 본인의 공개키를 다시 지정하세요. 별도의 Firebase 프로젝트를 운영하려면 복제 폴더도 따로 사용하세요.
+- **다른 PC에서 이어갈 때** 같은 포크를 복제한 뒤 `config/`의 개인 설정 파일과 사용자 홈의 `~/.household-account/PROJECT_ID/` 폴더를 함께 복원하세요. 백업이 없으면 같은 프로젝트 ID로 [대상 확인과 갱신](#배포-대상-확인과-설치)을 진행하세요. 웹 푸시는 기존 공개키를 다시 지정하고, Android는 기존 앱의 `google-services.json`을 다시 받으세요. 별도 프로젝트를 운영하려면 복제 폴더도 따로 사용하세요.
 - **기존 설치에서 업데이트할 때** 먼저 로컬 설정과 서명 키를 저장소 밖에 백업하세요. 예전 개인 설치 기록은 같은 ID로 배포할 때 다시 사용합니다. 기존 운영자가 직접 빌드했다면 업데이트 전에 [운영 설정 이전](docs/operations/firebase-release-runbook.md#운영-설정-이전)을 따르세요.
 
 위 두 로컬 설정 파일은 Git에서 제외됩니다. 포크에 강제로 추가하지 마세요. 서비스 계정, 로그인 토큰, 단축어 인증 키, APK 서명 키를 이 JSON 파일에 넣지 마세요. 빌드한 앱에는 연결을 위해 Firebase의 공개 웹 설정이 포함됩니다. 데이터 접근은 인증과 보안 규칙으로 제한합니다.
@@ -163,6 +181,8 @@ Firestore 규칙 탭에서 [규칙 테스트 도구(Rules Playground)](https://f
 
 | 상황 | 확인하고 조치할 내용 |
 | --- | --- |
+| `Firebase Console에서 Blaze 요금제를 설정하세요.`가 뜹니다. | 명령에 넣은 프로젝트 ID와 콘솔에 열린 프로젝트 ID를 대조하세요. 해당 프로젝트의 [Blaze와 결제 계정 연결](#blaze-요금제와-예산-알림)을 확인한 뒤 `npm --prefix tools/independent start -- PROJECT_ID`로 다시 검사하세요. |
+| 외부 인증 파일이나 웹 환경 변수가 있다는 메시지가 뜹니다. | `HOUSEHOLD_WEB_CONFIG`, `GOOGLE_APPLICATION_CREDENTIALS`, `NEXT_PUBLIC_*` 또는 에뮬레이터 설정을 물려받지 않은 터미널을 사용하세요. 개인 배포에는 소유자의 `gcloud auth application-default login` 인증을 사용합니다. |
 | 실수로 테스트 모드를 선택했습니다. | 실제 자료를 넣기 전에 두 서비스의 규칙 탭을 각각 확인하세요. 빈 전용 프로젝트라면 위 절차로 가계부 규칙을 바로 배포하고 게시 결과를 확인하세요. 당장 배포할 수 없다면 아래의 임시 차단 방법을 사용하세요. |
 | 테스트 모드에서 이미 실사용 자료를 넣었습니다. | 추가 입력을 멈추고 현재 게시된 규칙과 공개 범위를 확인하세요. 해당 앱에 맞는 검증된 규칙으로 공개 접근을 닫고, 열려 있던 기간의 접근 기록과 데이터 변경 여부를 확인하세요. 규칙을 바꿔도 과거의 접근이나 변경이 취소되지는 않습니다. |
 | 대상 확인은 성공했는데 규칙이 그대로입니다. | `start`는 확인만 합니다. 같은 프로젝트 ID로 `run deploy`가 완료됐는지 확인하세요. |
@@ -280,5 +300,5 @@ Android에서는 [본인 프로젝트용 앱](#android-앱-설치와-갱신)을 
 ## 설치가 멈추면
 
 - 계정·권한·앱이 일치하지 않으면 [프로젝트 권한](https://console.cloud.google.com/iam-admin/iam)과 ID를 확인하세요. 기존 데이터·권한을 삭제하지 마세요. API 사용 설정이 필요하면 해당 프로젝트에서 오류에 나온 API만 설정하고 대상 확인을 다시 실행합니다.
-- 저장소의 운영 설정은 그대로 둡니다. 루트에서 직접 Firebase 배포, 기존 APK 사용, 강제 배포, 원본 저장소 푸시는 하지 않습니다. 로컬 수정이 있으면 보존하고 깨끗한 복제본을 사용합니다.
+- 개인 프로젝트에는 [개인 설치 도구](#배포-대상-확인과-설치)와 [내 프로젝트용 APK](#android-앱-설치와-갱신)를 사용하세요. 원본 저장소의 공개 APK는 원본 서비스에 연결됩니다. 로컬 수정이 있으면 보존하고, 내 포크에 커밋한 뒤 배포하세요.
 - 개인 프로젝트의 운영 권한은 소유자가 관리합니다. 종단간 암호화 기능은 없습니다.
