@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.ViewGroup
-import android.webkit.WebView
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +15,7 @@ import androidx.webkit.WebViewFeature
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
+import com.household.account.awaitWebView
 import com.household.account.R
 import com.household.account.util.HouseholdPreferences
 import com.household.account.webhost.TrustedWebOrigin
@@ -79,10 +79,9 @@ class WebStartupFirebaseE2ETest {
                 eventually("Permission guide must precede the real navigation") { !Settings.canDrawOverlays(context) }
                 scenario = ActivityScenario.launch(MainActivity::class.java)
                 val active = scenario
-                lateinit var webView: WebView
+                val webView = active.awaitWebView()
                 var startedAt = 0L
                 active.onActivity { activity ->
-                    webView = activity.findViewById(R.id.webView)
                     val clock = MainActivity::class.java.getDeclaredField("appLaunchDurationClock").apply { isAccessible = true }.get(activity)
                     startedAt = clock.javaClass.getDeclaredField("startedAtMillis").apply { isAccessible = true }.getLong(clock)
                     check(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))

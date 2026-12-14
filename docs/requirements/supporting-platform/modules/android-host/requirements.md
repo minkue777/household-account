@@ -1,6 +1,6 @@
 # Android Host·WebView·QuickEdit 모듈 요구사항
 
-AND-003은 Android 시스템 시작 창과 WebView의 첫 배경을 같은 남색으로 표시합니다. Android 12 이상에서는 별도 작은 런처 아이콘이 먼저 나타나지 않습니다. 필수 권한을 받은 뒤부터 PWA와 같은 웹 시작 화면 한 장을 표시합니다.
+AND-003은 캐시가 비어도 시작 시 남색만 보이는 구간을 100ms 미만으로 줄이는 것이 목표입니다. Android 12 이상은 시스템 시작 창에 런처 로고 대신 달과 별을 표시합니다. 앱 창은 웹 문서가 도착하기 전부터 기기에 내장된 겨울 배경을 표시합니다. 별도 네이티브 로딩 화면이나 대기 시간은 추가하지 않습니다. 필수 권한을 받은 뒤부터 PWA와 같은 웹 시작 화면 한 장을 표시합니다.
 
 AND-014 / T-ANDROID-STARTUP-001의 Android 첫 홈 계측은 기존 Native 총시간과 Web navigation 기준 상세 시각을 분리합니다. WebView 설정 완료·최초 navigation 요청, 로그인·서버 조회·화면 준비 및 paint와 bridge 왕복을 선택 진단으로 기록하며 구 APK/Web을 지원합니다. 진단 실패는 접속과 화면에 영향을 주지 않습니다. 초기 계측 배포 뒤 Android 첫 홈에도 아래 Lite 최초 조회 전환 계약을 적용합니다. 계약·검증 추적성은 [Android 시작 상세 계측](../../../../operations/android-startup-diagnostics-2026-10-04.md)을 따릅니다.
 

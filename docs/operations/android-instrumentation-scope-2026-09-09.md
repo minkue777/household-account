@@ -2,7 +2,7 @@
 
 사용자 요청에 따라 Web 표시만 바뀐 경우 Android 에뮬레이터 검증을 의무로 요구하지 않는다.
 
-- `android/**`, `contracts/**`, `web/src/platform/android-host/**`, APK에 포함되는 `web/src/shared/expense-ui/**`, Android bridge·인증·Firebase 연결 파일은 자동 실행 대상이다. 경로 판정은 [실행 스크립트](../../tools/ci/android-instrumentation-scope.mjs) 한 곳에서 관리한다.
+- `android/**`, `contracts/**`, `web/src/platform/android-host/**`, APK에 포함되는 `web/src/shared/expense-ui/**`와 시작 배경 3종, Android bridge·인증·Firebase 연결 파일은 자동 실행 대상이다. 경로 판정은 [실행 스크립트](../../tools/ci/android-instrumentation-scope.mjs) 한 곳에서 관리한다.
 - Web에만 쓰는 글자·색상·레이아웃·카테고리 UI 변경은 에뮬레이터 대상에서 제외한다. 관련 Web 테스트·빌드·모바일 브라우저 검증은 유지한다.
 - `android-instrumentation` job은 먼저 변경 범위를 확인한다. 관련 변경이 없으면 이를 summary에 기록하고 성공 종료하며, SDK 준비·APK 빌드·에뮬레이터 부팅·계측 테스트를 실행하지 않는다. 이 성공은 계측 테스트를 실행해 통과했다는 뜻이 아니다.
 - 관련 변경이 있으면 기본 계측 테스트 전체를 실행한다. 비교 범위를 확인하지 못한 경우도 성공으로 처리하지 않는다. 다른 네 job과 Firebase 배포 wrapper의 정확한 HEAD 확인은 유지한다.

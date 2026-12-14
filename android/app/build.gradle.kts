@@ -29,6 +29,19 @@ val configDirectory = rootProject.file("../config")
 val expenseUi = rootProject.layout.projectDirectory.dir("../web/src/shared/expense-ui")
 val categoryPalette = providers.fileContents(expenseUi.file("categoryPalette.json")).asText.get()
 val tagLimits = JsonSlurper().parseText(providers.fileContents(expenseUi.file("limits.json")).asText.get()) as Map<*, *>
+
+// 웹의 겨울 배경 원본을 시작 창에도 사용합니다. 별도 다운로드나 가구 정보가 필요하지 않습니다.
+val startupResources = layout.buildDirectory.dir("generated/startup/res")
+val copyStartupSky by tasks.registering(Sync::class) {
+    into(startupResources)
+    for ((scene, folder) in mapOf("night" to "drawable-nodpi", "tablet" to "drawable-sw600dp-port-nodpi", "wide" to "drawable-land-nodpi")) {
+        from(rootProject.file("../web/src/assets/startup-$scene.webp")) {
+            into(folder)
+            rename { "startup_sky.webp" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(copyStartupSky) }
 val projectSettings = readSettings(configDirectory.resolve("project.local.json"))
 val firebaseWeb = projectSettings["web"] as? Map<*, *> ?: error("Firebase 웹 설정이 필요합니다.")
 val firebaseProjectId = projectSettings["projectId"] as? String ?: error("projectId가 필요합니다.")
@@ -102,8 +115,8 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 64
-        versionName = "2.0.26"
+        versionCode = 65
+        versionName = "2.0.27"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
         buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())
@@ -122,6 +135,7 @@ android {
             if (firebaseEmulatorE2e) "annotation" else "notAnnotation"
         ] = "com.household.account.e2e.FirebaseEmulatorE2E"
     }
+    sourceSets.getByName("main").res.srcDir(startupResources)
     sourceSets.getByName("test").resources.srcDir(rootProject.file("../web/src/__tests__/fixtures/expense-ui"))
     if (firebaseEmulatorE2e) {
         sourceSets.getByName("debug") {

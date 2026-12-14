@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시스템이 시작 창을 소유하는 동안에도 겨울 하늘의 달과 별이 보이게 합니다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+    <path android:fillColor="#0EFFFFFF" android:pathData="M144,58a86,86 0,1 1,0,172a86,86 0,1 1,0,-172" />
+    <path android:fillColor="#0FFFE9AA" android:pathData="M144,82a62,62 0,1 1,0,124a62,62 0,1 1,0,-124" />
+    <path android:fillColor="#FFE193"
+        android:pathData="M150,104C123,99 102,119 102,143C102,167 121,186 145,186C161,186 176,177 183,162C153,164 131,130 150,104Z" />
+    <path android:fillColor="#FFEDB0"
+        android:pathData="M177,96Q178,110 190,111Q178,113 177,126Q175,113 164,111Q175,110 177,96 M76,134Q77,143 85,144Q77,145 76,154Q75,145 67,144Q75,143 76,134 M185,188Q186,196 193,197Q186,198 185,206Q184,198 177,197Q184,196 185,188" />
+    <path android:fillColor="#DCEBFA"
+        android:pathData="M115,75l1,5 5,1 -5,1 -1,5 -1,-5 -5,-1 5,-1z M210,135l1,5 5,1 -5,1 -1,5 -1,-5 -5,-1 5,-1z M105,184l1,5 5,1 -5,1 -1,5 -1,-5 -5,-1 5,-1z" />
+</vector>

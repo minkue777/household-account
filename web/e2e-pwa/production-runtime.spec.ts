@@ -2,6 +2,57 @@ import { expect, test } from '@playwright/test';
 import { observeWorkerActivation } from './worker-activation-observer';
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
 
+test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const held: string[] = [];
+  await page.route(/\/_next\/static\/.*\.(js|webp)(\?|$)/, async route => {
+    held.push(route.request().url());
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto('/', { waitUntil: 'commit' });
+    const startup = page.locator('[data-startup-screen]');
+    await expect(startup.getByRole('heading', { name: '모두의 가계부' })).toBeVisible();
+    for (const asset of ['startup-night.', 'startup-illustration.', '.js']) {
+      await expect.poll(() => held.some(url => url.includes(asset))).toBe(true);
+    }
+
+    // CSS 선언만 확인하면 아직 다운로드되지 않은 원본 URL도 정상으로 보입니다.
+    const frame = await page.screenshot();
+    const colors = await page.evaluate(async png => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + png;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const pixel = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data;
+      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0] };
+    }, frame.toString('base64'));
+    expect(colors.horizon - colors.sky).toBeGreaterThan(80);
+    expect(colors.moon).toBeGreaterThan(220);
+
+    await page.evaluate(() => sessionStorage.setItem('household-account.admin-household-view.v1',
+      JSON.stringify({ householdId: 'admin-preview', householdName: '관리자 조회' })));
+    await page.reload({ waitUntil: 'commit' });
+    await expect(startup).toHaveAttribute('data-startup-mode', 'admin');
+    await expect(startup).toHaveCSS('background-image', 'none');
+    await expect(startup).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(startup.locator('.startup-brand')).toBeHidden();
+    await page.goto('/admin', { waitUntil: 'commit' });
+    await expect(page.getByText('로그인 상태를 확인하는 중입니다.')).toBeVisible();
+    await expect(startup).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 test('[T-PWA-005][PWA-006][PWA-007] 알림 주소는 HTTP redirect로 편집 대상을 보존하고 CSP 차단 없이 화면을 연다', async ({ page, request }) => {
   const blockedScripts: string[] = [];
   const browserErrors: string[] = [];

@@ -155,7 +155,7 @@ class QuickEditFirebaseE2ETest {
                     val selected = (0 until categories.childCount)
                         .map(categories::getChildAt).filter(View::isSelected)
                     ready = selected.size == 1 &&
-                        selected.single().texts().contains(categoryName.substringBefore('/'))
+                        selected.single().texts().contains(categoryName)
                 }
                 ready
             }

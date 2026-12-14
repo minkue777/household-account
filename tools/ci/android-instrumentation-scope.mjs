@@ -6,6 +6,9 @@ import { pathToFileURL } from 'node:url';
 const ANDROID_PREFIXES = ['android/', 'contracts/', 'web/src/platform/android-host/', 'web/src/shared/expense-ui/', 'tools/e2e/', 'tools/ci/'];
 const ANDROID_INTEGRATION_FILES = new Set([
   '.github/workflows/quality-gates.yml',
+  'web/src/assets/startup-night.webp',
+  'web/src/assets/startup-tablet.webp',
+  'web/src/assets/startup-wide.webp',
   'web/src/components/AppProviders.tsx',
   'web/src/components/settings/QuickEditOverlaySettings.tsx',
   'web/src/composition/androidQuickEditUpdates.ts',

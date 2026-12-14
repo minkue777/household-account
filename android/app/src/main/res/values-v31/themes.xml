@@ -2,8 +2,8 @@
 <resources>
     <style name="Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount">
         <item name="android:windowSplashScreenBackground">@color/startup_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_empty_icon</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/startup_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_moon</item>
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
         <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.Manifest
 import android.content.Intent
 import android.content.ComponentName
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -22,6 +24,7 @@ import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.Lifecycle
@@ -71,14 +74,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        webView = findViewById(R.id.webView)
         permissionLayout = findViewById(R.id.permissionLayout)
-
-        if (BuildConfig.DEBUG) {
-            WebView.setWebContentsDebuggingEnabled(true)
-        }
-        setupWebView(requireNotNull(webView))
-        appLaunchDurationClock.markWebViewReady()
         if (savedInstanceState?.getString("webEnvironmentVersion") == TrustedWebOrigin.ENVIRONMENT_VERSION) {
             savedInstanceState.getString("webRecoveryUrl")?.takeIf(TrustedWebOrigin::contains)?.let {
                 lastTrustedUrl = it
@@ -92,7 +88,15 @@ class MainActivity : AppCompatActivity() {
             com.household.account.service.NotificationDiagnostics.attach(this)
         }
         setupPermissionButtons()
-        checkPermissionAndShowContent()
+        // 최초 실행은 Chromium 초기화보다 먼저 창의 겨울 배경을 한 프레임 그립니다.
+        // 화면 재생성은 기존처럼 상태 복원 전에 WebView를 준비합니다.
+        if (savedInstanceState == null) {
+            findViewById<View>(R.id.container).doOnPreDraw { root ->
+                root.post { if (!isFinishing && !isDestroyed) initializeWebView() }
+            }
+        } else {
+            initializeWebView()
+        }
         lifecycleScope.launch {
             try {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -111,12 +115,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun initializeWebView() {
+        val view = findViewById<ViewStub>(R.id.webViewStub).inflate() as WebView
+        webView = view
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        setupWebView(view)
+        appLaunchDurationClock.markWebViewReady()
+        checkPermissionAndShowContent()
+    }
+
     override fun onResume() {
         super.onResume()
         val shouldRefresh = resumeRefreshGate.shouldRefreshContent()
-        if (webView == null) {
+        if (webView == null && rendererRecoveryJob != null) {
             scheduleRendererRecovery()
-        } else if (shouldRefresh) {
+        } else if (shouldRefresh && webView != null) {
             checkPermissionAndShowContent()
             webView?.takeIf { it.url != null }?.let { view ->
                 view.evaluateJavascript(
@@ -204,9 +217,16 @@ class MainActivity : AppCompatActivity() {
             readAppLaunchTimings = appLaunchDurationClock::snapshotTimings
         )
         view.apply {
-            // 웹 시작 화면이 그려지기 전에는 시스템 시작 창과 같은 배경을 유지합니다.
-            setBackgroundColor(ContextCompat.getColor(context, R.color.startup_background))
+            // HTML 응답 전에는 창의 겨울 배경이 비칩니다. 웹 위를 가리는 뷰나 별도 타이머는 없습니다.
+            setBackgroundColor(Color.TRANSPARENT)
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (webView !== view || url.isNullOrBlank() || url == "about:blank") return
+                    // 본문 표시 후에는 투명 합성과 큰 배경을 유지하지 않습니다.
+                    view.setBackgroundColor(Color.WHITE)
+                    window.setBackgroundDrawableResource(android.R.color.white)
+                }
+
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
                     handleRendererGone(view, detail)
 
@@ -320,6 +340,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWebView() {
         permissionLayout.visibility = View.GONE
         val view = webView ?: WebView(this).also {
+            window.setBackgroundDrawableResource(R.drawable.startup_sky)
             it.id = R.id.webView
             it.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT

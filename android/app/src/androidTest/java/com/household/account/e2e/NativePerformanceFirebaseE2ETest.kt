@@ -23,6 +23,7 @@ import com.google.android.flexbox.FlexboxLayout
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
+import com.household.account.awaitWebView
 import com.household.account.QuickEditActivity
 import com.household.account.R
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
@@ -103,8 +104,7 @@ class NativePerformanceFirebaseE2ETest {
 
             // Bootstrap real Web Firebase Auth outside measurement; no response, clock or bridge mocks.
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                lateinit var web: WebView
-                scenario.onActivity { web = it.findViewById(R.id.webView) }
+                val web = scenario.awaitWebView()
                 eventually("Real login or home") {
                     evaluate(web, "Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
                 }
@@ -115,10 +115,9 @@ class NativePerformanceFirebaseE2ETest {
 
             repeat(repetitions) { index ->
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                    lateinit var web: WebView
+                    val web = scenario.awaitWebView()
                     var startedAt = 0L
                     scenario.onActivity { activity ->
-                        web = activity.findViewById(R.id.webView)
                         val clock = MainActivity::class.java.getDeclaredField("appLaunchDurationClock").apply { isAccessible = true }.get(activity)
                         startedAt = clock.javaClass.getDeclaredField("startedAtMillis").apply { isAccessible = true }.getLong(clock)
                     }
@@ -202,7 +201,7 @@ class NativePerformanceFirebaseE2ETest {
                         ready = opened.hasWindowFocus() && opened.window.decorView.isShown &&
                             opened.findViewById<EditText>(R.id.etMerchant).text.toString() == fixture.getString("expectedMerchant") &&
                             opened.findViewById<EditText>(R.id.etAmount).text.toString() == amount.toString() &&
-                            selected.size == 1 && selected.single().texts().contains(fixture.getString("categoryName").substringBefore('/')) &&
+                            selected.size == 1 && selected.single().texts().contains(fixture.getString("categoryName")) &&
                             opened.findViewById<View>(R.id.btnSave).isEnabled
                     }
                     ready

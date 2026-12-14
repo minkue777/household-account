@@ -9,7 +9,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -105,6 +105,7 @@ class MainActivityInstrumentationTest {
     @Test
     fun missingMandatoryPermissionsShowSetupWithoutStartingTheWebPage() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitWebView()
             scenario.onActivity { activity ->
                 val permissionLayout =
                     activity.findViewById<LinearLayout>(R.id.permissionLayout)
@@ -145,6 +146,7 @@ class MainActivityInstrumentationTest {
         }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitWebView()
             scenario.onActivity { activity ->
                 assertEquals(View.VISIBLE, activity.findViewById<WebView>(R.id.webView).visibility)
                 assertEquals(
@@ -164,6 +166,36 @@ class MainActivityInstrumentationTest {
                 loadedUrl == TrustedWebOrigin.APP_URL ||
                     originalUrl == TrustedWebOrigin.APP_URL
             }
+        }
+    }
+
+    @Test
+    fun firstWindowDrawDoesNotWaitForWebViewCreation() {
+        grantMandatoryPermissions()
+        var firstDraw: Boolean? = null
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is MainActivity && stage == Stage.CREATED) {
+                val root = activity.findViewById<ViewGroup>(R.id.container)
+                root.viewTreeObserver.addOnDrawListener {
+                    if (firstDraw == null) {
+                        firstDraw = root.findViewById<WebView>(R.id.webView) == null &&
+                            root.children.none { it.isShown } && activity.window.decorView.background is BitmapDrawable
+                    }
+                }
+            }
+        }
+        instrumentation.runOnMainSync { monitor.addLifecycleCallback(callback) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitWebView()
+                scenario.onActivity {
+                    assertEquals("창의 겨울 배경이 WebView 생성보다 먼저 그려짐", true, firstDraw)
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { monitor.removeLifecycleCallback(callback) }
         }
     }
 
@@ -194,10 +226,21 @@ class MainActivityInstrumentationTest {
             assertOnlyWebViewShown(activity)
             val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
             val startupBackground = Color.rgb(6, 25, 68)
-            assertEquals("WebView 첫 배경", startupBackground, view.appliedBackgroundColor)
+            assertEquals("웹이 내려오기 전에는 내장 겨울 배경이 보여야 함", Color.TRANSPARENT, view.appliedBackgroundColor)
             activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground)).use { attributes ->
-                assertEquals("OS 시작 창과 WebView 배경 일치", startupBackground,
-                    (attributes.getDrawable(0) as ColorDrawable).color)
+                val sky = attributes.getDrawable(0) as BitmapDrawable
+                assertEquals("화면 방향에 맞는 배경", view.width > view.height, sky.intrinsicWidth > sky.intrinsicHeight)
+                val preview = Bitmap.createBitmap(72, 128, Bitmap.Config.ARGB_8888)
+                try {
+                    sky.setBounds(0, 0, preview.width, preview.height)
+                    sky.draw(Canvas(preview))
+                    assertTrue("윗부분은 밤하늘", Color.blue(preview.getPixel(1, 1)) > Color.red(preview.getPixel(1, 1)))
+                    assertTrue("이미지 응답을 기다리는 중에도 눈 덮인 마을이 보임", (90..112).any { y ->
+                        (0 until preview.width).count { x -> Color.green(preview.getPixel(x, y)) > 150 } > 12
+                    })
+                } finally {
+                    preview.recycle()
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 activity.obtainStyledAttributes(intArrayOf(
@@ -213,8 +256,10 @@ class MainActivityInstrumentationTest {
                         icon.draw(Canvas(bitmap))
                         val pixels = IntArray(bitmap.width * bitmap.height)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                        assertTrue("시스템 화면에 별도의 작은 로고를 표시하지 않음",
-                            pixels.all { Color.alpha(it) == 0 })
+                        assertTrue("시스템 첫 화면부터 밝은 달과 별이 보임",
+                            pixels.count { Color.alpha(it) > 200 && Color.red(it) > 210 && Color.green(it) > 160 } > 35)
+                        assertTrue("런처 타일 없이 달과 별 바깥은 투명함",
+                            pixels.count { Color.alpha(it) == 0 } > pixels.size / 2)
                     } finally {
                         bitmap.recycle()
                     }
@@ -255,6 +300,10 @@ class MainActivityInstrumentationTest {
                     evaluateWebView(scenario,
                         "document.images[0].complete && document.images[0].naturalWidth === 120 && document.images[0].naturalHeight === 60",
                         afterPage = document.url) == "true"
+                }
+                scenario.onActivity { activity ->
+                    val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
+                    assertEquals("웹 문서 표시 후에는 불투명 배경으로 복귀", Color.WHITE, view.appliedBackgroundColor)
                 }
                 // 회전 직후 테스트용 EmptyActivity가 닫혀 앱이 먼저 복귀하는 경합을 피합니다.
                 val task = context.getSystemService(ActivityManager::class.java).appTasks.single {
@@ -880,7 +929,10 @@ class MainActivityInstrumentationTest {
         }
         instrumentation.runOnMainSync { monitor.addLifecycleCallback(callback) }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use(block)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitWebView()
+                block(scenario)
+            }
         } finally {
             instrumentation.runOnMainSync { monitor.removeLifecycleCallback(callback) }
         }
@@ -905,7 +957,7 @@ class MainActivityInstrumentationTest {
             private set
         var lastFinishedUrl: String? = null
             private set
-        var appliedBackgroundColor = Color.TRANSPARENT
+        var appliedBackgroundColor: Int? = null
             private set
 
         override fun setBackgroundColor(color: Int) {
