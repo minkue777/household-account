@@ -25,6 +25,8 @@ export class FirebaseDiagnosticDocumentStore implements DiagnosticDocumentStore 
         packageName: input.notification.packageName,
         source: input.notification.sourceType,
         sourceType: input.notification.sourceType,
+        parserOutcome: "rejected",
+        parserRejectionCode: input.notification.parserRejectionCode,
         title: input.notification.title,
         text: input.notification.text,
         bigText: input.notification.bigText,

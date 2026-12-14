@@ -129,7 +129,7 @@ Android Delivery
 
 교정 불변식:
 
-- 원문 로그는 [DEC-002](../governance/decisions.md#dec-002)의 임시 Diagnostic Adapter다. 등록 source와 인증된 활성 SessionScope가 있을 때만 현재 파서 진단 필드를 best-effort 저장하고 진단 실패를 결제·잔액 실패로 바꾸지 않는다. [DEC-047](../governance/decisions.md#dec-047)에 따라 기능 제거 전까지 TTL 없이 전부 보존하고 제거 시 Writer·Rules·index·컬렉션을 함께 없앤다.
+- [DEC-002](../governance/decisions.md#dec-002)와 [DEC-047](../governance/decisions.md#dec-047)에 따라 인증된 활성 세션에서 등록 출처의 파서가 아무 결과도 내지 못한 알림만 진단용으로 저장한다. 민감정보가 감지된 알림은 제외하며 진단 실패는 결제·잔액 결과에 영향을 주지 않는다.
 - 연도 없는 결제 시각은 [DEC-029](../governance/decisions.md#dec-029)에 따라 서울 수신 시각보다 미래가 아닌 가장 가까운 유효 연도이며 Shortcut과 같은 fixture로 검증한다.
 - 로컬 write-ahead journal은 [DEC-032](../governance/decisions.md#dec-032)에 따라 암호화하고 원격 호출 전에 commit한다. terminal follow-up을 QuickEdit FIFO에 내구화한 뒤 삭제하며, 실패·partial entry만 WorkManager로 재시도하고 session 전환·72시간 만료·키 오류에서 삭제한다.
 - Android는 Ledger·Payment Configuration 컬렉션을 직접 읽거나 쓰지 않는다.
@@ -215,10 +215,11 @@ Shortcut HTTP Delivery
 5. Notifications는 Ledger Outbox의 확정 Event를 소비해 신규 지출의 creator 본인 iPhone endpoint에 편집 링크 푸시를 보낸다.
 6. HTTP 응답은 거래 결과와 알림 queued/delivery 결과를 구분한다.
 
-관련 요구사항: IOS-001~013, PUSH-002, PUSH-004, PUSH-010.
+관련 요구사항: IOS-001~017, PUSH-002, PUSH-004, PUSH-010.
 
 교정 불변식:
 
+- 단축어로 전송한 앱 알림·문자 중 인증과 입력 검증을 통과하고 민감정보가 감지되지 않은 파싱 실패 원문만 [IOS-014](../contexts/payment-capture/modules/shortcut-ingestion/requirements.md)에 따라 별도로 저장한다.
 - Android와 Shortcut이 영속 중복을 각각 구현하지 않는다.
 - 같은 DEC-003 tuple의 동시 요청은 거래 한 건으로 수렴한다.
 - 전역 hardcoded token을 폐기 가능한 범위 credential로 교체한다.

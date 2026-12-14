@@ -21,10 +21,7 @@ export interface ShortcutHttpMessageParserPort {
   }): ShortcutCardMessageParseResult;
 }
 
-/**
- * Shortcut parser 개선을 위해 인증 후 파서가 승인·거부한 요청의 원문을 임시 보존합니다.
- * 업무 성공 여부와 독립된 best-effort 진단 경계입니다.
- */
+/** 인증 후 파서가 거부한 문자·카드 알림의 원문과 거부 사유만 임시 보존합니다. */
 export interface ShortcutMessageDiagnosticPort {
   retain(input: {
     readonly actor: ShortcutCredentialActor;
@@ -32,17 +29,7 @@ export interface ShortcutMessageDiagnosticPort {
     readonly payloadHash: string;
     readonly rawMessage: string;
     readonly normalizedMessage: string;
-    readonly parserOutcome:
-      | { readonly kind: "accepted" }
-      | {
-          readonly kind: "rejected";
-          readonly code:
-            | Extract<
-                ShortcutCardMessageParseResult,
-                { kind: "Rejected" }
-              >["code"]
-            | "UNSUPPORTED_MESSAGE";
-        };
+    readonly parserRejectionCode: Extract<ShortcutCardMessageParseResult, { kind: "Rejected" }>["code"];
     readonly requestedAt: string;
   }): Promise<void>;
 }

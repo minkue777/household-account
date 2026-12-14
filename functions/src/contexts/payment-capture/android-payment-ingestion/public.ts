@@ -19,6 +19,7 @@ export const cardNotificationParsers = {
 } as const;
 
 export { bodyLines as cardNotificationLines } from "./domain/parsers/providerParsingSupport";
+export { containsSensitiveNotificationContent } from "./domain/policies/containsSensitiveNotificationContent";
 
 export {
   createAndroidRawNotificationSubmissionApplication,

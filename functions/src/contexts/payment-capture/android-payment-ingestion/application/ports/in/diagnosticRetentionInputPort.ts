@@ -12,6 +12,7 @@ export interface CaptureDeliveryFailure {
 export interface DiagnosticNotification {
   readonly packageName: string;
   readonly sourceType: string;
+  readonly parserRejectionCode: string;
   readonly title: string;
   readonly text: string;
   readonly bigText: string;
@@ -38,7 +39,7 @@ export type DiagnosticCollectionResult =
     }
   | {
       readonly kind: "Skipped";
-      readonly reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "NOT_PARSED";
+      readonly reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "EXCLUDED" | "PARSED";
       readonly parserCode?: string;
       readonly businessOutcome: DiagnosticBusinessOutcome;
     }
@@ -51,7 +52,7 @@ export type DiagnosticCollectionResult =
 export interface DiagnosticRetentionInputPort {
   collect(input: {
     readonly actor?: DiagnosticActor;
-    readonly notification: Omit<DiagnosticNotification, "sourceType" | "fullText">;
+    readonly notification: Omit<DiagnosticNotification, "sourceType" | "fullText" | "parserRejectionCode">;
     readonly businessOutcome: DiagnosticBusinessOutcome;
   }): Promise<DiagnosticCollectionResult>;
 }

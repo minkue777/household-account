@@ -28,7 +28,7 @@ Functions Raw Inbound + Payment Intake
   → Ledger/Local Currency 공개 Port → typed Capture result + quickEditSnapshot
 ```
 
-목표 운영 경로에서 Functions가 Android 금융 알림 원문을 해석하는 단일 parser 정본입니다. Android에는 공급자별 정규식이나 parser ID/version을 두지 않고 OS 알림 접근, 등록 package allowlist, 개인정보 최소화를 위한 admission과 오프라인 전달만 남깁니다. Functions는 요청 처리 중 원문을 파싱한 뒤 원문 자체를 저장하지 않고 해시와 최소 provenance만 내부 `CaptureEnvelope.v1`에 전달합니다. Android는 Payment Configuration, Ledger, Local Currency 저장소를 직접 읽거나 쓰지 않습니다. 이 책임 분리가 [DEC-066](../../../../governance/decisions.md#dec-066)의 목표 SSOT입니다.
+목표 운영 경로에서 Functions가 Android 금융 알림 원문을 해석하는 단일 parser 정본입니다. Android에는 공급자별 정규식이나 parser ID/version을 두지 않고 OS 알림 접근, 등록 package allowlist, 개인정보 최소화를 위한 admission과 오프라인 전달만 남깁니다. Functions는 파싱한 원문의 해시와 최소 provenance만 내부 `CaptureEnvelope.v1`에 전달합니다. 파싱에 실패한 원문은 §9.2의 별도 진단 경로에서만 저장할 수 있습니다. Android는 Payment Configuration, Ledger, Local Currency 저장소를 직접 읽거나 쓰지 않습니다. 이 책임 분리가 [DEC-066](../../../../governance/decisions.md#dec-066)의 목표 SSOT입니다.
 
 11절은 이 모듈이 소유한 38개 요구사항 ID를 모두 포함하며 Canonical `T-*`에 연결합니다.
 
@@ -317,7 +317,7 @@ Queue root 상태는 `queued → submitting → completed | partial-retryable | 
 |---|---|---|
 | `ObservationQueuePort` | 원격 호출 전 `AndroidRawNotification.v1` write-ahead 저장, lease, 서버 completion·후속 효과 상태 전이 | 저장 실패는 submit 미실행; 같은 ID 중복은 `AlreadyQueued`; terminal follow-up enqueue 뒤 삭제·partial retry 유지 |
 | `PaymentCaptureApiPort` | versioned schema로 서버 submit | HTTP/인증/contract/retryable을 구분 |
-| `DiagnosticSink` | 원문 필드·게시 시각만 인증된 callable로 전달하고, 서버가 등록 source·actor scope·수집 시각을 확정해 기록 | 항상 비차단; actor 없음·미등록 source는 미수집; client actor/source 주장 금지; TTL·표본 삭제 없음; 실패가 parse·submit 결과를 변경하지 않음 |
+| `DiagnosticSink` | 원문 필드·게시 시각을 인증된 callable로 전달하고 서버가 활성 출처·가구원·민감정보를 확인해 파서 무결과만 기록 | ING-005의 전송 범위 유지, 클라이언트의 사용자·출처 지정 금지, 진단 실패가 결제 처리 결과에 영향을 주지 않음 |
 | `Clock`, `IdGenerator` | 30초 cache와 observation ID | parser 시간·원문 hash는 서버 소유 |
 | `QuickEditResultPort` | 확정된 편집 가능 ID와 최소 표시 snapshot 전달 | 서버 commit 후에만 호출; 새 snapshot은 재조회 없이 표시, ID-only legacy는 Query fallback |
 
@@ -405,7 +405,7 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 
 ### 9.2 개인정보와 진단
 
-[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 Diagnostic Adapter는 인증된 household·member와 등록 source를 선행 gate로 사용하고 관리자/진단 역할만 읽을 수 있게 합니다. package·source·title·text·bigText·textLines·fullText·시각과 actor scope를 기능 제거 전까지 TTL·sampling·dedupe 삭제 없이 보존합니다. 인증 token, FCM FID, 가구 접근 자격 같은 별도 Secret은 추가하지 않습니다. 전송은 DEC-068에 따라 결제 처리 뒤 5초 지연 best-effort로 실행하고, 실패는 업무 성공률 지표와 분리합니다. 제거 시 Writer·Rules·index·collection 전체를 함께 정리하며 일반 로그에는 원문을 남기지 않습니다.
+[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
 
 관측 항목은 observation ID hash, command/correlation ID, source type, parser ID/version, queue age·attempt, 거래·잔액 branch별 receipt stage, fingerprint version, lineage 존재 여부, typed result code, downstream latency입니다. `created`, `duplicate`, `ignored`, `rejected`, `needs-review`, `retryable`, balance-only와 branch 부분 실패를 별도 metric으로 집계합니다.
 
@@ -454,7 +454,7 @@ Android 프로세스 시작 Adapter는 Firebase 기본 Provider가 수행한 초
 
 ## 11. 테스트 설계
 
-parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음수, 연말·연초, 마스킹 변형을 포함합니다. Functions parser conformance suite가 fixture를 직접 읽어 parser 선택, 승인·취소, 금액, 가맹점, 카드 라벨·토큰, 발생 일시, 지역화폐 잔액을 검증합니다. 별도 raw submission 계약은 client source/parser 주입 거부, 등록 package의 서버 parser 선택, parser 무결과 terminal, 원문 비영속, 지역화폐 독립 branch와 도시가스를 검증합니다. 카카오톡 계약은 단일 Registry 항목과 확정 source/parser 명칭, 일반 대화 거부, 카드·고지서 downstream 구분을 함께 검증합니다. Android 테스트는 raw DTO, package/admission, `MessagingStyle` 현재 메시지별 분리·과거 메시지 제외, Queue 72시간·세션·레거시 계약 라우팅과 QuickEdit 단일 후속 효과를 검증합니다.
+parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음수, 연말·연초, 마스킹 변형을 포함합니다. Functions parser conformance suite가 fixture를 직접 읽어 parser 선택, 승인·취소, 금액, 가맹점, 카드 라벨·토큰, 발생 일시, 지역화폐 잔액을 검증합니다. 별도 raw submission 계약은 client source/parser 주입 거부, 등록 package의 서버 parser 선택, parser 무결과 terminal, 업무 데이터에 원문 미저장, 지역화폐 독립 branch와 도시가스를 검증합니다. 카카오톡 계약은 단일 Registry 항목과 확정 source/parser 명칭, 일반 대화 거부, 카드·고지서 downstream 구분을 함께 검증합니다. Android 테스트는 raw DTO, package/admission, `MessagingStyle` 현재 메시지별 분리·과거 메시지 제외, Queue 72시간·세션·레거시 계약 라우팅과 QuickEdit 단일 후속 효과를 검증합니다.
 
 | 요구사항 ID | 테스트 수준 | 테스트 대상 | 핵심 fixture/경계값 | 관찰 결과 | Canonical 테스트 ID |
 |---|---|---|---|---|---|
@@ -462,7 +462,7 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [ING-002](requirements.md#51-수집출처-선택중복-처리) | Functions Application/Wire | Source Registry와 strict decoder | 등록 KB package+KB 본문, 등록 KB package+토스 본문, 미등록 package+KB 본문, `com.kakao.talk` 단일 항목, client parser/source 필드 | 서버 registry만 source/parser 확정; 카카오톡은 `kakao-talk-financial-message`/`kakao-talk-financial-message-parser` 한 쌍, 중복 항목·fallback·client spoof 없음 | `T-ING-003` |
 | [ING-003](requirements.md#51-수집출처-선택중복-처리) | Application | parse 분기 | 승인·취소·실패·거래 없음 | 승인/취소 Port만 호출, 실패 시 Canonical 변경 없음 | `T-PARSE-001`, `T-PARSE-002` |
 | [ING-004](requirements.md#51-수집출처-선택중복-처리) | Domain Unit | recent cache | 29,999·30,000·30,001ms, process restart, 카카오 알림 `A → A+B` 갱신 | 앞 둘 중복, 마지막·재시작 후 재처리, A는 후보 중복·B는 새 후보 수용 | `T-ING-002` |
-| [ING-005](requirements.md#51-수집출처-선택중복-처리) | Adapter Integration, Security | DiagnosticSink | actor 없음, 지연 중 계정 전환, 등록·미등록 source, 같은 원문 반복, 쓰기 실패, 비관리자, 장기 경과 | gate 밖 미수집·업무 결과 불변·접근 거부·기능 제거 전 모든 진단 문서 유지·별도 Secret 비수집 | `T-DIAG-001` |
+| [ING-005](requirements.md#51-수집출처-선택중복-처리) | Adapter Integration, Security | DiagnosticSink | 인증 누락, 지연 중 계정 전환, 등록·미등록 출처, 민감정보, 파싱 성공·무결과, 쓰기 실패, 비관리자, 장기 경과 | 허용된 파서 무결과만 저장, 업무 결과 불변, 비관리자 접근 거부, TTL 없음, 별도 Secret 비수집 | `T-DIAG-001` |
 | [ING-006](requirements.md#51-수집출처-선택중복-처리) | Android Admission + Server Parser Unit | 다목적 앱 전송 gate·SMS 후보·KakaoTalk 현재 메시지 분리 | 일반 대화, Google·Samsung·MMS, 0·1·2행 제거, 카카오 현재 승인 3개·과거 메시지·도시가스 고지서 | 일반·과거 대화 미전송, 카카오 현재 메시지별 독립 후보, 카드·고지서 후보만 자기 server parser 실행 | `T-PARSE-001`, `T-PARSE-002` |
 | [ING-007](requirements.md#51-수집출처-선택중복-처리) | Parser Unit | 실제 SMS parser | 여러 parser와 청구가 동시에 맞는 후보, 세종 후보 | 명시 순서의 첫 성공 하나, 청구는 마지막, 세종 미포함 | `T-SMS-ORDER-001` |
 | [ING-008](requirements.md#51-수집출처-선택중복-처리) | Android Integration, Security, Clock | write-ahead journal·direct delivery·WorkManager·contract router | online terminal, 원격 호출 중 process 종료, transport failure·재시작, 71:59:59·72:00:00, partial retry, follow-up enqueue 실패, parser 무결과 terminal, legacy entry, logout·키 무효화 | 원격 호출 전 ciphertext journal, terminal은 QuickEdit FIFO durable enqueue 뒤 journal 제거·Worker 없음, 실패는 같은 observation 재시도, QuickEdit 중복 없음, terminal·만료·session 전환 삭제, legacy 유실 없음 | `T-QUEUE-001`, `T-ING-BAL-001` |

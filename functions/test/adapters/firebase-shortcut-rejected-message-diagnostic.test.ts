@@ -3,40 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FirebaseShortcutMessageDiagnosticAdapter } from "../../src/adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic";
 
 describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
-  it("인증된 parser 성공 원문을 accepted 진단 문서로 보존한다", async () => {
-    const set = vi.fn(async (_value: unknown, _options: unknown) => undefined);
-    const adapter = new FirebaseShortcutMessageDiagnosticAdapter({
-      collection: () => ({ doc: () => ({ set }) }),
-    } as never);
-
-    await adapter.retain({
-      actor: {
-        principalUid: "principal-minji",
-        householdId: "household-minji",
-        actingMemberId: "member-minji",
-        capabilities: ["paymentCapture:submit"],
-      },
-      credentialIdHash: "credential-hash",
-      payloadHash: "payload-hash",
-      rawMessage: "[Web발신]\r\n허유재병원\r\n6,480원 승인",
-      normalizedMessage: "[Web발신]\r\n허유재병원\r\n6,480원 승인",
-      parserOutcome: { kind: "accepted" },
-      requestedAt: "2026-08-03T03:02:59.000Z",
-    });
-
-    expect(set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        diagnosticType: "ios-shortcut-parser-accepted",
-        parserOutcome: "accepted",
-        fullText: "[Web발신]\r\n허유재병원\r\n6,480원 승인",
-        schemaVersion: 2,
-      }),
-      { merge: true },
-    );
-    expect(set.mock.calls[0]?.[0]).not.toHaveProperty("parserRejectionCode");
-  });
-
-  it("인증된 iPhone parser 거부 원문을 관리자 전용 진단 문서로 보존한다", async () => {
+  it.each(["[Web발신]", "[카드알림]"])("파서가 거부한 %s 원문과 거부 코드를 관리자 전용 진단 문서로 보존한다", async (marker) => {
     const set = vi.fn(async (_value: unknown, _options: unknown) => undefined);
     const doc = vi.fn(() => ({ set }));
     const collection = vi.fn(() => ({ doc }));
@@ -44,7 +11,7 @@ describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
       collection,
     } as never);
     const rawMessage =
-      "[Web발신]\r허유재병원\u2028177,660원 승인\n김*지 롯데5*5*";
+      ` \r\n${marker}\r허유재병원\u2028177,660원 승인\n김*지 롯데5*5* \n`;
 
     await adapter.retain({
       actor: {
@@ -57,7 +24,7 @@ describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
       payloadHash: "payload-hash",
       rawMessage,
       normalizedMessage: rawMessage.trim(),
-      parserOutcome: { kind: "rejected", code: "UNSUPPORTED_MESSAGE" },
+      parserRejectionCode: "UNSUPPORTED_MESSAGE",
       requestedAt: "2026-08-03T01:42:02.614Z",
     });
 
@@ -72,11 +39,12 @@ describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
         sourceType: "ios-shortcut",
         fullText: rawMessage,
         normalizedText: rawMessage.trim(),
+        schemaVersion: 2,
         parserRejectionCode: "UNSUPPORTED_MESSAGE",
         credentialIdHash: "sha256:credential-hash",
         payloadHash: "sha256:payload-hash",
         textLines: [
-          "[Web발신]",
+          marker,
           "허유재병원",
           "177,660원 승인",
           "김*지 롯데5*5*",
@@ -107,10 +75,7 @@ describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
       payloadHash: "payload-hash",
       rawMessage: "지원하지 않는 원문",
       normalizedMessage: "지원하지 않는 원문",
-      parserOutcome: {
-        kind: "rejected" as const,
-        code: "UNSUPPORTED_MESSAGE" as const,
-      },
+      parserRejectionCode: "UNSUPPORTED_MESSAGE" as const,
       requestedAt: "2026-08-03T01:42:02.614Z",
     };
 
@@ -118,6 +83,7 @@ describe("FirebaseShortcutMessageDiagnosticAdapter", () => {
     await adapter.retain(input);
 
     expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe("ae60ee4d554ea6013c6dc4ef5a61613877fffdaca5b3b0792d279cc53164f17d");
     expect(ids[0]).toBe(ids[1]);
   });
 });

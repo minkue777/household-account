@@ -33,10 +33,10 @@ function payload(packageName = "com.kbcard.cxh.appcard") {
   return {
     packageName,
     title: "KB국민카드",
-    text: "후불교통(신용)",
-    bigText: "후불교통(신용)\n22건 30,550원\n10/14 결제예정",
-    textLines: ["후불교통(신용)", "22건 30,550원", "10/14 결제예정"],
-    fullText: "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
+    text: "새 형식 승인",
+    bigText: "새 형식 승인\n30,550원",
+    textLines: ["새 형식 승인", "30,550원"],
+    fullText: "클라이언트 임의 원문",
     postedAtMillis: 1_768_879_800_000,
   };
 }
@@ -127,6 +127,8 @@ describe("submitNotificationDiagnostic callable wire", () => {
         notification: expect.objectContaining({
           packageName: "com.kbcard.cxh.appcard",
           sourceType: "kb-card",
+          parserRejectionCode: "PARSE_FAILED",
+          fullText: "KB국민카드\n새 형식 승인\n30,550원",
           postedAtMillis: 1_768_879_800_000,
           collectedAt: "2026-07-21T01:02:03.000Z",
         }),
@@ -186,11 +188,13 @@ describe("submitNotificationDiagnostic callable wire", () => {
 
   it.each([
     ["com.hyundaicard.appcard", "결제 완료", "12,000원", "SOURCE_NOT_REGISTERED"],
-    ["viva.republica.toss", "12,345 걸음", "걸음 달성", "NOT_PARSED"],
-    ["com.kakao.talk", "친구", "일반 대화", "NOT_PARSED"],
-    ["com.kakao.talk", "도시가스", "요금 청구 안내", "NOT_PARSED"],
-    ["com.kbcard.cxh.appcard", "승인", "12,000원", "NOT_PARSED"],
-  ])("파싱할 수 없는 %s %s의 원문은 전송 실패가 있어도 저장하지 않는다", async (packageName, title, text, reason) => {
+    ["viva.republica.toss", "12,345 걸음", "걸음 달성", "EXCLUDED"],
+    ["viva.republica.toss", "1,250 JPY 결제", "토스뱅크 체크카드 | 가승인", "EXCLUDED"],
+    ["com.kakao.talk", "친구", "일반 대화", "EXCLUDED"],
+    ["com.kakao.talk", "도시가스", "요금 청구 안내", "EXCLUDED"],
+    ["com.android.mms", "친구", "일반 문자", "EXCLUDED"],
+    ["com.kbcard.cxh.appcard", "", "", "EXCLUDED"],
+  ])("진단 대상이 아닌 %s %s는 전송 실패가 있어도 저장하지 않는다", async (packageName, title, text, reason) => {
     const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
@@ -203,21 +207,41 @@ describe("submitNotificationDiagnostic callable wire", () => {
   });
 
   it.each([
+    ["com.kbcard.cxh.appcard", "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정"],
     ["viva.republica.toss", "1,250 JPY 결제\n토스뱅크 체크카드 | TEST STORE"],
     ["com.kakao.talk", "삼성8481승인 김*윤\n78,120원 일시불\n08/08 13:33 테스트매장"],
     ["com.kakao.talk", "도시가스요금 청구서\n납부하실 총 금액은 48,210원\n납부마감일은 2026년 8월 15일"],
     ["gov.gyeonggi.ggcard", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원"],
-  ])("실제 파서에 성공한 %s 원문만 재구성한다", async (packageName, text) => {
+  ])("파싱에 성공한 %s 원문은 전송 장애가 있어도 저장하지 않는다", async (packageName, text) => {
     const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
       memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
     });
     const response = await handler.handle({ principalUid: "firebase-uid", data: {
-      ...payload(packageName), title: "", text, bigText: "", textLines: [], fullText: "다른 내용",
+      ...payload(packageName), title: "", text, bigText: "", textLines: [], captureFailure,
       postedAtMillis: Date.parse("2026-08-08T13:35:00+09:00"),
     } });
+    expect(response.result).toMatchObject({ kind: "Skipped", reason: "PARSED" });
+    expect(collected).toHaveLength(0);
+  });
+
+  it.each([
+    ["com.kbcard.cxh.appcard", "승인", "12,000원", "PARSE_FAILED"],
+    ["com.android.mms", "새 카드", "승인 12,000원", "NOT_COMPLETED_PAYMENT"],
+    ["com.kakao.talk", "도시가스", "도시가스 청구 12,000원", "PARSE_FAILED"],
+  ])("파서가 해석하지 못한 %s 알림은 서버의 실패 사유와 원문을 남긴다", async (packageName, title, text, code) => {
+    const collected: Write[] = [];
+    const handler = createNotificationDiagnosticCallableHandler({
+      memberships: activeMembership(), diagnostics: recordingDiagnostics(collected),
+    });
+    const response = await handler.handle({ principalUid: "firebase-uid", data: {
+      ...payload(packageName), title, text, bigText: "", textLines: [],
+    } });
     expect(response.result.kind).toBe("Collected");
-    expect(collected[0]?.notification.fullText).toBe(text);
+    expect(collected).toHaveLength(1);
+    expect(collected[0].notification).toMatchObject({
+      parserRejectionCode: code, fullText: [title, text].join("\n"),
+    });
   });
 
   it("선택되지 않은 본문에 인증번호가 섞여도 저장하지 않고 진단 플래그 주입도 거부한다", async () => {

@@ -53,7 +53,7 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
     if (app !== undefined) await deleteApp(app);
   });
 
-  it("활성 membership을 서버에서 해석하고 동일 원문도 TTL 없이 각각 보존한다", async () => {
+  it("활성 membership을 확인하고 파싱에 실패한 원문만 실패 사유와 함께 보존한다", async () => {
     const principalUid = "diagnostic-user";
     const householdId = "diagnostic-household";
     const memberId = "diagnostic-member";
@@ -85,16 +85,17 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
       now: () => "2026-07-21T01:02:03.000Z",
     });
 
-    const first = await handler.handle({ principalUid, data: payload() });
+    const unknown = { ...payload(), title: "승인", text: "12,000원", bigText: "", textLines: [] };
+    const first = await handler.handle({ principalUid, data: unknown });
     const captureFailure = { observationId: "observation.android.failure-1", stage: "SUBMIT", code: "CALLABLE_UNAVAILABLE" };
-    const second = await handler.handle({ principalUid, data: { ...payload(), captureFailure } });
+    const second = await handler.handle({ principalUid, data: { ...unknown, captureFailure } });
     expect(first.result.kind).toBe("Collected");
     expect(second.result.kind).toBe("Collected");
 
-    const ignored = await handler.handle({ principalUid, data: {
-      ...payload(), title: "이벤트", text: "안내", bigText: "", textLines: [], captureFailure,
-    } });
-    expect(ignored.result).toMatchObject({ kind: "Skipped", reason: "NOT_PARSED" });
+    const ignored = await handler.handle({ principalUid, data: { ...payload(), captureFailure } });
+    expect(ignored.result).toMatchObject({ kind: "Skipped", reason: "PARSED" });
+    const sensitive = await handler.handle({ principalUid, data: { ...unknown, bigText: "인증번호 123456" } });
+    expect(sensitive.result).toMatchObject({ kind: "Skipped", parserCode: "SENSITIVE_CONTENT" });
     const logs = await database.collection("notification_debug_logs").get();
     expect(logs.size).toBe(2);
     expect(logs.docs[0].id).not.toBe(logs.docs[1].id);
@@ -106,6 +107,9 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
         packageName: "com.kbcard.cxh.appcard",
         source: "kb-card",
         sourceType: "kb-card",
+        parserOutcome: "rejected",
+        parserRejectionCode: "PARSE_FAILED",
+        fullText: "승인\n12,000원",
         postedAtMillis: 1_768_879_800_000,
         collectedAt: "2026-07-21T01:02:03.000Z",
       });

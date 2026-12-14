@@ -12,16 +12,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class NotificationDebugLogRepositoryTest {
-    @Test fun `서버 파서 사유 코드만 표시하고 원문과 임의 오류 메시지는 제외한다`() = runTest {
-        var code = "INVALID_DATE"
-        val repository = NotificationDebugLogRepository(object : AuthenticatedCallableGateway {
-            override suspend fun call(functionName: String, payload: Map<String, Any?>) =
-                mapOf("result" to mapOf("kind" to "Skipped", "reason" to "NOT_PARSED", "parserCode" to code))
-        })
-        suspend fun result() = repository.saveRawLog("example.card", "제목", "본문", "", emptyList(), "본문", 1L)
-        assertEquals("저장 제외 · INVALID_DATE", result())
-        code = "임의의 오류 메시지"
-        assertFalse(result().contains(code))
+    @Test fun `저장 제외 사유와 안전한 서버 코드만 표시한다`() = runTest {
+        suspend fun result(reason: String, code: String? = null): String {
+            val repository = NotificationDebugLogRepository(object : AuthenticatedCallableGateway {
+                override suspend fun call(functionName: String, payload: Map<String, Any?>) =
+                    mapOf("result" to mapOf("kind" to "Skipped", "reason" to reason, "parserCode" to code))
+            })
+            return repository.saveRawLog("example.card", "제목", "본문", "", emptyList(), "본문", 1L)
+        }
+        assertEquals("저장 제외 · PARSED", result("PARSED"))
+        assertEquals("저장 제외 · EXCLUDED", result("EXCLUDED"))
+        assertEquals("저장 제외 · SENSITIVE_CONTENT", result("EXCLUDED", "SENSITIVE_CONTENT"))
+        val unsafeCode = "임의의 오류 메시지"
+        assertFalse(result("EXCLUDED", unsafeCode).contains(unsafeCode))
     }
 
     @Test
@@ -72,7 +75,7 @@ class NotificationDebugLogRepositoryTest {
             }
         }
 
-        NotificationDebugLogRepository(gateway).saveRawLog(
+        val result = NotificationDebugLogRepository(gateway).saveRawLog(
             packageName = "com.example.card",
             title = "승인",
             text = "본문",
@@ -82,6 +85,7 @@ class NotificationDebugLogRepositoryTest {
             postedAtMillis = 1_768_879_800_000
         )
 
+        assertEquals("파싱 실패 · 원문 저장", result)
         assertEquals(NotificationDebugLogRepository.FUNCTION_NAME, calledFunction)
         assertEquals("com.example.card", calledPayload["packageName"])
         assertEquals(listOf("첫 줄", "둘째 줄"), calledPayload["textLines"])

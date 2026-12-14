@@ -5,7 +5,10 @@ import {
   type ShortcutHttpRequestProcessorDependencies,
 } from "../../src/contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication";
 import type { ShortcutMessageDiagnosticPort } from "../../src/contexts/payment-capture/shortcut-ingestion/application/ports/out/shortcutHttpInboundPorts";
-import type { ShortcutHttpRequestProcessingResult } from "../../src/contexts/payment-capture/shortcut-ingestion/public";
+import type {
+  ShortcutHttpAuthorizationDecision,
+  ShortcutHttpRequestProcessingResult,
+} from "../../src/contexts/payment-capture/shortcut-ingestion/public";
 
 const actor = {
   principalUid: "uid-minji",
@@ -26,6 +29,7 @@ const processorInput = {
 
 function createRejectedMessageSubject(options: {
   readonly diagnostics: "success" | "failure" | "absent";
+  readonly authorization?: ShortcutHttpAuthorizationDecision;
 }) {
   const retained: Array<
     Parameters<ShortcutMessageDiagnosticPort["retain"]>[0]
@@ -48,7 +52,7 @@ function createRejectedMessageSubject(options: {
   const dependencies: ShortcutHttpRequestProcessorDependencies = {
     credentials: {
       async authorize() {
-        return {
+        return options.authorization ?? {
           kind: "authorized",
           credential: { credentialId: "credential-minji", actor },
         };
@@ -120,10 +124,7 @@ describe("Shortcut parser 거부 원문 진단", () => {
         payloadHash: `hash(${processorInput.normalizedMessage})`,
         rawMessage: processorInput.diagnosticRawMessage,
         normalizedMessage: processorInput.normalizedMessage,
-        parserOutcome: {
-          kind: "rejected",
-          code: "UNSUPPORTED_CARD_COMPANY",
-        },
+        parserRejectionCode: "UNSUPPORTED_CARD_COMPANY",
         requestedAt: processorInput.requestedAt,
       },
     ]);
@@ -134,6 +135,43 @@ describe("Shortcut parser 거부 원문 진단", () => {
         result,
       },
     ]);
+  });
+
+  it.each([
+    ["비밀번호 123456", processorInput.normalizedMessage],
+    ["연결 정보 hca-shortcut.v1.example.test", processorInput.normalizedMessage],
+    ["Bearer test", processorInput.normalizedMessage],
+    [processorInput.diagnosticRawMessage, "verification code 123456"],
+  ])("원문이나 정규화문에 민감한 내용이 있으면 거부 결과만 보존한다 (%#)", async (diagnosticRawMessage, normalizedMessage) => {
+    const subject = createRejectedMessageSubject({ diagnostics: "success" });
+    const result = await subject.processor.process({ ...processorInput, diagnosticRawMessage, normalizedMessage });
+
+    expect(result).toEqual({ kind: "error", code: "UNSUPPORTED_CARD_COMPANY", retryable: false });
+    expect(subject.completed).toHaveLength(1);
+    expect(subject.retained).toEqual([]);
+    expect(subject.intakeSubmissions).toEqual([]);
+  });
+
+  it.each([
+    { kind: "unauthenticated", code: "CREDENTIAL_REVOKED" },
+    { kind: "forbidden", code: "HOUSEHOLD_FORBIDDEN" },
+  ] as const)("인증 또는 권한 검증 실패 시 원문을 저장하지 않는다 ($code)", async (authorization) => {
+    const subject = createRejectedMessageSubject({ diagnostics: "success", authorization });
+    expect(await subject.processor.process(processorInput)).toEqual({
+      kind: "error", code: authorization.code, retryable: false,
+    });
+    expect(subject.retained).toEqual([]);
+    expect(subject.completed).toEqual([]);
+  });
+
+  it("[IOS-017] 연결 확인은 파싱 진단이나 완료 기록을 남기지 않는다", async () => {
+    const subject = createRejectedMessageSubject({ diagnostics: "success" });
+    const message = "[가계부 연결 확인]";
+    expect(await subject.processor.process({
+      ...processorInput, normalizedMessage: message, diagnosticRawMessage: message,
+    })).toEqual({ kind: "connection-checked" });
+    expect(subject.retained).toEqual([]);
+    expect(subject.completed).toEqual([]);
   });
 
   it("진단 port 저장 실패가 UNSUPPORTED_CARD_COMPANY 응답과 완료 receipt를 깨지 않는다", async () => {

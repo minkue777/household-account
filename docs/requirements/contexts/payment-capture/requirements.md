@@ -69,7 +69,7 @@ Payment Capture Context는 **외부 결제·잔액 관찰을 신뢰 가능한 �
 | Payment Intake | CaptureEnvelope·Fingerprint | schemaVersion·idempotencyKey·payloadHash를 가진 채널 중립 입력, 독립 payment/balance branch와 단일 중복 정책 | Envelope는 영속 Aggregate가 아닌 Application 값 |
 | Payment Intake | CaptureSubmissionReceipt | 가구·idempotencyKey별 payloadHash와 처리 상태·typed result를 연결 | 목표 `captureSubmissionReceipts` |
 | Payment Intake | CancellationMatchPolicy | Ledger 사실과 Observation에서 완전 일치·후보 유일성·처리 결정을 계산 | 저장소가 없는 Domain Policy |
-| Diagnostic Adapter | 파서 진단 원문·actor scope·수집 시각 | Domain/Event 비승격, 기능 제거 전까지 전부 보존 | 임시 `notification_debug_logs` |
+| Diagnostic Adapter | 인증된 Android·단축어 입력 중 파싱 실패 원문·actor scope·수집 시각 | Domain/Event 비승격, 기능 제거 전까지 전부 보존 | 임시 `notification_debug_logs` |
 
 Ledger의 Transaction과 fingerprint claim 문서는 Household Finance가 최종 저장한다. Payment Capture는 fingerprint의 의미와 거래 초안을 소유하고 Ledger의 `RecordCapturedTransaction`을 호출한다.
 
@@ -190,7 +190,7 @@ Payment Capture가 완전 일치와 후보 유일성 등 처리 의미를 정하
 | [DEC-041](../../governance/decisions.md#dec-041) | 완전 일치하는 유일한 취소는 같은 capture lineage의 원본·모든 파생 지출을 자동 삭제하고 다른 결제 lineage를 보존 |
 | [DEC-042](../../governance/decisions.md#dec-042) | 가맹점 mapping은 좁은 match type을 먼저 적용하고 exact token·non-exact 유형별 priority 중복을 원자 차단 |
 | [DEC-046](../../governance/decisions.md#dec-046) | terminal CaptureSubmissionReceipt는 30일 보존하고 fingerprint claim·cancellation tombstone은 업무 수명주기를 적용 |
-| [DEC-047](../../governance/decisions.md#dec-047) | `notification_debug_logs`는 TTL 없이 전부 보존하고 진단 기능 제거 시 수집 경로와 컬렉션을 함께 제거 |
+| [DEC-047](../../governance/decisions.md#dec-047) | `notification_debug_logs`의 기존 문서를 한 번 비운 뒤 파싱 실패 원문만 TTL 없이 보존하고 진단 기능 제거 시 수집 경로와 컬렉션을 함께 제거 |
 
 Notifications의 [DEC-020](../../governance/decisions.md#dec-020)에 따라 Shortcut 생성자의 모든 활성 iPhone 홈 화면 PWA endpoint가 대상이 되며, 이 Context는 endpoint 등록·로그아웃·상태 정책을 소유하지 않는다.
 

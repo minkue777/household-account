@@ -60,7 +60,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer');
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
-      expect(screen.getByText(/문자 원문은 진단용/)).toBeVisible();
+      expect(screen.getByText(/해석하지 못한 알림과 문자만 진단용으로 원문을 저장/)).toBeVisible();
       expect(document.body.innerHTML).not.toContain(raw);
       const link = await openNotificationGuide();
       expect(decodeURIComponent(link.getAttribute('href')!)).toBe(

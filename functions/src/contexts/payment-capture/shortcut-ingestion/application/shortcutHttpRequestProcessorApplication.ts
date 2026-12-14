@@ -9,6 +9,7 @@ import type {
   ShortcutMessageDiagnosticPort,
 } from "./ports/out/shortcutHttpInboundPorts";
 import type { ShortcutHttpRequestProcessingResult } from "../domain/model/shortcutHttpInbound";
+import { containsSensitiveNotificationContent } from "../../android-payment-ingestion/public";
 import { isShortcutNotification } from "../domain/policies/shortcutNotification";
 import type { CardNotificationStatus } from "../domain/model/shortcutCredentialLifecycle";
 
@@ -76,16 +77,16 @@ export function createShortcutHttpRequestProcessorApplication(
       }
       const cardNotification = isShortcutNotification(input.normalizedMessage);
       const payloadHash = dependencies.hashes.hash(input.normalizedMessage);
-      const retainMessage = async (
-        parserOutcome: Parameters<
-          ShortcutMessageDiagnosticPort["retain"]
-        >[0]["parserOutcome"],
+      const retainRejection = async (
+        parserRejectionCode: Parameters<ShortcutMessageDiagnosticPort["retain"]>[0]["parserRejectionCode"],
       ): Promise<void> => {
-        if (cardNotification || !dependencies.messageDiagnostics) return;
+        if (!dependencies.messageDiagnostics) return;
         const deadline = Date.parse(input.requestedAt) + SHORTCUT_HTTP_TIMEOUT_SECONDS * 1_000 - RESPONSE_RESERVE_MS;
         const remaining = Math.max(0, Math.min(DIAGNOSTIC_WAIT_MS, deadline - Date.now()));
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
+          if (containsSensitiveNotificationContent(input.diagnosticRawMessage) ||
+              containsSensitiveNotificationContent(input.normalizedMessage)) return;
           const write = dependencies.messageDiagnostics.retain({
             actor: authorization.credential.actor,
             credentialIdHash: dependencies.hashes.hash(
@@ -94,7 +95,7 @@ export function createShortcutHttpRequestProcessorApplication(
             payloadHash,
             rawMessage: input.diagnosticRawMessage,
             normalizedMessage: input.normalizedMessage,
-            parserOutcome,
+            parserRejectionCode,
             requestedAt: input.requestedAt,
           });
           await Promise.race([
@@ -132,7 +133,6 @@ export function createShortcutHttpRequestProcessorApplication(
         return saved ? result : dependencies.receipts.waitForCompletion(receiptKey);
       }
 
-      let diagnostic: Promise<void> | undefined;
       try {
         const parsed = dependencies.parser.parse({
           message: input.normalizedMessage,
@@ -140,12 +140,15 @@ export function createShortcutHttpRequestProcessorApplication(
           zoneId: "Asia/Seoul",
         });
         if (parsed.kind === "Rejected") {
-          const response = finish(processingError(parsed.code));
-          diagnostic = retainMessage({ kind: "rejected", code: parsed.code });
-          return await response;
+          // 진단이 지연되어도 같은 요청에 반환할 거부 결과를 먼저 확정합니다.
+          const [result] = await Promise.all([
+            finish(processingError(parsed.code)),
+            retainRejection(parsed.code),
+          ]);
+          return result;
         }
 
-        const payment = dependencies.intake.submit({
+        const intake = await dependencies.intake.submit({
           commandId,
           credentialId: authorization.credential.credentialId,
           payloadHash,
@@ -153,8 +156,6 @@ export function createShortcutHttpRequestProcessorApplication(
           actor: authorization.credential.actor,
           parsed,
         });
-        diagnostic = retainMessage({ kind: "accepted" });
-        const intake = await payment;
         let result: ShortcutHttpRequestProcessingResult;
         if (intake.kind === "retryable-failure") {
           result = processingError(
@@ -220,9 +221,6 @@ export function createShortcutHttpRequestProcessorApplication(
         const released = await dependencies.receipts.finish(lease);
         if (!released) return dependencies.receipts.waitForCompletion(receiptKey);
         throw error;
-      } finally {
-        // 결제·거부 결과의 확정은 진단을 기다리지 않습니다. 응답 전에 남은 시간만 사용합니다.
-        await diagnostic;
       }
     },
   };

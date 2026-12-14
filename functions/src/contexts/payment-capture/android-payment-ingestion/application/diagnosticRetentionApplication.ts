@@ -1,5 +1,6 @@
 import { resolveActivePaymentSource } from "../domain/model/defaultPaymentSourceRegistry";
 import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
+import { containsSensitiveNotificationContent } from "../domain/policies/containsSensitiveNotificationContent";
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
 import type {
@@ -55,22 +56,30 @@ class DefaultDiagnosticRetentionApplication
       textLines: notification.textLines,
     };
     // 다른 표시 필드에 인증 정보가 섞인 알림도 원문 전체를 제외한다.
-    if ([raw.title, raw.text, raw.bigText, ...raw.textLines].some(value =>
-      /인증\s*(?:번호|코드)|비밀번호|일회용\s*암호|\b(?:OTP|passcode|verification code)\b/iu.test(value))) {
-      return { kind: "Skipped", reason: "NOT_PARSED", parserCode: "SENSITIVE_CONTENT", businessOutcome };
+    if (containsSensitiveNotificationContent([raw.title, raw.text, raw.bigText, ...raw.textLines].join("\n"))) {
+      return { kind: "Skipped", reason: "EXCLUDED", parserCode: "SENSITIVE_CONTENT", businessOutcome };
     }
     const envelope = buildNotificationEnvelope(raw);
     if (envelope.kind === "Ignored") {
-      return { kind: "Skipped", reason: "NOT_PARSED", parserCode: envelope.code, businessOutcome };
+      return { kind: "Skipped", reason: "EXCLUDED", parserCode: envelope.code, businessOutcome };
+    }
+    // Android가 전송 대상에서 제외하는 걸음 수·일반 대화는 직접 호출해도 보존하지 않는다.
+    const { parseText, selectedBody } = envelope.envelope;
+    if (
+      (source.sourceType === "toss-bank" && /^\d[\d,]*\s*걸음$/u.test(raw.title.trim())) ||
+      (source.sourceType === "kakao-talk-financial-message" &&
+        (!/\d\s*원/u.test(selectedBody) || !/승인|취소|도시가스(?:\s*요금)?\s*청구/u.test(selectedBody))) ||
+      (source.sourceType === "sms-card-message" &&
+        (!/\d\s*원/u.test(parseText) || !/승인|취소|결제|사용|납부|잔액|캐시백/u.test(parseText)))
+    ) {
+      return { kind: "Skipped", reason: "EXCLUDED", parserCode: "NOT_PAYMENT_CANDIDATE", businessOutcome };
     }
     const parsed = this.parser.parse({ source, notification: raw, clockNow: notification.collectedAt });
-    const matched = parsed.kind === "Parsed" &&
-      (parsed.payment || parsed.balance || parsed.foreignCurrencyPayment);
-    if (!matched && !(source.supportsCityGasBill && parseCityGasNotification(raw))) {
-      return {
-        kind: "Skipped", reason: "NOT_PARSED", businessOutcome,
-        parserCode: parsed.kind === "Parsed" ? "NO_PAYMENT_DATA" : parsed.code,
-      };
+    if (parsed.kind === "Parsed" || (source.supportsCityGasBill && parseCityGasNotification(raw))) {
+      return { kind: "Skipped", reason: "PARSED", businessOutcome };
+    }
+    if (parsed.code === "PREAUTHORIZATION") {
+      return { kind: "Skipped", reason: "EXCLUDED", parserCode: parsed.code, businessOutcome };
     }
 
     let write: Awaited<ReturnType<DiagnosticDocumentStore["write"]>>;
@@ -83,11 +92,12 @@ class DefaultDiagnosticRetentionApplication
         notification: {
           packageName: notification.packageName,
           sourceType: source.sourceType,
+          parserRejectionCode: parsed.code,
           title: notification.title,
           text: notification.text,
           bigText: notification.bigText,
           textLines: [...notification.textLines],
-          fullText: envelope.envelope.parseText,
+          fullText: parseText,
           postedAtMillis: notification.postedAtMillis,
           collectedAt: notification.collectedAt,
           ...(notification.captureFailure === undefined ? {} : {

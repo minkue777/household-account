@@ -40,36 +40,50 @@ class NotificationDiagnosticFirebaseE2ETest {
                 RemoteCommandException("private", unavailable)).toMap())
     }
 
-    @Test fun captureFailureSurvivesTheRealAuthenticatedDiagnosticCallable() = runBlocking {
+    @Test fun authenticatedDiagnosticCallableRetainsOnlyParserFailuresEvenWhenDeliveryFails() = runBlocking {
         val fixture = JSONObject(String(Base64.decode(checkNotNull(
             InstrumentationRegistry.getArguments().getString("fixtureBase64")), Base64.DEFAULT), Charsets.UTF_8))
         check(fixture.getString("projectId") == FirebaseEmulatorTestRunner.PROJECT_ID)
         check(FirebaseApp.getInstance().options.projectId == FirebaseEmulatorTestRunner.PROJECT_ID)
         val auth = FirebaseAuth.getInstance()
         val postedAt = System.currentTimeMillis()
-        val raw = RawNotificationEnvelopeV1.create(
+        fun notification(title: String) = RawNotificationEnvelopeV1.create(
             packageName = "gov.gyeonggi.ggcard", postedAtMillis = postedAt,
-            title = "결제 완료 1,800원", text = "진단 테스트 매장", bigText = "", textLines = emptyList()
+            title = title, text = "진단 테스트 매장", bigText = "", textLines = emptyList()
         )
-        auth.signOut()
-        try {
+        val parsed = notification("결제 완료 1,800원")
+        val rejected = notification("결제 완료 | 1,800원")
+        suspend fun deliveryFailure(raw: RawNotificationEnvelopeV1): CaptureDeliveryFailure {
             val error = runCatching {
                 CallableCaptureSubmissionClient(FirebaseAuthenticatedCallableGateway()).submit(raw)
             }.exceptionOrNull()
             assertTrue(error is UnauthenticatedCommandException)
-            val failure = CaptureDeliveryFailure.from(raw.observationId, CaptureDeliveryFailureStage.SUBMIT, error as Exception)
+            return CaptureDeliveryFailure.from(raw.observationId, CaptureDeliveryFailureStage.SUBMIT, error as Exception)
+        }
+        auth.signOut()
+        try {
+            val parsedFailure = deliveryFailure(parsed)
+            val rejectedFailure = deliveryFailure(rejected)
             withTimeout(30_000) {
                 auth.signInWithEmailAndPassword(fixture.getString("email"), fixture.getString("password")).await()
-                NotificationDebugLogRepository().saveRawLog(
-                    raw.packageName, "결제 완료 1,800원", "진단 테스트 매장", "", emptyList(),
-                    "결제 완료 1,800원\n진단 테스트 매장", postedAt, failure
-                )
+                val repository = NotificationDebugLogRepository()
+                suspend fun submit(raw: RawNotificationEnvelopeV1, failure: CaptureDeliveryFailure? = null): String {
+                    val content = raw.notification
+                    return repository.saveRawLog(
+                        raw.packageName, content.title, content.text, content.bigText, content.textLines,
+                        content.title + "\n" + content.text, postedAt, failure
+                    )
+                }
+                assertEquals("저장 제외 · PARSED", submit(parsed))
+                assertEquals("저장 제외 · PARSED", submit(parsed, parsedFailure))
+                assertEquals("파싱 실패 · 원문 저장", submit(rejected, rejectedFailure))
             }
+            // 같은 시각의 알림을 함께 조회해 전송 실패 여부와 관계없이 파싱 실패 건만 남는지 확인합니다.
             val query = JSONObject().put("structuredQuery", JSONObject()
                 .put("from", JSONArray().put(JSONObject().put("collectionId", "notification_debug_logs")))
                 .put("where", JSONObject().put("fieldFilter", JSONObject()
-                    .put("field", JSONObject().put("fieldPath", "captureFailure.observationId"))
-                    .put("op", "EQUAL").put("value", JSONObject().put("stringValue", raw.observationId)))))
+                    .put("field", JSONObject().put("fieldPath", "postedAtMillis"))
+                    .put("op", "EQUAL").put("value", JSONObject().put("integerValue", postedAt.toString())))))
             val connection = URL("http://10.0.2.2:8080/v1/projects/${FirebaseEmulatorTestRunner.PROJECT_ID}/databases/(default)/documents:runQuery")
                 .openConnection() as HttpURLConnection
             val documents = try {
@@ -87,8 +101,15 @@ class NotificationDiagnosticFirebaseE2ETest {
             val fields = documents.getJSONObject(0).getJSONObject("document").getJSONObject("fields")
             assertEquals(fixture.getString("householdId"), fields.getJSONObject("householdId").getString("stringValue"))
             assertEquals(fixture.getString("memberId"), fields.getJSONObject("memberId").getString("stringValue"))
+            assertEquals(rejected.packageName, fields.getJSONObject("packageName").getString("stringValue"))
+            assertEquals("rejected", fields.getJSONObject("parserOutcome").getString("stringValue"))
+            assertEquals("PARSE_FAILED", fields.getJSONObject("parserRejectionCode").getString("stringValue"))
+            assertEquals(rejected.notification.title, fields.getJSONObject("title").getString("stringValue"))
+            assertEquals(rejected.notification.text, fields.getJSONObject("text").getString("stringValue"))
+            assertEquals("결제 완료 | 1,800원\n진단 테스트 매장", fields.getJSONObject("fullText").getString("stringValue"))
             val recorded = fields.getJSONObject("captureFailure").getJSONObject("mapValue").getJSONObject("fields")
             assertEquals(setOf("observationId", "stage", "code"), recorded.keys().asSequence().toSet())
+            assertEquals(rejected.observationId, recorded.getJSONObject("observationId").getString("stringValue"))
             assertEquals("SUBMIT", recorded.getJSONObject("stage").getString("stringValue"))
             assertEquals("AUTH_REQUIRED", recorded.getJSONObject("code").getString("stringValue"))
         } finally { auth.signOut() }

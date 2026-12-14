@@ -5,6 +5,7 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import type { ShortcutMessageDiagnosticPort } from "../../../contexts/payment-capture/shortcut-ingestion/application/ports/out/shortcutHttpInboundPorts";
 
 const COLLECTION = "notification_debug_logs";
+const DIAGNOSTIC_TYPE = "ios-shortcut-parser-rejection";
 
 type DiagnosticInput = Parameters<ShortcutMessageDiagnosticPort["retain"]>[0];
 
@@ -12,11 +13,9 @@ function diagnosticId(input: DiagnosticInput): string {
   const rawMessageHash = createHash("sha256")
     .update(input.rawMessage, "utf8")
     .digest("hex");
-  const outcomeKey =
-    input.parserOutcome.kind === "accepted" ? "accepted" : "rejection";
   return createHash("sha256")
     .update(
-      `ios-shortcut-parser-${outcomeKey}\u0000${input.credentialIdHash}\u0000${rawMessageHash}`,
+      `${DIAGNOSTIC_TYPE}\u0000${input.credentialIdHash}\u0000${rawMessageHash}`,
       "utf8",
     )
     .digest("hex");
@@ -38,19 +37,14 @@ export class FirebaseShortcutMessageDiagnosticAdapter
   constructor(private readonly database: Firestore) {}
 
   async retain(input: DiagnosticInput): Promise<void> {
-    const accepted = input.parserOutcome.kind === "accepted";
     await this.database
       .collection(COLLECTION)
       .doc(diagnosticId(input))
       .set(
         {
-          diagnosticType: accepted
-            ? "ios-shortcut-parser-accepted"
-            : "ios-shortcut-parser-rejection",
-          parserOutcome: input.parserOutcome.kind,
-          ...(input.parserOutcome.kind === "rejected"
-            ? { parserRejectionCode: input.parserOutcome.code }
-            : {}),
+          diagnosticType: DIAGNOSTIC_TYPE,
+          parserOutcome: "rejected",
+          parserRejectionCode: input.parserRejectionCode,
           householdId: input.actor.householdId,
           memberId: input.actor.actingMemberId,
           packageName: "ios-shortcut",

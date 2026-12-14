@@ -40,7 +40,7 @@ test('[T-IOS-COMPAT-001][IOS-002] Shortcut 객체 우선 키와 중첩 배열은
   expect(await ledgerRecords(request)).toHaveLength(2);
 });
 
-test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] 실제 발급 credential로 동시 Shortcut 승인을 보내면 한 지출·안전한 진단만 저장하고 재전송도 동일 결과다', async ({ page, request }) => {
+test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] 동시 승인과 재전송은 지출 한 건만 만들고 파싱에 실패한 문자만 진단에 남긴다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '국민', '1234');
   const credential = await issueShortcut(request, actor);
@@ -56,10 +56,19 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
   expect(duplicate.status).toBe(200);
   expect(duplicate.body.transaction.kind).toBe('duplicate');
   expect(await ledgerRecords(request)).toHaveLength(1);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  const rejected = '1234승인\n10,000원\n07/19 08:50 테스트 가맹점';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect(await submitShortcut(request, credential.rawCredential, rejected)).toMatchObject({
+      status: 422, body: { error: { code: 'CARD_COMPANY_REQUIRED' } },
+    });
+  }
   const diagnostics = await records(request, 'notification_debug_logs');
-  expect(diagnostics.length).toBeGreaterThan(0);
-  expect(JSON.stringify(diagnostics)).toContain(message.replaceAll('\n', '\\n'));
+  expect(diagnostics).toEqual([expect.objectContaining({
+    fullText: rejected, parserOutcome: 'rejected', parserRejectionCode: 'CARD_COMPANY_REQUIRED',
+  })]);
   expect(JSON.stringify(diagnostics)).not.toContain(credential.rawCredential);
+  expect(await ledgerRecords(request)).toHaveLength(1);
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toContain(message.replaceAll('\n', '\\n'));
   expect(first.headers['cache-control']).toContain('no-store');
   await page.goto(`/expenses/${encodeURIComponent(saved[0].id)}/edit`);
@@ -67,7 +76,7 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
   await expect(editor.getByText(/· 국민\(1234\)$/)).toBeVisible();
 });
 
-test('[IOS-016][IOS-015] iOS 27 카드 알림은 본인 카드 승인·취소를 처리하고 문자와 중복 저장하거나 알림 원문을 남기지 않는다', async ({ page, request }) => {
+test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복을 처리하고 민감정보가 없는 파싱 실패만 진단에 남긴다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '국민', '1234');
   await registerCard(request, actor, '삼성', '1234');
@@ -103,7 +112,10 @@ test('[IOS-016][IOS-015] iOS 27 카드 알림은 본인 카드 승인·취소를
   const sms = samsungMessage(93200).replace('00:01', '00:00');
   const samsung = await send(sms.replace('[Web발신]', '[카드알림]\n삼성카드 승인안내'));
   expect(samsung).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
-  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  expect(await records(request, 'notification_debug_logs')).toEqual([expect.objectContaining({
+    fullText: '[카드알림]\nKB국민카드 혜택\n포인트 이벤트 안내',
+    parserOutcome: 'rejected', parserRejectionCode: 'UNSUPPORTED_MESSAGE',
+  })]);
   const outbox = await records(request, 'outboxEvents');
   expect(outbox.filter(event => event.eventType === 'TransactionRecorded')).toHaveLength(2);
   expect(JSON.stringify(outbox)).not.toMatch(/\[카드알림\]|KB국민카드|인증번호 954321|포인트 이벤트 안내|삼성카드 승인안내|누적1,332,233원/);

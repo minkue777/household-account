@@ -50,7 +50,7 @@ class NotificationDebugLogRepository(
 
         val result = gateway.call(FUNCTION_NAME, payload)["result"] as? Map<*, *>
         return when (result?.get("kind")) {
-            "Collected" -> "파싱 성공 · 원문 저장"
+            "Collected" -> "파싱 실패 · 원문 저장"
             "Skipped" -> {
                 val code = result["parserCode"] ?: result["reason"]
                 "저장 제외 · " + (code as? String)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }.orEmpty()

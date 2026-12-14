@@ -36,7 +36,7 @@
 > 상태: Accepted  
 > 확정일: 2026-07-13  
 > 정책 소유 Context: [Payment Capture](../contexts/payment-capture/requirements.md)  
-> 영향 기능: [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md)
+> 영향 기능: [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md), [Shortcut 결제 수집](../contexts/payment-capture/modules/shortcut-ingestion/requirements.md)
 
 확정 정책:
 
@@ -48,7 +48,7 @@ notification_debug_logs는 파서 개선을 위한 임시 진단 기능으로만
 - 제거 전까지 서버 원문은 [DEC-047](#dec-047)의 수집·접근·보존 기준을 적용한다. Android의 전체 앱 진단은 사용자가 시작한 기기 내 10분 세션에 한정하며 기기 진단 DB에는 원문을 남기지 않는다.
 - 필요한 parser fixture와 회귀 테스트가 확보되면 수집 코드와 컬렉션을 함께 제거한다.
 
-영향 요구사항: ING-005.
+영향 요구사항: ING-005, IOS-014.
 
 <a id="dec-003"></a>
 ## DEC-003 결제 중복 판정
@@ -1088,27 +1088,27 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 영향 요구사항: JOB-ERR-001, JOB-ERR-002, AUTO-001, AUTO-002, REL-003, REL-004, ING-009.
 
 <a id="dec-047"></a>
-## DEC-047 notification_debug_logs는 기능 제거 전까지 전부 보존
+## DEC-047 Android·단축어 파싱 실패 원문만 진단용으로 보존
 
 > 상태: Accepted  
 > 결정일: 2026-07-19  
 > 정책 소유 Context: [Payment Capture](../contexts/payment-capture/requirements.md)  
-> 영향 기능: Android Diagnostic Adapter, 임시 금융 알림 원문 보존
+> 영향 기능: Android·Shortcut 진단 원문 수집 및 보존
 
-결정:
+2026-12-14 변경 결정
 
-- `notification_debug_logs`에는 시간 기반 TTL과 자동 개별 삭제를 적용하지 않는다. 기존 문서와 앞으로 수집되는 진단 문서는 진단 기능 자체를 제거할 때까지 전부 보존한다.
-- 파서 개선에 필요한 현재 진단 필드인 package·source·title·text·bigText·textLines·fullText·발생 시각과 actor scope를 유지한다. 중복이라는 이유만으로 기존 문서를 축약·표본화·삭제하지 않는다.
-- Android 서버 원문 수집은 인증된 household·member가 있고 등록된 전용 파서로 결제·취소·잔액·청구를 읽은 경우에만 허용하고 읽기는 관리자·진단 역할로 제한한다. 인증 token, FCM FID, 가구 접근 자격 같은 별도 Secret을 진단 문서에 추가하지 않는다.
-- 진단 저장은 계속 best-effort이며 실패가 결제·잔액·QuickEdit 결과를 바꾸지 않는다. 원문은 Domain, Queue, receipt, Outbox, 영구 감사 모델로 전달하지 않는다.
-- 파서가 안정되어 [DEC-002](#dec-002)의 제거 조건이 충족되면 Android Writer, Rules, index와 `notification_debug_logs` 컬렉션 전체를 한 제거 작업 범위로 정리한다. 일부 문서만 먼저 TTL 삭제하는 중간 단계는 두지 않는다.
+- 정책 전환 시 `notification_debug_logs`의 기존 문서를 한 번 모두 삭제한다. 지출과 처리 기록은 유지한다. 이후 수집한 진단 문서에는 시간 기반 TTL이나 자동 개별 삭제를 적용하지 않는다.
+- 인증과 가구원·입력 검증을 통과한 앱 알림·문자 중 서버 파서가 거부하거나 결과를 내지 못한 원문만 저장한다. Android의 등록 출처와 기기 전송 조건은 유지한다. 인증번호 등 민감정보가 감지된 입력과 연결 확인 요청은 제외한다.
+- 파싱에 성공하면 카드 미등록·중복·후속 처리 장애로 지출이 생기지 않아도 원문을 저장하지 않는다. 진단 문서는 관리자·진단 역할만 읽고 인증 token, FCM FID, 가구 접근 자격을 추가하지 않는다.
+- 진단 저장 실패는 결제·잔액·QuickEdit·HTTP 결과를 바꾸지 않는다. 진단 원문은 Domain, Queue, receipt, Outbox, 영구 감사 모델에 전달하지 않는다.
+- 파서가 안정되어 [DEC-002](#dec-002)의 제거 조건이 충족되면 Android·Shortcut Writer, Rules, index와 `notification_debug_logs` 컬렉션 전체를 한 제거 작업 범위로 정리한다. 일부 문서만 먼저 TTL 삭제하는 중간 단계는 두지 않는다.
 - 이 기록은 DEC-046의 일반 terminal 운영 기록 30일 TTL에 포함되지 않는 임시 기능 단위 예외다. 장기 제품 데이터로 승격된다는 뜻은 아니다.
 
 의도:
 
-현재는 파서 개선을 위해 과거 원문 전체가 유용하므로 보존 기간을 임의로 잘라 분석 자료를 잃지 않는다. 대신 접근 경계를 강화하고, 진단 기능이 불필요해지는 시점에는 데이터와 수집 경로를 부분적으로 남기지 않고 함께 제거한다.
+파서 개선에 필요한 미지원 형식을 확인하되 이미 해석한 알림의 원문은 남기지 않는다.
 
-영향 요구사항: ING-005.
+영향 요구사항: ING-005, IOS-014.
 
 <a id="dec-048"></a>
 ## DEC-048 홈·예산·통계는 조회 시 계산하고 자산 차트 공백은 직전 스냅샷을 유지

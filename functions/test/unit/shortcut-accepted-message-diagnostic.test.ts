@@ -1,15 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createShortcutHttpRequestProcessorApplication } from "../../src/contexts/payment-capture/shortcut-ingestion/application/shortcutHttpRequestProcessorApplication";
-import type { ShortcutMessageDiagnosticPort } from "../../src/contexts/payment-capture/shortcut-ingestion/application/ports/out/shortcutHttpInboundPorts";
+import { createShortcutCardMessageParser } from "../../src/contexts/payment-capture/shortcut-ingestion/public";
 
-describe("Shortcut parser 성공 원문 진단", () => {
-  it("[T-IOS-DIAG-001][IOS-014] 인증된 원문을 intake와 병렬로 accepted 진단 저장한다", async () => {
-    const retained: Array<
-      Parameters<ShortcutMessageDiagnosticPort["retain"]>[0]
-    > = [];
-    let intakeStarted = false;
-    let diagnosticStartedAfterIntake = false;
+describe.each([
+  ["문자", "[Web발신]\r\n국민1234승인\r\n10,000원\r\n07/19 08:50 스타벅스"],
+  ["카드 알림", "[카드알림]\nKB국민카드1234 승인\n10,000원\n07/19 08:50\n스타벅스"],
+])("Shortcut %s 파싱 성공", (_, message) => {
+  it.each([
+    [{ kind: "created", transactionId: "txn" }, { kind: "success", transaction: { kind: "created" } }],
+    [{ kind: "duplicate", existingTransactionId: "txn" }, { kind: "success", transaction: { kind: "duplicate" } }],
+    [{ kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR" }, { kind: "error", code: "CARD_NOT_REGISTERED_FOR_ACTOR" }],
+    [{ kind: "retryable-failure" }, { kind: "error", code: "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE" }],
+  ] as const)("[T-IOS-DIAG-001][IOS-014] 결제 처리 결과와 관계없이 원문 진단을 남기지 않는다 (%#)", async (intake, expected) => {
+    const retain = vi.fn();
+    const submit = vi.fn(async () => intake);
     const processor = createShortcutHttpRequestProcessorApplication({
       credentials: {
         async authorize() {
@@ -24,149 +29,32 @@ describe("Shortcut parser 성공 원문 진단", () => {
                 capabilities: ["paymentCapture:submit"],
               },
             },
-          } as const;
+          };
         },
       },
-      credentialGate: {
-        async evaluate() {
-          return { kind: "allowed" } as const;
-        },
-      },
-      parser: {
-        parse() {
-          return {
-            kind: "Parsed",
-            observationType: "approval",
-            amountInWon: 6_480,
-            occurredLocalDate: "2026-08-03",
-            occurredLocalTime: "12:02",
-            merchant: "허유재병원",
-            cardEvidence: { companyLabel: "롯데", maskedToken: "5759" },
-          } as const;
-        },
-      },
-      intake: {
-        async submit() {
-          intakeStarted = true;
-          await Promise.resolve();
-          return {
-            kind: "created",
-            transactionId: "transaction-accepted",
-          } as const;
-        },
-      },
+      credentialGate: { evaluate: async () => ({ kind: "allowed" }) },
+      parser: createShortcutCardMessageParser(),
+      intake: { submit },
       receipts: {
-        async claim() {
-          return { kind: "claimed", leaseToken: "test-lease" } as const;
-        },
-        async finish() { return true; },
+        claim: async () => ({ kind: "claimed", leaseToken: "test-lease" }),
+        finish: async () => true,
         async waitForCompletion() {
           throw new Error("unexpected receipt wait");
         },
       },
-      hashes: {
-        hash(value) {
-          return `hash(${value})`;
-        },
-      },
-      messageDiagnostics: {
-        async retain(input) {
-          diagnosticStartedAfterIntake = intakeStarted;
-          retained.push(input);
-        },
-      },
-    });
-    const rawMessage =
-      "[Web발신]\r\n허유재병원\r\n6,480원 승인\r\n김*지 롯데5*5*";
-    const normalizedMessage = rawMessage.trim();
-
-    const result = await processor.process({
-      bearerCredential: "raw-credential",
-      diagnosticRawMessage: rawMessage,
-      normalizedMessage,
-      requestedAt: "2026-08-03T12:02:10+09:00",
-      idempotencyKey: "accepted-lotte-message",
-    });
-
-    expect(result.kind).toBe("success");
-    expect(diagnosticStartedAfterIntake).toBe(true);
-    expect(retained).toEqual([
-      expect.objectContaining({
-        rawMessage,
-        normalizedMessage,
-        parserOutcome: { kind: "accepted" },
-        credentialIdHash: "hash(credential-minji)",
-        payloadHash: `hash(${normalizedMessage})`,
-      }),
-    ]);
-  });
-
-  it("성공 원문 저장 실패가 결제 성공을 실패로 바꾸지 않는다", async () => {
-    const processor = createShortcutHttpRequestProcessorApplication({
-      credentials: {
-        async authorize() {
-          return {
-            kind: "authorized",
-            credential: {
-              credentialId: "credential-minji",
-              actor: {
-                principalUid: "uid-minji",
-                householdId: "household-family",
-                actingMemberId: "member-minji",
-                capabilities: ["paymentCapture:submit"],
-              },
-            },
-          } as const;
-        },
-      },
-      credentialGate: {
-        async evaluate() {
-          return { kind: "allowed" } as const;
-        },
-      },
-      parser: {
-        parse() {
-          return {
-            kind: "Parsed",
-            observationType: "approval",
-            amountInWon: 500,
-            occurredLocalDate: "2026-08-03",
-            occurredLocalTime: "10:00",
-            merchant: "테스트",
-            cardEvidence: { companyLabel: "롯데" },
-          } as const;
-        },
-      },
-      intake: {
-        async submit() {
-          return { kind: "created", transactionId: "transaction-ok" } as const;
-        },
-      },
-      receipts: {
-        async claim() {
-          return { kind: "claimed", leaseToken: "test-lease" } as const;
-        },
-        async finish() { return true; },
-        async waitForCompletion() {
-          throw new Error("unexpected receipt wait");
-        },
-      },
-      hashes: { hash: (value) => `hash(${value})` },
-      messageDiagnostics: {
-        async retain() {
-          throw new Error("diagnostic unavailable");
-        },
-      },
+      hashes: { hash: (value) => value },
+      messageDiagnostics: { retain },
     });
 
     const result = await processor.process({
       bearerCredential: "raw-credential",
-      diagnosticRawMessage: "raw",
-      normalizedMessage: "normalized",
-      requestedAt: "2026-08-03T10:00:00+09:00",
-      idempotencyKey: "accepted-diagnostic-failure",
+      diagnosticRawMessage: message,
+      normalizedMessage: message,
+      requestedAt: "2026-07-19T10:00:00+09:00",
     });
 
-    expect(result.kind).toBe("success");
+    expect(result).toMatchObject(expected);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(retain).not.toHaveBeenCalled();
   });
 });

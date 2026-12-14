@@ -177,7 +177,7 @@ Portfolio ──valuation·dividend Outbox Event──▶ Read Side
 | [DEC-044](governance/decisions.md#dec-044) | Household Finance | 지역화폐 잔액은 음수 전용 거부·보정·경고 없이 원 단위 정수 관찰값으로 처리한다. |
 | [DEC-045](governance/decisions.md#dec-045) | 지원·플랫폼 | Android QuickEdit에는 `FLAG_SECURE`를 적용하지 않아 화면 캡처를 허용하고 기존 keyguard·외부 진입·로그 보호만 유지한다. |
 | [DEC-046](governance/decisions.md#dec-046) | 지원·플랫폼 | 정상 처리·JobRun은 30일, 미해결 작업은 해결까지, AutomationExecution은 수동 영구 purge까지, release manifest는 장기 보존한다. |
-| [DEC-047](governance/decisions.md#dec-047) | Payment Capture | `notification_debug_logs`는 TTL 없이 전부 보존하고 파서 진단 기능 제거 시 Writer·Rules·index·컬렉션을 함께 제거한다. |
+| [DEC-047](governance/decisions.md#dec-047) | Payment Capture | `notification_debug_logs`는 기존 문서를 한 번 비우고 Android·단축어 파싱 실패 원문만 진단 기능을 제거할 때까지 TTL 없이 보존한다. |
 | [DEC-048](governance/decisions.md#dec-048) | Finance·Portfolio·지원 읽기 영역 | 홈·예산·지출 통계는 조회 시 계산하고, Position history는 계속 보존하며, 자산 차트 공백은 직전 Snapshot으로 이어 표시한다. |
 | [DEC-049](governance/decisions.md#dec-049) | Portfolio·지원 플랫폼 | 개별·자산 페이지·23:55 전체 시세 갱신을 제공하고 전체 종목 수는 제한하지 않되 내부 50개 page·병렬 5·10초 timeout·총 3회 시도로 외부 호출을 제한한다. |
 | [DEC-050](governance/decisions.md#dec-050) | 지원 플랫폼 | 당장은 Firebase 단일 프로젝트를 유지하고 로컬 검증은 Emulator로 수행하며 배포·운영 스크립트에는 운영 project binding을 명시한다. |

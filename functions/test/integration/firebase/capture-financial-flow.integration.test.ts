@@ -91,8 +91,13 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
       expect(JSON.stringify(receipts)).not.toContain('스타벅스');
     }
     expect(transaction).toHaveBeenCalledTimes(1);
-    expect(retain).toHaveBeenCalledTimes(2);
-    expect(await rows('notification_debug_logs')).toHaveLength(mode === '정상' ? 2 : 0);
+    expect(retain).toHaveBeenCalledTimes(1);
+    expect(retain).toHaveBeenCalledWith(expect.objectContaining({ parserRejectionCode: 'CARD_COMPANY_REQUIRED' }));
+    const logs = await rows('notification_debug_logs');
+    expect(logs).toEqual(mode === '정상' ? [expect.objectContaining({
+      parserOutcome: 'rejected', parserRejectionCode: 'CARD_COMPANY_REQUIRED',
+      fullText: '1234승인\n10,000원\n07/19 08:50 스타벅스',
+    })] : []);
     expect(await rows('households/household-1/ledgerTransactions')).toHaveLength(1);
     expect(await rows('outboxEvents')).toHaveLength(1);
   });

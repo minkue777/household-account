@@ -305,7 +305,7 @@ export default function ShortcutSettings() {
       </p>
       {shared && (
         <p className="mt-1.5 break-keep text-[13px] leading-relaxed text-slate-600">
-          선택한 앱의 알림과 ‘원’이 포함된 문자를 내 가계부 서버로 보내요. 결제와 무관한 내용도 포함될 수 있고 문자 원문은 진단용으로 저장될 수 있어요.
+          선택한 앱의 알림과 ‘원’이 포함된 문자를 내 가계부 서버로 보내요. 결제와 무관한 내용도 포함될 수 있어요. 서버가 해석하지 못한 알림과 문자만 진단용으로 원문을 저장해요.
         </p>
       )}
       {invalidProject && (

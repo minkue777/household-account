@@ -59,16 +59,16 @@
 
 ## 5. 임시 알림 원문 정책
 
-[DEC-002](../governance/decisions.md#dec-002)에 따라 notification_debug_logs는 parser 개선용 임시 진단 데이터다.
+[DEC-002](../governance/decisions.md#dec-002)와 [DEC-047](../governance/decisions.md#dec-047)에 따라 `notification_debug_logs`는 파서가 처리하지 못한 원문만 보관하는 임시 진단 저장소다. 인증·권한·입력 검증에 실패하거나 민감정보가 감지된 요청은 제외한다. 파싱 후 카드 미등록·중복·처리 장애로 지출이 생성되지 않은 경우도 제외한다.
 
 제거 전 임시 안전장치:
 
 1. 관리자 또는 진단 역할만 읽을 수 있다.
 2. DEC-047에 따라 Android의 package·source·title·text·bigText·textLines·fullText·발생 시각·actor scope와 Shortcut의 exact raw message·normalized message·actor scope·payload/credential hash·rejection code·수집 시각을 기능 제거 전까지 전부 보존하되 인증 token·FCM FID·가구 접근 자격 같은 별도 Secret을 추가하지 않는다.
-3. [IOS-014](../contexts/payment-capture/modules/shortcut-ingestion/requirements.md)에 따라 단축어는 자격과 현재 가구원을 검증한 뒤 파서 성공·거부 모두를 진단 대상으로 삼는다. 파서 판정과 거부 사유를 구분하며 인증·인가 실패 및 파싱 전 형식 오류는 수집하지 않는다. 후속 카드 연결이나 중복 판정은 파서 성공 원문의 수집 조건이 아니다.
+3. [IOS-014](../contexts/payment-capture/modules/shortcut-ingestion/requirements.md)에 따라 단축어 자격과 현재 가구원을 확인한 뒤 서버 파서가 거부한 앱 알림·문자만 저장한다. 연결 확인 요청은 제외한다.
 4. 원문은 Cloud Logging, Domain Event, receipt, Outbox, 응답에 기록하지 않으며 `notification_debug_logs`만 명시적 예외다. 진단 저장은 best-effort이고 실패가 결제·잔액·QuickEdit·HTTP 결과를 바꾸거나 재시도시키지 않는다.
-5. 시간 TTL이나 자동 개별 삭제를 두지 않고 진단 기능 제거 시 Android·Shortcut Writer, Rules, index, 컬렉션 전체를 함께 삭제한다.
-6. [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md)은 활성 출처와 지원 파서로 검증한 결제 알림만 서버 진단 대상으로 삼고 인증 정보가 감지된 알림은 제외한다. 별도 디버그 빌드에서 사용자가 시작한 기기 진단은 모든 앱의 패키지·시각·판정·비식별 형식만 메모리에 보관한다. 10분 후 또는 종료 시 지우며 서버 전송 범위는 넓히지 않는다.
+5. 정책 전환 시 기존 문서를 한 번 모두 삭제한다. 이후 시간 TTL이나 자동 개별 삭제를 두지 않고 진단 기능 제거 시 Android·Shortcut Writer, Rules, index, 컬렉션 전체를 함께 삭제한다.
+6. [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md)은 기존 전송 범위에서 활성 출처의 파서가 아무 결과도 내지 못한 알림만 서버에 진단용으로 저장한다. 별도 디버그 빌드에서 사용자가 시작한 기기 진단은 모든 앱의 패키지·시각·판정·비식별 형식만 메모리에 보관한다. 10분 후 또는 종료 시 지우며 서버 전송 범위는 넓히지 않는다.
 7. parser fixture로 채택한 원문은 개인정보를 제거한 별도 테스트 fixture로 옮긴다.
 
 이 데이터는 [DEC-047](../governance/decisions.md#dec-047)에 따라 기능 제거 전까지 보존하지만 목표 Domain Event나 영구 Audit Log로 마이그레이션하지 않는다.
@@ -122,7 +122,7 @@ Canonical 보안 테스트 ID:
 | 영구 purge claim finalization | Context purge 실패·claim page 중단·stale claim·중복 완료 요청 | 미완료 중 해제 0건, 현재 대상 claim만 조건부 해제, stale 보존·재개 가능, 모든 page 뒤 purged Event 한 번 |
 | HTTP API | Shortcut, dividend save의 무인증·비정상 입력 | 권한 또는 검증 오류이며 변경 없음 |
 | WebView | 허용하지 않은 origin에서 Bridge 접근 | 민감 API 비노출 |
-| 진단 로그 | 비관리자 조회, 미등록 source, Shortcut 정상·인증 실패·schema 실패, parser 거부, 장기 경과, 별도 Secret 혼입, 진단 저장 장애 | 관리자 외 조회와 허용되지 않은 수집 거부, 인증된 parser 거부만 exact raw·normalized 값과 최소 metadata 저장, 기능 제거 전 문서 유지, 인증 token·FID·가구 접근 자격 비수집, 저장 장애에도 업무 결과 동일 |
+| 진단 로그 | 비관리자 조회, 미등록 출처, Android·단축어 앱 알림과 문자, 인증·형식 오류, 민감정보 감지, 파싱 성공·실패, 장기 경과, 진단 저장 장애 | 권한 밖 조회·저장 거부, 허용된 파싱 실패만 원문과 진단 필드 저장, 인증 token·FID·가구 접근 자격 비수집, TTL 없음, 저장 장애에도 업무 결과 동일 |
 | Provider Health | 비관리자 Query·직접 write, 민감 field 포함 시도 | 조회·쓰기 거부, 서버 Adapter만 최소 redacted schema 저장 |
 | 잠금 화면 | 잠금 상태 QuickEdit 표시·캡처 | DEC-024의 표시 허용·keyguard 유지·외부 진입 차단과 DEC-045의 캡처 허용·앱 로그 금지 준수 |
 | Android 결제 journal·실패 Queue | 원격 호출 중 process 종료, 로컬 DB 탈취, entry 변조, follow-up enqueue 실패, 72시간 경계, 로그아웃·멤버/가구 변경, Keystore 키 무효화 | 원격 전 암호문 선기록, 평문 비노출·GCM 인증 실패 전송 차단, QuickEdit FIFO 선내구화 뒤 ack, 조건별 entry 삭제·다른 Actor 재연결 없음 |

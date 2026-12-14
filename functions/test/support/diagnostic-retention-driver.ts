@@ -13,7 +13,7 @@ import type { DiagnosticDocumentStore } from "../../src/contexts/payment-capture
 export interface DiagnosticRetentionDriver {
   collect(input: {
     readonly actor?: DiagnosticActor;
-    readonly notification: DiagnosticNotification;
+    readonly notification: Omit<DiagnosticNotification, "parserRejectionCode">;
     readonly businessOutcome: DiagnosticBusinessOutcome;
     readonly storageOutcome?: "success" | "failure";
     readonly unrelatedSecrets?: {
@@ -60,6 +60,7 @@ class InMemoryDiagnosticDocumentStore implements DiagnosticDocumentStore {
       memberId: input.actor.memberId,
       packageName: input.notification.packageName,
       sourceType: input.notification.sourceType,
+      parserRejectionCode: input.notification.parserRejectionCode,
       title: input.notification.title,
       text: input.notification.text,
       bigText: input.notification.bigText,

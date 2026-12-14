@@ -22,7 +22,7 @@ export type DiagnosticCollectionResult =
   | { kind: "Collected"; diagnosticId: string; businessOutcome: "Accepted" | "Ignored" }
   | {
       kind: "Skipped";
-      reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "NOT_PARSED";
+      reason: "ACTOR_REQUIRED" | "SOURCE_NOT_REGISTERED" | "PARSED" | "EXCLUDED";
       businessOutcome: "Accepted" | "Ignored";
     }
   | {
@@ -64,10 +64,10 @@ const notification = (): DiagnosticNotificationFixture => ({
   packageName: "com.kbcard.cxh.appcard",
   sourceType: "kb-card",
   title: "KB국민카드",
-  text: "후불교통(신용)",
-  bigText: "후불교통(신용)\n22건 30,550원\n10/14 결제예정",
-  textLines: ["후불교통(신용)", "22건 30,550원", "10/14 결제예정"],
-  fullText: "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
+  text: "새 형식 승인",
+  bigText: "새 형식 승인\n30,550원",
+  textLines: ["새 형식 승인", "30,550원"],
+  fullText: "KB국민카드\n새 형식 승인\n30,550원",
   postedAtMillis: 1_768_879_800_000,
   collectedAt: "2026-07-20T10:00:00+09:00",
 });
@@ -117,7 +117,7 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
     },
   );
 
-  it("[T-DIAG-001][ING-005][DEC-047] 동일 원문도 dedupe하지 않고 기능 제거 전까지 시간 TTL 없이 모두 보존한다", async () => {
+  it("[T-DIAG-001][ING-005][DEC-047] 파싱이 실패한 동일 원문도 별도 진단 요청이면 TTL 없이 각각 보존한다", async () => {
     const subject = createSubject();
     const input = {
       actor: member(),
@@ -156,7 +156,7 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
     },
   );
 
-  it("[T-DIAG-001][ING-005][DEC-047] 저장 문서는 허용된 원문 필드·actor scope·수집 시각만 정확히 보존한다", async () => {
+  it("[T-DIAG-001][ING-005][DEC-047] 원문·파싱 실패 사유·actor scope·수집 시각만 정확히 보존한다", async () => {
     const subject = createSubject();
     const result = await subject.collect({
       actor: member(),
@@ -170,6 +170,7 @@ describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
         diagnosticId: result.diagnosticId,
         householdId: "household-1",
         memberId: "member-1",
+        parserRejectionCode: "PARSE_FAILED",
         ...notification(),
       },
     ]);
