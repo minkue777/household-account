@@ -24,6 +24,7 @@ export interface ShortcutHttpRequestProcessorDependencies {
   readonly receipts: ShortcutHttpReceiptPort;
   readonly hashes: ShortcutHttpHashPort;
   readonly messageDiagnostics?: ShortcutMessageDiagnosticPort;
+  readonly notificationTest?: { readonly until: number; readonly hashes: readonly string[] };
 }
 
 function processingError(
@@ -75,7 +76,17 @@ export function createShortcutHttpRequestProcessorApplication(
         return { kind: "connection-checked" };
       }
       const cardNotification = isShortcutNotification(input.normalizedMessage);
-      const payloadHash = dependencies.hashes.hash(input.normalizedMessage);
+      let message = input.normalizedMessage;
+      const test = dependencies.notificationTest;
+      if (cardNotification && test && Date.parse(input.requestedAt) < test.until) {
+        // 임시 실기기 확인용. 해당 키와 지정 문구가 모두 일치할 때만 대화방 제목 한 줄을 제거한다.
+        const [marker, title, ...body] = message.split(/\r\n?|\n|\u2028|\u2029/u).map(line => line.trim());
+        if (marker === "[카드알림]" && title && body[0] === "[Web발신]" &&
+            test.hashes.includes(dependencies.hashes.hash([authorization.credential.credentialId, title, ...body].join("\n")))) {
+          message = [marker, ...body].join("\n");
+        }
+      }
+      const payloadHash = dependencies.hashes.hash(message);
       const retainMessage = async (
         parserOutcome: Parameters<
           ShortcutMessageDiagnosticPort["retain"]
@@ -135,7 +146,7 @@ export function createShortcutHttpRequestProcessorApplication(
       let diagnostic: Promise<void> | undefined;
       try {
         const parsed = dependencies.parser.parse({
-          message: input.normalizedMessage,
+          message,
           receivedAt,
           zoneId: "Asia/Seoul",
         });

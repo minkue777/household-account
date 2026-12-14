@@ -7,11 +7,12 @@ import type { ShortcutHttpPaymentIntakePort } from "../../../src/contexts/paymen
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
 
 const message = "국민1234승인\n10,000원\n07/19 08:50 스타벅스";
-function setup() {
+function setup(notificationTest?: { until: number; hashes: string[] }) {
   const memory = new InMemoryFirestore();
   const submit = vi.fn<ShortcutHttpPaymentIntakePort["submit"]>().mockResolvedValueOnce({ kind: "retryable-failure" }).mockResolvedValue({ kind: "created", transactionId: "transaction" });
   const retain = vi.fn().mockResolvedValue(undefined);
   const application = createShortcutHttpRequestProcessorApplication({
+    ...(notificationTest ? { notificationTest } : {}),
     credentials: { authorize: async () => ({ kind: "authorized", credential: { credentialId: "credential", actor: { principalUid: "uid", householdId: "house", actingMemberId: "member", capabilities: ["paymentCapture:submit"] } } }) },
     credentialGate: { evaluate: async () => ({ kind: "allowed" }) },
     receipts: new FirebaseShortcutHttpReceiptAdapter(memory as unknown as Firestore), hashes: new Sha256ShortcutHttpHashAdapter(),
@@ -22,6 +23,32 @@ function setup() {
 }
 
 describe("[IOS-004][IOS-005] actual Shortcut parser and durable receipt replay", () => {
+  it("임시 대화방 테스트는 지정한 키·제목·문구·기간만 허용하고 같은 거래를 반복 등록하지 않는다", async () => {
+    const text = "테스트방\n[Web발신]\n삼성1234승인 김*원\n9,900원 일시불\n07/19 08:50 상점\n누적111,000원";
+    const hash = new Sha256ShortcutHttpHashAdapter();
+    const test = { until: Date.parse("2026-07-19T00:20:00Z"), hashes: [hash.hash("credential\n" + text)] };
+    const subject = setup(test);
+    subject.submit.mockReset().mockResolvedValue({ kind: "created", transactionId: "expense" });
+    const send = (body: string, at = subject.request.requestedAt) => {
+      const raw = "[카드알림]\n" + body;
+      return subject.application.process({ ...subject.request, idempotencyKey: "", requestedAt: at, normalizedMessage: raw, diagnosticRawMessage: raw });
+    };
+    for (const other of [text.replace("테스트방", "다른방"), text.replace("9,900", "9,800"), text + "\nOTP 123456"]) {
+      expect(await send(other)).toMatchObject({ kind: "error", code: "UNSUPPORTED_MESSAGE" });
+    }
+    expect(await send(text, "2026-07-19T00:20:00Z")).toMatchObject({ kind: "error", code: "UNSUPPORTED_MESSAGE" });
+    const allowed = test.hashes[0];
+    test.hashes[0] = hash.hash("other\n" + text);
+    expect(await send(text)).toMatchObject({ kind: "error", code: "UNSUPPORTED_MESSAGE" });
+    test.hashes[0] = allowed;
+    expect(subject.submit).not.toHaveBeenCalled();
+    const created = await send(text);
+    expect(created).toMatchObject({ kind: "success", transaction: { kind: "created" } });
+    expect(await send(text.replace(/\n/g, "\r\n"))).toEqual(created);
+    expect(subject.submit).toHaveBeenCalledTimes(1);
+    expect(subject.submit.mock.calls[0][0].parsed).toMatchObject({ merchant: "상점", amountInWon: 9900 });
+    expect(subject.retain).not.toHaveBeenCalled();
+  });
   it.each([
     ["승인", 0, 500], ["거부", 0, 500],
     ["승인", 28_900, 100], ["거부", 28_900, 100],
