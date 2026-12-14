@@ -105,6 +105,41 @@ test('[T-STAT-AST-001][AST-004][AST-005][STAT-AST-001][STAT-AST-002][STAT-AST-00
   expect(await page.locator('canvas').count()).toBeGreaterThan(0);
 });
 
+test.describe('자산 변동 차트 터치', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 740 } });
+
+  test('[STAT-AST-002] 기간 이동 후 배경 강조가 남지 않고 일별·월별 상세를 좁은 화면에서 읽을 수 있다', async ({ page, request }) => {
+    const { householdId } = await createHouseholdThroughUi(page);
+    const month = monthsAgo(1).slice(0, 7);
+    for (const [day, total] of [['01', 100_000], ['02', 120_000], ['03', 110_000]] as const) {
+      const localDate = `${month}-${day}`;
+      await fixture(request, `households/${householdId}/assetSnapshots/${localDate}`, {
+        householdId, localDate, total, financial: total, byType: { savings: total },
+        byOwnerRefKey: { household: total }, ownerDisplayNames: { household: '공동' },
+      });
+    }
+    await page.goto('/assets/stats');
+    const chart = page.locator('section').filter({ has: page.getByRole('heading', { name: '자산 변동 차트' }) }).last();
+    for (const direction of ['이전', '다음', '이전']) {
+      const arrow = chart.getByRole('button', { name: `${direction} 변동 기간` });
+      await arrow.tap();
+      await expect(arrow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
+    for (const view of ['일별', '월별']) {
+      if (view === '월별') await chart.getByRole('button', { name: view, exact: true }).tap();
+      const details = chart.getByRole('button', { name: `${view} 자산 변동` });
+      await expect(details).toHaveCSS('color', 'rgb(0, 0, 0)');
+      await details.tap();
+      await expect(details).toHaveCSS('color', 'rgb(0, 0, 0)');
+      const table = chart.getByRole('table');
+      await expect(table.getByText(view === '일별' ? '-10,000원' : '+10,000원', { exact: true })).toBeVisible();
+      const row = table.getByRole('rowheader').first();
+      expect(await row.evaluate(cell => cell.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
+      await details.tap();
+    }
+  });
+});
+
 test('[STAT-005] 잘못된 실제 저장 이력은 빈 성공으로 숨기지 않고 통계 실패를 표시한다', async ({ page, request }) => {
   const scope = await createHouseholdThroughUi(page);
   await fixture(request, `households/${scope.householdId}/assetSnapshots/invalid`, {

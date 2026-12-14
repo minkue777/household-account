@@ -129,14 +129,14 @@ function AssetProfitChart({ sourceHistory }: {
         </div>
       </div>
 
-      <div className="mb-2 mt-1 flex items-center justify-center gap-1">
-        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50">
+      <div className="mb-2 mt-1 flex items-center justify-center gap-1 [-webkit-tap-highlight-color:transparent]">
+        <button type="button" aria-label="이전 변동 기간" onClick={() => move(-1)} className="p-3 text-[#126047]">
           <ChevronLeft className="h-5 w-5" />
         </button>
         <span className="min-w-[100px] text-center text-base font-bold tabular-nums tracking-tight">
           {year}년{view === 'daily' ? ` ${month}월` : ''}
         </span>
-        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="rounded-lg p-3 text-[#126047] hover:bg-emerald-50">
+        <button type="button" aria-label="다음 변동 기간" onClick={() => move(1)} className="p-3 text-[#126047]">
           <ChevronRight className="h-5 w-5" />
         </button>
       </div>
@@ -151,7 +151,7 @@ function AssetProfitChart({ sourceHistory }: {
           type="button"
           aria-expanded={showProfitTable}
           onClick={() => setShowProfitTable(value => !value)}
-          className="flex min-h-11 w-full items-center justify-between border-t border-[#e6edf1] pt-2 text-sm font-semibold text-[#354960] hover:text-[#126047]"
+          className="flex min-h-11 w-full items-center justify-between border-t border-[#e6edf1] text-sm font-semibold text-black"
         >
           <span>{view === 'monthly' ? '월별 자산 변동' : '일별 자산 변동'}</span>
           {showProfitTable ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -159,18 +159,18 @@ function AssetProfitChart({ sourceHistory }: {
         {showProfitTable && (tableRows.length === 0 ? (
           <p className="py-4 text-center text-sm text-[#586b7c]">변동 내역이 없습니다</p>
         ) : (
-          <table className="w-full text-right text-[13px] font-medium tabular-nums tracking-tight [overflow-wrap:anywhere]">
+          <table className="w-full text-right text-[13px] font-medium leading-snug tabular-nums tracking-tight [overflow-wrap:anywhere]">
             <thead className="border-b border-[#e6edf1] text-xs text-[#586b7c]">
               <tr>
-                <th scope="col" className="pb-2 text-left font-medium">{view === 'monthly' ? '월' : '일'}</th>
-                <th scope="col" className="px-2 pb-2 font-medium">변동률</th>
-                <th scope="col" className="pb-2 font-medium">변동액</th>
+                <th scope="col" className="pb-1 text-left font-medium">{view === 'monthly' ? '월' : '일'}</th>
+                <th scope="col" className="px-2 pb-1 font-medium">변동률</th>
+                <th scope="col" className="pb-1 font-medium">변동액</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {tableRows.map(row => (
                 <tr key={row.label} className={row.change ? profitColor(row.change) : ''}>
-                  <th scope="row" className="whitespace-nowrap py-2.5 text-left font-medium text-[#586b7c]">{row.label}</th>
+                  <th scope="row" className="whitespace-nowrap py-1 text-left font-medium text-[#586b7c]">{row.label}</th>
                   <td className="px-2">{formatSignedRate(row.rate)}</td>
                   <td className="font-semibold">{formatSignedAmount(row.change!)}</td>
                 </tr>
