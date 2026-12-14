@@ -65,7 +65,7 @@
   text-shadow: 0 2px 2px #1235773d;
 }
 
-.startup-illustration {
+.startup-illustration-frame {
   width: min(68vw, 28dvh * 1345 / 1169, 324px);
   aspect-ratio: 1345 / 1169;
   filter: contrast(1.055) saturate(1.012);
@@ -105,7 +105,7 @@
 }
 
 @media (max-height: 450px) {
-  .startup-illustration { width: min(64vw, 39dvh); }
+  .startup-illustration-frame { width: min(64vw, 39dvh); }
   .startup-title { font-size: 25px; margin-top: 1.4dvh; }
   .startup-subtitle { font-size: 13px; margin-top: 2px; }
   .startup-dots { bottom: max(4dvh, env(safe-area-inset-bottom, 0px) + 8px); }

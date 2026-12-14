@@ -367,7 +367,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const observeFrame = () => {
           const loading = document.querySelector('[role="status"][aria-busy="true"]');
           const artwork = loading?.querySelector('img');
-          const preview = loading?.querySelector('.startup-illustration');
+          const preview = loading?.querySelector('.startup-illustration-frame');
           if ((artwork?.complete && artwork.naturalWidth > 0) ||
               (preview && getComputedStyle(preview).visibility === 'visible' && getComputedStyle(preview).backgroundImage !== 'none')) {
             const title = loading?.querySelector('h1');
@@ -446,12 +446,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const documentResponse = await restarted.goto('/', { waitUntil: 'commit' });
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
-        await expect(restarted.locator('.startup-illustration')).toBeHidden();
+        await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
-        await expect.poll(() => restarted.locator('[data-startup-screen] img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+        await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         await testInfo.attach('startup-first-title-frames', { contentType: 'application/json',
@@ -503,7 +503,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
             const screen = root.getBoundingClientRect();
             const title = root.querySelector('h1')!.getBoundingClientRect();
             const subtitle = root.querySelector('p')!.getBoundingClientRect();
-            const group = image.parentElement!.getBoundingClientRect();
+            const group = root.querySelector('.startup-brand')!.getBoundingClientRect();
             const titleStyle = getComputedStyle(root.querySelector('h1')!);
             const subtitleStyle = getComputedStyle(root.querySelector('p')!);
             const dots = root.querySelector('.startup-dots')!.getBoundingClientRect();

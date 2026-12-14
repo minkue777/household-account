@@ -31,7 +31,7 @@ function StartupScreen() {
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         <p className="startup-subtitle order-3">가계부 · 자산관리</p>
-        <div className={`startup-illustration relative order-1 max-w-full bg-contain bg-center bg-no-repeat ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
+        <div className={`startup-illustration-frame relative order-1 max-w-full bg-contain bg-center bg-no-repeat ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
           {/* 그림 자리와 두 줄이 준비된 다음, 원본을 기다리지 않고 이름과 미리보기를 함께 공개합니다. */}
           <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
           <Image
@@ -42,7 +42,7 @@ function StartupScreen() {
             priority
             unoptimized
             onLoad={() => setIllustrationReady(true)}
-            className="absolute inset-0 h-full w-full object-contain"
+            className="startup-illustration absolute inset-0 h-full w-full object-contain"
           />
         </div>
       </div>
