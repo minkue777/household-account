@@ -78,7 +78,7 @@ export default function ShortcutAutomationGuide({ shared, onCheck }: { shared: b
             <p>{shared
               ? '일부 인증번호 등을 제외한 앱 알림의 제목과 본문, 조건에 맞는 문자 내용이 가계부 서버로 전송됩니다.'
               : '앱과 필터를 확인하고 자동화를 켜세요. 필터에 맞는 알림의 제목과 본문이 서버로 전송됩니다.'}
-              {' '}앱 알림 원문은 저장하지 않아요. 다음 결제 후 이곳에서 결과를 확인하세요.</p>
+              {' '}앱 알림 원문은 기본적으로 저장하지 않아요. 오류 진단을 켠 경우에만 2시간 안에 다시 보낸 지정 알림 1건을 임시 저장해요. 다음 결제 후 이곳에서 결과를 확인하세요.</p>
           </section>
           {!shared && <details className="border-t border-emerald-900/10 pt-2">
             <summary className="cursor-pointer py-1 font-medium">iOS 26 이하 · 결제 문자로 등록</summary>

@@ -6,6 +6,7 @@ const REQUIRED_TTL_COLLECTION_GROUPS = [
   "externalQueryQuotas",
   "shortcutIngressCounters",
   "shortcutHttpReceipts",
+  "shortcutNotificationDiagnostics",
   "receipts",
   "recurringCommandReceipts",
   "captureSubmissionReceipts",

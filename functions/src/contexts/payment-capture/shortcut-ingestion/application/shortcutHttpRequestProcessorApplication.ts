@@ -81,7 +81,7 @@ export function createShortcutHttpRequestProcessorApplication(
           ShortcutMessageDiagnosticPort["retain"]
         >[0]["parserOutcome"],
       ): Promise<void> => {
-        if (cardNotification || !dependencies.messageDiagnostics) return;
+        if (!dependencies.messageDiagnostics || (cardNotification && parserOutcome.kind === "accepted")) return;
         const deadline = Date.parse(input.requestedAt) + SHORTCUT_HTTP_TIMEOUT_SECONDS * 1_000 - RESPONSE_RESERVE_MS;
         const remaining = Math.max(0, Math.min(DIAGNOSTIC_WAIT_MS, deadline - Date.now()));
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +119,15 @@ export function createShortcutHttpRequestProcessorApplication(
       if (claim.kind === "payload-mismatch") {
         return processingError("IDEMPOTENCY_PAYLOAD_MISMATCH");
       }
-      if (claim.kind === "completed") return claim.result;
+      if (claim.kind === "completed") {
+        // 진단을 켜기 전 거절했던 알림도 같은 결과를 돌려주고 거래 처리는 반복하지 않는다.
+        const { result } = claim;
+        if (cardNotification && result.kind === "error" &&
+            (result.code === "UNSUPPORTED_MESSAGE" || result.code === "INVALID_DATE" || result.code === "INVALID_TIME")) {
+          await retainMessage({ kind: "notification-rejected", code: result.code });
+        }
+        return result;
+      }
       if (claim.kind === "in-progress") return dependencies.receipts.waitForCompletion(receiptKey);
       const receivedAt = claim.receivedAt ?? input.requestedAt;
       const lease = { receiptKey, leaseToken: claim.leaseToken };
@@ -141,7 +149,10 @@ export function createShortcutHttpRequestProcessorApplication(
         });
         if (parsed.kind === "Rejected") {
           const response = finish(processingError(parsed.code));
-          diagnostic = retainMessage({ kind: "rejected", code: parsed.code });
+          diagnostic = retainMessage({
+            kind: cardNotification ? "notification-rejected" : "rejected",
+            code: parsed.code,
+          });
           return await response;
         }
 

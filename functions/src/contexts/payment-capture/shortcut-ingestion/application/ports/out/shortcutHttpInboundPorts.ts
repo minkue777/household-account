@@ -35,7 +35,7 @@ export interface ShortcutMessageDiagnosticPort {
     readonly parserOutcome:
       | { readonly kind: "accepted" }
       | {
-          readonly kind: "rejected";
+          readonly kind: "rejected" | "notification-rejected";
           readonly code:
             | Extract<
                 ShortcutCardMessageParseResult,

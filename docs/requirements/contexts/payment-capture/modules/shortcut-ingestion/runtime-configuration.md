@@ -37,3 +37,9 @@ firebase functions:secrets:set SHORTCUT_CREDENTIAL_PEPPER
 - credential 발급 receipt에는 credential ID·version만 저장하고 원문을 저장하지 않습니다.
 - 외부 함수 이름 `addExpenseFromMessage`는 호환성을 위해 유지하지만 구현은 `firebaseShortcutHttp` composition root입니다.
 - body의 `householdId`·`createdBy` 계열 필드는 호환 입력으로 읽더라도 Actor 결정에는 사용하지 않습니다.
+
+## 앱 알림 일회성 진단
+
+- 기본값은 꺼짐입니다. 사용자 요청 시 서버 운영자가 해당 가구의 거절된 앱 알림 receipt와 활성 키를 확인한 뒤 `households/{householdId}/shortcutNotificationDiagnostics/{SHA256(credentialId)}` 문서를 생성합니다. 필드는 해당 receipt의 `payloadHash`를 복사한 `expectedPayloadHash`와 생성 후 최대 2시간 이내인 Firestore Timestamp `expiresAt`입니다. 키 원문은 사용하지 않습니다.
+- 같은 키로 같은 정규화 본문을 다시 전송하면 민감 문구를 검사한 뒤 한 번만 `rawMessage`, `requestedAt`, `parserRejectionCode`를 기록합니다. 기존 처리 결과와 거래는 바뀌지 않습니다. 진단 전의 원문은 복구할 수 없습니다.
+- 클라이언트 접근은 금지합니다. 확인 후 문서를 삭제하면 즉시 종료됩니다. 만료 후 추가 수집은 차단하며 Firestore TTL의 실제 삭제는 지연될 수 있습니다.

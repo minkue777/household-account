@@ -369,6 +369,17 @@
       "indexes": []
     },
     {
+      "collectionGroup": "shortcutNotificationDiagnostics",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "shortcutNotificationDiagnostics",
+      "fieldPath": "rawMessage",
+      "indexes": []
+    },
+    {
       "collectionGroup": "receipts",
       "fieldPath": "expiresAt",
       "ttl": true,

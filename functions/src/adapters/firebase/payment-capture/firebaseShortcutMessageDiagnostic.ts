@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, Timestamp } from "firebase-admin/firestore";
 
 import type { ShortcutMessageDiagnosticPort } from "../../../contexts/payment-capture/shortcut-ingestion/application/ports/out/shortcutHttpInboundPorts";
 
 const COLLECTION = "notification_debug_logs";
+const MAX_SAMPLE_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 type DiagnosticInput = Parameters<ShortcutMessageDiagnosticPort["retain"]>[0];
 
@@ -38,6 +39,27 @@ export class FirebaseShortcutMessageDiagnosticAdapter
   constructor(private readonly database: Firestore) {}
 
   async retain(input: DiagnosticInput): Promise<void> {
+    if (input.parserOutcome.kind === "notification-rejected") {
+      const text = input.rawMessage.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "");
+      if (/인증|비밀번호|일회용|본인확인|로그인|보안코드|확인코드|otp|passcode|password|verificationcode|securitycode|bearer|(?:\d-?){13,}/iu.test(text)) return;
+
+      // 사전에 지정한 가구·키·거절 본문만 일치할 때, 기존 진단 문서에 한 번만 기록한다.
+      const ref = this.database.collection("households").doc(input.actor.householdId)
+        .collection("shortcutNotificationDiagnostics").doc(input.credentialIdHash);
+      const sample = await ref.get();
+      if (!sample.createTime || !sample.updateTime || sample.get("rawMessage") !== undefined ||
+          sample.get("expectedPayloadHash") !== input.payloadHash) return;
+      const expiresAt = sample.get("expiresAt");
+      if (!(expiresAt instanceof Timestamp) || expiresAt.toMillis() <= Date.now() ||
+          expiresAt.toMillis() > sample.createTime.toMillis() + MAX_SAMPLE_WINDOW_MS) return;
+      await ref.update({
+        rawMessage: input.rawMessage,
+        parserRejectionCode: input.parserOutcome.code,
+        requestedAt: input.requestedAt,
+      }, { lastUpdateTime: sample.updateTime });
+      return;
+    }
+
     const accepted = input.parserOutcome.kind === "accepted";
     await this.database
       .collection(COLLECTION)
