@@ -75,6 +75,13 @@ const nextConfig = {
     NEXT_PUBLIC_WEB_PUSH_KEY: vapidPublicKey,
     NEXT_PUBLIC_E2E_TEST_MODE: process.env.NEXT_PUBLIC_E2E_TEST_MODE || 'false',
   },
+  async rewrites() {
+    // 예전 홈 화면 아이콘이 저장한 주소로 다시 요청해도 배경만 내려줍니다.
+    return ['santa', 'sled'].map(name => ({
+      source: `/launch/${name}-:size(\\d+x\\d+).jpg`,
+      destination: '/launch/night-:size.jpg',
+    }));
+  },
   async headers() {
     if (process.env.NODE_ENV === 'development') return [];
     return [

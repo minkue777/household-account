@@ -44,17 +44,14 @@
   background-image: var(--village-glints);
 }
 
-[data-startup-mode="pending"] .startup-brand {
-  visibility: hidden;
+/* 이름을 확정하기 전에는 그림·두 줄·점 모두 그리지 않습니다. */
+[data-startup-screen]:not([data-startup-mode="brand"]) :is(.startup-brand, .startup-dots) {
+  display: none;
 }
 
-/* 첫 HTML에서 문서 이동 여부를 판별하기 전에는 배경과 점도 노출하지 않습니다. */
+/* 설치 앱의 내부 이동에는 밤하늘을 노출하지 않습니다. 새 실행은 iOS의 배경을 이어 씁니다. */
 @media (display-mode: standalone) {
   [data-startup-mode="pending"]:not([data-startup-ios]) { visibility: hidden; }
-}
-
-:is([data-startup-mode="admin"], [data-startup-mode="continuation"]) :is(.startup-brand, .startup-dots) {
-  display: none;
 }
 
 [data-startup-mode="admin"], [data-startup-mode="continuation"] {
@@ -109,6 +106,9 @@
 
 /* WebKit이 첫 레이아웃에 스크롤바 폭을 예약해도 중심을 고정합니다. */
 [data-startup-ios] { width: 100vw; }
+
+/* 첫 합성에서 곰만 별도 필터 레이어로 올라가지 않도록 글자와 같은 면에 그립니다. */
+[data-startup-ios] .startup-illustration-frame { filter: none; }
 
 /* 설치한 iPhone 앱은 첫 프레임부터 같은 기기 글꼴로 두 줄을 그립니다. */
 [data-startup-ios] .startup-title {

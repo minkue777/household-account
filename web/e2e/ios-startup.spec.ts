@@ -366,12 +366,16 @@ test.describe('첫 홈 별도 서버 조회', () => {
         Object.assign(window, { homeStartupFrames: phases, startupTitleFrames: titleFrames });
         const observeFrame = () => {
           const loading = document.querySelector('[role="status"][aria-busy="true"]');
+          const visible = (node?: Element | null) => !!node?.getClientRects().length && getComputedStyle(node).visibility === 'visible';
           const artwork = loading?.querySelector('img');
           const preview = loading?.querySelector('.startup-illustration-frame');
-          if ((artwork?.complete && artwork.naturalWidth > 0) ||
-              (preview && getComputedStyle(preview).visibility === 'visible' && getComputedStyle(preview).backgroundImage !== 'none')) {
-            const title = loading?.querySelector('h1');
-            titleFrames.push(title?.offsetHeight && getComputedStyle(title).visibility === 'visible' ? title.textContent ?? '' : '');
+          const title = loading?.querySelector('h1');
+          const subtitle = loading?.querySelector('.startup-subtitle');
+          const bear = (visible(artwork) && !!artwork?.naturalWidth) ||
+            (preview && visible(preview) && getComputedStyle(preview).backgroundImage !== 'none');
+          if (bear || visible(title) || visible(subtitle) || visible(loading?.querySelector('.startup-dots'))) {
+            titleFrames.push(bear && visible(title) && visible(subtitle) && subtitle?.textContent === '가계부 · 자산관리'
+              ? title?.textContent ?? '' : '');
           }
           const complete = document.querySelector('.calendar-glass') && document.querySelectorAll('.balance-card-glass').length === 2;
           const phase = complete ? 'home' : loading?.querySelector('.sr-only')?.textContent === '로딩중...' ? 'loading' : 'gap';
@@ -453,11 +457,16 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
         await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
+        await expect(restarted.locator('.startup-title')).toBeHidden();
+        await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
+        await expect(restarted.locator('.startup-subtitle')).toBeVisible();
+        await expect(restarted.locator('.startup-illustration-frame')).toBeVisible();
+        await expect(restarted.locator('.startup-dots')).toBeVisible();
         const firstScreen = await restarted.locator('[data-startup-screen]').elementHandle();
         const firstTitle = await restarted.getByRole('heading', { name: householdName }).elementHandle();
         const titleGeometry = () => restarted.locator('.startup-title,.startup-subtitle').evaluateAll(lines =>

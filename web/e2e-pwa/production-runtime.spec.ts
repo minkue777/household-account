@@ -236,13 +236,23 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/sled-1170x2532.jpg?v=night-1',
+    href: '/launch/night-1170x2532.jpg',
   });
   expect(launches).toHaveLength(14);
-  await Promise.all(launches.map(async ({ href }) => {
+  await Promise.all(launches.map(async ({ href, media }) => {
+    const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
+    const size = `${width * scale}x${height * scale}.jpg`;
+    expect(href).toBe(`/launch/night-${size}`);
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
     expect(image.headers()['content-type']).toContain('image/jpeg');
+    // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
+    const background = await image.body();
+    for (const path of [`santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`]) {
+      const legacy = await request.get(`/launch/${path}`, { maxRedirects: 0 });
+      expect(legacy.status(), path).toBe(200);
+      expect((await legacy.body()).equals(background), path).toBe(true);
+    }
   }));
   // iOS가 웹 실행 전에 단독으로 띄우는 이미지입니다. 중앙에 곰이나 고정 제목이 먼저 나오면 안 됩니다.
   for (const { href, media } of launches) {
