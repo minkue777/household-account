@@ -9,7 +9,7 @@ import CategorySummary from '@/components/CategorySummary';
 import { Expense, Category, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import BalanceCards from '@/components/BalanceCards';
-import HomeHeader from '@/components/HomeHeader';
+import HomeHeader, { headerMascot } from '@/components/HomeHeader';
 import SearchModal from '@/components/search/SearchModal';
 import AppLoadingScreen from '@/components/AppLoadingScreen';
 import { deferHomeContent } from './deferredHomeContent';
@@ -303,7 +303,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
       <>
         <AppLoadingScreen />
         {homeReady && !startupDisplayReady && <>
-          <link rel="preload" as="image" href="/winter/winking-santa.webp" />
+          <link rel="preload" as="image" href={headerMascot(isIncome ? '수입' : '지출')} />
           <link rel="preload" as="image" href="/winter/bells.webp" />
           {!isIncome && <link rel="preload" as="image" href="/winter/lamp.webp" />}
         </>}

@@ -23,7 +23,7 @@ export default function ExpenseDialog({ title, detail, onClose, isSubmitting, ch
         className="winter-expense-editor my-auto w-full min-w-0 max-w-md overflow-x-hidden rounded-[21px] bg-white p-6 shadow-xl"
       >
         <fieldset disabled={isSubmitting} className="min-w-0">
-          <div className="winter-expense-heading">
+          <div className="winter-expense-heading" data-edit={title === '지출 수정'}>
             <h3>{title}</h3>
             <p className="mt-1 break-words text-[12.5px] leading-[18px] text-rose-50">{detail}</p>
             <button

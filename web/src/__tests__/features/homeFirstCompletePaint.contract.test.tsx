@@ -90,10 +90,6 @@ jest.mock('@/components/BalanceCards', () => ({
   __esModule: true,
   default: () => <div data-testid="home-cards" />,
 }));
-jest.mock('@/components/HomeHeader', () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock('@/components/expense/ExpenseDetail', () => ({
   __esModule: true,
   default: () => null,
@@ -293,7 +289,7 @@ describe('first home complete paint contract', () => {
     act(() => jest.advanceTimersByTime(300));
     prepareHome();
     view.rerender(startupHome());
-    expect(homeImages()).toEqual(expect.arrayContaining(['/winter/winking-santa.webp', '/winter/bells.webp', '/winter/lamp.webp']));
+    expect(homeImages()).toEqual(expect.arrayContaining(['/winter/receipt-bear.webp', '/winter/bells.webp', '/winter/lamp.webp']));
     flushFrame(); flushFrame();
     expect(screen.getByRole('status')).toHaveTextContent('로딩중...');
     expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
@@ -302,6 +298,7 @@ describe('first home complete paint contract', () => {
     expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
     act(() => jest.advanceTimersByTime(1));
     expect(screen.getByTestId('home-calendar')).toBeVisible();
+    expect(screen.getByRole('img', { name: '자산으로 이동' })).toHaveAttribute('src', '/winter/receipt-bear.webp');
     expect(homeImages()).toEqual([]);
     flushFrame(); flushFrame();
     expect(markWebFirstHomeCompletePaint).toHaveBeenCalledTimes(1);
