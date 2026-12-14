@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { observeWorkerActivation } from './worker-activation-observer';
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
 
-test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
+test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장된 이름을 함께 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   let release!: () => void;
@@ -22,6 +22,18 @@ test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 �
       await expect.poll(() => held.some(url => url.includes(asset))).toBe(true);
     }
 
+    await page.evaluate(() => localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+      version: 5, principalUid: 'test-user',
+      resolution: {
+        kind: 'membership-found', membership: { householdId: 'test-home', status: 'active' },
+        household: { id: 'test-home', name: '아침햇살네' },
+      },
+    })));
+    await page.reload({ waitUntil: 'commit' });
+    await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
+    await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
+    await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
+
     // CSS 선언만 확인하면 아직 다운로드되지 않은 원본 URL도 정상으로 보입니다.
     const frame = await page.screenshot();
     const colors = await page.evaluate(async png => {
@@ -39,11 +51,17 @@ test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 �
       for (let i = 0; i < village.length; i += 4) {
         if (village[i] > 190 && village[i] - village[i + 2] > 65) lights++;
       }
-      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0], lights };
+      const center = ctx.getImageData(60, 175, 270, 230).data;
+      let santaRed = 0;
+      for (let i = 0; i < center.length; i += 4) {
+        if (center[i] > 150 && center[i] - center[i + 1] > 70) santaRed++;
+      }
+      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0], lights, santaRed };
     }, frame.toString('base64'));
     expect(colors.horizon - colors.sky).toBeGreaterThan(80);
     expect(colors.moon).toBeGreaterThan(220);
     expect(colors.lights).toBeGreaterThan(100);
+    expect(colors.santaRed).toBeGreaterThan(200);
 
     await page.evaluate(() => sessionStorage.setItem('household-account.admin-household-view.v1',
       JSON.stringify({ householdId: 'admin-preview', householdName: '관리자 조회' })));
@@ -205,13 +223,34 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/sled-1170x2532.jpg',
+    href: '/launch/sled-1170x2532.jpg?v=night-1',
   });
+  expect(launches).toHaveLength(14);
   await Promise.all(launches.map(async ({ href }) => {
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
     expect(image.headers()['content-type']).toContain('image/jpeg');
   }));
+  // iOS가 웹 실행 전에 단독으로 띄우는 이미지입니다. 중앙에 곰이나 고정 제목이 먼저 나오면 안 됩니다.
+  for (const { href, media } of launches) {
+    const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
+    const scene = await page.evaluate(async url => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 100;
+      canvas.height = 200;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0, 100, 200);
+      const center = ctx.getImageData(10, 48, 80, 88).data;
+      const bright = center.filter((value, index) => index % 4 === 0 && value > 160).length;
+      return { width: image.naturalWidth, height: image.naturalHeight, bright, moon: ctx.getImageData(72, 32, 1, 1).data[0] };
+    }, href!);
+    expect([scene.width, scene.height], href!).toEqual([width * scale, height * scale]);
+    expect(scene.moon, href!).toBeGreaterThan(210);
+    expect(scene.bright, href!).toBeLessThan(20);
+  }
   expect((await request.get('/firebase-messaging-sw.js')).status()).toBe(404);
   await expect(page.getByRole('button', { name: /\uB85C\uADF8\uC778/ }).first()).toBeVisible();
   const fonts = await page.evaluate(async () => {

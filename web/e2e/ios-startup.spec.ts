@@ -367,7 +367,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const observeFrame = () => {
           const loading = document.querySelector('[role="status"][aria-busy="true"]');
           const artwork = loading?.querySelector('img');
-          if (artwork?.complete && artwork.naturalWidth > 0) titleFrames.push(loading?.querySelector('h1')?.textContent ?? '');
+          const preview = loading?.querySelector('.startup-illustration');
+          if ((artwork?.complete && artwork.naturalWidth > 0) ||
+              (preview && getComputedStyle(preview).visibility === 'visible' && getComputedStyle(preview).backgroundImage !== 'none')) {
+            const title = loading?.querySelector('h1');
+            titleFrames.push(title?.offsetHeight && getComputedStyle(title).visibility === 'visible' ? title.textContent ?? '' : '');
+          }
           const complete = document.querySelector('.calendar-glass') && document.querySelectorAll('.balance-card-glass').length === 2;
           const phase = complete ? 'home' : loading?.querySelector('.sr-only')?.textContent === '로딩중...' ? 'loading' : 'gap';
           if ((phases.length > 0 || phase === 'loading') && phases.at(-1) !== phase) phases.push(phase);
@@ -441,10 +446,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const documentResponse = await restarted.goto('/', { waitUntil: 'commit' });
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
+        await expect(restarted.locator('.startup-illustration')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
+        await expect.poll(() => restarted.locator('[data-startup-screen] img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         await testInfo.attach('startup-first-title-frames', { contentType: 'application/json',

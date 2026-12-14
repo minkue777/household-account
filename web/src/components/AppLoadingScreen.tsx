@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import brandIcon from '@/assets/startup-illustration.webp';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { subscribeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
@@ -19,6 +19,7 @@ export default function AppLoadingScreen() {
 function StartupScreen() {
   useStartupLoading();
   const displayMode = useStartupDisplayMode();
+  const [illustrationReady, setIllustrationReady] = useState(false);
   const { household, sessionState } = useHousehold();
   const lastHouseholdName = useSyncExternalStore(subscribeSignedInMembershipCache, readStartupHouseholdName, readStartupHouseholdName);
   const householdName = household?.name ?? (sessionState === 'resolving' ? lastHouseholdName : '');
@@ -29,18 +30,21 @@ function StartupScreen() {
       <div className="startup-village" aria-hidden="true" />
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
-        {/* Fill the name before the parser can expose a cached image. Client updates use the store above. */}
-        <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
-        <Image
-          src={brandIcon}
-          alt=""
-          width={1345}
-          height={1169}
-          priority
-          unoptimized
-          className="startup-illustration order-1 h-auto max-w-full object-contain"
-        />
         <p className="startup-subtitle order-3">가계부 · 자산관리</p>
+        <div className={`startup-illustration relative order-1 max-w-full bg-contain bg-center bg-no-repeat ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
+          {/* 그림 자리와 두 줄이 준비된 다음, 원본을 기다리지 않고 이름과 미리보기를 함께 공개합니다. */}
+          <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
+          <Image
+            src={brandIcon}
+            alt=""
+            width={1345}
+            height={1169}
+            priority
+            unoptimized
+            onLoad={() => setIllustrationReady(true)}
+            className="absolute inset-0 h-full w-full object-contain"
+          />
+        </div>
       </div>
       <div aria-hidden="true" className="startup-dots absolute flex gap-2">
         <span /><span /><span />

@@ -40,7 +40,7 @@ export const viewport: Viewport = {
   userScalable: false,
 }
 
-// iOS는 웹 문서가 실행되기 전에 화면 크기에 맞는 정적 그림을 선택합니다.
+// iOS가 먼저 띄우는 공용 이미지에는 밤하늘과 마을만 둡니다. 곰과 가구명은 웹에서 함께 표시합니다.
 const iphoneScreens = [
   [320, 568, 2], [375, 667, 2], [414, 736, 3], [375, 812, 2], [375, 812, 3],
   [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 2], [414, 896, 3],
@@ -64,7 +64,7 @@ export default function RootLayout({
         {iphoneScreens.map(([width, height, scale]) => (
           <link key={`${width}-${height}-${scale}`} rel="apple-touch-startup-image"
             media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`}
-            href={`/launch/sled-${width * scale}x${height * scale}.jpg`} />
+            href={`/launch/sled-${width * scale}x${height * scale}.jpg?v=night-1`} />
         ))}
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />

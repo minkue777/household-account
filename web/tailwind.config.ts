@@ -2,7 +2,7 @@ import type { Config } from 'tailwindcss'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// 원본을 받기 전에도 같은 구도의 달과 마을을 표시하도록 작은 미리보기만 CSS에 포함합니다.
+// 원본을 받기 전에도 같은 구도의 배경과 곰을 표시하도록 작은 미리보기만 CSS에 포함합니다.
 function startupPreview(scene: string) {
   const image = readFileSync(join(__dirname, 'src/assets', `startup-${scene}-preview.webp`))
   return `url("data:image/webp;base64,${image.toString('base64')}")`
@@ -16,6 +16,7 @@ const config: Config = {
         'startup-night': startupPreview('night'),
         'startup-tablet': startupPreview('tablet'),
         'startup-wide': startupPreview('wide'),
+        'startup-illustration': startupPreview('illustration'),
       },
       colors: {
         // 카테고리 색상
