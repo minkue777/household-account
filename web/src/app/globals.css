@@ -107,6 +107,9 @@
   padding-left: .155em;
 }
 
+/* WebKit이 첫 레이아웃에 스크롤바 폭을 예약해도 중심을 고정합니다. */
+[data-startup-ios] { width: 100vw; }
+
 /* 설치한 iPhone 앱은 첫 프레임부터 같은 기기 글꼴로 두 줄을 그립니다. */
 [data-startup-ios] .startup-title {
   font-family: ui-rounded, system-ui, sans-serif;

@@ -390,10 +390,10 @@ test.describe('첫 홈 별도 서버 조회', () => {
       let releaseChunks!: () => void;
       const chunksHeld = new Promise<void>(resolve => { releaseChunks = resolve; });
       let heldChunks = 0;
-      let releaseFonts!: () => void;
-      const fontsHeld = new Promise<void>(resolve => { releaseFonts = resolve; });
-      await restarted.route(/\.woff2(\?|$)/, async route => {
-        await fontsHeld;
+      let releaseAssets!: () => void;
+      const assetsHeld = new Promise<void>(resolve => { releaseAssets = resolve; });
+      await restarted.route(/\.(woff2|webp)(\?|$)/, async route => {
+        await assetsHeld;
         await route.continue();
       });
       let releaseParser!: () => void;
@@ -467,13 +467,15 @@ test.describe('첫 홈 별도 서버 조회', () => {
             return { x, y, width, height, family: style.fontFamily };
           }));
         const beforeFonts = await titleGeometry();
+        await expect(restarted.locator('img.startup-illustration')).toHaveJSProperty('naturalWidth', 0);
         expect(beforeFonts).toHaveLength(2);
         for (const line of beforeFonts) {
           expect(line.family).toContain('system-ui');
           expect(line.family).not.toMatch(/Pretendard|startupFont/);
           expect(line.width).toBeGreaterThan(0);
+          expect(line.x + line.width / 2).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
         }
-        releaseFonts();
+        releaseAssets();
         await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
@@ -620,7 +622,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           body: Buffer.from(JSON.stringify({ heldParserResponses, heldChunks, firstTitleFrames, hydrationErrors, heldAuthResponses, beforeAuthMarks, heldBalanceResponses, marks, frames, artworkLayouts }, null, 2)) });
       } finally {
         releaseParser();
-        releaseFonts();
+        releaseAssets();
         releaseChunks();
         releaseAuth();
         release();
