@@ -112,6 +112,7 @@ test('[T-MER-006][MER-001][MER-003][MER-005][CAT-004] 기억하기는 기존 exa
   await page.goto('/settings');
   await page.getByRole('button', { name: /^가맹점 규칙/ }).click();
   await page.getByRole('button', { name: '새 규칙 추가', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '새 규칙 추가' })).toBeVisible();
   await page.getByPlaceholder('예: 스타벅스, 효성에프엠에스').fill(' cafe, 커피점 ');
   await page.getByRole('button', { name: '일치', exact: true }).click();
   await page.getByPlaceholder('비워두면 원본 가맹점명 유지').fill('우리 카페');
@@ -225,6 +226,17 @@ test('[MER-001][MER-003][MER-004] 모바일 규칙 목록의 수정·삭제는 �
   const first = await submitRaw(request, actor, rawNotification({ merchant: rawMerchant }));
   expect(first.transactionResult.quickEditSnapshot.merchant).toBe(preferredKeyword === teaKeyword ? '차 규칙' : '커피 규칙');
   await page.getByRole('button', { name: `${preferredKeyword} 규칙 수정`, exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '규칙 편집' });
+  const options = editor.getByRole('group', { name: '매칭 방식' }).getByRole('button');
+  await expect(options).toHaveText(['포함', '일치', '시작', '종료']);
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 852 });
+    const tops = await options.evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top));
+    expect(new Set(tops).size).toBe(1);
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(editor.getByRole('button', { name: '저장', exact: true })).toBeInViewport({ ratio: 1 });
+    await editor.screenshot({ path: testInfo.outputPath(`merchant-edit-${width}.png`) });
+  }
   await page.getByPlaceholder('비워두면 원본 가맹점명 유지').fill('수정한 규칙');
   await page.getByPlaceholder('자동으로 추가될 메모').fill('설정에서 수정한 메모');
   await page.getByRole('button', { name: '생활비', exact: true }).click();

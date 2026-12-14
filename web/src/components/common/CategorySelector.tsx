@@ -8,6 +8,7 @@ interface CategorySelectorProps {
   value: string;
   onChange: (category: string) => void;
   size?: 'sm' | 'md';
+  tone?: 'rose' | 'emerald';
 }
 
 /**
@@ -19,10 +20,13 @@ export default function CategorySelector({
   value,
   onChange,
   size = 'md',
+  tone = 'rose',
 }: CategorySelectorProps) {
   const { activeCategories, isLoading } = useCategoryContext();
   const compact = size === 'sm';
-  const selectedStyle = compact ? palette.selection.compact : palette.selection.regular;
+  const selectedStyle = compact ? palette.selection.compact : tone === 'emerald'
+    ? { borderColor: '#087657', backgroundColor: '#ecfdf5' }
+    : palette.selection.regular;
   const layout = compact
     ? 'flex flex-wrap gap-2'
     : 'grid auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-1.5';
@@ -53,7 +57,7 @@ export default function CategorySelector({
             compact
               ? 'rounded-lg px-2 py-1 text-xs text-slate-700 transition-colors hover:border-slate-300'
               : `min-h-11 rounded-[10px] py-1.5 pl-2 pr-[3px] text-[15px] font-[590] leading-[19px] tracking-[-.03em] text-slate-800
-                 aria-pressed:text-rose-800 aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
+                 ${tone === 'emerald' ? 'aria-pressed:text-emerald-800' : 'aria-pressed:text-rose-800'} aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
           }`}
         >
           <span

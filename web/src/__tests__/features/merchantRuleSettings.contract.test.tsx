@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { MerchantRule } from '@/types/merchant';
 const mockUpdate = jest.fn();
@@ -22,7 +22,7 @@ jest.mock('@/lib/merchantRuleService', () => ({
   updateMerchantRuleV2: (...args: unknown[]) => mockUpdate(...args),
   addMerchantRuleV2: (...args: unknown[]) => mockAdd(...args),
   deleteMerchantRule: (...args: unknown[]) => mockDelete(...args),
-  MATCH_TYPE_LABELS: { contains: '포함' },
+  MATCH_TYPE_LABELS: jest.requireActual('@/types/merchant').MATCH_TYPE_LABELS,
 }));
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ householdKey: mockHousehold }) }));
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ activeCategories: [{ key: 'food', label: '식비', color: '#000000' }], getCategoryLabel: (id: string) => id, getCategoryColor: () => '#000000' }) }));
@@ -34,7 +34,6 @@ describe('[MER-003][MER-004] 가맹점 규칙 설정', () => {
     mockAdd.mockReset();
     mockDelete.mockReset();
     mockUpdate.mockReset().mockResolvedValue(undefined);
-    HTMLElement.prototype.scrollIntoView = jest.fn();
   });
   test('[MER-003] 기존 가맹점·메모 치환을 지우면 명시적인 빈 값으로 제출한다', async () => {
     render(<MerchantRuleSettings />);
@@ -59,7 +58,12 @@ describe('[MER-003][MER-004] 가맹점 규칙 설정', () => {
     render(<MerchantRuleSettings />);
     fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
     fireEvent.click(screen.getByRole('button', { name: '새 규칙 추가' }));
+    const form = within(screen.getByRole('dialog', { name: '새 규칙 추가' }));
+    expect(form.getByRole('button', { name: '추가' })).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText('예: 스타벅스, 효성에프엠에스'), { target: { value: '커피' } });
+    expect(form.getByRole('button', { name: '포함', pressed: true })).toBeVisible();
+    fireEvent.click(form.getByRole('button', { name: '일치' }));
+    expect(form.getByRole('button', { name: '추가' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '식비' }));
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('이미 등록된 규칙입니다.');
@@ -67,9 +71,47 @@ describe('[MER-003][MER-004] 가맹점 규칙 설정', () => {
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('연결 실패'));
     expect(screen.getByDisplayValue('커피')).toBeInTheDocument();
+    expect(form.getByRole('button', { name: '일치', pressed: true }).closest('[data-pwa-draft-value]'))
+      .toHaveAttribute('data-pwa-draft-value', 'exact');
+    expect(form.getByRole('button', { name: '식비', pressed: true }).closest('[data-pwa-draft-value]'))
+      .toHaveAttribute('data-pwa-draft-value', 'food');
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     await waitFor(() => expect(screen.queryByDisplayValue('커피')).not.toBeInTheDocument());
     expect(mockAdd).toHaveBeenCalledTimes(3);
+    expect(mockAdd).toHaveBeenLastCalledWith('house', {
+      merchantKeyword: '커피', matchType: 'exact', mapping: { merchant: '', category: 'food', memo: '' },
+    });
+  });
+
+  test('저장 중에는 중복 전송과 닫기를 막고 실패 후 Esc로 취소하면 초안과 오류를 지운다', async () => {
+    let fail!: (reason: Error) => void;
+    mockUpdate.mockReturnValueOnce(new Promise<void>((_, reject) => { fail = reject; }));
+    render(<MerchantRuleSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /가맹점 규칙/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    const dialog = screen.getByRole('dialog', { name: '규칙 편집' });
+    const form = within(dialog);
+    const memo = form.getByDisplayValue('치환 메모');
+    fireEvent.change(memo, { target: { value: '임시 메모' } });
+    const save = form.getByRole('button', { name: '저장' });
+    fireEvent.click(save);
+    for (const button of [save, form.getByRole('button', { name: '닫기' }), form.getByRole('button', { name: '취소' })]) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    expect(dialog).toBeVisible();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+
+    await act(async () => fail(new Error('저장 실패')));
+    expect(form.getByRole('alert')).toHaveTextContent('저장 실패');
+    fireEvent.keyDown(memo, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'A 규칙 수정' }));
+    expect(screen.getByDisplayValue('치환 메모')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('삭제 실패는 확인창에 남고 재시도도 처음 선택한 version을 사용한다', async () => {
