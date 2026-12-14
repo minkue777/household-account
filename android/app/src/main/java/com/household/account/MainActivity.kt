@@ -2,7 +2,6 @@ package com.household.account
 
 import android.annotation.SuppressLint
 import android.Manifest
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.ComponentName
 import android.graphics.Color
@@ -24,8 +23,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.annotation.RequiresApi
-import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
@@ -75,7 +72,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) connectStartupMoon()
+        // 시스템 아이콘과 창 배경이 같아 별도의 종료 애니메이션이 필요하지 않습니다.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         setContentView(R.layout.activity_main)
 
         permissionLayout = findViewById(R.id.permissionLayout)
@@ -92,7 +90,7 @@ class MainActivity : AppCompatActivity() {
             com.household.account.service.NotificationDiagnostics.attach(this)
         }
         setupPermissionButtons()
-        // 최초 실행은 Chromium 초기화보다 먼저 창의 겨울 배경을 한 프레임 그립니다.
+        // 첫 프레임은 앱 아이콘만 표시하고 로딩 디자인은 웹이 담당합니다.
         // 화면 재생성은 기존처럼 상태 복원 전에 WebView를 준비합니다.
         if (savedInstanceState == null) {
             findViewById<View>(R.id.container).doOnPreDraw { root ->
@@ -115,39 +113,6 @@ class MainActivity : AppCompatActivity() {
                 throw error
             } catch (_: Exception) {
                 // 로컬 표시 피드백이 불가능해도 기존 서버 구독/명령 전달은 계속합니다.
-            }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun connectStartupMoon() {
-        splashScreen.setOnExitAnimationListener { splash ->
-            val icon = splash.iconView
-            if (icon == null || icon.width == 0 || !ValueAnimator.areAnimatorsEnabled() || isFinishing || isDestroyed) {
-                splash.remove()
-                return@setOnExitAnimationListener
-            }
-            // 휴대폰 세로 배경의 달에 시스템 달을 포갠 뒤 창을 걷습니다.
-            val portrait = splash.height > splash.width && resources.configuration.smallestScreenWidthDp < 600
-            val dx = splash.width * .746f - (icon.x + icon.width / 2f)
-            val dy = splash.height * .152f - (icon.y + icon.height / 2f)
-            // 시스템이 잘라낸 아이콘 뷰 너비와 무관하게 벡터의 실제 달 지름(84dp)을 맞춥니다.
-            val scale = splash.width * .116f / (84f * resources.displayMetrics.density)
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = if (portrait) 300L else 150L
-                addUpdateListener {
-                    val progress = it.animatedFraction
-                    if (portrait) {
-                        val move = (progress / .7f).coerceAtMost(1f)
-                        icon.translationX = dx * move
-                        icon.translationY = dy * move
-                        icon.scaleX = 1f + (scale - 1f) * move
-                        icon.scaleY = icon.scaleX
-                    }
-                    splash.alpha = if (portrait) ((1f - progress) / .3f).coerceAtMost(1f) else 1f - progress
-                }
-                doOnEnd { splash.remove() }
-                start()
             }
         }
     }
@@ -254,12 +219,12 @@ class MainActivity : AppCompatActivity() {
             readAppLaunchTimings = appLaunchDurationClock::snapshotTimings
         )
         view.apply {
-            // HTML 응답 전에는 창의 겨울 배경이 비칩니다. 웹 위를 가리는 뷰나 별도 타이머는 없습니다.
+            // 웹이 그려지면 별도의 뷰나 타이머 없이 창의 앱 아이콘을 덮습니다.
             setBackgroundColor(Color.TRANSPARENT)
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (webView !== view || url.isNullOrBlank() || url == "about:blank") return
-                    // 로드 완료와 실제 그리기 준비 사이에는 창의 겨울 배경을 유지합니다.
+                    // 로드 완료만으로는 첫 프레임을 그릴 준비가 되었다고 볼 수 없습니다.
                     view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                         override fun onComplete(requestId: Long) {
                             if (webView !== view || isDestroyed || view.url != url) return
@@ -382,7 +347,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWebView() {
         permissionLayout.visibility = View.GONE
         val view = webView ?: WebView(this).also {
-            window.setBackgroundDrawableResource(R.drawable.startup_sky)
+            window.setBackgroundDrawableResource(R.drawable.launch_background)
             it.id = R.id.webView
             it.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT

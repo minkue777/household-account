@@ -2,7 +2,7 @@
 <resources>
     <style name="Base.Theme.HouseholdAccount" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:statusBarColor">#3B82F6</item>
-        <item name="android:windowBackground">@drawable/startup_sky</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="colorPrimary">#3B82F6</item>
         <item name="colorPrimaryContainer">#EFF6FF</item>
         <item name="colorOnPrimary">@android:color/white</item>

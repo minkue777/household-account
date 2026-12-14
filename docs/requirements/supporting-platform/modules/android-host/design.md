@@ -1,6 +1,6 @@
 # Android Host·WebView·QuickEdit 모듈 상세 설계
 
-AND-003은 API 31 이상에서 시스템 시작 창의 남색 바탕에 [달과 별](../../../../../android/app/src/main/res/drawable/startup_moon.xml)을 표시합니다. 앱 창은 네트워크 요청 없이 겨울 배경을 표시하고, 곰돌이·가구명·부제·점과 최소 표시 시간은 웹에서 관리합니다.
+AND-003은 앱 실행 직후 기본 런처 아이콘만 사용합니다. APK 빌드는 웹 로딩 이미지에 의존하지 않습니다. 로딩 화면의 디자인과 최소 표시 시간은 PWA와 공통인 웹에서 관리합니다.
 
 AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../../operations/android-startup-diagnostics-2026-10-04.md)를 따릅니다. Native Activity clock의 두 준비 mark와 Web navigation clock의 기존 진단을 각각의 범위로 검증하며 서로 차감하지 않습니다. 기존 bridge·방문 명령·total 로그를 확장하고 최신 자료 표시 조건 및 플랫폼별 조회 경로를 유지합니다.
 
@@ -46,9 +46,9 @@ AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../..
 
 [DEC-004](../../../governance/decisions.md#dec-004)에 따라 Host Gate는 최초 진입과 resume 시 알림 접근·overlay capability를 모두 요구한다. 두 권한이 준비된 뒤 Web Shell을 표시한다. API 33+ 알림 표시 권한은 편의 capability일 뿐 이 gate에 포함하지 않는다. `OpenQuickEdit`은 이 OS capability와 별도로 사용자 QuickEdit 설정을 확인하며, 설정이 꺼져 있으면 `Suppressed(UserDisabled)`를 반환한다.
 
-v2.0.27부터 APK에 웹의 휴대폰·태블릿·가로 화면용 겨울 배경을 포함한다. 새 실행에서는 창의 첫 프레임을 그린 직후 WebView를 생성한다. 화면 재생성 때는 탐색 상태를 복원하기 전에 생성한다. 첫 WebView와 렌더러 복구 때 만든 WebView는 처음에 투명하게 두어 창의 배경이 보이게 하고 같은 문서의 그리기 준비가 끝났다는 WebView 콜백을 받은 뒤에만 불투명 배경으로 복귀한다. PWA와 공통인 `AppLoadingScreen`은 원본 이미지가 늦으면 CSS로 밤하늘을 먼저 그린다. 문서를 가리는 네이티브 뷰나 별도 브리지 명령을 사용하지 않아 권한·로그인·오류 화면을 바로 표시할 수 있다.
+Android 12 이상의 시스템 시작 창과 앱 창은 흰 바탕에 같은 런처 아이콘을 표시한다. 웹 그림을 복사하거나 위치를 맞추는 애니메이션을 두지 않는다. 새 실행에서는 첫 프레임 직후 WebView를 생성하고, 화면 재생성 때는 탐색 상태를 복원하기 전에 생성한다.
 
-Android 12 이상에서 세로로 실행한 휴대폰은 시스템 시작 화면의 달을 겨울 배경 속 달과 같은 위치와 크기로 맞춘 뒤 시작 창을 닫는다. 가로 화면과 태블릿은 달을 이동하지 않고 배경을 교차 전환한다. 시스템 애니메이션이 꺼져 있으면 시작 창을 즉시 닫는다. WebView 생성과 탐색은 전환 완료를 기다리지 않는다.
+첫 WebView와 렌더러 복구 때 만든 WebView는 처음에 투명하게 두어 창 배경을 보여 준다. 웹 문서는 그려지는 즉시 창 배경을 덮고, 같은 문서의 그리기 준비 콜백을 받은 뒤에는 창과 WebView를 불투명한 흰색으로 되돌린다. 문서 위에 별도 뷰를 두지 않아 권한·로그인·오류 화면도 바로 표시할 수 있다.
 
 v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터를 유지한다. 기존 앱이 문서 시작 시 `__HOUSEHOLD_NATIVE_STARTUP__`을 제공하고 브리지가 있는 경우에만 첫 실제 콘텐츠가 준비된 후 `startup.content-ready`를 한 번 보낸다. 기존 앱의 네이티브 그림이 그때까지 웹 로딩을 가린다. 이 계약을 지원하지 않는 과거 WebView에는 기존 문서 완료 동작이 남는다.
 

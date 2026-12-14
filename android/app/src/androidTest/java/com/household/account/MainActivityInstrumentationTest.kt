@@ -9,12 +9,12 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -181,7 +181,7 @@ class MainActivityInstrumentationTest {
                 root.viewTreeObserver.addOnDrawListener {
                     if (firstDraw == null) {
                         firstDraw = root.findViewById<WebView>(R.id.webView) == null &&
-                            root.children.none { it.isShown } && activity.window.decorView.background is BitmapDrawable
+                            root.children.none { it.isShown } && activity.window.decorView.background != null
                     }
                 }
             }
@@ -191,7 +191,7 @@ class MainActivityInstrumentationTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.awaitWebView()
                 scenario.onActivity {
-                    assertEquals("창의 겨울 배경이 WebView 생성보다 먼저 그려짐", true, firstDraw)
+                    assertEquals("앱 창이 WebView 생성보다 먼저 그려짐", true, firstDraw)
                 }
             }
         } finally {
@@ -225,44 +225,36 @@ class MainActivityInstrumentationTest {
         fun assertStartupWindow(activity: MainActivity) {
             assertOnlyWebViewShown(activity)
             val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
-            val startupBackground = Color.rgb(6, 25, 68)
-            assertEquals("웹이 내려오기 전에는 내장 겨울 배경이 보여야 함", Color.TRANSPARENT, view.appliedBackgroundColor)
-            activity.obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground)).use { attributes ->
-                val sky = attributes.getDrawable(0) as BitmapDrawable
-                assertEquals("화면 방향에 맞는 배경", view.width > view.height, sky.intrinsicWidth > sky.intrinsicHeight)
-                val preview = Bitmap.createBitmap(72, 128, Bitmap.Config.ARGB_8888)
-                try {
-                    sky.setBounds(0, 0, preview.width, preview.height)
-                    sky.draw(Canvas(preview))
-                    assertTrue("윗부분은 밤하늘", Color.blue(preview.getPixel(1, 1)) > Color.red(preview.getPixel(1, 1)))
-                    assertTrue("이미지 응답을 기다리는 중에도 눈 덮인 마을이 보임", (90..112).any { y ->
-                        (0 until preview.width).count { x -> Color.green(preview.getPixel(x, y)) > 150 } > 12
-                    })
-                } finally {
-                    preview.recycle()
-                }
+            assertEquals("웹 문서가 준비될 때까지 창 배경 유지", Color.TRANSPARENT, view.appliedBackgroundColor)
+            // 웹 디자인과 관계없이 세로·가로 모두 중앙의 앱 아이콘만 보입니다.
+            val background = requireNotNull(activity.window.decorView.background.constantState)
+                .newDrawable(activity.resources).mutate()
+            val preview = Bitmap.createBitmap(view.width / 4, view.height / 4, Bitmap.Config.ARGB_8888)
+            val expected = Bitmap.createBitmap(preview.width, preview.height, Bitmap.Config.ARGB_8888)
+            try {
+                background.setBounds(0, 0, view.width, view.height)
+                background.draw(Canvas(preview).apply { scale(.25f, .25f) })
+                expected.eraseColor(Color.WHITE)
+                assertFalse("가운데 아이콘이 비어 있지 않음", preview.sameAs(expected))
+                val size = (192 * activity.resources.displayMetrics.density + .5f).toInt()
+                val bounds = Rect()
+                Gravity.apply(Gravity.CENTER, size, size, background.bounds, bounds)
+                val launcher = requireNotNull(activity.getDrawable(R.mipmap.ic_launcher))
+                launcher.bounds = bounds
+                launcher.draw(Canvas(expected).apply { scale(.25f, .25f) })
+                assertTrue("시스템과 같은 앱 아이콘 외에 별도 로딩 그림이 없음", preview.sameAs(expected))
+            } finally {
+                expected.recycle()
+                preview.recycle()
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 activity.obtainStyledAttributes(intArrayOf(
                     android.R.attr.windowSplashScreenBackground,
                     android.R.attr.windowSplashScreenAnimatedIcon
                 )).use { attributes ->
-                    assertEquals("Android 12 이상 시스템 시작 배경 일치", startupBackground,
-                        attributes.getColor(0, Color.TRANSPARENT))
-                    val icon = requireNotNull(attributes.getDrawable(1))
-                    val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-                    try {
-                        icon.setBounds(0, 0, bitmap.width, bitmap.height)
-                        icon.draw(Canvas(bitmap))
-                        val pixels = IntArray(bitmap.width * bitmap.height)
-                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                        assertTrue("시스템 첫 화면부터 밝은 달과 별이 보임",
-                            pixels.count { Color.alpha(it) > 200 && Color.red(it) > 210 && Color.green(it) > 160 } > 35)
-                        assertTrue("런처 타일 없이 달과 별 바깥은 투명함",
-                            pixels.count { Color.alpha(it) == 0 } > pixels.size / 2)
-                    } finally {
-                        bitmap.recycle()
-                    }
+                    assertEquals("시스템과 앱 창의 배경 일치", Color.WHITE, attributes.getColor(0, Color.TRANSPARENT))
+                    assertEquals("별도 로딩 그림 없이 기본 앱 아이콘 사용",
+                        activity.applicationInfo.icon, attributes.getResourceId(1, 0))
                 }
             }
             val visibleBounds = Rect()
@@ -305,7 +297,7 @@ class MainActivityInstrumentationTest {
                     var opaque = false
                     scenario.onActivity { activity ->
                         val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
-                        assertEquals("로드 완료만으로 겨울 배경을 지우지 않음", Color.TRANSPARENT, view.firstLoadedBackground)
+                        assertEquals("로드 완료만으로 앱 창 배경을 지우지 않음", Color.TRANSPARENT, view.firstLoadedBackground)
                         opaque = view.appliedBackgroundColor == Color.WHITE
                     }
                     opaque
