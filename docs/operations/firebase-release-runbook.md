@@ -4,7 +4,7 @@
 
 ## 운영 설정 이전
 
-기존에 별도 웹 주소와 Android 패키지로 배포하던 운영자에게만 필요한 절차입니다. 개인 설치 도구를 쓰는 포크라면 [README](../../README.md#내-프로젝트-설정)를 따르세요.
+기존에 별도 웹 주소와 Android 패키지로 배포하던 운영자에게만 필요한 절차입니다. 개인 설치 도구를 쓰는 포크라면 [설치 안내의 내 프로젝트 설정](../../SETUP.md#내-프로젝트-설정)를 따르세요.
 
 1. 이전 버전에서 사용한 Firebase 웹 앱의 공개 SDK 설정과 웹 푸시 공개키, Android 설정 파일, 배포용 환경 파일을 먼저 저장소 밖에 보관합니다. 기존 Android 서명 키도 보존합니다. 앱 등록과 키를 새로 만들면 이전 설치와 연결이 달라질 수 있습니다.
 2. [설정 예시](../../config/project.example.json)의 형태로 `config/project.local.json`을 만듭니다. `projectId`와 `web.projectId`를 맞추고 `web`에 실제 앱의 SDK 설정, `vapidPublicKey`에 기존 공개키를 넣습니다. `webAppUrl`은 기존 웹 앱의 HTTPS 주소에 마지막 `/`를 붙이고 `androidPackageName`은 출시된 패키지를 유지합니다. 기존 Android 설정은 `config/google-services.json`에 놓습니다.
@@ -14,7 +14,7 @@
 
 ## 1. 후보와 실행 환경 준비
 
-개인 포크의 설치·갱신은 [개인 설치 절차](../../README.md#개인-firebase에-설치)를 따릅니다. 아래는 기존 운영 배포 절차입니다. 명령의 `PROJECT_ID`는 해당 배포용 복제본의 `config/project.local.json`에서 확인한 `projectId`로 바꿉니다. 프로젝트별 `functions/.env.PROJECT_ID`와 Google 서비스 설정은 Git에서 제외되어 있으므로 깨끗한 배포 폴더를 준비할 때도 해당 프로젝트의 로컬 설정을 사용하세요.
+개인 포크의 설치·갱신은 [개인 설치 절차](../../SETUP.md#개인-firebase에-설치)를 따릅니다. 아래는 기존 운영 배포 절차입니다. 명령의 `PROJECT_ID`는 해당 배포용 복제본의 `config/project.local.json`에서 확인한 `projectId`로 바꿉니다. 프로젝트별 `functions/.env.PROJECT_ID`와 Google 서비스 설정은 Git에서 제외되어 있으므로 깨끗한 배포 폴더를 준비할 때도 해당 프로젝트의 로컬 설정을 사용하세요.
 
 - Node.js 22, Java 21, 저장소의 Functions·Web 의존성, 인증된 GitHub CLI와 Application Default Credentials가 필요합니다. Firebase CLI는 설치된 Web workspace의 `firebase-tools`를 사용합니다.
 - 운영자는 manifest의 `authorizedActorIds`에 등록된 GitHub 로그인 계정이어야 합니다. ADC에는 해당 Firebase 배포, Secret version metadata 읽기, Monitoring channel 읽기, 배포 승인·기록·잠금 저장소 접근 권한이 필요합니다.
