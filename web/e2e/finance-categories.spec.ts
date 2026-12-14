@@ -289,7 +289,7 @@ test('[CAT-002] 비슷한 색의 이름표를 구분하고 설정·지출·통�
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i + 3] === 255) fills.add(`rgb(${pixels[i]}, ${pixels[i + 1]}, ${pixels[i + 2]})`);
     }
-    return [...fills];
+    return Array.from(fills);
   })).toEqual(expect.arrayContaining(colors.map(([, , expected]) => expected)));
   await page.getByRole('button', { name: /외식\/배달.*24,000원/ }).click();
   const detail = page.getByRole('dialog', { name: '외식/배달 지출 내역' });

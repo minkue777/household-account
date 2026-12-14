@@ -453,6 +453,23 @@ describe('ledger expense service optimistic canonical contract', () => {
     subscription.dispose();
   });
 
+  test('합친 거래 ID가 이미 있으면 가려진 두 원본을 복구하고 저장을 요청하지 않는다', async () => {
+    const rendered: Expense[][] = [];
+    const subscription = ledgerOptimisticProjection.subscribe(items => rendered.push(items), () => true, 'house-1');
+    const target = expense({ id: 'target' });
+    const source = expense({ id: 'source' });
+    const existing = expense({ id: 'merged:duplicate', amount: 7_000 });
+    subscription.publish([target, source, existing], 'server');
+    const original = rendered.at(-1);
+    mockedCreateCommandId.mockReturnValueOnce('duplicate');
+
+    await expect(mergeExpenses(target, source)).rejects.toThrow('ENTITY_ALREADY_EXISTS');
+
+    expect(mockedCommands.merge).not.toHaveBeenCalled();
+    expect(rendered.at(-1)).toEqual(original);
+    subscription.dispose();
+  });
+
   test('merge command 거부 시 target/source 삭제와 새 merged 생성 overlay를 모두 rollback한다', async () => {
     const rendered: Expense[][] = [];
     const subscription = ledgerOptimisticProjection.subscribe(

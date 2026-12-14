@@ -3,7 +3,10 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const ANDROID_PREFIXES = ['android/', 'contracts/', 'web/src/platform/android-host/', 'web/src/shared/expense-ui/', 'tools/e2e/', 'tools/ci/'];
+const ANDROID_PREFIXES = [
+  'android/', 'contracts/', 'web/src/platform/android-host/', 'web/src/shared/expense-ui/',
+  'web/src/contexts/household/', 'tools/e2e/', 'tools/ci/',
+];
 const ANDROID_INTEGRATION_FILES = new Set([
   '.github/workflows/quality-gates.yml',
   'web/src/assets/startup-night.webp',
@@ -13,6 +16,7 @@ const ANDROID_INTEGRATION_FILES = new Set([
   'web/src/components/settings/QuickEditOverlaySettings.tsx',
   'web/src/composition/androidQuickEditUpdates.ts',
   'web/src/contexts/HouseholdContext.tsx',
+  'web/src/features/access-household/application/householdReadModel.ts',
   'web/src/contexts/LedgerReadModelContext.tsx',
   'web/src/features/ledger/application/quickEditLedgerFeedback.ts',
   'web/src/lib/bridges/androidBridge.ts',

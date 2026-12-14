@@ -1,4 +1,4 @@
-import type { Household } from '@/types/household';
+import type { Household, HouseholdMember } from '@/types/household';
 import type { SignedInUserResolution } from './signedInUserResolution';
 import { resolveHomeSummaryConfig } from '@/features/home-preferences/application/homeSummaryConfig';
 
@@ -70,4 +70,43 @@ export function sameHousehold(left: Household | null, right: Household): boolean
       && member.name === nextMember.name
       && member.aggregateVersion === nextMember.aggregateVersion;
   });
+}
+
+/** 늦게 도착한 가구 조회가 이름 변경 등 더 높은 버전의 가구원 정보를 덮지 않게 합니다. */
+export function mergeHouseholdMembers(
+  loadedHousehold: Household,
+  resolvedSelf: HouseholdMember,
+  previous: Household | null,
+  previousSelf: HouseholdMember | null,
+) {
+  const readModelSelf = loadedHousehold.members.find(
+    (member) => member.id === resolvedSelf.id
+  );
+  const currentSelf =
+    previousSelf?.id === resolvedSelf.id
+      ? previousSelf
+      : undefined;
+  const self = [resolvedSelf, readModelSelf, currentSelf]
+    .filter((member): member is HouseholdMember => member !== undefined)
+    .reduce((latest, member) =>
+      member.aggregateVersion >= latest.aggregateVersion ? member : latest
+    );
+  const currentHousehold =
+    previous?.id === loadedHousehold.id
+      ? previous
+      : null;
+  const currentMembersById = new Map(
+    currentHousehold?.members.map((member) => [member.id, member]) ?? []
+  );
+  const members = loadedHousehold.members.map((member) => {
+    const current = currentMembersById.get(member.id);
+    if (member.id === self.id) return self;
+    return current && current.aggregateVersion > member.aggregateVersion
+      ? current
+      : member;
+  });
+  if (!members.some((member) => member.id === self.id)) {
+    members.push(self);
+  }
+  return { self, nextHousehold: { ...loadedHousehold, members } };
 }

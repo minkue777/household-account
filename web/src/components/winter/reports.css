@@ -1,0 +1,175 @@
+/* 자산과 통계의 요약 금액, 차트 범례 */
+.winter-summary {
+  padding: 18px clamp(16px, 4.8vw, 22px) 16px;
+  border-radius: 18px;
+  background: white;
+  color: #192635;
+  box-shadow: 0 2px 3px #21415b09, 0 6px 14px #24455b0d;
+}
+.winter-summary-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #465b6e;
+  letter-spacing: -.025em;
+}
+.winter-summary-label .lucide { width: 17px; height: 17px; color: #126047; }
+.winter-total {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(24px, 7.3vw, 30px);
+  font-weight: 720;
+  line-height: 1.3;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.winter-total span { margin-left: 4px; font-size: 16px; font-weight: 530; color: #526477; }
+.trend-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  margin: -6px -3px 11px;
+}
+.trend-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  min-height: 38px;
+  max-width: 100%;
+  border-radius: 9px;
+  color: #627488;
+  font-size: 14px;
+  font-weight: 510;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.trend-options button[aria-pressed="true"] {
+  background: #f0f6f4;
+  color: #20382f;
+  font-weight: 640;
+}
+.trend-options button:active { background: #e1eee8; }
+.trend-options span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 15px;
+  width: 15px;
+  border-radius: 50%;
+}
+.trend-options button[aria-pressed="false"] span { box-shadow: inset 0 0 0 3px white; }
+.trend-options button[aria-pressed="true"] span::after,
+.expense-trend-options [aria-pressed="true"] i::after {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border: solid white;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.expense-trend {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  color: #192635;
+  letter-spacing: -.025em;
+}
+.expense-trend-summary {
+  display: grid;
+  grid-template-columns: 1fr fit-content(42%);
+  align-items: end;
+  gap: 10px;
+  padding: 0 2px 6px;
+  overflow-wrap: anywhere;
+}
+.expense-trend-summary p {
+  font-size: 13px;
+  font-weight: 550;
+  color: #53677a;
+}
+.expense-trend-summary p span { display: inline-block; max-width: 100%; }
+.expense-trend-summary strong {
+  display: block;
+  font-size: clamp(21px, 7.8cqi, 28px);
+  letter-spacing: -.035em;
+  line-height: 1.32;
+  font-weight: 720;
+}
+.expense-trend-summary strong span {
+  margin-left: 3px;
+  font-size: .65em;
+  font-weight: 560;
+}
+.expense-trend-change { margin-left: auto; padding-bottom: 3px; text-align: right; }
+.expense-trend-change b { font-size: 15px; font-weight: 640; }
+.expense-trend canvas { cursor: crosshair; touch-action: pan-y pinch-zoom; }
+.expense-trend :focus-visible { outline: 2px solid #228166; outline-offset: 2px; border-radius: 8px; }
+.expense-trend-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 97px), 1fr));
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid #edf1f4;
+}
+.expense-trend-options button {
+  min-height: 44px;
+  padding: 7px 8px;
+  color: #64748b;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 520;
+  text-align: left;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.expense-trend-options button[aria-pressed="true"] {
+  color: #33465a;
+  background: #f4f7f9;
+}
+.expense-trend-options button:active { background: #e4edf0; }
+.expense-trend-options span { display: flex; align-items: center; gap: 5px; }
+.expense-trend-options i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+}
+.expense-trend-options [aria-pressed="false"] i { box-shadow: inset 0 0 0 3px white; }
+.expense-trend-options b {
+  display: block;
+  font-size: 14px;
+  font-weight: 660;
+  letter-spacing: -.025em;
+  color: #192635;
+}
+.expense-trend-options small { font-size: .87em; font-weight: 540; }
+
+.winter-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 14px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #eef3f6;
+}
+
+.winter-periods button {
+  min-height: 40px;
+  border-radius: 9px;
+  letter-spacing: -.02em;
+  color: #43566b;
+  font-size: 14px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+.winter-periods button[aria-pressed="true"] {
+  color: white;
+  background: #076045;
+  box-shadow: 0 2px 4px #14483124;
+}

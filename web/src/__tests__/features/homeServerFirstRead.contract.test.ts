@@ -45,7 +45,7 @@ import {
   subscribeToMonthlyTransactions,
 } from '@/lib/expenseService';
 import { getHousehold } from '@/lib/householdService';
-import { householdFromResolution } from '@/features/access-household/application/householdReadModel';
+import { householdFromResolution, mergeHouseholdMembers } from '@/features/access-household/application/householdReadModel';
 
 function listenerArguments() {
   const [, options, next, error] = mockOnSnapshot.mock.calls.at(-1) as [
@@ -56,6 +56,28 @@ function listenerArguments() {
   ];
   return { options, next, error };
 }
+
+describe('가구 조회와 가구원 변경의 응답 순서', () => {
+  const self = { id: 'self', name: '본인', aggregateVersion: 1 };
+  const other = { id: 'other', name: '가구원', aggregateVersion: 1 };
+  const household = { id: 'home', name: '가구', createdAt: new Date(0), members: [self, other] };
+
+  it('이름을 바꾼 뒤 이전 조회가 도착해도 본인과 다른 가구원의 최신 이름을 유지한다', () => {
+    const renamed = { ...self, name: '변경한 이름', aggregateVersion: 3 };
+    const updated = { ...other, name: '새 이름', aggregateVersion: 2 };
+    const current = { ...household, members: [renamed, updated] };
+    const result = mergeHouseholdMembers(household, self, current, renamed);
+    expect(result.self).toEqual(renamed);
+    expect(result.nextHousehold.members).toEqual([renamed, updated]);
+  });
+
+  it('조회에서 본인이 누락되면 확인된 본인만 보충하고 탈퇴한 가구원은 복원하지 않는다', () => {
+    const loaded = { ...household, members: [] };
+    const result = mergeHouseholdMembers(loaded, self, household, self);
+    expect(result.nextHousehold.members).toEqual([self]);
+    expect(loaded.members).toEqual([]);
+  });
+});
 
 describe('가계부 첫 화면 server-first 조회 계약', () => {
   beforeEach(() => {

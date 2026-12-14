@@ -1,0 +1,236 @@
+.winter-page {
+  --sky-height: clamp(94px, 27vw, 122px);
+  --winter-landscape:
+    url('/winter/drift.svg') center bottom / 100% 22px no-repeat,
+    url('/winter/night.svg') center top / auto var(--sky-height) repeat-x,
+    /* 그림이 도착하기 전에도 흰 제목 뒤에는 밤하늘이 보입니다. */
+    linear-gradient(#193957, #37638c) center top / 100% var(--sky-height) no-repeat,
+    linear-gradient(#f0f5fa var(--sky-height), #dcecfb 190px, #dfebfbe0 420px, #e6edfa99 900px);
+  padding-bottom: 54px;
+  background:
+    url('/winter/lamp.webp') right 9px bottom 1px / auto 47px no-repeat,
+    url('/winter/gifts.svg') left 8px bottom 1px / auto 41px no-repeat,
+    var(--winter-landscape);
+}
+
+.winter-page[data-transaction-type="income"] {
+  padding-bottom: 28px;
+  background: var(--winter-landscape);
+}
+
+.winter-header {
+  position: relative;
+  height: var(--sky-height);
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 3vw, 24px);
+  font-size: clamp(16px, 4.7vw, 24px);
+}
+
+.winter-header h1 {
+  margin-bottom: 14px;
+  letter-spacing: -.035em;
+  font-weight: 690;
+}
+
+.winter-header::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  right: 0;
+  bottom: 9%;
+  width: 39%;
+  height: 30%;
+  background: url('/winter/cabin.svg') right bottom / contain no-repeat;
+}
+
+.winter-header-assets::before {
+  right: 10%;
+  height: 54%;
+}
+
+.winter-mascot {
+  flex: none;
+  width: clamp(62px, 19vw, 90px);
+  margin-top: 8px;
+}
+
+.winter-mascot img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform: scale(1.08);
+  transform-origin: center 80%;
+  filter: contrast(1.05) saturate(1.015);
+}
+
+.winter-page[data-transaction-type="expense"] .winter-mascot {
+  width: clamp(66px, 55vw - 110px, 112px);
+  margin-top: 14px;
+}
+
+.winter-page[data-transaction-type="expense"] .winter-mascot img {
+  aspect-ratio: 3 / 2;
+  transform: none;
+}
+
+.winter-actions {
+  display: flex;
+  align-self: flex-start;
+  flex: none;
+  margin: clamp(10px, 3.6vw, 18px) -2px 0 auto;
+  font-size: 14px;
+  font-weight: 650;
+  color: white;
+}
+
+.winter-actions > :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  /* 얇은 투명 테두리까지 터치 영역으로 사용합니다. */
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: #123b6bd6 padding-box;
+  box-shadow: inset 0 0 0 1px #ffffff38;
+}
+
+.winter-actions svg {
+  width: 21px;
+  height: 21px;
+}
+
+.winter-actions > :focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+
+.winter-actions > :active { background-color: #0d2d54; }
+
+@media (min-width: 768px) {
+  .winter-actions > :is(a, button) { padding-inline: 13px; }
+}
+
+@media (min-width: 900px) {
+  .winter-header:not(.winter-header-assets, .winter-report-header)::before { right: 300px; height: 54%; }
+}
+
+@media (max-width: 359px) {
+  .winter-header { gap: 4px; }
+  .winter-header-assets::before { height: 43%; }
+}
+
+.balance-card-glass {
+  --card-tint: #ecf6ff;
+  --card-art: url('/winter/snowman.svg');
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  align-content: start;
+  container-type: inline-size;
+  min-width: 0;
+  padding: 13px clamp(12px, 3.8vw, 20px) 15px;
+  border: 1px solid white;
+  border-radius: 15px;
+  background: linear-gradient(white 25%, var(--card-tint));
+  box-shadow: 0 2px 3px #21415b0a, 0 6px 13px #24455b0f;
+  color: #1c293c;
+  text-align: left;
+}
+
+.balance-card-glass:last-child {
+  --card-tint: #eef9f7;
+  --card-art: url('/winter/tree.svg');
+}
+
+.balance-card-glass[data-illustrated="true"]::after {
+  content: '';
+  grid-area: 2 / 2;
+  align-self: end;
+  height: clamp(32px, 11vw, 50px);
+  margin: -20px -10px -10px 3px;
+  pointer-events: none;
+  background: var(--card-art) right center / contain no-repeat;
+}
+
+.balance-label {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  word-break: keep-all;
+  color: #3c536b;
+  font-size: 13px;
+  font-weight: 620;
+  letter-spacing: -.024em;
+  line-height: 19px;
+}
+
+.balance-label svg { flex: none; }
+.balance-label svg:first-child { color: #326c9d; fill: #cce5fa; }
+.balance-card-glass:last-child .balance-label svg:first-child { color: #206c5a; fill: #bfebd7; }
+.balance-label svg:last-child { margin-left: -4px; stroke-width: 1.8; }
+
+@media (max-width: 359px) {
+  .balance-label { font-size: 12px; gap: 4px; }
+}
+
+.balance-amount,
+.balance-status {
+  grid-area: 2 / 1;
+  margin-top: 5px;
+  min-height: clamp(23px, 7.17vw, 31px);
+  font-size: clamp(18px, 5.6vw, 24px);
+  font-weight: 730;
+  letter-spacing: -.032em;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.balance-amount[data-long="true"] { font-size: clamp(14px, 12cqi, 24px); }
+
+.balance-amount span {
+  margin-left: 2px;
+  font-size: .68em;
+  font-weight: 540;
+}
+
+.balance-status {
+  font-size: 16px;
+  color: #586477;
+}
+
+button.balance-card-glass:focus-visible {
+  outline: 2px solid #155899;
+  outline-offset: 3px;
+}
+
+button.balance-card-glass:active { background: #f0f6fc; }
+
+@media (hover: hover) {
+  .winter-actions > :hover { background-color: #214f80; }
+  button.balance-card-glass:hover { box-shadow: 0 4px 12px #1532521a; }
+}
+
+.winter-report-header::before {
+  width: min(31%, 185px);
+  height: 54%;
+}
+
+.winter-report-header .winter-actions {
+  align-self: center;
+  margin: 0 0 14px -4px;
+}
+
+.winter-report-header .winter-mascot {
+  margin-inline: auto 32%;
+}
+
+.winter-postcard {
+  background:
+    repeating-linear-gradient(120deg, #b84244 0 8px, transparent 8px 16px, #346487 16px 24px, transparent 24px 32px)
+      left bottom / 100% 4px no-repeat,
+    #fffdf7;
+}

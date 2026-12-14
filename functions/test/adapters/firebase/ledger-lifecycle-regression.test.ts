@@ -32,6 +32,59 @@ function execute(database: InMemoryFirestore, command: string, payload: Record<s
 }
 
 describe("Ledger command lifecycle regressions", () => {
+  it("월별 분할의 회차를 변경하고 취소하면 원거래만 복원합니다", async () => {
+    const database = new InMemoryFirestore();
+    seed(database);
+    const split = await execute(database, "ledger.split-existing-transaction-monthly.v1", {
+      transactionId: "captured", expectedVersion: 2, months: 2,
+    }, "split") as { transactionIds: string[]; splitGroupId: string };
+    expect(split.splitGroupId).toBe("monthly-group:split");
+    const splitGroupId = split.splitGroupId;
+    await expect(execute(database, "ledger.reconfigure-monthly-split.v1", {
+      splitGroupId, months: 3,
+      expectedVersions: Object.fromEntries(split.transactionIds.map(id => [id, 1])),
+    })).resolves.toEqual({ splitGroupId });
+    const parts = database.documentsInCollection(`households/${householdId}/ledgerTransactions`)
+      .filter(({ value }) => value.splitGroupId === splitGroupId);
+    expect(parts).toHaveLength(3);
+    const expectedVersions = Object.fromEntries(parts.map(({ path, value }) =>
+      [path.split("/").at(-1), value.aggregateVersion],
+    ));
+    await expect(execute(database, "ledger.cancel-monthly-split.v1", {
+      splitGroupId, expectedVersions,
+    })).resolves.toEqual({});
+    expect(database.paths(`households/${householdId}/ledgerTransactions/`)).toEqual([canonical("captured")]);
+    expect(database.document(canonical("captured"))).toMatchObject({
+      lifecycleState: "active", amountInWon: 10000, captureLineageId: "capture-original",
+    });
+  });
+
+  it("병합 응답을 재생하고 병합을 해제하면 각 원거래의 금액을 복원합니다", async () => {
+    const database = Object.assign(new InMemoryFirestore(), {
+      getAll: (...refs: FirebaseFirestore.DocumentReference[]) => Promise.all(refs.map(ref => ref.get())),
+    });
+    seed(database);
+    database.seed(canonical("other"), {
+      ...database.document(canonical("captured")), merchant: "다른 매장", amountInWon: 3000,
+      captureLineageId: "capture-other",
+    });
+    const payload = {
+      targetTransactionId: "captured", sourceTransactionId: "other",
+      expectedVersions: { captured: 2, other: 2 },
+    };
+    const merged = await execute(database, "ledger.merge-transactions.v1", payload, "merge");
+    expect(merged).toMatchObject({
+      transactionId: "merged:merge",
+      transaction: { householdId, amountInWon: 13000, mergeLeafIds: ["captured", "other"] },
+    });
+    await expect(execute(database, "ledger.merge-transactions.v1", payload, "merge")).resolves.toEqual(merged);
+    await expect(execute(database, "ledger.unmerge-transaction.v1", {
+      transactionId: "merged:merge", expectedVersion: 1,
+    })).resolves.toEqual({ transactionIds: ["captured", "other"] });
+    expect(database.document(canonical("captured"))).toMatchObject({ amountInWon: 10000, lifecycleState: "active" });
+    expect(database.document(canonical("other"))).toMatchObject({ amountInWon: 3000, lifecycleState: "active" });
+  });
+
   it("restores an item split through the registered production handler", async () => {
     const database = new InMemoryFirestore();
     seed(database);

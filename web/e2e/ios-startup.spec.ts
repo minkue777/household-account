@@ -615,7 +615,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const frames = await restarted.evaluate(() => (window as typeof window & { homeStartupFrames: string[] }).homeStartupFrames);
         expect(frames, '인증 대기부터 첫 홈까지 빈 화면이나 다른 로딩 단계를 거치면 안 됩니다.').toEqual(['loading', 'home']);
         const allTitles = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
-        expect([...new Set(allTitles)]).toEqual([householdName]);
+        expect(Array.from(new Set(allTitles))).toEqual([householdName]);
         await expect(restarted.getByText('로딩중...', { exact: true })).toHaveCount(0);
         const originalCalendar = await calendar.elementHandle();
         await writeFirestoreFixture(request, balancePath, {

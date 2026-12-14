@@ -1,11 +1,13 @@
 import { portfolioReplies, replySource, resetReplySources } from '../../../test-support/portfolioCommandReplies';
 import { portfolioCommands } from '@/features/portfolio/application/portfolioCommands';
 import {
+  cryptoHoldingOptimisticProjection,
   portfolioOptimisticProjection,
   stockHoldingOptimisticProjection,
 } from '@/features/portfolio/application/portfolioOptimisticProjection';
 import {
   addAsset,
+  addCryptoHolding,
   addStockHolding,
   deleteStockHolding,
   type PositionCreateAttempt,
@@ -469,6 +471,43 @@ describe('portfolio asset service optimistic contract', () => {
     const calls = mockedCommands.addPosition.mock.calls;
     expect(calls[0][4]).toBe(3);
     expect(calls[1]).toEqual(calls[0]);
+  });
+
+  test('코인 추가 실패는 즉시 표시한 항목을 되돌리고 같은 요청으로 재시도한다', async () => {
+    const input = { assetId: 'asset-1', marketCode: 'KRW-BTC', coinName: '비트코인', quantity: 0.25 };
+    portfolioOptimisticProjection.subscribe(() => {}, 'house-1').publish([asset({ type: 'crypto' })], 'server');
+    cryptoHoldingOptimisticProjection.subscribe(() => {}).publish([], 'server');
+    const attempt: PositionCreateAttempt = {};
+    mockedCommands.addPosition.mockRejectedValueOnce(new Error('response lost'))
+      .mockImplementationOnce(async (...args) => portfolioReplies.addPosition(...args));
+
+    const pending = addCryptoHolding(input, attempt);
+    const [first] = mockedCommands.addPosition.mock.calls;
+    expect(first).toEqual(['house-1', 'crypto', input, expect.any(String), 3]);
+    const id = `position-house-1-${first[3]}`;
+    expect(cryptoHoldingOptimisticProjection.current(id)).toMatchObject(input);
+    expect(cryptoHoldingOptimisticProjection.current(id)).not.toHaveProperty('holdingType');
+    await expect(pending).rejects.toThrow('response lost');
+    expect(cryptoHoldingOptimisticProjection.current(id)).toBeUndefined();
+    await expect(addCryptoHolding(input, attempt)).resolves.toBe(id);
+    expect(mockedCommands.addPosition.mock.calls[1]).toEqual(first);
+    expect(cryptoHoldingOptimisticProjection.current(id)).toMatchObject(input);
+
+    resetClientOptimisticProjections();
+    await expect(addCryptoHolding(input, attempt)).rejects.toThrow('CLIENT_SESSION_RESET');
+    expect(mockedCommands.addPosition).toHaveBeenCalledTimes(2);
+  });
+
+  test('사용자 변경이 없는 자산과 보유 항목은 저장 명령을 보내지 않는다', async () => {
+    const parent = asset();
+    portfolioOptimisticProjection.subscribe(() => {}, 'house-1').publish([parent], 'server');
+    const position = holding();
+    stockHoldingOptimisticProjection.subscribe(() => {}).publish([position], 'server');
+
+    await updateAsset(parent.id, { ownerRef: { kind: 'household' } }, parent.aggregateVersion);
+    await updateStockHolding(position.id, parent.id, { quantity: position.quantity }, position.aggregateVersion);
+    expect(mockedCommands.updateAsset).not.toHaveBeenCalled();
+    expect(mockedCommands.updatePosition).not.toHaveBeenCalled();
   });
 
   test('보유 항목 수정·삭제도 즉시 반영하고 실패 시 rollback한다', async () => {

@@ -1,0 +1,37 @@
+.winter-snow {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-glow { animation: winter-glow 3.6s ease-in-out infinite; }
+
+  .winter-snow::before,
+  .winter-snow::after {
+    --fall: 288px;
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--fall)) -20px 0;
+    background: url('/winter/snow.svg') 0 0 / auto var(--fall);
+    opacity: .68;
+    animation: winter-fall 7.2s linear infinite;
+  }
+
+  .winter-snow::after {
+    --fall: 432px;
+    background-position: 137px 0;
+    opacity: .53;
+    animation-delay: -3s;
+  }
+}
+
+@keyframes winter-fall {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(11px, calc(var(--fall) * .25)); }
+  50% { transform: translate(2px, calc(var(--fall) * .5)); }
+  75% { transform: translate(-9px, calc(var(--fall) * .75)); }
+  100% { transform: translate(0, var(--fall)); }
+}

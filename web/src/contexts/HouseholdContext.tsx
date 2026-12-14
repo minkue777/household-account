@@ -44,18 +44,11 @@ import {
 import { Platform } from '@/lib/utils/platform';
 import {
   clearSignedInMembershipCache,
-  readSignedInMembershipCache,
   writeSignedInMembershipCache,
 } from '@/features/access-household/application/signedInMembershipCache';
 import type { SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
+import { requestAuthoritativeMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import {
-  cancelQueuedAuthoritativeMembershipResolution,
-  MEMBERSHIP_RESOLUTION_REQUESTED_EVENT,
-  requestAuthoritativeMembershipResolution,
-} from '@/features/access-household/application/membershipResolutionRecovery';
-import {
-  markWebAuthCompleted,
-  markWebAuthStarted,
   markWebBootstrapStarted,
   markWebHouseholdCompleted,
   markWebHouseholdStarted,
@@ -63,12 +56,14 @@ import {
   markWebMembershipCompleted,
   markWebMembershipPrefetched,
   markWebMembershipStarted,
-  scheduleAfterWebFirstLedgerPaint,
 } from '@/platform/performance/webStartupPerformance';
 import { REMOTE_SESSION_RECOVERED_EVENT } from '@/platform/functions-api/firebaseCallableRecovery';
 import { isFirebaseEmulatorTestLoginEnabled } from '@/platform/firebase/firebaseEmulatorConfig';
 
-import { householdFromResolution, householdToResolutionView, sameHousehold } from '@/features/access-household/application/householdReadModel';
+import {
+  householdFromResolution,
+  householdToResolutionView,
+} from '@/features/access-household/application/householdReadModel';
 import {
   HOUSEHOLD_READ_TIMEOUT_MS,
   INITIALIZATION_FAILED_MESSAGE,
@@ -77,25 +72,10 @@ import {
   SESSION_RESOLUTION_TIMEOUT_MS,
 } from '@/features/access-household/application/householdInitialization';
 
-const INTERACTIVE_AUTH_BOOTSTRAP_TIMEOUT_MS = 180_000;
-const PWA_ENDPOINT_REGISTRATION_FALLBACK_MS = 15_000;
-const MEMBERSHIP_RECOVERY_RETRY_BASE_MS = 2_000;
-const MEMBERSHIP_RECOVERY_RETRY_MAX_MS = 30_000;
-
-type AuthServiceModule = typeof import('@/lib/authService');
-
-let authServiceModulePromise: Promise<AuthServiceModule> | undefined;
-
-function loadAuthService(): Promise<AuthServiceModule> {
-  if (authServiceModulePromise === undefined) {
-    const loading = import('@/lib/authService').catch((error) => {
-      authServiceModulePromise = undefined;
-      throw error;
-    });
-    authServiceModulePromise = loading;
-  }
-  return authServiceModulePromise;
-}
+import { useHouseholdProfile } from './household/useHouseholdProfile';
+import { loadAuthService, observeHouseholdAuth } from './household/observeHouseholdAuth';
+import { observeMembershipRecovery, type RestoreSignedInUserOutcome } from './household/observeMembershipRecovery';
+import { createPwaEndpointRegistration } from './household/pwaEndpointRegistration';
 
 markWebBootstrapStarted();
 
@@ -108,7 +88,6 @@ export type HouseholdSessionState =
   | 'error';
 
 export type RemoteSessionStatus = 'connecting' | 'ready' | 'degraded';
-type RestoreSignedInUserOutcome = 'preserved-transient-failure' | undefined;
 
 interface HouseholdContextType {
   household: Household | null;
@@ -163,9 +142,6 @@ function isTransientHouseholdReadFailure(error: unknown): boolean {
 }
 
 export function HouseholdProvider({ children }: { children: ReactNode }) {
-  const [household, setHousehold] = useState<Household | null>(null);
-  const [householdKey, setHouseholdKey] = useState<string | null>(null);
-  const [currentMember, setCurrentMember] = useState<HouseholdMember | null>(null);
   const [sessionState, setSessionState] = useState<HouseholdSessionState>('resolving');
   const [isSessionVerified, setIsSessionVerified] = useState(false);
   const [remoteSessionStatus, setRemoteSessionStatus] =
@@ -176,12 +152,12 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   const [adminHouseholdView, setAdminHouseholdView] =
     useState<AdminHouseholdViewSelection | null>(null);
   const activeUserRef = useRef<User | null>(null);
-  const householdRef = useRef<Household | null>(null);
-  const currentMemberRef = useRef<HouseholdMember | null>(null);
+  const {
+    household, householdKey, currentMember, householdRef, replaceProfile, updateProfile, renameMember,
+  } = useHouseholdProfile(activeUserRef);
   const resolutionGenerationRef = useRef(0);
   const sessionGenerationRef = useRef(0);
-  const endpointRegistrationGenerationRef = useRef(0);
-  const cancelEndpointRegistrationRef = useRef<(() => void) | undefined>();
+  const [endpointRegistration] = useState(createPwaEndpointRegistration);
 
   const beginAuthAction = useCallback(() => {
     const generation = ++resolutionGenerationRef.current;
@@ -214,19 +190,14 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   }, [activateRemoteSession]);
 
   const clearResolvedSession = useCallback(() => {
-    cancelEndpointRegistrationRef.current?.();
-    cancelEndpointRegistrationRef.current = undefined;
+    endpointRegistration.cancel();
     resetClientOptimisticProjections();
     clearClientSessionScope();
-    householdRef.current = null;
-    currentMemberRef.current = null;
-    setHousehold(null);
-    setHouseholdKey(null);
-    setCurrentMember(null);
+    replaceProfile(null, null);
     setAdminHouseholdView(null);
     setIsSessionVerified(false);
     setRemoteSessionStatus('connecting');
-  }, []);
+  }, [endpointRegistration, replaceProfile]);
 
   const restoreAdministratorHouseholdView = useCallback(async (
     user: User,
@@ -260,11 +231,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         accessMode: 'administrator-readonly',
       });
       activateRemoteSession();
-      householdRef.current = loadedHousehold;
-      currentMemberRef.current = null;
-      setHousehold(loadedHousehold);
-      setHouseholdKey(selection.householdId);
-      setCurrentMember(null);
+      replaceProfile(loadedHousehold, selection.householdId);
       setLegacyCandidate(null);
       setAdminHouseholdView({
         householdId: selection.householdId,
@@ -278,7 +245,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       setSessionError(errorMessage(error));
       setSessionState('error');
     }
-  }, [activateRemoteSession, clearResolvedSession]);
+  }, [activateRemoteSession, clearResolvedSession, replaceProfile]);
 
   const restoreSignedInUser = useCallback(async (
     user: User,
@@ -378,7 +345,6 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       const scope = getClientSessionScope();
       if (!scope) throw new Error('인증된 가구 세션이 필요합니다.');
       expectedScope = scope;
-      const { sessionGeneration } = scope;
 
       const applyHousehold = (
         loadedHousehold: Household,
@@ -386,49 +352,8 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         forcePersist = false
       ) => {
         if (!current()) return;
-        const readModelSelf = loadedHousehold.members.find(
-          (member) => member.id === resolvedSelf.id
-        );
-        const currentSelf =
-          currentMemberRef.current?.id === resolvedSelf.id
-            ? currentMemberRef.current
-            : undefined;
-        const self = [resolvedSelf, readModelSelf, currentSelf]
-          .filter((member): member is HouseholdMember => member !== undefined)
-          .reduce((latest, member) =>
-            member.aggregateVersion >= latest.aggregateVersion ? member : latest
-          );
-        const currentHousehold =
-          householdRef.current?.id === loadedHousehold.id
-            ? householdRef.current
-            : null;
-        const currentMembersById = new Map(
-          currentHousehold?.members.map((member) => [member.id, member]) ?? []
-        );
-        const members = loadedHousehold.members.map((member) => {
-          const current = currentMembersById.get(member.id);
-          if (member.id === self.id) return self;
-          return current && current.aggregateVersion > member.aggregateVersion
-            ? current
-            : member;
-        });
-        if (!members.some((member) => member.id === self.id)) {
-          members.push(self);
-        }
-        const nextHousehold = { ...loadedHousehold, members };
-        const householdChanged = !sameHousehold(householdRef.current, nextHousehold);
-        if (householdChanged) {
-          householdRef.current = nextHousehold;
-          setHousehold(nextHousehold);
-        }
-        setHouseholdKey(membership.householdId);
-        currentMemberRef.current = self;
-        setCurrentMember((current) =>
-          current?.id === self.id
-          && current.name === self.name
-          && current.aggregateVersion === self.aggregateVersion
-            ? current
-            : self
+        const { self, nextHousehold, householdChanged } = updateProfile(
+          loadedHousehold, resolvedSelf, membership.householdId
         );
         setLegacyCandidate(null);
         clearLegacySessionCandidate();
@@ -448,36 +373,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
           activateRemoteSession();
         }
         setSessionState('ready');
-        if (
-          Platform.isIOSPWA()
-          && endpointRegistrationGenerationRef.current !== sessionGeneration
-        ) {
-          endpointRegistrationGenerationRef.current = sessionGeneration;
-          cancelEndpointRegistrationRef.current?.();
-          cancelEndpointRegistrationRef.current = scheduleAfterWebFirstLedgerPaint(
-            () => {
-              if (getClientSessionScope() !== scope) return;
-              cancelEndpointRegistrationRef.current = undefined;
-              void import('@/platform/pwa/fidEndpointLifecycle')
-                .then(({ activatePwaFidEndpoint }) => {
-                  if (getClientSessionScope() !== scope) return;
-                  if (isClientSessionWriteBlocked(scope)) {
-                    endpointRegistrationGenerationRef.current = 0;
-                    return;
-                  }
-                  return activatePwaFidEndpoint();
-                })
-                .catch(() => {
-                  // 알림 endpoint 등록 실패는 로그인과 가계부 사용을 막지 않습니다.
-                  // 설정 화면에서 실제 서버 등록 상태와 재연결 동작을 제공합니다.
-                });
-            },
-            {
-              fallbackMs: PWA_ENDPOINT_REGISTRATION_FALLBACK_MS,
-              idleTimeoutMs: 5_000,
-            }
-          );
-        }
+        endpointRegistration.schedule(scope);
       };
 
       const prefetchedHousehold = householdFromResolution(resolution);
@@ -556,257 +452,66 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       setSessionError(errorMessage(error));
       setSessionState('error');
     }
-  }, [activateRemoteSession, clearResolvedSession]);
+  }, [activateRemoteSession, clearResolvedSession, endpointRegistration, householdRef, updateProfile]);
 
   useEffect(() => {
-    let disposed = false;
-    let unsubscribeAuth: (() => void) | undefined;
-    let androidBootstrapPending = isAndroidHostAvailable();
-    let androidBootstrapStarted = false;
-    let observedAndroidUser: User | undefined;
-    let membershipResolutionInFlight: number | undefined;
-    let membershipResolutionRetryId: number | undefined;
-    let membershipResolutionRetryAttempt = 0;
-    let membershipResolutionRetryUid: string | null = null;
-    let authObserverStartRequested = false;
-
-    const cancelMembershipResolutionRetry = () => {
-      if (membershipResolutionRetryId !== undefined) {
-        window.clearTimeout(membershipResolutionRetryId);
-        membershipResolutionRetryId = undefined;
-      }
-      membershipResolutionRetryAttempt = 0;
-      membershipResolutionRetryUid = null;
-    };
-
-    const applyUser = (
-      user: User | null,
-      prefetchedResolution?: SignedInUserResolution,
-      membershipSource?: 'last-verified-cache' | 'authoritative-prefetch',
-    ) => {
-      if (disposed) return;
-      cancelMembershipResolutionRetry();
-      cancelQueuedAuthoritativeMembershipResolution();
-      if (!user || !prefetchedResolution) clearSignedInMembershipCache();
-      activeUserRef.current = user;
-      if (!user) {
-        resolutionGenerationRef.current += 1;
-        clearResolvedSession();
-        setLegacyCandidate(null);
-        setSessionError(null);
-        setSessionState('signed-out');
-        return;
-      }
-      const adminSelection = readAdminHouseholdViewSelection();
-      if (adminSelection !== null && !isAndroidHostAvailable()) {
-        void restoreAdministratorHouseholdView(user, adminSelection);
-        return;
-      }
-      void restoreSignedInUser(
-        user,
-        captureLegacySessionCandidate(),
-        prefetchedResolution,
-        { membershipSource }
-      );
-    };
-
-    const scheduleMembershipResolutionRetry = (principalUid: string) => {
-      if (
-        disposed
-        || activeUserRef.current?.uid !== principalUid
-        || membershipResolutionRetryId !== undefined
-      ) {
-        return;
-      }
-      membershipResolutionRetryUid = principalUid;
-      const delay = Math.min(
-        MEMBERSHIP_RECOVERY_RETRY_MAX_MS,
-        MEMBERSHIP_RECOVERY_RETRY_BASE_MS
-          * (2 ** Math.min(membershipResolutionRetryAttempt, 4))
-      );
-      membershipResolutionRetryAttempt += 1;
-      const generation = resolutionGenerationRef.current;
-      const scope = getClientSessionScope();
-      membershipResolutionRetryId = window.setTimeout(() => {
-        membershipResolutionRetryId = undefined;
-        if (
-          disposed
-          || resolutionGenerationRef.current !== generation
-          || getClientSessionScope() !== scope
-          || membershipResolutionRetryUid !== principalUid
-          || activeUserRef.current?.uid !== principalUid
-        ) {
-          return;
-        }
-        handleMembershipResolutionRequest();
-      }, delay);
-    };
-
-    const handleMembershipResolutionRequest = () => {
-      const user = activeUserRef.current;
-      if (
-        disposed
-        || !user
-        || membershipResolutionInFlight === resolutionGenerationRef.current
-      ) {
-        return;
-      }
-      if (readAdminHouseholdViewSelection() !== null && !isAndroidHostAvailable()) return;
-
-      if (membershipResolutionRetryUid === user.uid) {
-        if (membershipResolutionRetryId !== undefined) {
-          window.clearTimeout(membershipResolutionRetryId);
-          membershipResolutionRetryId = undefined;
-        }
-      } else {
-        membershipResolutionRetryAttempt = 0;
-      }
-      membershipResolutionRetryUid = user.uid;
-      cancelQueuedAuthoritativeMembershipResolution();
-      clearSignedInMembershipCache();
-      const restoration = restoreSignedInUser(
-        user,
-        captureLegacySessionCandidate(),
-        undefined,
-        { preserveResolvedSession: true }
-      );
-      const generation = resolutionGenerationRef.current;
-      membershipResolutionInFlight = generation;
-      void restoration.then((outcome) => {
-        if (disposed || resolutionGenerationRef.current !== generation) return;
-        cancelQueuedAuthoritativeMembershipResolution();
-        if (outcome === 'preserved-transient-failure') {
-          scheduleMembershipResolutionRetry(user.uid);
-          return;
-        }
-        cancelMembershipResolutionRetry();
-      }).finally(() => {
-        if (membershipResolutionInFlight === generation) membershipResolutionInFlight = undefined;
-      });
-    };
-
-    const startAndroidBootstrap = () => {
-      if (disposed || !androidBootstrapPending || androidBootstrapStarted) return;
-      androidBootstrapStarted = true;
-      const current = beginAuthAction();
-      void loadAuthService().then(({ restoreAndroidHostAuth }) => {
-        if (!current()) return;
-        return withinDeadline(
-          restoreAndroidHostAuth(),
-          INTERACTIVE_AUTH_BOOTSTRAP_TIMEOUT_MS,
-          'ANDROID_AUTH_BOOTSTRAP_TIMEOUT'
-        );
-      }).then((session) => {
-        if (disposed || !androidBootstrapPending || !current()) return;
-        markWebAuthCompleted(true);
-        androidBootstrapPending = false;
-        if (observedAndroidUser && observedAndroidUser.uid !== session?.user.uid) {
-          handleAuthChange(observedAndroidUser);
-          return;
-        }
-        const resolvedMembership = session?.signedInUserResolution;
-        applyUser(
-          session?.user ?? null,
-          resolvedMembership,
-          resolvedMembership === undefined ? undefined : 'authoritative-prefetch'
-        );
-      }).catch((error) => {
-        if (disposed || !androidBootstrapPending || !current()) return;
-        androidBootstrapPending = false;
-        if (observedAndroidUser && error instanceof Error && error.message === 'SESSION_CHANGED') {
-          handleAuthChange(observedAndroidUser);
-          return;
-        }
-        markWebAuthCompleted(false);
-        clearSignedInMembershipCache();
-        clearResolvedSession();
-        setSessionError(errorMessage(error));
-        setSessionState('error');
-      });
-    };
-
-    const handleAuthChange = (user: User | null) => {
-      if (disposed) return;
-      if (user && activeUserRef.current?.uid === user.uid) {
-        // 토큰 갱신은 같은 세션입니다. 로그아웃을 거친 재로그인은 아래에서 새로 해석합니다.
-        activeUserRef.current = user;
-        activateRemoteSession();
-        return;
-      }
-      if (user || !androidBootstrapPending) {
-        markWebAuthCompleted(true);
-      }
-      if (androidBootstrapPending) {
-        if (user) {
-          // Native custom-token 교환 중 signInWithCustomToken이 observer를 먼저
-          // 깨울 수 있습니다. 이때 별도 Membership Command를 시작하면 곧 도착할
-          // Native의 authoritative resolution과 같은 원격 조회를 중복합니다.
-          if (androidBootstrapStarted) {
-            observedAndroidUser = user;
-            return;
-          }
-          androidBootstrapPending = false;
-        } else {
-          startAndroidBootstrap();
-          return;
-        }
-      }
-      const cachedResolution = user ? readSignedInMembershipCache(user.uid) : undefined;
-      applyUser(
-        user,
-        cachedResolution,
-        cachedResolution ? 'last-verified-cache' : undefined
-      );
-    };
-
-    const startAuthObserver = () => {
-      if (disposed || authObserverStartRequested) return;
-      authObserverStartRequested = true;
-      markWebAuthStarted();
-
-      // 인증 모듈을 별도 청크로 불러오고 즉시 Auth observer와 Android
-      // native custom-token 복구를 시작합니다.
-      void loadAuthService().then(({ onAuthChange }) => {
-        if (disposed) return;
-        unsubscribeAuth = onAuthChange(handleAuthChange);
-        setRemoteSessionStatus((current) =>
-          current === 'degraded' ? 'connecting' : current
-        );
-
-        // 첫 observer 결과로 영속 Web Auth 여부를 확인한 뒤에만 Native fallback을 시작합니다.
+    const recovery = observeMembershipRecovery(
+      activeUserRef,
+      resolutionGenerationRef,
+      (user) => restoreSignedInUser(user, captureLegacySessionCandidate(), undefined, {
+        preserveResolvedSession: true,
       })
-      .catch((error) => {
-        if (disposed) return;
-        markWebAuthCompleted(false);
+    );
+    const stopObserving = observeHouseholdAuth({
+      activeUserRef,
+      beginAuthAction,
+      activateRemoteSession,
+      onListening() {
+        setRemoteSessionStatus((current) => current === 'degraded' ? 'connecting' : current);
+      },
+      onError(error) {
         clearResolvedSession();
         setSessionError(errorMessage(error));
         setSessionState('error');
-      });
-    };
-    startAuthObserver();
-    window.addEventListener(
-      MEMBERSHIP_RESOLUTION_REQUESTED_EVENT,
-      handleMembershipResolutionRequest
-    );
+      },
+      applyUser(user, prefetchedResolution, membershipSource) {
+        recovery.reset();
+        if (!user || !prefetchedResolution) clearSignedInMembershipCache();
+        activeUserRef.current = user;
+        if (!user) {
+          resolutionGenerationRef.current += 1;
+          clearResolvedSession();
+          setLegacyCandidate(null);
+          setSessionError(null);
+          setSessionState('signed-out');
+          return;
+        }
+        const adminSelection = readAdminHouseholdViewSelection();
+        if (adminSelection !== null && !isAndroidHostAvailable()) {
+          void restoreAdministratorHouseholdView(user, adminSelection);
+          return;
+        }
+        void restoreSignedInUser(
+          user,
+          captureLegacySessionCandidate(),
+          prefetchedResolution,
+          { membershipSource }
+        );
+      },
+    });
 
     return () => {
-      disposed = true;
       resolutionGenerationRef.current += 1;
       clearClientSessionScope();
-      cancelEndpointRegistrationRef.current?.();
-      cancelEndpointRegistrationRef.current = undefined;
-      cancelMembershipResolutionRetry();
-      cancelQueuedAuthoritativeMembershipResolution();
-      unsubscribeAuth?.();
-      window.removeEventListener(
-        MEMBERSHIP_RESOLUTION_REQUESTED_EVENT,
-        handleMembershipResolutionRequest
-      );
+      endpointRegistration.cancel();
+      recovery.dispose();
+      stopObserving();
     };
   }, [
     activateRemoteSession,
     beginAuthAction,
     clearResolvedSession,
+    endpointRegistration,
     restoreAdministratorHouseholdView,
     restoreSignedInUser,
   ]);
@@ -935,8 +640,8 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     }
   }, [beginAuthAction, legacyCandidate, restoreSignedInUser]);
 
-  const createHouseholdForSelf = useCallback(async (
-    householdName: string,
+  const enterHousehold = useCallback(async (
+    target: { householdName: string } | { invitationCode: string },
     memberName: string
   ) => {
     const user = activeUserRef.current;
@@ -949,13 +654,18 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
         '@/features/access-household/application/householdCommands'
       );
       if (!current()) return;
-      const created = await householdCommands.createWithSelf(householdName.trim(), memberName.trim());
-      if (!current()) return;
-      if (created.initializationStatus === 'failed' || created.initializationStatus === 'pending') {
-        clearSignedInMembershipCache();
-        setSessionError(INITIALIZATION_FAILED_MESSAGE);
-        setSessionState('error');
-        return;
+      if ('householdName' in target) {
+        const created = await householdCommands.createWithSelf(target.householdName.trim(), memberName.trim());
+        if (!current()) return;
+        if (created.initializationStatus === 'failed' || created.initializationStatus === 'pending') {
+          clearSignedInMembershipCache();
+          setSessionError(INITIALIZATION_FAILED_MESSAGE);
+          setSessionState('error');
+          return;
+        }
+      } else {
+        await householdCommands.joinAsSelf(target.invitationCode.trim(), memberName.trim());
+        if (!current()) return;
       }
       await restoreSignedInUser(user);
     } catch (error) {
@@ -966,30 +676,15 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     }
   }, [beginAuthAction, restoreSignedInUser]);
 
-  const joinHouseholdAsSelf = useCallback(async (
-    invitationCode: string,
-    memberName: string
-  ) => {
-    const user = activeUserRef.current;
-    if (!user) throw new Error('Google 로그인이 필요합니다.');
-    const current = beginAuthAction();
-    setSessionState('resolving');
-    setSessionError(null);
-    try {
-      const { householdCommands } = await import(
-        '@/features/access-household/application/householdCommands'
-      );
-      if (!current()) return;
-      await householdCommands.joinAsSelf(invitationCode.trim(), memberName.trim());
-      if (!current()) return;
-      await restoreSignedInUser(user);
-    } catch (error) {
-      if (!current()) return;
-      setSessionError(errorMessage(error));
-      setSessionState('first-visit');
-      throw error;
-    }
-  }, [beginAuthAction, restoreSignedInUser]);
+  const createHouseholdForSelf = useCallback(
+    (householdName: string, memberName: string) => enterHousehold({ householdName }, memberName),
+    [enterHousehold]
+  );
+
+  const joinHouseholdAsSelf = useCallback(
+    (invitationCode: string, memberName: string) => enterHousehold({ invitationCode }, memberName),
+    [enterHousehold]
+  );
 
   const logout = useCallback(async () => {
     const current = beginAuthAction();
@@ -1037,64 +732,6 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     }
     if (logoutError) throw logoutError;
   }, [beginAuthAction, clearResolvedSession]);
-
-  const renameMember = useCallback(async (memberId: string, name: string) => {
-    const trimmedName = name.trim();
-    if (!household || !currentMember || memberId !== currentMember.id) {
-      throw new Error('본인의 이름만 변경할 수 있습니다.');
-    }
-    if (!trimmedName) throw new Error('이름을 입력해 주세요.');
-    if (trimmedName === currentMember.name) return;
-
-    const scope = getClientSessionScope();
-    const { renameHouseholdMember } = await import('@/lib/householdService');
-    if (!scope || getClientSessionScope() !== scope) return;
-    await renameHouseholdMember(
-      household.id,
-      trimmedName,
-      currentMember.aggregateVersion
-    );
-    // 이 작업을 시작한 세션만 갱신합니다. 응답 대기 중 받은 가구 metadata와
-    // 다른 멤버의 변경을 예전 render의 household로 되돌리지 않습니다.
-    if (getClientSessionScope() !== scope) return;
-    const latestHousehold = householdRef.current;
-    const latestMember = currentMemberRef.current;
-    if (latestHousehold?.id !== household.id || latestMember?.id !== currentMember.id) return;
-    const updated = latestMember.aggregateVersion > currentMember.aggregateVersion + 1 ? latestMember : {
-      ...currentMember,
-      name: trimmedName,
-      aggregateVersion: currentMember.aggregateVersion + 1,
-    };
-    currentMemberRef.current = updated;
-    setCurrentMember(updated);
-    const updatedHousehold = {
-      ...latestHousehold,
-      members: latestHousehold.members.map((member) => member.id === updated.id ? updated : member),
-    };
-    householdRef.current = updatedHousehold;
-    setHousehold(updatedHousehold);
-
-    const principalUid = activeUserRef.current?.uid;
-    const cachedResolution = principalUid
-      ? readSignedInMembershipCache(principalUid)
-      : undefined;
-    if (
-      principalUid
-      && cachedResolution?.kind === 'membership-found'
-      && cachedResolution.membership.householdId === household.id
-      && cachedResolution.membership.memberId === updated.id
-    ) {
-      writeSignedInMembershipCache(principalUid, {
-        ...cachedResolution,
-        membership: {
-          ...cachedResolution.membership,
-          displayName: updated.name,
-          aggregateVersion: updated.aggregateVersion,
-        },
-        household: householdToResolutionView(updatedHousehold),
-      });
-    }
-  }, [currentMember, household]);
 
   return (
     <HouseholdContext.Provider value={{
