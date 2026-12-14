@@ -304,7 +304,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         <AppLoadingScreen />
         {homeReady && !startupDisplayReady && <>
           <link rel="preload" as="image" href={headerMascot(isIncome ? '수입' : '지출')} />
-          <link rel="preload" as="image" href="/winter/bells.webp" />
+          <link rel="preload" as="image" href="/winter/calendar-bow.svg" />
           {!isIncome && <link rel="preload" as="image" href="/winter/lamp.webp" />}
         </>}
       </>

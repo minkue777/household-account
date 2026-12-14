@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 24">
+  <defs>
+    <g id="half">
+      <path fill="#b43240" d="M24 8Q21 15 14 21l-1-4-5-1Q17 13 21 7Z"/>
+      <path fill="#d3494c" d="M24 7C19 4 11-1 7 2 4 4 3 10 5 12 8 15 17 11 24 10Z"/>
+      <path fill="#a92d3c" d="M22 9Q7 5 5 11Q6 15 22 9"/>
+      <g transform="translate(22 11) rotate(24)">
+        <circle cy="11" r="1.5" fill="#da9436"/>
+        <path fill="#f5c465" d="M-4.8 9Q-3.5 7-3.5 4a3.5 3.5 0 0 1 7 0Q3.5 7 4.8 9Z"/>
+        <path stroke="#e4a448" stroke-width="1.6" stroke-linecap="round" d="M-4.5 9h9"/>
+      </g>
+    </g>
+  </defs>
+  <use href="#half"/>
+  <use href="#half" transform="translate(50) scale(-1 1)"/>
+  <rect x="21" y="5" width="8" height="8" rx="3" fill="#bd3441"/>
+</svg>
