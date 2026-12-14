@@ -301,13 +301,14 @@ input[type='date']::-webkit-date-and-time-value {
 }
 
 .ledger-category-card {
-  padding: 20px 21px 19px;
+  --summary-inset: 21px;
+  padding-bottom: 12px;
   letter-spacing: -0.021em;
 }
 
 @media (max-width: 361px) {
   .ledger-category-card {
-    padding: 18px 16px 17px;
+    --summary-inset: 16px;
   }
 }
 

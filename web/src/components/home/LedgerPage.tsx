@@ -452,7 +452,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
           {!isIncome && (
             <div className="ledger-summary-card ledger-category-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
-              <h3 className="mb-3 font-bold leading-[23px] tracking-[-0.035em]">{currentMonth}월 카테고리별 지출</h3>
+              <h3 className="winter-category-title font-bold leading-[23px] tracking-[-0.035em]">{currentMonth}월 카테고리별 지출</h3>
               {isLoading || categoriesLoading || expenses.length > 0 ? (
                 <CategorySummary
                   expenses={expenses}

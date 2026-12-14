@@ -522,12 +522,29 @@ button.balance-card-glass:active { background: #f0f6fc; }
     url('/winter/drift.svg') center bottom / 100% 17px no-repeat;
 }
 
+.winter-category-title,
 .winter-day-title {
   position: relative;
   margin: -1px calc(-1 * var(--summary-inset) - 1px) 0;
-  padding: 4px calc(var(--summary-inset) + 1px);
   border-radius: 18px 18px 0 0;
   color: white;
+}
+
+.winter-category-title {
+  margin-bottom: 8px;
+  padding: 12px 63px 12px calc(var(--summary-inset) + 1px);
+  background: linear-gradient(110deg, #1d3e5c, #295374 63%, #234766);
+}
+
+.winter-page .ledger-category-card::after {
+  top: 6px;
+  right: 10px;
+  width: 41px;
+  height: 31px;
+}
+
+.winter-day-title {
+  padding: 4px calc(var(--summary-inset) + 1px);
   background: linear-gradient(110deg, #ad1225, #cf2934 50%, #b71121);
 }
 
