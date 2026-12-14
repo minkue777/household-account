@@ -1,14 +1,16 @@
 import palette from '@/shared/expense-ui/categoryPalette.json';
 
-// 웹과 Android 퀵에딧이 같은 저장값(value), 색점(accent), 이름표(badge)를 사용합니다.
+// 웹과 Android 퀵에딧이 저장값(value·storedBadge), 색점(accent), 이름표(badge)를 공유합니다.
 export const CATEGORY_COLOR_OPTIONS = palette.options;
 export const PREVIOUS_CATEGORY_COLORS = palette.previous;
 
 type ColorOption = typeof CATEGORY_COLOR_OPTIONS[number];
 const byColor = new Map<string, ColorOption>();
-for (const option of [...CATEGORY_COLOR_OPTIONS, ...PREVIOUS_CATEGORY_COLORS]) {
+const allOptions: ColorOption[] = [...CATEGORY_COLOR_OPTIONS, ...PREVIOUS_CATEGORY_COLORS];
+for (const option of allOptions) {
   byColor.set(option.value, option);
   byColor.set(option.badge, option);
+  if (option.storedBadge) byColor.set(option.storedBadge, option);
   if (option.accent) byColor.set(option.accent, option);
 }
 
@@ -16,9 +18,9 @@ for (const option of [...CATEGORY_COLOR_OPTIONS, ...PREVIOUS_CATEGORY_COLORS]) {
 const legacy = new Map(Object.entries(palette.legacy));
 const legacyValues = new Set(Array.from(legacy.values(), rule => rule.value));
 
-// 기존 자동 보정과 같은 저장값이 될 때만 직접 선택한 이름표의 HEX로 구별한다.
+// 직접 선택을 구분하던 이전 이름표 값은 구버전 앱도 읽을 수 있도록 유지합니다.
 export function selectedCategoryColor(option: ColorOption) {
-  return legacyValues.has(option.value) ? option.badge : option.value;
+  return legacyValues.has(option.value) ? option.storedBadge ?? option.badge : option.value;
 }
 
 type CategoryColor = { label: string; color: string };
@@ -28,14 +30,14 @@ function displayOption(color: string, label: string, activeCategories: readonly 
   const key = color.toUpperCase();
   const option = byColor.get(key);
   const rule = legacy.get(label);
-  if (rule && option?.value === rule.value && key !== option.badge) {
-    const stored = activeCategories.find(c => c.label === label)?.color.toUpperCase();
+  if (rule && option?.value === rule.value && key !== option.badge && key !== option.storedBadge) {
+    const stored = (name: string) => activeCategories.find(c => c.label === name)?.color.toUpperCase();
     const matches = (name: string) => {
       const pair = legacy.get(name);
-      const other = activeCategories.find(c => c.label === name)?.color.toUpperCase();
-      return pair && other && (other === pair.badge || byColor.get(other)?.value === pair.value);
+      const other = byColor.get(stored(name) ?? '');
+      return pair && other && (other === byColor.get(pair.badge) || other.value === pair.value);
     };
-    if (stored === rule.value && rule.requires.every(matches)) return byColor.get(rule.badge);
+    if (stored(label) === rule.value && rule.requires.every(matches)) return byColor.get(rule.badge);
   }
   return option;
 }

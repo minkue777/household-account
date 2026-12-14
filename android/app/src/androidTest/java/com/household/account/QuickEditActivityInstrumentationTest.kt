@@ -357,7 +357,7 @@ class QuickEditActivityInstrumentationTest {
                     CategoryData(key = "travel", label = "여행", color = "#818CF8")
                 )
                 categories.showQuickEditCategories(catalog, "snack") {}
-                val colors = listOf("#BE5900", "#9156C3", "#704329", "#807400", "#384E92")
+                val colors = listOf("#BE5900", "#A646D8", "#965C3F", "#6F7C00", "#3958A5")
                 fun assertDots(selected: String) {
                     assertEquals(selected, categories.children.single { it.isSelected }.contentDescription)
                     categories.children.forEachIndexed { index, button ->

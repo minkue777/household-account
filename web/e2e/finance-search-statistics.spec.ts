@@ -200,7 +200,7 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   await page.getByRole('button', { name: /식비.*3,300원.*100%/ }).click();
   const detail = page.getByRole('dialog', { name: '식비 지출 내역' });
   const foodCircle = detail.locator('[aria-hidden="true"]').filter({ hasText: /^식비$/ });
-  await expect(foodCircle).toHaveCSS('background-color', 'rgb(161, 106, 0)');
+  await expect(foodCircle).toHaveCSS('background-color', 'rgb(157, 109, 0)');
   await expect(foodCircle).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(foodCircle).toHaveCSS('-webkit-text-stroke-width', '0px');
   await expect(foodCircle).toHaveCSS('text-shadow', 'none');

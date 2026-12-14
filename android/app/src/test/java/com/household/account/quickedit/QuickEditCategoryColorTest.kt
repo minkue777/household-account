@@ -19,7 +19,7 @@ class QuickEditCategoryColorTest {
     @Test
     fun `기존 조합의 다섯 색점은 웹 이름표와 같은 색을 쓴다`() {
         assertEquals(
-            listOf("#BE5900", "#704329", "#807400", "#9156C3", "#384E92"),
+            listOf("#BE5900", "#965C3F", "#6F7C00", "#A646D8", "#3958A5"),
             dots(food, dining, reserve, snack, travel)
         )
         assertEquals("#f87171", reserve.color)
@@ -37,18 +37,27 @@ class QuickEditCategoryColorTest {
 
     @Test
     fun `직접 선택한 산호와 노랑과 보라는 자동 보정하지 않는다`() {
+        val expected = listOf("#F8794D", "#ECD400", "#965C3F", "#A78BFA", "#3958A5")
         assertEquals(
-            listOf("#F8794D", "#ECD400", "#704329", "#A78BFA", "#384E92"),
+            expected,
             dots(reserve.copy(color = "#C74C43"), food.copy(color = "#A16A00"), dining,
                 snack.copy(color = "#6033BA"), travel)
+        )
+        assertEquals(
+            expected,
+            dots(reserve.copy(color = "#D44035"), food.copy(color = "#9D6D00"), dining,
+                snack.copy(color = "#7051E9"), travel)
         )
     }
 
     @Test
     fun `짝이 보정된 색이나 이전 이름표 색으로 저장되어도 기존 선택을 유지한다`() {
-        assertEquals("#807400", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#704329")).first())
-        assertEquals("#807400", dots(reserve, food.copy(color = "#A16A00"), dining.copy(color = "#8E6D54")).first())
-        assertEquals("#9156C3", dots(snack, travel.copy(color = "#5964D4")).first())
-        assertEquals("#384E92", dots(travel, snack.copy(color = "#9156C3")).first())
+        assertEquals("#6F7C00", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#704329")).first())
+        assertEquals("#6F7C00", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#965C3F")).first())
+        assertEquals("#6F7C00", dots(reserve, food.copy(color = "#A16A00"), dining.copy(color = "#8E6D54")).first())
+        assertEquals("#A646D8", dots(snack, travel.copy(color = "#5964D4")).first())
+        assertEquals("#A646D8", dots(snack, travel.copy(color = "#3958A5")).first())
+        assertEquals("#3958A5", dots(travel, snack.copy(color = "#9156C3")).first())
+        assertEquals("#3958A5", dots(travel, snack.copy(color = "#A646D8")).first())
     }
 }

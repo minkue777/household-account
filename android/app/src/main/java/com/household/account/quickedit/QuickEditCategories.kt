@@ -24,6 +24,7 @@ private val byColor = buildMap<String, JSONObject> {
             val option = options.getJSONObject(index)
             put(option.getString("value"), option)
             put(option.getString("badge"), option)
+            if (option.has("storedBadge")) put(option.getString("storedBadge"), option)
             if (option.has("accent")) put(option.getString("accent"), option)
         }
     }
@@ -35,17 +36,16 @@ internal fun quickEditCategoryAccent(category: CategoryData, categories: List<Ca
     val accent = option.optString("accent", option.getString("value"))
     val rule = legacy.optJSONObject(category.label) ?: return accent
     // 직접 선택한 이름표 색은 유지하고, 이전 저장값과 짝이 모두 맞을 때만 보정합니다.
-    if (key == option.getString("badge") || option.getString("value") != rule.getString("value")) return accent
+    if (key != rule.getString("value")) return accent
     fun stored(label: String) = categories.firstOrNull { it.label == label }?.color?.uppercase()
-    if (stored(category.label) != rule.getString("value")) return accent
+    if (stored(category.label) != key) return accent
     val required = rule.getJSONArray("requires")
     for (i in 0 until required.length()) {
         val name = required.getString(i)
         val pair = legacy.getJSONObject(name)
-        val other = stored(name) ?: return accent
-        if (other != pair.getString("badge") && byColor[other]?.getString("value") != pair.getString("value")) {
-            return accent
-        }
+        // 짝의 이전 이름표와 새 이름표는 같은 팔레트 항목을 가리킵니다.
+        val other = stored(name)?.let(byColor::get) ?: return accent
+        if (other !== byColor[pair.getString("badge")] && other !== byColor[pair.getString("value")]) return accent
     }
     val adjusted = byColor.getValue(rule.getString("badge"))
     return adjusted.optString("accent", adjusted.getString("value"))

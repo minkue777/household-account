@@ -113,19 +113,19 @@ describe('CategorySettings mutation feedback contract', () => {
     const view = render(<CategorySettings />);
     fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
     expect(badge('식비')).toBe('rgb(190, 89, 0)');
-    expect(badge('외식/배달')).toBe('rgb(112, 67, 41)');
-    expect(badge('비상금')).toBe('rgb(128, 116, 0)');
+    expect(badge('외식/배달')).toBe('rgb(150, 92, 63)');
+    expect(badge('비상금')).toBe('rgb(111, 124, 0)');
     showCategories(food, dining, { ...emergency, color: '#60A5FA' });
     view.rerender(<CategorySettings />);
-    expect(badge('비상금')).toBe('rgb(37, 119, 199)');
+    expect(badge('비상금')).toBe('rgb(4, 114, 232)');
     showCategories(food, { ...dining, color: '#60A5FA' }, emergency);
     view.rerender(<CategorySettings />);
-    expect(badge('식비')).toBe('rgb(161, 106, 0)');
-    expect(badge('외식/배달')).toBe('rgb(37, 119, 199)');
-    expect(badge('비상금')).toBe('rgb(199, 76, 67)');
+    expect(badge('식비')).toBe('rgb(157, 109, 0)');
+    expect(badge('외식/배달')).toBe('rgb(4, 114, 232)');
+    expect(badge('비상금')).toBe('rgb(212, 64, 53)');
     showCategories({ ...food, label: '외식/배달/베이커리' });
     view.rerender(<CategorySettings />);
-    expect(badge('외식/배달/베이커리')).toBe('rgb(161, 106, 0)');
+    expect(badge('외식/배달/베이커리')).toBe('rgb(157, 109, 0)');
   });
 
   test('보라색 간식과 남색 여행을 함께 쓸 때만 이름표를 자수정과 네이비로 구분한다', () => {
@@ -134,15 +134,15 @@ describe('CategorySettings mutation feedback contract', () => {
     showCategories(snack, travel);
     const view = render(<CategorySettings />);
     fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
-    expect(badge('간식/커피')).toBe('rgb(145, 86, 195)');
-    expect(badge('여행')).toBe('rgb(56, 78, 146)');
+    expect(badge('간식/커피')).toBe('rgb(166, 70, 216)');
+    expect(badge('여행')).toBe('rgb(57, 88, 165)');
     showCategories(snack, { ...travel, color: '#60A5FA' });
     view.rerender(<CategorySettings />);
-    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
-    expect(badge('여행')).toBe('rgb(37, 119, 199)');
+    expect(badge('간식/커피')).toBe('rgb(112, 81, 233)');
+    expect(badge('여행')).toBe('rgb(4, 114, 232)');
     showCategories({ ...snack, color: '#4ADE80' }, travel);
     view.rerender(<CategorySettings />);
-    expect(badge('간식/커피')).toBe('rgb(22, 134, 71)');
+    expect(badge('간식/커피')).toBe('rgb(0, 136, 63)');
     expect(badge('여행')).toBe('rgb(89, 100, 212)');
   });
 
@@ -160,13 +160,14 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(screen.getByRole('button', { name: '자수정', pressed: true })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '보라' }));
     expect(picker).toHaveFocus();
-    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
+    expect(badge('간식/커피')).toBe('rgb(112, 81, 233)');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
     expect(updateCategory).toHaveBeenCalledTimes(1);
+    expect(updateCategory.mock.calls[0][1].color).toBe('#6033BA');
     showCategories({ ...snack, color: updateCategory.mock.calls[0][1].color }, travel);
     view.rerender(<CategorySettings />);
-    expect(badge('여행')).toBe('rgb(56, 78, 146)');
-    expect(badge('간식/커피')).toBe('rgb(96, 51, 186)');
+    expect(badge('여행')).toBe('rgb(57, 88, 165)');
+    expect(badge('간식/커피')).toBe('rgb(112, 81, 233)');
   });
 
   test.each([
