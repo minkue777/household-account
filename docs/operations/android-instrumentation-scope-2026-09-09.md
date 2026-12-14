@@ -15,6 +15,8 @@ GitHub의 [단계별 조건 실행](https://docs.github.com/en/actions/reference
 
 ## 에뮬레이터 부팅과 검사 결과
 
+GitHub Actions에서는 Android 플러그인과 앱 의존성을 Maven Central에서 찾지 못하면 [Google 미러도 조회한다](../../android/settings.gradle.kts). [CI 49184324474](https://github.com/minkue777/household-account/actions/runs/49184324474/job/151304302591)에서 여러 POM을 찾지 못한 원인은 미확정이다. 로컬 빌드의 저장소와 의존성 버전은 유지한다.
+
 [CI 49180599741](https://github.com/minkue777/household-account/actions/runs/49180599741/job/151292287857)에서는 설치와 부팅에 성공했지만 최초 브리지 응답 확인 중 Activity가 교체되고 JavaScript 응답이 시간 초과됐다. 재생성 원인과 콜백 누락의 인과관계는 미확정이다. 최초 문서와 허용하지 않은 출처의 문서는 현재 WebView에서 대상 URL의 `onPageFinished`를 확인한 뒤 같은 UI 스레드 작업에서 조회를 시작한다. 기존 3초 응답·5초 조건 대기와 실제 터치·뒤로 가기·입력 보존·출처 검증은 유지한다.
 
 [CI 49179038814](https://github.com/minkue777/household-account/actions/runs/49179038814/job/151287281899)에서는 Playwright 의존성 설치 중 Microsoft 패키지 저장소가 HTTP 403을 반환해 에뮬레이터가 시작되지 않았다. Web·Web E2E·Android 계측은 [공통 설치 스크립트](../../tools/ci/install-playwright.sh)에서 브라우저 설치 동안만 Ubuntu 기본 저장소를 사용한다. 설치에 실패해도 임시 설정을 제거하고 실패를 그대로 전달한다.
