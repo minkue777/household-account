@@ -79,10 +79,6 @@ const inbound = createShortcutHttpInboundHandler({
   normalizer: createShortcutValueNormalizer(),
   ingressGate: gate,
   processor: createShortcutHttpRequestProcessorApplication({
-    notificationTest: {
-      until: Number(process.env.SHORTCUT_TEST_UNTIL_MS),
-      hashes: (process.env.SHORTCUT_TEST_HASHES ?? "").split(","),
-    },
     credentials: new FirebaseShortcutHttpCredentialAuthorizationAdapter(
       lifecycle,
     ),
