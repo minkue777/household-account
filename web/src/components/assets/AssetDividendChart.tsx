@@ -350,7 +350,7 @@ function AssetDividendChart({
             <div className="winter-dialog-header flex shrink-0 items-center gap-2 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                 <h3 className="text-base font-semibold">{selectedMonthLabel} 배당금</h3>
-                <span className="min-w-0 text-lg font-semibold tracking-tight text-amber-100 [overflow-wrap:anywhere]">
+                <span className="min-w-0 text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">
                   {selectedMonthTotal.toLocaleString()}원
                 </span>
               </div>
@@ -387,7 +387,7 @@ function AssetDividendChart({
                           </div>
                         </div>
                         <div className="ml-auto text-right">
-                          <p className="font-bold tracking-tight text-[#126047]">
+                          <p className="font-bold tracking-tight">
                             {event.totalAmount.toLocaleString()}원
                           </p>
                           <p className="mt-1 text-xs text-[#586b7c]">
