@@ -301,9 +301,14 @@ class MainActivityInstrumentationTest {
                         "document.images[0].complete && document.images[0].naturalWidth === 120 && document.images[0].naturalHeight === 60",
                         afterPage = document.url) == "true"
                 }
-                scenario.onActivity { activity ->
-                    val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
-                    assertEquals("웹 문서 표시 후에는 불투명 배경으로 복귀", Color.WHITE, view.appliedBackgroundColor)
+                waitUntil("웹 문서 표시 후에는 불투명 배경으로 복귀") {
+                    var opaque = false
+                    scenario.onActivity { activity ->
+                        val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
+                        assertEquals("로드 완료만으로 겨울 배경을 지우지 않음", Color.TRANSPARENT, view.firstLoadedBackground)
+                        opaque = view.appliedBackgroundColor == Color.WHITE
+                    }
+                    opaque
                 }
                 // 회전 직후 테스트용 EmptyActivity가 닫혀 앱이 먼저 복귀하는 경합을 피합니다.
                 val task = context.getSystemService(ActivityManager::class.java).appTasks.single {
@@ -959,6 +964,8 @@ class MainActivityInstrumentationTest {
             private set
         var appliedBackgroundColor: Int? = null
             private set
+        var firstLoadedBackground: Int? = null
+            private set
 
         override fun setBackgroundColor(color: Int) {
             super.setBackgroundColor(color)
@@ -985,6 +992,7 @@ class MainActivityInstrumentationTest {
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     client.onPageFinished(view, url)
+                    if (url == document.url && firstLoadedBackground == null) firstLoadedBackground = appliedBackgroundColor
                     lastFinishedUrl = url
                 }
 

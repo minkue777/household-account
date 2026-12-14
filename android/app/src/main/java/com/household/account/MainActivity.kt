@@ -2,6 +2,7 @@ package com.household.account
 
 import android.annotation.SuppressLint
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.ComponentName
 import android.graphics.Color
@@ -23,6 +24,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.annotation.RequiresApi
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
@@ -72,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) connectStartupMoon()
         setContentView(R.layout.activity_main)
 
         permissionLayout = findViewById(R.id.permissionLayout)
@@ -111,6 +115,39 @@ class MainActivity : AppCompatActivity() {
                 throw error
             } catch (_: Exception) {
                 // 로컬 표시 피드백이 불가능해도 기존 서버 구독/명령 전달은 계속합니다.
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun connectStartupMoon() {
+        splashScreen.setOnExitAnimationListener { splash ->
+            val icon = splash.iconView
+            if (icon == null || icon.width == 0 || !ValueAnimator.areAnimatorsEnabled() || isFinishing || isDestroyed) {
+                splash.remove()
+                return@setOnExitAnimationListener
+            }
+            // 휴대폰 세로 배경의 달에 시스템 달을 포갠 뒤 창을 걷습니다.
+            val portrait = splash.height > splash.width && resources.configuration.smallestScreenWidthDp < 600
+            val dx = splash.width * .746f - (icon.x + icon.width / 2f)
+            val dy = splash.height * .152f - (icon.y + icon.height / 2f)
+            // 시스템이 잘라낸 아이콘 뷰 너비와 무관하게 벡터의 실제 달 지름(84dp)을 맞춥니다.
+            val scale = splash.width * .116f / (84f * resources.displayMetrics.density)
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = if (portrait) 300L else 150L
+                addUpdateListener {
+                    val progress = it.animatedFraction
+                    if (portrait) {
+                        val move = (progress / .7f).coerceAtMost(1f)
+                        icon.translationX = dx * move
+                        icon.translationY = dy * move
+                        icon.scaleX = 1f + (scale - 1f) * move
+                        icon.scaleY = icon.scaleX
+                    }
+                    splash.alpha = if (portrait) ((1f - progress) / .3f).coerceAtMost(1f) else 1f - progress
+                }
+                doOnEnd { splash.remove() }
+                start()
             }
         }
     }
@@ -222,9 +259,14 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (webView !== view || url.isNullOrBlank() || url == "about:blank") return
-                    // 본문 표시 후에는 투명 합성과 큰 배경을 유지하지 않습니다.
-                    view.setBackgroundColor(Color.WHITE)
-                    window.setBackgroundDrawableResource(android.R.color.white)
+                    // 로드 완료와 실제 그리기 준비 사이에는 창의 겨울 배경을 유지합니다.
+                    view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            if (webView !== view || isDestroyed || view.url != url) return
+                            view.setBackgroundColor(Color.WHITE)
+                            window.setBackgroundDrawableResource(android.R.color.white)
+                        }
+                    })
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
