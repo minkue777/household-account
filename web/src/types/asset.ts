@@ -21,44 +21,37 @@ export const ASSET_TYPE_CONFIG: Record<
   AssetType,
   {
     label: string;
-    icon: string;
     color: string;
     subTypes: string[];
   }
 > = {
   savings: {
     label: '예적금',
-    icon: 'WalletMinimal',
     color: '#3B82F6',
     subTypes: ['예금', '적금', '보험'],
   },
   stock: {
     label: '주식',
-    icon: 'ChartCandlestick',
     color: '#10B981',
     subTypes: [],
   },
   crypto: {
     label: '코인',
-    icon: 'Bitcoin',
     color: '#F97316',
     subTypes: [],
   },
   property: {
     label: '부동산',
-    icon: 'Home',
     color: '#8B5CF6',
     subTypes: [],
   },
   gold: {
     label: '금',
-    icon: 'Coins',
     color: '#F59E0B',
     subTypes: ['실물', '주식'],
   },
   loan: {
     label: '대출',
-    icon: 'HandCoins',
     color: '#EF4444',
     subTypes: ['신용대출', '주택담보대출', '전세대출'],
   },

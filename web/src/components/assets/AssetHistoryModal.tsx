@@ -14,7 +14,7 @@ import { useStockHoldingManager } from '@/lib/utils/useStockHoldingManager';
 import { useCryptoHoldingManager } from '@/lib/utils/useCryptoHoldingManager';
 import { getAssetSignedBalance } from '@/lib/assets/assetMath';
 import { formatSignedWon, formatWon, profitColor } from './assetDisplay';
-import { ASSET_TYPE_ICON_COMPONENTS } from './assetIcons';
+import { AssetIcon } from './assetIcons';
 import StockSearchForm from './StockSearchForm';
 import StockHoldingList from './StockHoldingList';
 import ManualHoldingForm from './ManualHoldingForm';
@@ -73,7 +73,6 @@ export default function AssetHistoryModal({
   if (!isOpen || !asset) return null;
 
   const config = ASSET_TYPE_CONFIG[asset.type];
-  const Icon = ASSET_TYPE_ICON_COMPONENTS[asset.type];
   const isStock = asset.type === 'stock';
   const isCrypto = asset.type === 'crypto';
   const isGoldEtf = asset.type === 'gold' && isGoldEtfSubType(asset.subType);
@@ -104,11 +103,8 @@ export default function AssetHistoryModal({
         className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white tracking-tight shadow-xl sm:max-h-[90dvh]"
       >
         <div className="winter-dialog-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
-          <div
-            className="mr-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white"
-            style={{ color: asset.color || config.color }}
-          >
-            <Icon aria-hidden className="h-5 w-5" />
+          <div className="mr-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
+            <AssetIcon type={asset.type} color={asset.color} size={32} />
           </div>
           <div className="min-w-0">
             <h3 className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>

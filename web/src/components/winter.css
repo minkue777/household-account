@@ -240,7 +240,7 @@ button.balance-card-glass:active { background: #f0f6fc; }
   color: #465b6e;
   letter-spacing: -.025em;
 }
-.winter-summary-label svg { width: 17px; height: 17px; color: #126047; }
+.winter-summary-label .lucide { width: 17px; height: 17px; color: #126047; }
 .winter-total {
   display: block;
   margin-top: 4px;

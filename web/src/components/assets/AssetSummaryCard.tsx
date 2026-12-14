@@ -7,7 +7,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Plus, WalletMinimal } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { AssetWalletIcon } from './assetIcons';
 import { Asset, ASSET_TYPE_CONFIG, AssetType } from '@/types/asset';
 import { ALL_MEMBERS_OPTION } from '@/lib/assets/memberOptions';
 import { getAssetSignedBalance, sumSignedAssetBalances } from '@/lib/assets/assetMath';
@@ -50,15 +51,6 @@ interface TooltipState {
   value: string;
   color: string;
 }
-
-const ASSET_CHART_COLORS: Record<AssetType, string> = {
-  savings: '#3B82F6',
-  stock: '#10B981',
-  crypto: '#F97316',
-  property: '#8B5CF6',
-  gold: '#F59E0B',
-  loan: '#EF4444',
-};
 
 export default function AssetSummaryCard({
   assets,
@@ -187,7 +179,7 @@ export default function AssetSummaryCard({
         index === chartSegments.length - 1
           ? 100
           : item.start + item.percentage;
-      return `${ASSET_CHART_COLORS[item.type]} ${item.start.toFixed(6)}% ${end.toFixed(6)}%`;
+      return `${ASSET_TYPE_CONFIG[item.type].color} ${item.start.toFixed(6)}% ${end.toFixed(6)}%`;
     });
     return `conic-gradient(${stops.join(', ')})`;
   }, [chartSegments]);
@@ -212,7 +204,7 @@ export default function AssetSummaryCard({
       top: Math.max(desiredTop - 16, 56),
       title: ASSET_TYPE_CONFIG[item.type].label,
       value: `${formatWon(item.balance)}원 (${item.percentage.toFixed(1)}%)`,
-      color: ASSET_CHART_COLORS[item.type],
+      color: ASSET_TYPE_CONFIG[item.type].color,
     });
   };
 
@@ -255,7 +247,7 @@ export default function AssetSummaryCard({
   return (
     <div className="winter-holly winter-summary">
       <div className="pb-2">
-        <p className="winter-summary-label"><WalletMinimal aria-hidden />현재 총자산</p>
+        <p className="winter-summary-label"><AssetWalletIcon />현재 총자산</p>
         <p data-testid="asset-total" className="winter-total">{formatWon(totalBalance)}<span>원</span></p>
         <p className="mt-0.5 text-[13px] text-slate-500">({formatKoreanUnit(totalBalance)}원)</p>
         {visibleDailyChange !== 0 && (
@@ -343,7 +335,7 @@ export default function AssetSummaryCard({
                   <div className="flex items-center gap-2">
                     <div
                       className="h-2.5 w-2.5 flex-shrink-0 rounded-full"
-                      style={{ backgroundColor: ASSET_CHART_COLORS[item.type] }}
+                      style={{ backgroundColor: config.color }}
                     />
                     <span className="text-sm font-medium text-[#46576b]">{config.label}</span>
                   </div>

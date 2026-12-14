@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, WalletMinimal } from 'lucide-react';
+import { ArrowLeftRight } from 'lucide-react';
+import { AssetWalletIcon } from '@/components/assets/assetIcons';
 import WinterPageHeader from '@/components/WinterPageHeader';
 import {
   Chart as ChartJS,
@@ -491,7 +492,7 @@ export default function AssetStatsPage() {
               <div className="winter-snowcap winter-summary">
                 <div className="-my-2 flex items-center justify-between gap-2">
                   <p className="winter-summary-label">
-                    <WalletMinimal aria-hidden />
+                    <AssetWalletIcon />
                     {financialOnly ? '금융자산' : hasCurrentAssets ? '현재 총 자산' : '마지막 기록 자산'}
                   </p>
                   <button

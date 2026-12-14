@@ -3,7 +3,7 @@
 import { Asset, ASSET_TYPE_CONFIG, isGoldEtfSubType } from '@/types/asset';
 import { formatLoanMetaParts, getAssetSignedBalance } from '@/lib/assets/assetMath';
 import { formatSignedWon, formatWon, profitColor } from './assetDisplay';
-import { ASSET_TYPE_ICON_COMPONENTS } from './assetIcons';
+import { AssetIcon } from './assetIcons';
 
 interface AssetCardProps {
   asset: Asset;
@@ -16,8 +16,6 @@ interface AssetCardProps {
 
 export default function AssetCard({ asset, onClick }: AssetCardProps) {
   const config = ASSET_TYPE_CONFIG[asset.type];
-  const iconColor = asset.color || config.color;
-  const Icon = ASSET_TYPE_ICON_COMPONENTS[asset.type];
 
   // 시장형 자산: 수익률 계산 (평가금액 vs 투자원금)
   const isHoldingManaged =
@@ -64,13 +62,7 @@ export default function AssetCard({ asset, onClick }: AssetCardProps) {
       onClick={onClick}
       className="flex w-full items-center gap-2.5 py-3.5 text-left tracking-tight transition-colors [@media(hover:hover)]:hover:bg-slate-50"
     >
-      {/* 아이콘 */}
-      <div
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
-        style={{ backgroundColor: `color-mix(in srgb, ${iconColor} 12%, white)`, color: iconColor }}
-      >
-        <Icon className="w-5 h-5" />
-      </div>
+      <AssetIcon type={asset.type} color={asset.color} />
 
       {/* 이름 & 부가정보 */}
       <div className="flex-1 min-w-0">

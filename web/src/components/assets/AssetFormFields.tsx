@@ -8,7 +8,7 @@ import {
   LOAN_REPAYMENT_METHODS,
   LoanRepaymentMethod,
 } from '@/types/asset';
-import { ASSET_TYPE_ICON_COMPONENTS } from './assetIcons';
+import { AssetIcon } from './assetIcons';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
 import { CalendarDays, Coins, Landmark, NotebookPen, Percent, WalletMinimal, type LucideIcon } from 'lucide-react';
 import './asset-form.css';
@@ -47,12 +47,14 @@ interface AssetTypeGridProps {
   value: AssetType;
   onChange: (type: AssetType) => void;
   disabled?: boolean;
+  selectedColor?: string;
 }
 
 export function AssetTypeGrid({
   value,
   onChange,
   disabled = false,
+  selectedColor,
 }: AssetTypeGridProps) {
   return (
     <div data-pwa-draft-value={value} className={disabled ? undefined : "grid grid-cols-3 gap-1 pb-3 sm:grid-cols-6"}>
@@ -60,7 +62,6 @@ export function AssetTypeGrid({
         const config = ASSET_TYPE_CONFIG[type];
         const isSelected = value === type;
         if (disabled && !isSelected) return null;
-        const Icon = ASSET_TYPE_ICON_COMPONENTS[type];
 
         return (
           <button
@@ -70,7 +71,7 @@ export function AssetTypeGrid({
             disabled={disabled}
             aria-pressed={isSelected}
             className={`flex items-center justify-center rounded-xl border border-transparent transition-colors ${
-              disabled ? 'cursor-default gap-2 px-3 py-2' : 'min-h-16 flex-col gap-1 py-2 hover:bg-slate-50'
+              disabled ? 'cursor-default gap-1.5 px-3 py-1.5' : 'min-h-16 flex-col gap-1 py-1.5 [@media(hover:hover)]:hover:bg-slate-50'
             }`}
             style={
               isSelected
@@ -81,13 +82,8 @@ export function AssetTypeGrid({
                 : undefined
             }
           >
-            <span style={{ color: isSelected ? config.color : '#64748b' }}>
-              <Icon className="h-5 w-5" />
-            </span>
-            <span
-              className="whitespace-nowrap text-[13px] font-medium"
-              style={{ color: isSelected ? '#192635' : '#475569' }}
-            >
+            <AssetIcon type={type} color={isSelected ? selectedColor : undefined} size={disabled ? 26 : 32} />
+            <span className={`whitespace-nowrap text-[13px] ${isSelected ? 'font-bold text-[#192635]' : 'font-medium text-slate-600'}`}>
               {config.label}
             </span>
           </button>

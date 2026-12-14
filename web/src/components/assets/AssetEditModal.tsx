@@ -303,7 +303,7 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 pt-3 sm:px-6">
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
               <span className="text-sm font-medium text-slate-600">유형</span>
-              <AssetTypeGrid value={type} onChange={setType} disabled />
+              <AssetTypeGrid value={type} onChange={setType} selectedColor={asset.color} disabled />
               {ASSET_TYPE_CONFIG[type].subTypes.length > 0 && (
                 <span className="rounded-lg bg-slate-800 px-3 py-2 text-[13px] font-medium text-white">{subType}</span>
               )}
