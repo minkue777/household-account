@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Base.Theme.HouseholdAccount" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">false</item>
         <item name="android:statusBarColor">#3B82F6</item>
         <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="colorPrimary">#3B82F6</item>
@@ -10,6 +11,10 @@
 
     <style name="Startup.Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount" />
     <style name="Theme.HouseholdAccount" parent="Startup.Theme.HouseholdAccount" />
+
+    <style name="Theme.HouseholdAccount.Launch" parent="Theme.HouseholdAccount">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 
     <!-- 키보드에 맞춰 창 전체를 조정하고 편집 폼만 화면 하단에 배치합니다. -->
     <style name="Theme.QuickEdit" parent="Theme.Material3.Light.NoActionBar">

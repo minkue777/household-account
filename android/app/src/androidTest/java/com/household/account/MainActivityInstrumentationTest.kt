@@ -174,6 +174,17 @@ class MainActivityInstrumentationTest {
 
     @Test
     fun firstWindowDrawDoesNotWaitForWebViewCreation() = runBlocking {
+        // 런처는 onCreate 전의 설치된 테마를 읽습니다. ActivityScenario만으로는 이 구간을 관찰할 수 없습니다.
+        val launchInfo = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+        val launchTheme = context.resources.newTheme().apply { applyStyle(launchInfo.themeResource, true) }
+        launchTheme.obtainStyledAttributes(intArrayOf(
+            android.R.attr.windowDisablePreview, android.R.attr.windowIsTranslucent
+        )).use { attributes ->
+            assertTrue("시작 미리보기 생략", attributes.getBoolean(0, false))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                assertTrue("홈 아이콘 실행에서도 별도 시작 창 생략", attributes.getBoolean(1, false))
+            }
+        }
         HouseholdPreferences.clearHouseholdKey(context)
         grantMandatoryPermissions()
         assertFirstWindowDraw("모두의 가계부")
@@ -201,6 +212,7 @@ class MainActivityInstrumentationTest {
                         val dots = root.findViewById<ViewGroup>(R.id.startupDots)
                         firstDraw = root.findViewById<WebView>(R.id.webView) == null &&
                             root.children.filter { it.isShown }.map { it.id }.toList() == listOf(R.id.startupImage) &&
+                            startup.width == root.width && startup.height == root.height &&
                             startup.background is BitmapDrawable &&
                             image.isShown && image.width > 0 && image.height > 0 && image.drawable != null &&
                             title.isShown && title.text.toString() == expectedTitle &&
@@ -217,6 +229,11 @@ class MainActivityInstrumentationTest {
             withObservedWebViewLifecycle(document) { scenario ->
                 scenario.onActivity {
                     assertEquals("웹 생성 전 첫 프레임에 산타 그림과 $expectedTitle 표시", true, firstDraw)
+                    it.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent, android.R.attr.windowIsFloating))
+                        .use { attributes ->
+                            assertFalse("첫 프레임부터 앱 창은 불투명", attributes.getBoolean(0, true))
+                            assertFalse("일반 전체 화면 창 유지", attributes.getBoolean(1, false))
+                        }
                 }
             }
         } finally {

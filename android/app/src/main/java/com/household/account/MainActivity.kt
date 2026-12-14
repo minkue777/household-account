@@ -78,7 +78,10 @@ class MainActivity : AppCompatActivity() {
     ) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 런처의 시작 창만 생략하고, 실제 앱 창은 처음부터 화면 전체를 가립니다.
+        setTheme(R.style.Theme_HouseholdAccount)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setTranslucent(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         setContentView(R.layout.activity_main)
 

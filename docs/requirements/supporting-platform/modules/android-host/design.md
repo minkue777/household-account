@@ -1,16 +1,14 @@
 # Android Host·WebView·QuickEdit 모듈 상세 설계
+
 AND-003은 첫 프레임에 네트워크나 WebView 초기화 없이 시작 그림을 표시한다. 웹의 원본을 APK에 함께 넣고 이후 배포된 그림은 검증해 다음 실행부터 사용한다.
-AND-003은 앱 실행 직후 기본 런처 아이콘만 사용합니다. APK 빌드는 웹 로딩 이미지에 의존하지 않습니다. 로딩 화면의 디자인과 최소 표시 시간은 PWA와 공통인 웹에서 관리합니다.
-Android 12 이상의 시스템 시작 창은 남색 바탕과 APK에 포함된 산타 그림을 사용한다. 필수 권한이 있으면 새 실행 첫 프레임에서 `StartupLayout`에 화면 크기별 배경과 그림, 검증된 세션의 가구명 또는 앱 이름, 부제와 점을 함께 표시한다. 이후 WebView를 생성한다. 권한이 없으면 안내를 먼저 표시한다.
-첫 실행 그림과 함께 표시하는 가구명은 암호화된 `SessionMirror`에서 읽는다. 로그인이나 세션 갱신 시 서버가 활성 멤버를 확인했지만 구형 `members` 배열이 없어 응답의 `household`가 생략된 경우, 확인된 가구 문서의 `name`만 서버에서 읽어 보완한다. 문서 조회가 실패하거나 1.5초를 넘기면 이름 없이 세션을 저장한다. 가구 식별자가 불일치하는 응답은 사용하지 않는다. 같은 가구·멤버의 이름 갱신은 세션 세대를 바꾸지 않는다. 다른 가구로 전환하거나 로그아웃하면 기존 큐와 세션 정리 규칙을 적용한다.
-웹 빌드는 `startup-{night,tablet,wide,illustration}.webp` 원본과 SHA-256 목록을 같은 출처의 `/launch/artwork-v1/`와 `/launch/artwork-v1.json`에 게시한다. 앱은 탐색을 시작한 후 별도 스레드에서만 이 고정 경로를 조회한다. 크기·해시·정적 WebP 디코딩 검사를 통과한 네 장을 앱 전용 파일로 원자 교체한다. 새 그림은 다음 실행부터 사용하고, 실패 시 직전 정상본 또는 내장 그림을 사용한다. 원본이 내장본으로 돌아오면 캐시를 해제한다. 시스템 시작 아이콘과 네이티브 배치는 APK에 포함된다.
+
 AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../../operations/android-startup-diagnostics-2026-10-04.md)를 따릅니다. Native Activity clock의 두 준비 mark와 Web navigation clock의 기존 진단을 각각의 범위로 검증하며 서로 차감하지 않습니다. 기존 bridge·방문 명령·total 로그를 확장하고 최신 자료 표시 조건 및 플랫폼별 조회 경로를 유지합니다.
-첫 신뢰 문서에만 `__HOUSEHOLD_STARTUP_ELAPSED_MS__`로 첫 그림 표시부터 탐색 직전까지 걸린 시간을 전달한다. 브리지가 있는 웹은 여기에 `performance.now()`를 더해 최소 3초에서 뺀다. `data-startup-handoff="elapsed-v1"`이 있는 시작 화면을 준비된 본문이 대체하면 `startup.content-ready`를 한 번 보낸다. 앱은 해당 WebView의 실제 그리기 준비 콜백에서 그림을 걷고 접근성을 복구한다. 권한·오류 화면은 가리지 않는다. 구 문서·관리자 조회는 자체 준비 신호를 기다리지 않으며, 신호가 유실돼도 웹의 20초 오류 경계 이후 25초 보호 타이머가 문서를 드러낸다. 화면 재생성·렌더러 복구에는 시작 그림을 다시 올리지 않는다.
+
 > 요구사항: [Android Host·WebView·QuickEdit 모듈 요구사항](requirements.md)  
 > 상위 지도: [지원·읽기·플랫폼 영역](../../requirements.md)  
 > 공통 형식: [모듈 상세 설계 규약](../../../governance/module-design-standard.md)  
 > 목표 아키텍처: [목표 Clean Architecture 설계](../../../../architecture/target-clean-architecture.md)
-v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터와 기존 `__HOUSEHOLD_NATIVE_STARTUP__` 신호에 대한 인계를 유지한다. 경과 시간 없이 기존 신호만 받은 웹은 3초를 자체 계산한다. 두 신호가 없는 PWA 및 v2.0.23~30에서는 웹만 시작 화면을 표시한다.
+
 ## 1. 설계 목적과 추적성
 
 이 설계는 `AND-*`, `QE-*` 요구사항을 Android UI shell과 얇은 Client Adapter로 구현하기 위한 기준이다. Android Host는 거래 규칙을 판정하거나 Firestore에 직접 쓰지 않는다. OS 권한, WebView, origin 제한, local mirror와 QuickEdit 화면을 소유하고 모든 거래 변경은 Ledger 공개 Command로 위임한다.
@@ -48,13 +46,17 @@ v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-nati
 
 [DEC-004](../../../governance/decisions.md#dec-004)에 따라 Host Gate는 최초 진입과 resume 시 알림 접근·overlay capability를 모두 요구한다. 두 권한이 준비된 뒤 Web Shell을 표시한다. API 33+ 알림 표시 권한은 편의 capability일 뿐 이 gate에 포함하지 않는다. `OpenQuickEdit`은 이 OS capability와 별도로 사용자 QuickEdit 설정을 확인하며, 설정이 꺼져 있으면 `Suppressed(UserDisabled)`를 반환한다.
 
-Android 12 이상의 시스템 시작 창과 앱 창은 흰 바탕에 같은 런처 아이콘을 표시한다. 웹 그림을 복사하거나 위치를 맞추는 애니메이션을 두지 않는다. 새 실행에서는 첫 프레임 직후 WebView를 생성하고, 화면 재생성 때는 탐색 상태를 복원하기 전에 생성한다.
+Android 11 이상에서는 MainActivity 시작 테마에만 투명 속성을 둔다. 홈에서 실행할 때는 미리보기 비활성화만으로 시스템 시작 창이 생략되지 않기 때문이다. `onCreate`에서 기본 테마를 적용하고 `setTranslucent(false)`를 호출해 실제 앱 창은 첫 프레임부터 불투명하게 표시한다. Android 8~10은 시작 미리보기를 비활성화한다. 시스템에서 시작 창을 강제하는 경우에 대비해 남색과 산타 아이콘을 유지한다. 런처의 창 확대 동작은 시스템에 맡긴다.
 
-첫 WebView와 렌더러 복구 때 만든 WebView는 처음에 투명하게 두어 창 배경을 보여 준다. 웹 문서는 그려지는 즉시 창 배경을 덮고, 같은 문서의 그리기 준비 콜백을 받은 뒤에는 창과 WebView를 불투명한 흰색으로 되돌린다. 문서 위에 별도 뷰를 두지 않아 권한·로그인·오류 화면도 바로 표시할 수 있다.
+필수 권한이 있으면 새 실행 첫 프레임에서 `StartupLayout`에 화면 크기별 배경과 그림, 검증된 세션의 가구명 또는 앱 이름, 부제와 점을 함께 표시한다. 이후 WebView를 생성한다. 권한이 없으면 안내를 먼저 표시한다.
 
-v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터를 유지한다. 기존 앱이 문서 시작 시 `__HOUSEHOLD_NATIVE_STARTUP__`을 제공하고 브리지가 있는 경우에만 첫 실제 콘텐츠가 준비된 후 `startup.content-ready`를 한 번 보낸다. 기존 앱의 네이티브 그림이 그때까지 웹 로딩을 가린다. 이 계약을 지원하지 않는 과거 WebView에는 기존 문서 완료 동작이 남는다.
+웹 빌드는 `startup-{night,tablet,wide,illustration}.webp` 원본과 SHA-256 목록을 같은 출처의 `/launch/artwork-v1/`와 `/launch/artwork-v1.json`에 게시한다. 앱은 탐색을 시작한 후 별도 스레드에서만 이 고정 경로를 조회한다. 크기·해시·정적 WebP 디코딩 검사를 통과한 네 장을 앱 전용 파일로 원자 교체한다. 새 그림은 다음 실행부터 사용하고, 실패 시 직전 정상본 또는 내장 그림을 사용한다. 원본이 내장본으로 돌아오면 캐시를 해제한다. 시스템 시작 아이콘과 네이티브 배치는 APK에 포함된다.
 
-새 APK에서는 네이티브 `SessionMirror`의 `householdName`을 화면에 덧그리지 않는다. 기존 저장 형식은 유지하며 같은 가구·멤버의 이름 갱신은 세션 세대를 바꾸지 않는다. 다른 가구로 전환하거나 로그아웃하면 기존 큐와 세션 정리 규칙을 적용한다.
+첫 신뢰 문서에만 `__HOUSEHOLD_STARTUP_ELAPSED_MS__`로 첫 그림 표시부터 탐색 직전까지 걸린 시간을 전달한다. 브리지가 있는 웹은 여기에 `performance.now()`를 더해 최소 3초에서 뺀다. `data-startup-handoff="elapsed-v1"`이 있는 시작 화면을 준비된 본문이 대체하면 `startup.content-ready`를 한 번 보낸다. 앱은 해당 WebView의 실제 그리기 준비 콜백에서 그림을 걷고 접근성을 복구한다. 권한·오류 화면은 가리지 않는다. 구 문서·관리자 조회는 자체 준비 신호를 기다리지 않으며, 신호가 유실돼도 마지막 문서 표시 확인으로부터 25초 뒤에는 문서를 드러낸다. 이 시간은 웹의 20초 오류 경계보다 길다. 화면 재생성·렌더러 복구에는 시작 그림을 다시 올리지 않는다.
+
+v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터와 기존 `__HOUSEHOLD_NATIVE_STARTUP__` 신호에 대한 인계를 유지한다. 경과 시간 없이 기존 신호만 받은 웹은 3초를 자체 계산한다. 두 신호가 없는 PWA 및 v2.0.23~30에서는 웹만 시작 화면을 표시한다.
+
+첫 실행 그림과 함께 표시하는 가구명은 암호화된 `SessionMirror`에서 읽는다. 로그인이나 세션 갱신 시 서버가 활성 멤버를 확인했지만 구형 `members` 배열이 없어 응답의 `household`가 생략된 경우, 확인된 가구 문서의 `name`만 서버에서 읽어 보완한다. 문서 조회가 실패하거나 1.5초를 넘기면 이름 없이 세션을 저장한다. 가구 식별자가 불일치하는 응답은 사용하지 않는다. 같은 가구·멤버의 이름 갱신은 세션 세대를 바꾸지 않는다. 다른 가구로 전환하거나 로그아웃하면 기존 큐와 세션 정리 규칙을 적용한다.
 
 Web 제목의 표시와 cache·권한 경계는 [LED-001 시작 화면 설계](../../../contexts/household-finance/modules/ledger/design.md#82-조회와-projection)를 따른다. 서버 HTML에는 개인 가구명 대신 앱 이름 `모두의 가계부`를 넣고 제목 → 동기 스크립트 → 그림의 파싱 순서로 기기의 허용된 기존 이름을 그림과 같은 첫 화면부터 표시한다. 사용할 이름이 없거나 관리자 조회·확정 로그아웃·손상·저장소 접근 거부이면 이전 가구명 없이 앱 이름을 표시한다. JS 청크·hydration·인증 응답을 기다리지 않으며 HTML 분할 전송에서도 그림만 선행하지 않아야 한다. 표시용 이름이 인증·원장 조회·최소 표시시간을 변경하지 않는지는 LED-001의 실제 production build·임시 blocking script를 통한 파서 중단·Auth 응답 보류 검사로 확인한다.
 
