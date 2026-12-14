@@ -102,13 +102,15 @@ export default function BalanceCards({
         const open = sourceErrors[key] ? undefined : onClick;
         const Card = open ? 'button' : 'div';
         const display = sourceErrors[key] ? '조회 실패' : value;
+        const pending = display === '-';
         const amount = typeof display === 'number' ? display.toLocaleString('ko-KR') : null;
 
         return (
           <Card
             key={`${index}:${key}`}
             className="balance-card-glass"
-            data-illustrated={amount !== null}
+            data-illustrated={amount !== null || pending}
+            disabled={open ? pending : undefined}
             onClick={open}
             type={open ? 'button' : undefined}
           >

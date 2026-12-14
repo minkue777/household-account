@@ -1,8 +1,36 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { createHouseholdThroughUi, executeHouseholdCommand, observeIndexedDbOpens, resetTestAccount } from './emulator';
-import { addExpenseThroughUi } from './finance-helpers';
+import { addExpenseThroughUi, seoulDate } from './finance-helpers';
 
 test.beforeEach(resetTestAccount);
+
+test('[LED-001] 월 이동 중 달력 조명과 포커스는 유지하고 날짜 선택과 금액은 새 달에 맞춘다', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await createHouseholdThroughUi(page);
+  await addExpenseThroughUi(page, request, { merchant: '월 이동 확인', amount: 17500, date: seoulDate() });
+  const day = (offset: number) => page.getByTestId(`calendar-day-${seoulDate(offset)}`);
+  const amount = page.locator('.balance-card-glass').first().locator('.balance-amount');
+  await expect(amount).toHaveText('17,500원');
+  await day(0).click();
+  const add = page.getByRole('button', { name: '지출 추가', exact: true });
+  await expect(add).toBeVisible();
+
+  const light = page.locator('.winter-glow').first();
+  const animation = await light.evaluateHandle(node => node.getAnimations()[0]);
+  expect(await animation.evaluate(value => value?.playState)).toBe('running');
+  for (const [name, offset] of [['이전 달', -1], ['다음 달', 0]] as const) {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.press('Enter');
+    await expect(day(offset)).toBeVisible();
+    await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+    await expect(amount).toHaveText(offset === 0 ? '17,500원' : '0원');
+    await expect(add).toHaveCount(0);
+    expect(await light.evaluate((node, before) => node.getAnimations().includes(before), animation)).toBe(true);
+    await expect(button).toBeFocused();
+  }
+  await animation.dispose();
+});
 
 test('[LED-001] 밤하늘 그림을 받지 못해도 첫 홈의 흰 제목 뒤는 어둡게 유지된다', async ({ page }) => {
   let blocked = false;

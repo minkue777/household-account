@@ -75,6 +75,27 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
     expect(card('지역화폐 잔액').getByText('조회 실패')).toHaveTextContent(/^조회 실패$/);
   });
 
+  test('월 이동 중 수입 상세를 빈 내역으로 열지 않고 확인된 0원은 열 수 있다', () => {
+    const onMonthlyIncomeClick = jest.fn();
+    const props = {
+      currentYear: 2026, currentMonth: 7, yearlySpent: 5000, transactionType: 'income' as const,
+      expenses: [], localCurrencyBalance: null, onMonthlyIncomeClick, onYearlyIncomeClick: jest.fn(),
+      summaryConfig: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget' } as const,
+    };
+    const { rerender } = render(<BalanceCards {...props} ledgerReady={false} />);
+    const month = screen.getByRole('button', { name: /7월 수입/ });
+    expect(month).toHaveTextContent('-');
+    expect(month).toBeDisabled();
+    expect(screen.getByRole('button', { name: /2026년 수입/ })).toBeEnabled();
+    fireEvent.click(month);
+    expect(onMonthlyIncomeClick).not.toHaveBeenCalled();
+
+    rerender(<BalanceCards {...props} ledgerReady />);
+    expect(month).toHaveTextContent('0원');
+    fireEvent.click(month);
+    expect(onMonthlyIncomeClick).toHaveBeenCalledTimes(1);
+  });
+
   test('기존에 같은 카드를 두 장 저장한 가구도 구성을 바꾸면 새 카드 두 장만 보인다', () => {
     const props = {
       currentYear: 2026, currentMonth: 7, yearlySpent: 5000, transactionType: 'expense' as const,

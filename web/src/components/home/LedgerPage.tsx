@@ -408,7 +408,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
           />
 
           <div
-            key={`${transactionType}-${currentYear}-${currentMonth}`}
             className={`winter-calendar order-2 ${isIncome ? '' : 'lg:col-span-3 lg:col-start-2 lg:row-start-2'}`}
           >
             <CalendarLights />
