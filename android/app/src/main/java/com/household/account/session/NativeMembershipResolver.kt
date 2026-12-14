@@ -1,6 +1,8 @@
 package com.household.account.session
 
 import android.content.Context
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.household.account.ledger.CallableHouseholdCommandClient
 import com.household.account.ledger.HouseholdCommandEnvelopeV1
 import com.household.account.ledger.HouseholdCommandKind
@@ -9,8 +11,11 @@ import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import com.household.account.util.HouseholdPreferences
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface NativeMembershipResolution {
     data class Ready(val scope: CaptureSessionScope) : NativeMembershipResolution
@@ -73,13 +78,27 @@ object NativeMembershipResolver {
                     householdId,
                     memberId,
                     displayName,
-                    householdName(value, householdId)
+                    if (value.containsKey("household")) householdName(value, householdId)
+                    else readVerifiedHouseholdName(householdId)
                 )
                 NativeMembershipResolution.Ready(
                     CaptureSessionScope(householdId, memberId, generation)
                 )
             }
             else -> NativeMembershipResolution.Failed("MEMBERSHIP_RESPONSE_INVALID", false)
+        }
+    }
+
+    // 새 가구에는 구형 members 배열이 없어 로그인 응답에서 household 전체가 생략될 수 있습니다.
+    // 서버가 확인한 가구 문서만 읽습니다. 표시 이름 조회 실패로 로그인이나 결제 처리를 막지 않습니다.
+    private suspend fun readVerifiedHouseholdName(householdId: String): String? = withTimeoutOrNull(1_500L) {
+        try {
+            FirebaseFirestore.getInstance().collection("households").document(householdId)
+                .get(Source.SERVER).await().getString("name")?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
     }
 

@@ -19,6 +19,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
 import com.household.account.awaitWebView
 import com.household.account.R
+import com.household.account.session.NativeMembershipResolution
+import com.household.account.session.NativeMembershipResolver
 import com.household.account.util.HouseholdPreferences
 import com.household.account.webhost.TrustedWebOrigin
 import java.io.File
@@ -64,7 +66,11 @@ class WebStartupFirebaseE2ETest {
         var scenario: ActivityScenario<MainActivity>? = null
         try {
             withTimeout(30_000) { auth.signInWithEmailAndPassword(fixture.getString("email"), fixture.getString("password")).await() }
-            HouseholdPreferences.replaceAuthenticatedSession(context, householdId, memberId, "Web startup E2E", STARTUP_TITLE)
+            assertTrue("Resolve the actual native membership", NativeMembershipResolver.refresh(context) is NativeMembershipResolution.Ready)
+            val session = checkNotNull(HouseholdPreferences.snapshot(context))
+            assertEquals(householdId, session.householdId)
+            assertEquals(memberId, session.memberId)
+            assertEquals(STARTUP_TITLE, session.householdName)
             writeFixture("households/$householdId/homePreferences/home", JSONObject()
                 .put("left", JSONObject().put("stringValue", "MONTHLY_EXPENSE"))
                 .put("right", JSONObject().put("stringValue", "LOCAL_CURRENCY_BALANCE"))
@@ -109,8 +115,12 @@ class WebStartupFirebaseE2ETest {
                 eventually("Required permissions applied") { Settings.canDrawOverlays(context) }
                 val shownAt = SystemClock.elapsedRealtime()
                 active.onActivity {
+                    assertEquals("Stored name on permission grant (preparing=$preparing)", STARTUP_TITLE,
+                        HouseholdPreferences.snapshot(context)?.householdName)
                     it.findViewById<View>(R.id.btnCheckPermission).performClick()
                     assertTrue(it.findViewById<View>(R.id.startupImage).isShown)
+                    assertEquals("First native title (preparing=$preparing)", STARTUP_TITLE,
+                        it.findViewById<TextView>(R.id.startupHouseholdName).text.toString())
                 }
                 fun assertWebViewIsUncovered() = active.onActivity { activity ->
                     val container = activity.findViewById<ViewGroup>(R.id.container)
