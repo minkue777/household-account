@@ -2,31 +2,31 @@
   {
     "name": "기존 다섯 항목 조합",
     "categories": [
-      { "label": "식비", "color": "#FBBF24", "dot": "#BE5900" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#965C3F" },
-      { "label": "비상금", "color": "#f87171", "dot": "#6F7C00" },
-      { "label": "간식/커피", "color": "#A78BFA", "dot": "#A646D8" },
-      { "label": "여행", "color": "#818CF8", "dot": "#3958A5" }
+      { "label": "식비", "color": "#FBBF24", "dot": "#A93B00" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#745147" },
+      { "label": "비상금", "color": "#f87171", "dot": "#576700" },
+      { "label": "간식/커피", "color": "#A78BFA", "dot": "#A257C0" },
+      { "label": "여행", "color": "#818CF8", "dot": "#004DAB" }
     ]
   },
   {
     "name": "직접 선택한 색과 함께 쓰는 이전 카테고리",
     "categories": [
       { "label": "식비", "color": "#A16A00", "dot": "#ECD400" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#965C3F" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#745147" },
       { "label": "비상금", "color": "#C74C43", "dot": "#F8794D" },
-      { "label": "간식/커피", "color": "#6033BA", "dot": "#A78BFA" },
-      { "label": "여행", "color": "#818CF8", "dot": "#3958A5" }
+      { "label": "간식/커피", "color": "#6033BA", "dot": "#B388FE" },
+      { "label": "여행", "color": "#818CF8", "dot": "#004DAB" }
     ]
   },
   {
-    "name": "새 이름표 색과 기존 선택 값이 섞여 있어도 짝을 유지",
+    "name": "이전 이름표 색과 기존 선택 값이 섞여 있어도 짝을 유지",
     "categories": [
       { "label": "식비", "color": "#9D6D00", "dot": "#ECD400" },
-      { "label": "외식/배달", "color": "#965C3F", "dot": "#965C3F" },
-      { "label": "비상금", "color": "#F87171", "dot": "#6F7C00" },
-      { "label": "간식/커피", "color": "#A646D8", "dot": "#A646D8" },
-      { "label": "여행", "color": "#818CF8", "dot": "#3958A5" }
+      { "label": "외식/배달", "color": "#965C3F", "dot": "#745147" },
+      { "label": "비상금", "color": "#F87171", "dot": "#576700" },
+      { "label": "간식/커피", "color": "#A646D8", "dot": "#A257C0" },
+      { "label": "여행", "color": "#818CF8", "dot": "#004DAB" }
     ]
   },
   {
@@ -35,8 +35,12 @@
       { "label": "생활", "color": "#168647", "dot": "#4ADE80" },
       { "label": "육아", "color": "#c8418b", "dot": "#F472B6" },
       { "label": "차량", "color": "#00536A", "dot": "#066B80" },
+      { "label": "생활용품", "color": "#008480", "dot": "#16BACA" },
+      { "label": "의료", "color": "#DC183F", "dot": "#EC1727" },
+      { "label": "선물", "color": "#D44035", "dot": "#F8794D" },
+      { "label": "취미", "color": "#0042FF", "dot": "#0042FF" },
       { "label": "기타", "color": "#6D7480", "dot": "#9CA3AF" },
-      { "label": "비정기", "color": "#abcdef", "dot": "#abcdef" }
+      { "label": "비정기", "color": "#abcdef", "dot": "#9CA3AF" }
     ]
   },
   {
@@ -44,15 +48,26 @@
     "categories": [
       { "label": "식비", "color": "#4ADE80", "dot": "#4ADE80" },
       { "label": "식비", "color": "#FBBF24", "dot": "#ECD400" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#CBAA91" }
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#ECD400" }
     ]
   },
   {
     "name": "첫 두 글자가 같은 이름과 짝이 없는 비상금",
     "categories": [
       { "label": "식비/장보기", "color": "#FBBF24", "dot": "#ECD400" },
-      { "label": "식비/외식", "color": "#CBAA91", "dot": "#CBAA91" },
+      { "label": "식비/외식", "color": "#CBAA91", "dot": "#ECD400" },
       { "label": "비상금", "color": "#F87171", "dot": "#F8794D" }
+    ]
+  },
+  {
+    "name": "기존 조합이 아닌 이전 색은 가장 가까운 이름표에 맞춰 표시",
+    "categories": [
+      { "label": "파랑", "color": "#2563EB", "dot": "#60A5FA" },
+      { "label": "남색", "color": "#818CF8", "dot": "#60A5FA" },
+      { "label": "살구", "color": "#FDBA74", "dot": "#ECD400" },
+      { "label": "연두", "color": "#BEF264", "dot": "#576700" },
+      { "label": "밝은 청록", "color": "#67E8F9", "dot": "#16BACA" },
+      { "label": "베이지", "color": "#CBAA91", "dot": "#ECD400" }
     ]
   }
 ]

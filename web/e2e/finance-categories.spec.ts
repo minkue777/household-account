@@ -4,23 +4,39 @@ import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, docu
 
 test.beforeEach(async () => { await resetTestAccount(); });
 
+function singleColor(stored: string) {
+  const channels = [1, 3, 5].map(start => parseInt(stored.slice(start, start + 2), 16));
+  const rgb = `rgb(${channels.join(', ')})`;
+  return { stored, badge: rgb, dot: rgb };
+}
+
 // 화면의 두 색과 직접 선택한 저장 코드를 각각 검증합니다. 구버전과 공유하는 저장 코드는 그대로입니다.
 const categoryColors = {
-  '초록': { badge: 'rgb(0, 136, 63)', dot: 'rgb(74, 222, 128)', stored: '#4ADE80' },
-  '청록': { badge: 'rgb(0, 132, 128)', dot: 'rgb(22, 186, 202)', stored: '#2DD4BF' },
-  '짙은 청록': { badge: 'rgb(0, 109, 137)', dot: 'rgb(6, 107, 128)', stored: '#34D399' },
-  '하늘': { badge: 'rgb(4, 114, 232)', dot: 'rgb(96, 165, 250)', stored: '#60A5FA' },
-  '네이비': { badge: 'rgb(57, 88, 165)', dot: 'rgb(57, 88, 165)', stored: '#384E92' },
-  '보라': { badge: 'rgb(112, 81, 233)', dot: 'rgb(167, 139, 250)', stored: '#6033BA' },
-  '자수정': { badge: 'rgb(166, 70, 216)', dot: 'rgb(166, 70, 216)', stored: '#9156C3' },
-  '분홍': { badge: 'rgb(217, 39, 136)', dot: 'rgb(244, 114, 182)', stored: '#F472B6' },
-  '진빨강': { badge: 'rgb(220, 24, 63)', dot: 'rgb(220, 38, 38)', stored: '#DC2626' },
-  '산호색': { badge: 'rgb(212, 64, 53)', dot: 'rgb(248, 121, 77)', stored: '#C74C43' },
-  '귤색': { badge: 'rgb(190, 89, 0)', dot: 'rgb(190, 89, 0)', stored: '#BE5900' },
-  '노랑': { badge: 'rgb(157, 109, 0)', dot: 'rgb(236, 212, 0)', stored: '#A16A00' },
-  '올리브': { badge: 'rgb(111, 124, 0)', dot: 'rgb(111, 124, 0)', stored: '#807400' },
-  '코코아 브라운': { badge: 'rgb(150, 92, 63)', dot: 'rgb(150, 92, 63)', stored: '#704329' },
-  '회색': { badge: 'rgb(109, 116, 128)', dot: 'rgb(156, 163, 175)', stored: '#9CA3AF' },
+  '초록': { badge: 'rgb(0, 138, 0)', dot: 'rgb(74, 222, 128)', stored: '#4ADE80' },
+  '청록': { badge: 'rgb(0, 133, 119)', dot: 'rgb(22, 186, 202)', stored: '#2DD4BF' },
+  '짙은 청록': { badge: 'rgb(0, 92, 104)', dot: 'rgb(6, 107, 128)', stored: '#34D399' },
+  '하늘': { badge: 'rgb(0, 120, 213)', dot: 'rgb(96, 165, 250)', stored: '#60A5FA' },
+  '네이비': { badge: 'rgb(0, 77, 171)', dot: 'rgb(0, 77, 171)', stored: '#384E92' },
+  '보라': { badge: 'rgb(114, 91, 255)', dot: 'rgb(179, 136, 254)', stored: '#6033BA' },
+  '자수정': { badge: 'rgb(162, 87, 192)', dot: 'rgb(162, 87, 192)', stored: '#9156C3' },
+  '분홍': { badge: 'rgb(222, 0, 167)', dot: 'rgb(244, 114, 182)', stored: '#F472B6' },
+  '진빨강': { badge: 'rgb(204, 0, 89)', dot: 'rgb(236, 23, 39)', stored: '#DC2626' },
+  '산호색': { badge: 'rgb(225, 50, 0)', dot: 'rgb(248, 121, 77)', stored: '#C74C43' },
+  '귤색': { badge: 'rgb(169, 59, 0)', dot: 'rgb(169, 59, 0)', stored: '#BE5900' },
+  '노랑': { badge: 'rgb(153, 111, 4)', dot: 'rgb(236, 212, 0)', stored: '#A16A00' },
+  '올리브': { badge: 'rgb(87, 103, 0)', dot: 'rgb(87, 103, 0)', stored: '#807400' },
+  '코코아 브라운': { badge: 'rgb(116, 81, 71)', dot: 'rgb(116, 81, 71)', stored: '#704329' },
+  '회색': { badge: 'rgb(123, 115, 137)', dot: 'rgb(156, 163, 175)', stored: '#9CA3AF' },
+  '숲': singleColor('#004D0B'),
+  '로열블루': singleColor('#0042FF'),
+  '남보라': singleColor('#4B00C9'),
+  '라벤더': singleColor('#6C4891'),
+  '선보라': singleColor('#8800DA'),
+  '포도': singleColor('#660078'),
+  '자홍': singleColor('#C500F2'),
+  '난초색': singleColor('#A00093'),
+  '와인': singleColor('#910045'),
+  '고동색': singleColor('#682300'),
 } as const;
 
 function luminance(rgb: string) {
@@ -91,13 +107,13 @@ test('[T-CAT-007][CAT-002] 모바일 실제 touch로 연속 순서를 저장하�
   } finally { await mobileContext.close(); }
 });
 
-test('[CAT-001][CAT-002] 모바일 카테고리 추가·15색 선택은 잘리지 않고 이름·색상·예산이 새로고침 뒤 유지된다', async ({ page, request }) => {
+test('[CAT-001][CAT-002] 모바일 25색 선택창은 이름 없이 5열로 보이고 카테고리 이름·색상·예산이 새로고침 뒤 유지된다', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const householdId = await createFinanceHousehold(page, request);
   const list = await openCategorySettings(page);
   await expect(list.getByRole('button', { name: / 순서 이동$/ })).toHaveText(['생활', '육아', '고정', '식비', '기타']);
-  await expect(list.getByRole('img', { name: '육아비', exact: true })).toHaveCSS('background-color', 'rgb(217, 39, 136)');
-  await expect(list.getByRole('img', { name: '식비', exact: true })).toHaveCSS('background-color', 'rgb(157, 109, 0)');
+  await expect(list.getByRole('img', { name: '육아비', exact: true })).toHaveCSS('background-color', 'rgb(222, 0, 167)');
+  await expect(list.getByRole('img', { name: '식비', exact: true })).toHaveCSS('background-color', 'rgb(153, 111, 4)');
   const settings = await readFirestoreCollection(request, `households/${householdId}/categoryCatalog`);
   expect(textField(settings[0], 'defaultCategoryId')).toBe('etc');
   await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
@@ -106,37 +122,42 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·15색 선택은 잘리�
   await page.getByRole('button', { name: '카테고리 색상 선택', exact: true }).click();
   const palette = page.getByRole('dialog', { name: '카테고리 색상' }).locator('button[aria-pressed]');
   const names = Object.keys(categoryColors);
-  expect(names).toHaveLength(15);
+  expect(names).toHaveLength(25);
   await expect(palette).toHaveCount(names.length);
   const choices = await palette.evaluateAll(buttons => buttons.map(button => ({
     name: button.getAttribute('aria-label')!, badge: getComputedStyle(button).backgroundColor,
+    labelText: button.textContent?.trim(), x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().top,
     dot: getComputedStyle(button.querySelector('span[aria-hidden]')!).backgroundColor,
     text: getComputedStyle(button).color, stroke: getComputedStyle(button).webkitTextStrokeWidth,
     shadow: getComputedStyle(button).textShadow,
   })));
   expect(choices.map(choice => choice.name).sort()).toEqual(names.sort());
+  expect(new Set(choices.map(choice => choice.x)).size).toBe(5);
+  expect(new Set(choices.map(choice => choice.y)).size).toBe(5);
+  await expect(palette.locator('svg')).toHaveCount(1);
+  await expect(palette.filter({ has: page.locator('svg') })).toHaveAttribute('aria-pressed', 'true');
   expect(new Set(choices.map(choice => choice.badge)).size).toBe(names.length);
   expect(new Set(choices.map(choice => choice.dot)).size).toBe(names.length);
   for (const [name, { badge, dot }] of Object.entries(categoryColors)) {
     const choice = choices.find(choice => choice.name === name)!;
-    expect(choice, name).toMatchObject({ badge, dot });
+    expect(choice, name).toMatchObject({ badge, dot, labelText: '' });
     const { text, stroke, shadow } = choice;
     expect(text).toBe('rgb(255, 255, 255)');
     expect(stroke).toBe('0px');
     expect(shadow).toBe('none');
-    expect(contrastRatio(text, badge), `${name} 색상 선택 글자 대비`).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(text, badge), `${name} 흰색 체크와 이름표 글자 대비`).toBeGreaterThanOrEqual(4.5);
   }
   for (let index = 0; index < names.length; index += 1) await expectInsideViewport(palette.nth(index));
   const petrol = page.getByRole('button', { name: '짙은 청록', exact: true });
   await petrol.click();
   const picker = page.getByRole('button', { name: '카테고리 색상 선택', exact: true });
-  await expect(picker.getByRole('img')).toHaveCSS('background-color', 'rgb(0, 109, 137)');
+  await expect(picker.getByRole('img')).toHaveCSS('background-color', 'rgb(0, 92, 104)');
   await expect(picker.getByRole('img')).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(list.getByRole('img', { name: '생활비', exact: true })).toHaveCSS('background-color', 'rgb(0, 136, 63)');
+  await expect(list.getByRole('img', { name: '생활비', exact: true })).toHaveCSS('background-color', 'rgb(0, 138, 0)');
   await picker.click();
   const cocoa = page.getByRole('button', { name: '코코아 브라운', exact: true });
-  await expect(cocoa.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(150, 92, 63)');
-  await expect(cocoa).toHaveCSS('background-color', 'rgb(150, 92, 63)');
+  await expect(cocoa.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(116, 81, 71)');
+  await expect(cocoa).toHaveCSS('background-color', 'rgb(116, 81, 71)');
   await cocoa.click();
   await page.getByPlaceholder('카테고리명').fill('간식/디저트/커피');
   await page.getByPlaceholder('예산 없음').fill('50000');
@@ -149,7 +170,7 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·15색 선택은 잘리�
   expect(Math.min(handleBox!.height, handleBox!.width)).toBeGreaterThanOrEqual(40);
   const addedBadge = handle.getByRole('img', { name: '간식/디저트/커피' });
   await expect(addedBadge).toBeVisible();
-  await expect(addedBadge).toHaveCSS('background-color', 'rgb(150, 92, 63)');
+  await expect(addedBadge).toHaveCSS('background-color', 'rgb(116, 81, 71)');
   const badges = list.getByRole('button', { name: / 순서 이동$/ }).getByRole('img');
   await expect(badges).toHaveCount(6);
   const styles = await badges.evaluateAll(items => items.map(item => {
@@ -171,42 +192,50 @@ test('[CAT-001][CAT-002] 모바일 카테고리 추가·15색 선택은 잘리�
   await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
   await expect(cocoa).toHaveAttribute('aria-pressed', 'true');
   const olive = page.getByRole('button', { name: '올리브', exact: true });
-  await expect(olive.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(111, 124, 0)');
-  await expect(olive).toHaveCSS('background-color', 'rgb(111, 124, 0)');
+  await expect(olive.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(87, 103, 0)');
+  await expect(olive).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await olive.click();
   const preview = page.getByRole('button', { name: '카테고리 색상 선택' }).getByRole('img', { name: '간식과 커피' });
   await expect(preview).toHaveText('간식');
-  await expect(preview).toHaveCSS('background-color', 'rgb(111, 124, 0)');
+  await expect(preview).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(list.locator('[data-category-id]').filter({ hasText: '간식과 커피' })).toContainText('월 예산: 60,000원');
-  await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(111, 124, 0)');
+  await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await expect.poll(async () => (await readStoredCategories(request, householdId)).find(doc => textField(doc, 'name') === '간식과 커피')?.fields)
     .toMatchObject({ color: { stringValue: '#807400' }, budgetInWon: { integerValue: '60000' }, state: { stringValue: 'active' } });
 });
 
-test('[CAT-002] 15색을 직접 선택해도 기존 색상 코드로 저장하고 다시 열면 같은 색 하나만 선택된다', async ({ page, request }) => {
-  const householdId = await createFinanceHousehold(page, request);
-  const list = await openCategorySettings(page);
-  const edit = list.getByRole('button', { name: '육아비 수정', exact: true });
-  const picker = page.getByRole('button', { name: '카테고리 색상 선택' });
-  const palette = page.getByRole('dialog', { name: '카테고리 색상' });
-  await edit.click();
-  await picker.click();
-  for (const [name, { badge, stored }] of Object.entries(categoryColors)) {
-    await palette.getByRole('button', { name, exact: true, pressed: false }).click();
-    await expect(picker.getByRole('img')).toHaveCSS('background-color', badge);
-    await page.getByRole('button', { name: '저장', exact: true }).click();
-    await expect(edit).toBeEnabled();
+for (const [start, end] of [[0, 12], [12, 25]]) {
+  test(`[CAT-002] 25색 직접 선택 후 저장 코드와 다시 열었을 때의 흰색 체크를 확인한다 (${start + 1}~${end})`, async ({ page, request }) => {
+    const householdId = await createFinanceHousehold(page, request);
+    const list = await openCategorySettings(page);
+    const edit = list.getByRole('button', { name: '육아비 수정', exact: true });
     const saved = list.getByRole('img', { name: '육아비', exact: true });
-    await expect(saved).toHaveCSS('background-color', badge);
-    await expect(saved).toHaveCSS('color', 'rgb(255, 255, 255)');
-    const categories = await readStoredCategories(request, householdId);
-    expect(categories.find(doc => textField(doc, 'name') === '육아비')?.fields?.color?.stringValue, name).toBe(stored);
+    const picker = page.getByRole('button', { name: '카테고리 색상 선택' });
+    const palette = page.getByRole('dialog', { name: '카테고리 색상' });
+    const selected = palette.getByRole('button', { pressed: true });
+    const group = Object.entries(categoryColors).slice(start, end);
+    expect(group).toHaveLength(end - start);
     await edit.click();
     await picker.click();
-    await expect(palette.getByRole('button', { pressed: true })).toHaveAttribute('aria-label', name);
-  }
-});
+    for (const [name, { badge, stored }] of group) {
+      await palette.getByRole('button', { name, exact: true, pressed: false }).click();
+      await expect(picker.getByRole('img')).toHaveCSS('background-color', badge);
+      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await expect(edit).toBeEnabled();
+      await expect(saved).toHaveCSS('background-color', badge);
+      await expect(saved).toHaveCSS('color', 'rgb(255, 255, 255)');
+      const categories = await readStoredCategories(request, householdId);
+      expect(categories.find(doc => textField(doc, 'name') === '육아비')?.fields?.color?.stringValue, name).toBe(stored);
+      await edit.click();
+      await picker.click();
+      await expect(selected).toHaveAttribute('aria-label', name);
+      await expect(selected.locator('svg')).toBeVisible();
+      await expect(selected.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
+      await expect(palette.locator('button[aria-pressed="false"] svg')).toHaveCount(0);
+    }
+  });
+}
 
 test('[CAT-002] 비슷한 색의 이름표를 구분하고 설정·지출·통계에서 저장색과 흰 글씨를 유지한다', async ({ page, request }) => {
   const householdId = await createFinanceHousehold(page, request);
@@ -220,11 +249,11 @@ test('[CAT-002] 비슷한 색의 이름표를 구분하고 설정·지출·통�
     await expect(list.getByRole('img', { name, exact: true })).toBeVisible();
   }
   const colors = [
-    ['식비', '#FBBF24', 'rgb(190, 89, 0)'],
-    ['외식/배달', '#704329', 'rgb(150, 92, 63)'],
-    ['비상금', '#807400', 'rgb(111, 124, 0)'],
-    ['간식/커피', '#9156C3', 'rgb(166, 70, 216)'],
-    ['여행', '#384E92', 'rgb(57, 88, 165)'],
+    ['식비', '#FBBF24', 'rgb(169, 59, 0)'],
+    ['외식/배달', '#704329', 'rgb(116, 81, 71)'],
+    ['비상금', '#807400', 'rgb(87, 103, 0)'],
+    ['간식/커피', '#9156C3', 'rgb(162, 87, 192)'],
+    ['여행', '#384E92', 'rgb(0, 77, 171)'],
   ] as const;
   const saved = await readStoredCategories(request, householdId);
   for (const [name, original, expected] of colors) {
@@ -272,11 +301,11 @@ test('[CAT-002] 기존 색점과 이름표를 일치시키고 직접 고른 산�
   const path = `households/${householdId}/categoryCatalog`;
   const [catalog] = await readFirestoreCollection(request, path);
   const old = [
-    ['식비', '#FBBF24', '귤색', 'rgb(190, 89, 0)'],
-    ['외식/배달', '#CBAA91', '코코아 브라운', 'rgb(150, 92, 63)'],
-    ['비상금', '#F87171', '올리브', 'rgb(111, 124, 0)'],
-    ['간식/커피', '#A78BFA', '자수정', 'rgb(166, 70, 216)'],
-    ['여행', '#818CF8', '네이비', 'rgb(57, 88, 165)'],
+    ['식비', '#FBBF24', '귤색', 'rgb(169, 59, 0)'],
+    ['외식/배달', '#CBAA91', '코코아 브라운', 'rgb(116, 81, 71)'],
+    ['비상금', '#F87171', '올리브', 'rgb(87, 103, 0)'],
+    ['간식/커피', '#A78BFA', '자수정', 'rgb(162, 87, 192)'],
+    ['여행', '#818CF8', '네이비', 'rgb(0, 77, 171)'],
   ];
   const entries = catalog.fields!.categories.arrayValue!.values!;
   for (const [name, color] of old.slice(1)) {
@@ -297,9 +326,9 @@ test('[CAT-002] 기존 색점과 이름표를 일치시키고 직접 고른 산�
   await add.getByRole('button', { name: '추가', exact: true }).click();
   await waitForExpense(request, '비상금 확인');
   const emergencyDot = page.getByRole('button', { name: /^비상금.*12,300원/ }).getByTestId('category-color');
-  await expect(emergencyDot).toHaveCSS('background-color', 'rgb(111, 124, 0)');
+  await expect(emergencyDot).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await expect(page.getByTestId('expense-item').getByRole('img', { name: '비상금' }))
-    .toHaveCSS('background-color', 'rgb(111, 124, 0)');
+    .toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await page.getByRole('link', { name: '통계', exact: true }).click();
   for (const [name, , , background] of old) {
     await expect(page.getByRole('button', { name, exact: true }).locator('i[aria-hidden]'))
@@ -347,6 +376,39 @@ test('[CAT-002] 기존 색점과 이름표를 일치시키고 직접 고른 산�
   }
   await page.goto('/');
   await expect(emergencyDot).toHaveCSS('background-color', 'rgb(248, 121, 77)');
+});
+
+test('[CAT-002] 단독으로 쓰던 남색은 25색 중 하늘로 표시하고 이름만 바꾸면 원래 코드를 유지한다', async ({ page, request }) => {
+  const householdId = await createFinanceHousehold(page, request);
+  const path = `households/${householdId}/categoryCatalog`;
+  const [catalog] = await readFirestoreCollection(request, path);
+  const entries = catalog.fields!.categories.arrayValue!.values!;
+  // 간식/커피가 없는 가구에서는 여행과 간식의 자동 보정 조합이 적용되지 않습니다.
+  const categoryId = `custom_${entries.length}`;
+  entries.push({ mapValue: { fields: firestoreFields({
+    categoryId, name: '여행', color: '#818CF8', budgetInWon: null,
+    state: 'active', sortOrder: entries.length, version: 1,
+  }) } });
+  await writeFirestoreFixture(request, `${path}/current`, catalog.fields!);
+
+  const list = await openCategorySettings(page);
+  await expect(list.getByRole('img', { name: '여행', exact: true })).toHaveCSS('background-color', categoryColors.하늘.badge);
+  await list.getByRole('button', { name: '여행 수정', exact: true }).click();
+  await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
+  const palette = page.getByRole('dialog', { name: '카테고리 색상' });
+  await expect(palette.locator('button[aria-pressed]')).toHaveCount(25);
+  await expect(palette.getByRole('button', { name: '남색', exact: true })).toHaveCount(0);
+  const selected = palette.getByRole('button', { pressed: true });
+  await expect(selected).toHaveAttribute('aria-label', '하늘');
+  await expect(selected.locator('span[aria-hidden]')).toHaveCSS('background-color', categoryColors.하늘.dot);
+  await palette.getByRole('button', { name: '색상 선택 닫기' }).click();
+  await page.getByPlaceholder('카테고리명').fill('가족 여행');
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(list.getByRole('button', { name: '가족 여행 수정', exact: true })).toBeEnabled();
+  const saved = (await readStoredCategories(request, householdId)).find(doc => documentId(doc) === categoryId);
+  expect(saved?.fields).toMatchObject({ name: { stringValue: '가족 여행' }, color: { stringValue: '#818CF8' } });
+  await openCategorySettings(page);
+  await expect(list.getByRole('img', { name: '가족 여행', exact: true })).toHaveCSS('background-color', categoryColors.하늘.badge);
 });
 
 test('[CAT-002][CAT-003] 기본 카테고리가 새 등록에 적용되고 보관된 카테고리는 과거 거래를 보존하며 신규 선택에서 제외된다', async ({ page, request }) => {
@@ -440,7 +502,7 @@ test('[T-LED-009][T-BUD-001][BUD-001][BUD-002] 예산 있는 지출만 잔여 �
   const badge = page.getByTestId('expense-item').getByRole('img', { name: '식재료', exact: true });
   await expect(badge).toHaveText('식재');
   await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(badge).toHaveCSS('background-color', 'rgb(0, 136, 63)');
+  await expect(badge).toHaveCSS('background-color', 'rgb(0, 138, 0)');
   await expect(badge).toHaveCSS('text-align', 'center');
   await expectInsideViewport(badge);
   await expect(groceries).toContainText('12,000원');

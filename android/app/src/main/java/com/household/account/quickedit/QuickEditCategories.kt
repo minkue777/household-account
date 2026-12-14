@@ -13,27 +13,73 @@ import com.google.android.flexbox.FlexboxLayout
 import com.household.account.BuildConfig
 import com.household.account.data.CategoryData
 import org.json.JSONObject
+import kotlin.math.cbrt
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private val palette = JSONObject(BuildConfig.CATEGORY_PALETTE)
 private val legacy = palette.getJSONObject("legacy")
-private val byColor = buildMap<String, JSONObject> {
+private val hexColor = Regex("#[0-9A-F]{6}")
+
+private fun oklab(hex: String): DoubleArray {
+    val rgb = hex.substring(1).toInt(16)
+    fun linear(shift: Int): Double {
+        val channel = (rgb shr shift and 255) / 255.0
+        return if (channel <= 0.04045) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
+    }
+    val r = linear(16)
+    val g = linear(8)
+    val b = linear(0)
+    val l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    val m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    val s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return doubleArrayOf(
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    )
+}
+
+private fun JSONObject.accent() = optString("accent", getString("value"))
+private val badgePoints = palette.getJSONArray("options").let { options ->
+    List(options.length()) { i ->
+        val option = options.getJSONObject(i)
+        oklab(option.getString("badge")) to option.accent()
+    }
+}
+private val nearestAccents = mutableMapOf<String, String>()
+private fun nearestAccent(hex: String) = nearestAccents.getOrPut(hex) {
+    val target = oklab(hex)
+    badgePoints.minBy { (point, _) ->
+        target.indices.sumOf { i ->
+            val delta = target[i] - point[i]
+            delta * delta
+        }
+    }.second
+}
+
+// 같은 색점으로 보정된 이전 색끼리도 짝 판정에는 원래 항목을 사용합니다.
+private class PaletteEntry(val accent: String)
+private val byColor = buildMap<String, PaletteEntry> {
     for (group in listOf("options", "previous")) {
         val options = palette.getJSONArray(group)
         for (index in 0 until options.length()) {
             val option = options.getJSONObject(index)
-            put(option.getString("value"), option)
-            put(option.getString("badge"), option)
-            if (option.has("storedBadge")) put(option.getString("storedBadge"), option)
-            if (option.has("accent")) put(option.getString("accent"), option)
+            val badge = option.getString("badge")
+            val entry = PaletteEntry(if (group == "previous") nearestAccent(badge) else option.accent())
+            put(option.getString("value"), entry)
+            put(badge, entry)
+            if (option.has("storedBadge")) put(option.getString("storedBadge"), entry)
+            if (option.has("accent")) put(option.getString("accent"), entry)
         }
     }
+    val aliases = palette.getJSONObject("aliases")
+    for (color in aliases.keys()) put(color, getValue(aliases.getString(color)))
 }
 
 internal fun quickEditCategoryAccent(category: CategoryData, categories: List<CategoryData>): String {
     val key = category.color.uppercase()
-    val option = byColor[key] ?: return category.color
-    val accent = option.optString("accent", option.getString("value"))
+    val accent = byColor[key]?.accent ?: return if (hexColor.matches(key)) nearestAccent(key) else category.color
     val rule = legacy.optJSONObject(category.label) ?: return accent
     // 직접 선택한 이름표 색은 유지하고, 이전 저장값과 짝이 모두 맞을 때만 보정합니다.
     if (key != rule.getString("value")) return accent
@@ -47,8 +93,7 @@ internal fun quickEditCategoryAccent(category: CategoryData, categories: List<Ca
         val other = stored(name)?.let(byColor::get) ?: return accent
         if (other !== byColor[pair.getString("badge")] && other !== byColor[pair.getString("value")]) return accent
     }
-    val adjusted = byColor.getValue(rule.getString("badge"))
-    return adjusted.optString("accent", adjusted.getString("value"))
+    return byColor.getValue(rule.getString("badge")).accent
 }
 
 internal fun FlexboxLayout.showQuickEditCategories(

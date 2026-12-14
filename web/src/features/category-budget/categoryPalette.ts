@@ -1,18 +1,39 @@
 import palette from '@/shared/expense-ui/categoryPalette.json';
+import { colorDistance, toOklab } from './categoryColorDistance';
 
 // 웹과 Android 퀵에딧이 저장값(value·storedBadge), 색점(accent), 이름표(badge)를 공유합니다.
 export const CATEGORY_COLOR_OPTIONS = palette.options;
-export const PREVIOUS_CATEGORY_COLORS = palette.previous;
 
 type ColorOption = typeof CATEGORY_COLOR_OPTIONS[number];
 const byColor = new Map<string, ColorOption>();
-const allOptions: ColorOption[] = [...CATEGORY_COLOR_OPTIONS, ...PREVIOUS_CATEGORY_COLORS];
+const allOptions: ColorOption[] = [...CATEGORY_COLOR_OPTIONS, ...palette.previous];
 for (const option of allOptions) {
   byColor.set(option.value, option);
   byColor.set(option.badge, option);
   if (option.storedBadge) byColor.set(option.storedBadge, option);
   if (option.accent) byColor.set(option.accent, option);
 }
+for (const [oldBadge, value] of Object.entries(palette.aliases)) {
+  byColor.set(oldBadge, byColor.get(value)!);
+}
+
+// 이전 항목의 원래 식별자는 짝을 판정할 때까지 보존합니다.
+const candidates = CATEGORY_COLOR_OPTIONS.map(option => ({ option, point: toOklab(option.badge) }));
+const previous = new Map<string, ColorOption>();
+function nearest(hex: string): ColorOption {
+  const target = toOklab(hex);
+  let best = candidates[0];
+  let distance = Infinity;
+  for (const candidate of candidates) {
+    const next = colorDistance(candidate.point, target);
+    if (next < distance) {
+      best = candidate;
+      distance = next;
+    }
+  }
+  return best.option;
+}
+for (const option of palette.previous) previous.set(option.value, nearest(option.badge));
 
 // 이름표 색을 직접 고를 수 없던 시기에 저장된 조합에만 예전 표시 규칙을 적용한다.
 const legacy = new Map(Object.entries(palette.legacy));
@@ -30,7 +51,7 @@ function displayOption(color: string, label: string, activeCategories: readonly 
   const key = color.toUpperCase();
   const option = byColor.get(key);
   const rule = legacy.get(label);
-  if (rule && option?.value === rule.value && key !== option.badge && key !== option.storedBadge) {
+  if (rule && key === rule.value) {
     const stored = (name: string) => activeCategories.find(c => c.label === name)?.color.toUpperCase();
     const matches = (name: string) => {
       const pair = legacy.get(name);
@@ -39,7 +60,8 @@ function displayOption(color: string, label: string, activeCategories: readonly 
     };
     if (stored(label) === rule.value && rule.requires.every(matches)) return byColor.get(rule.badge);
   }
-  return option;
+  if (option) return previous.get(option.value) ?? option;
+  if (/^#[0-9A-F]{6}$/.test(key)) return nearest(key);
 }
 
 export function categoryAccent({ color, label }: CategoryColor, activeCategories: readonly CategoryColor[]) {
