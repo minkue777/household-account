@@ -7,6 +7,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react'
 import { getSeoulCalendarParts, formatLocalDate } from '@/lib/utils/date';
 import type { AssetBalancePoint } from '@/features/reporting/assetBalanceHistory';
 import { useChartMotion } from '@/components/common/useChartMotion';
+import { profitColor } from './assetDisplay';
 
 function formatSignedAmount(value: number) {
   const prefix = value > 0 ? '+' : value < 0 ? '-' : '';
@@ -148,7 +149,7 @@ function AssetProfitChart({ sourceHistory }: {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {tableRows.map(row => (
-                <tr key={row.label} className={row.change === 0 ? '' : row.change! > 0 ? 'text-red-600' : 'text-blue-600'}>
+                <tr key={row.label} className={row.change ? profitColor(row.change) : ''}>
                   <th scope="row" className="whitespace-nowrap py-2 text-left font-medium text-[#586b7c]">{row.label}</th>
                   <td className="px-2">{formatSignedRate(row.rate)}</td>
                   <td className="font-semibold">{formatSignedAmount(row.change!)}</td>
