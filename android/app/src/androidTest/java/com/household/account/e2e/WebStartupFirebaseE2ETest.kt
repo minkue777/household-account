@@ -242,10 +242,24 @@ class WebStartupFirebaseE2ETest {
                     evaluate(WEB_STARTUP_LAYOUT) == true
                 }
                 assertWebViewIsUncovered()
-                eventually("The whole first-home deadline must show an error and retry while reads remain pending") {
-                    evaluate("Boolean(document.querySelector('main [role=\"alert\"]')?.textContent.includes('가계부를 불러오지 못했습니다.') && document.querySelector('main [role=\"alert\"] button')?.textContent === '다시 시도')") == true
+                // 오류가 렌더링된 다음 프레임에 공통 시작 화면이 내려갑니다. 그동안에도 홈 완료 처리는 금지합니다.
+                eventually("The whole first-home deadline must replace startup with an error and retry while reads remain pending") {
+                    val state = JSONObject(evaluate("""JSON.stringify({
+                        elapsed: performance.now(),
+                        retry: Boolean(document.querySelector('main [role="alert"]')?.textContent.includes('가계부를 불러오지 못했습니다.') &&
+                            document.querySelector('main [role="alert"] button')?.textContent === '다시 시도'),
+                        startup: !!document.querySelector('[data-startup-screen]'),
+                        calendar: !!document.querySelector('.calendar-glass'),
+                        paints: performance.getEntriesByName('household-account:startup:home:first-complete-paint').length,
+                        commands: window.nativeE2e.commands.length
+                    })""").toString())
+                    assertFalse("No calendar while reads are held", state.getBoolean("calendar"))
+                    assertEquals("No completed home paint", 0, state.getInt("paints"))
+                    assertEquals("No visit command", 0, state.getInt("commands"))
+                    if (!state.getBoolean("retry")) return@eventually false
+                    assertTrue("No error before the 20s deadline", state.getDouble("elapsed") >= 20000)
+                    !state.getBoolean("startup")
                 }
-                assertTrue(evaluate("performance.now() >= 20000 && !document.querySelector('.calendar-glass, [data-startup-screen]') && performance.getEntriesByName('household-account:startup:home:first-complete-paint').length === 0 && window.nativeE2e.commands.length === 0") == true)
                 assertWebViewIsUncovered()
                 evaluate("window.nativeE2e.releaseLite();true")
                 eventually("Late successful reads recover the same document with the real server balance") {
