@@ -1,4 +1,17 @@
-import type { Chart, Plugin } from 'chart.js';
+import { Interaction, type Chart, type InteractionModeFunction, type Plugin } from 'chart.js';
+
+declare module 'chart.js' {
+  interface InteractionModeMap {
+    assetTrend: InteractionModeFunction;
+  }
+}
+
+// 날짜를 먼저 정해야 0원을 눌러도 이웃한 날짜로 선택이 이동하지 않습니다.
+Interaction.modes.assetTrend = (chart, event, options, final) =>
+  Interaction.modes.index(chart, event, options, final).filter(({ datasetIndex, index }) => {
+    const value = chart.data.datasets[datasetIndex].data[index];
+    return typeof value === 'number' && value !== 0;
+  });
 
 function drawExtremes(chart: Chart<'line'>) {
   const { ctx, chartArea: area } = chart;

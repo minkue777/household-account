@@ -281,6 +281,7 @@ function AssetDividendChart({
   const selectedMonthLabel = selectedMonth ? `${selectedMonth}월` : '';
   const selectedMonthTotal = selectedMonthEvents.reduce((sum, event) => sum + event.totalAmount, 0);
   const dividendStatus = isDividendLoading ? '조회 중' : !canDisplay ? '조회 실패' : cachedDividendSnapshot === null && !dividendEvents?.length ? '데이터 없음' : null;
+  const amountColor = isCurrentYear ? 'text-red-500' : 'text-[#126047]';
 
   if (!visible) return null;
 
@@ -325,7 +326,7 @@ function AssetDividendChart({
           <span className="text-sm font-semibold text-[#586b7c]">
             {isCurrentYear ? '올해 누적 배당금' : '연간 배당금'}
           </span>
-          <span data-testid="annual-dividend" className={`ml-auto tabular-nums [overflow-wrap:anywhere] ${dividendStatus ? 'text-sm text-[#586b7c]' : 'text-lg font-bold text-[#126047]'}`}>
+          <span data-testid="annual-dividend" className={`ml-auto tabular-nums [overflow-wrap:anywhere] ${dividendStatus ? 'text-sm text-[#586b7c]' : `text-lg font-bold ${amountColor}`}`}>
             {dividendStatus ?? `${Math.round(annualDividend).toLocaleString()}원`}
           </span>
         </div>

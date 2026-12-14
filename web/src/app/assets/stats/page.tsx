@@ -281,11 +281,7 @@ export default function AssetStatsPage() {
     historyBySeries.get(snapshotType) ?? [], hasCurrentAssets ? totalAssets : undefined, today,
   ), [historyBySeries, snapshotType, hasCurrentAssets, totalAssets, today]);
   const series = useMemo(() => {
-    const availableTypes = ASSET_TYPE_ORDER.filter(type => (
-      (!financialOnly || (type !== 'property' && type !== 'loan'))
-      && (visibleAssets.some(asset => asset.type === type)
-        || historyBySeries.get(`TYPE_${type}`)?.some(entry => entry.date <= selectedPeriodRange.endDate))
-    ));
+    const availableTypes = ASSET_TYPE_ORDER.filter(type => !financialOnly || (type !== 'property' && type !== 'loan'));
     const definitions = [
       { key: 'all' as const, snapshotId: snapshotType, label: financialOnly ? '금융자산' : '전체',
         color: '#3B82F6', balance: totalAssets },
@@ -297,21 +293,27 @@ export default function AssetStatsPage() {
       history: definition.key === 'all' ? totalHistory
         : withCurrentAssetBalance(historyBySeries.get(snapshotId) ?? [], hasCurrentAssets ? definition.balance : undefined, today),
     }));
-  }, [historyBySeries, financialOnly, hasCurrentAssets, selectedPeriodRange.endDate, snapshotType, today, totalAssets, totalHistory, typeTotals, visibleAssets]);
+  }, [historyBySeries, financialOnly, hasCurrentAssets, snapshotType, today, totalAssets, totalHistory, typeTotals]);
+
+  // 기준일과 오늘을 포함해 한 번이라도 잔액이 있었던 유형만 선택할 수 있습니다.
+  const periodSeries = useMemo(() => series.map(item => ({
+    ...item, points: selectHistoryPeriod(item.history, selectedPeriodRange.startDate, selectedPeriodRange.endDate),
+  })).filter(item => item.key === 'all' || item.points.some(point => point.balance !== 0)),
+  [series, selectedPeriodRange.startDate, selectedPeriodRange.endDate]);
 
   useEffect(() => {
-    const allowedKeys = new Set(series.map(item => item.key));
+    const allowedKeys = new Set(periodSeries.map(item => item.key));
     setEnabledSeries(previous => {
       const next = new Set(Array.from(previous).filter(key => allowedKeys.has(key)));
       if (next.size === 0) return new Set<TrendSeriesKey>(['all']);
       return next.size === previous.size ? previous : next;
     });
-  }, [series]);
+  }, [periodSeries]);
 
-  const periodSeries = useMemo(() => series.map(item => ({
-    ...item, points: selectHistoryPeriod(item.history, selectedPeriodRange.startDate, selectedPeriodRange.endDate),
-  })), [series, selectedPeriodRange.startDate, selectedPeriodRange.endDate]);
-  const selectedSeries = useMemo(() => periodSeries.filter(item => enabledSeries.has(item.key)), [periodSeries, enabledSeries]);
+  const selectedSeries = useMemo(() => {
+    const selected = periodSeries.filter(item => enabledSeries.has(item.key));
+    return selected.length ? selected : [periodSeries[0]];
+  }, [periodSeries, enabledSeries]);
   const periodTotals = periodSeries[0].points;
   const chartDates = useMemo(() => {
     const dates = new Set<string>();
@@ -356,7 +358,7 @@ export default function AssetStatsPage() {
       responsive: true,
       maintainAspectRatio: false,
       interaction: {
-        mode: 'index',
+        mode: 'assetTrend',
         intersect: false,
       },
       layout: { padding: { top: 12, bottom: 0 } },
@@ -539,11 +541,12 @@ export default function AssetStatsPage() {
                 <h3 className="winter-trend-title">자산 추이</h3>
 
                 <div className="trend-options">
-                  {series.map(item => (
+                  {periodSeries.map(item => (
                     <button
                       type="button"
                       key={item.key}
-                      aria-pressed={enabledSeries.has(item.key)}
+                      aria-pressed={selectedSeries.includes(item)}
+                      disabled={periodSeries.length === 1}
                       onClick={() => toggleSeries(item.key)}
                     >
                       <span aria-hidden style={{ backgroundColor: item.color }} />

@@ -24,7 +24,7 @@ test('[T-STAT-AST-001][AST-004][AST-005][STAT-AST-001][STAT-AST-002][STAT-AST-00
   for (const [date, balance] of snapshots) {
     await fixture(request, `households/${scope.householdId}/assetSnapshots/${date}`, {
       householdId: scope.householdId, localDate: date, total: balance, financial: balance / 2,
-      byType: { savings: balance / 2, property: balance / 2, stock: 0 }, byOwnerRefKey: { household: balance }, ownerDisplayNames: { household: '공동' },
+      byType: { savings: balance / 4, crypto: balance / 4, property: balance / 2, stock: 0 }, byOwnerRefKey: { household: balance }, ownerDisplayNames: { household: '공동' },
     });
   }
   const legacyHistoryReads: string[] = [];
@@ -35,8 +35,11 @@ test('[T-STAT-AST-001][AST-004][AST-005][STAT-AST-001][STAT-AST-002][STAT-AST-00
   await page.goto('/assets/stats');
   await expect(page.getByRole('button', { name: '3개월', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('+400,000원 (+66.67%)', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '주식', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '주식', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '예적금', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: '공동', exact: true })).toHaveCount(0);
+  // 코인은 과거에만 잔액이 있습니다. 같은 날짜의 합계와 개별 금액을 함께 확인합니다.
+  await page.getByRole('button', { name: '코인', exact: true }).click();
   // 첫 3개월의 가운데 기록은 지난달 1일의 0원입니다. 실제 캔버스에 그린 한 프레임만 관찰합니다.
   const trend = page.locator('canvas[aria-label="자산 추이"]');
   const frame = await trend.evaluateHandle((canvas: HTMLCanvasElement) => {
@@ -48,13 +51,25 @@ test('[T-STAT-AST-001][AST-004][AST-005][STAT-AST-001][STAT-AST-002][STAT-AST-00
     context.fillText = (label, ...args) => { text.push(label); draw(label, ...args); };
     return text;
   });
-  const [year, month, day] = monthsAgo(1).split('-').map(Number);
-  const title = `${year}년 ${month}월 ${day}일`;
-  const selectMiddle = () => test.info().project.use.hasTouch ? trend.tap() : trend.click();
-  await selectMiddle();
-  await expect.poll(() => frame.jsonValue()).toEqual(expect.arrayContaining([title, expect.stringMatching(/^전체\s+0원$/)]));
-  await selectMiddle();
-  await expect.poll(() => frame.jsonValue()).not.toContain(title);
+  const bounds = await trend.boundingBox();
+  const select = (fraction: number) => {
+    const position = { x: bounds!.width * fraction, y: bounds!.height / 2 };
+    return test.info().project.use.hasTouch ? trend.tap({ position }) : trend.click({ position });
+  };
+  const selectedText = async () => (await frame.jsonValue()).filter(text => /년 \d+월 \d+일$|^(전체|코인)\s/.test(text));
+  const title = expect.stringMatching(/^\d+년 \d+월 \d+일$/);
+  const current = [title, expect.stringMatching(/^전체\s+1,000,000원$/)];
+  await select(0.2);
+  await expect.poll(selectedText).toEqual([title, expect.stringMatching(/^전체\s+600,000원$/), expect.stringMatching(/^코인\s+150,000원$/)]);
+  await select(0.9);
+  await expect.poll(selectedText).toEqual(current);
+  await select(0.5);
+  // 0원 지점은 직전 선택을 해제하고 인접한 유효 날짜로 건너뛰지도 않습니다.
+  await expect.poll(selectedText).toEqual([]);
+  await select(0.9);
+  await expect.poll(selectedText).toEqual(current);
+  await select(0.9);
+  await expect.poll(selectedText).toEqual([]);
   await frame.dispose();
   // 응답을 만들어 주지 않고 실제 SDK 요청 수와 화면 전환을 관찰합니다.
   const historyReads: string[] = [];
@@ -152,6 +167,8 @@ test('[T-DIV-001][T-DIV-004][T-DIV-007][T-JOB-DIV-001][DIV-001][DIV-003][DIV-004
   await page.goto('/assets/stats');
   const card = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: '배당금 현황', exact: true }) }).last();
   await expect(card.getByText('1,200원', { exact: true })).toBeVisible();
+  await expect(card.getByText('올해 누적 배당금')).toHaveCSS('color', 'rgb(88, 107, 124)');
+  await expect(card.getByTestId('annual-dividend')).toHaveCSS('color', 'rgb(239, 68, 68)');
   const canvas = card.locator('canvas');
   await canvas.scrollIntoViewIfNeeded();
   // 실제 canvas에 그려진 유일한 양수 막대의 중심을 클릭합니다. Chart/React handler를 대역하지 않습니다.
@@ -180,6 +197,7 @@ test('[T-DIV-001][T-DIV-004][T-DIV-007][T-JOB-DIV-001][DIV-001][DIV-003][DIV-004
   await card.getByRole('button', { name: '이전 배당 연도' }).click();
   await expect(card.getByText(`${year - 1}년`, { exact: true })).toBeVisible();
   await expect(card.getByText('데이터 없음', { exact: true })).toBeVisible();
+  await expect(card.getByTestId('annual-dividend')).not.toHaveCSS('color', 'rgb(239, 68, 68)');
   // 기존 연간 데이터의 짧은 월 배열도 실제 SDK를 거쳐 12개월 조회로 복원합니다.
   await fixture(request, `dividend_snapshots/${scope.householdId}_${year - 1}`, { householdId: scope.householdId, year: year - 1, monthlyData: [50, ...Array(9).fill(0)] });
   await card.getByRole('button', { name: '다음 배당 연도' }).click();

@@ -81,11 +81,11 @@
 | STAT-006 | 목표 명세 | 통계 원천 조회는 서버 날짜 범위와 cursor·page limit으로 제한하고, 집계에 필요한 모든 page를 읽은 뒤에만 완전한 결과를 반환한다. 화면은 현재 Actor·가구·query revision과 일치하는 응답만 반영한다. | 전체 원장을 무제한 client 조회하거나 설정 상한에 걸린 부분 합계를 완전한 값처럼 표시하지 않는다. 필터·세션·가구 변경 또는 화면 종료 뒤 도착한 이전 응답은 폐기한다. | [expenseService](../../../../../web/src/lib/expenseService.ts), [assetService](../../../../../web/src/lib/assetService.ts), [stats page](../../../../../web/src/app/stats/page.tsx), [DEC-048](../../../governance/decisions.md#dec-048) | C, I, UI |
 | STAT-AST-001 | 결함 | 자산 통계는 3개월, 6개월, 1년, 전체 기간과 금융자산 전용 토글을 제공하며 전체 기간은 가장 오래된 유효 snapshot부터 시작한다. | 기본 기간은 3개월이며 금융자산 토글은 부동산·대출을 제외한다. 현재 `ALL`은 2020-01-01로 고정되어 그 이전 snapshot을 누락한다. | [asset stats](../../../../../web/src/app/assets/stats/page.tsx) | U, UI, E2E |
 | STAT-AST-002 | 목표 명세 | 기간 통계는 시작일 이하의 가장 가까운 유효 snapshot을 기준값으로 포함하고 기간 중 snapshot이 없는 날은 직전 성공값을 유지한다. | 기준값 0원은 유효하며 `NoData`와 다르다. 시작일 이전에도 유효 snapshot이 전혀 없으면 `NoData`이고 공급자·저장소 실패는 별도 실패다. | [asset stats](../../../../../web/src/app/assets/stats/page.tsx), [assetService](../../../../../web/src/lib/assetService.ts) | U, I, UI |
-| STAT-AST-003 | 목표 명세 | 자산 통계의 유형·명의자 필터는 선택 기간의 snapshot과 시작 baseline에 실제 존재하는 안정 dimension key로 구성한다. | 현재 자산이 모두 deleted이거나 명의자 프로필이 archived여도 기간 결과에 있으면 표시한다. 기간 변경 후 선택 dimension이 새 catalog에 없으면 `전체`로 초기화하며 현재 자산·active profile 목록으로 과거 필터를 제한하지 않는다. | [asset stats](../../../../../web/src/app/assets/stats/page.tsx), [DEC-058](../../../governance/decisions.md#dec-058) | U, Contract, I, UI |
+| STAT-AST-003 | 목표 명세 | 자산 통계의 유형·명의자 필터는 선택 기간의 snapshot과 시작 baseline에 실제 존재하는 안정 dimension key로 구성한다. | 기간 중 기준값과 오늘 잔액을 포함해 한 번이라도 0원이 아닌 유형을 표시한다. 현재 자산이 모두 deleted이거나 명의자 프로필이 archived여도 해당 기간의 이력을 보존한다. 기간 변경 후 선택 dimension이 새 catalog에 없으면 `전체`로 초기화하며 현재 자산·active profile 목록으로 과거 필터를 제한하지 않는다. | [asset stats](../../../../../web/src/app/assets/stats/page.tsx), [DEC-058](../../../governance/decisions.md#dec-058) | U, Contract, I, UI |
 
 지출 통계 기간은 현재 월 말일을 끝으로 삼습니다. 3개월은 두 달 전 1일, 6개월은 다섯 달 전 1일, 12개월은 전년도 같은 월의 다음 달 1일부터 시작합니다. 사용자 지정 시작·종료일은 각각 해당 월의 1일과 말일로 정규화합니다.
 
-일별 자산 증감 상세 목록은 계산된 변동액이 정확히 0인 날짜 행을 표시하지 않습니다. 유효한 0원 snapshot, 차트의 날짜·포인트, 기간 집계와 월별 상세 행은 유지합니다. 모든 관측값이 0이면 일별 상세 목록에 `변동 내역이 없습니다`를 표시하며 원천의 `NoData`와 구분합니다. (`STAT-AST-002`)
+자산 추이에서는 0원인 지점을 선택할 수 없습니다. 같은 날짜에 표시할 양수·음수가 있으면 해당 금액만 안내하고 모두 0원이면 다른 날짜를 대신 선택하지 않습니다. 일별 자산 증감 상세 목록은 계산된 변동액이 정확히 0인 날짜 행을 표시하지 않습니다. 유효한 0원 snapshot, 차트의 날짜·포인트, 기간 집계와 월별 상세 행은 유지합니다. 모든 관측값이 0이면 일별 상세 목록에 `변동 내역이 없습니다`를 표시하며 원천의 `NoData`와 구분합니다. (`STAT-AST-002`)
 
 자산 통계가 표시된 뒤 같은 Actor·가구의 시세 갱신이나 자산 변경이 완료되면, 기존 합계·차트·선택을 유지한 채 다시 조회합니다. 갱신 revision은 세션 식별자와 구분하며, 재검증 실패는 마지막 완료 결과와 오류를 함께 표시합니다. 배당금도 같은 연도 재조회에서는 차트를 제거하지 않습니다. Actor·가구·원격 epoch 또는 배당 연도가 바뀌면 해당 범위의 이전 값은 즉시 숨깁니다. (`STAT-005`, `STAT-006`)
 
@@ -120,7 +120,7 @@
 | T-STAT-002 | Ledger·자산 원천의 단일/여러 cursor page, cursor 누락·중복·checkpoint 변경·안전 상한 초과, 필터·Actor가 바뀐 뒤 이전 응답 / 통계 조회 / 같은 사실은 page 구성과 무관하게 같은 결과이고 전체 page 완료 뒤만 집계하며 불완전 조회와 오래된 응답은 완전한 결과로 반영하지 않음 | C, I, UI | STAT-006, DEC-048 |
 | T-STAT-AST-003 | 자산 통계 3개월·6개월·1년의 정확한 월 경계와 기본 3개월, `ALL` 최초 유효 snapshot, 금융자산 토글 / 기간 조회 / preset별 포함 snapshot이 정확하고 금융자산 토글 시 부동산과 대출을 제외한다. | U, UI | STAT-AST-001 |
 | T-STAT-AST-001 | 2020년 이전 snapshot이 있는 전체 기간, 시작일 전 여러 후보·직전 0원·양수 baseline·미래 후보 및 기간 내 gap / 자산 통계 조회 / 시작일 이하 가장 가까운 baseline을 원천 page 전체에서 선택하고 최초 유효일부터 시작하며 0원을 포함한 직전 성공값을 유지한다. | U, I, E2E | STAT-AST-001, STAT-AST-002 |
-| T-STAT-AST-002 | 현재 모두 deleted인 stock 유형과 archived 지아 profile의 과거·0원 snapshot, 기간 변경 / 통계 dimension 조회·필터 / 해당 기간에는 stock·지아 필터 표시, 현재 목록에는 미노출, 새 기간에 dimension이 없으면 전체로 초기화 | U, C, I, UI | STAT-AST-003, AST-004, AST-009, DEC-058 |
+| T-STAT-AST-002 | 현재 모두 deleted인 stock 유형과 archived 지아 profile의 과거·0원 snapshot, 기간 변경 / 통계 dimension 조회·필터 / 과거 잔액이 있는 기간에는 stock 필터 표시, 0원만 남은 기간에는 stock 필터 제외, 비활성 명의자 이력 보존, 새 기간에 선택 가능한 항목이 남지 않으면 전체로 초기화 | U, C, I, UI | STAT-AST-003, AST-004, AST-009, DEC-058 |
 
 ## 9. 코드 근거
 

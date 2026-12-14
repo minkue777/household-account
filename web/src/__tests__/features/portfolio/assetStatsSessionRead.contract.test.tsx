@@ -127,13 +127,20 @@ describe('actual asset statistics page', () => {
   });
   it('[T-STAT-AST-003][STAT-AST-001] shows only asset-type series, preserves observed zero and reads ALL without a 2020 cutoff', async () => {
     mockScope.isSessionVerified = true;
-    read.mockResolvedValue([entry('TOTAL', '2019-01-01', 0), entry('TYPE_stock', '2019-01-01', 0), entry('OWNER_REF_profile:old', '2019-01-01', 0, { ownerKey: 'profile:old', ownerDisplayName: '다온' })]);
+    read.mockResolvedValue([
+      entry('TOTAL', '2019-01-01', 0), entry('TYPE_stock', '2019-01-01', 50),
+      entry('TYPE_loan', '2019-01-01', -50), entry('TYPE_savings', '2019-01-01', 0),
+      entry('OWNER_REF_profile:old', '2019-01-01', 0, { ownerKey: 'profile:old', ownerDisplayName: '다온' }),
+    ]);
     render(<AssetStatsPage />);
     await screen.findByText('마지막 기록 자산');
     expect(read).toHaveBeenCalledWith(expect.any(String), { cacheEpoch: 0 });
     expect(screen.queryByText('데이터가 없습니다')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '다온' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('소유자별 자산 추이')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '예적금' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '대출' })).toBeEnabled();
+    expect(JSON.parse(screen.getByTestId('chart').textContent!).datasets[0].data).toEqual([0]);
     fireEvent.click(screen.getByRole('button', { name: '주식' }));
     expect(screen.getByRole('button', { name: '전체 자산' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '주식' })).toHaveAttribute('aria-pressed', 'true');
@@ -144,6 +151,32 @@ describe('actual asset statistics page', () => {
     expect(screen.getByRole('button', { name: '주식' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: '다온' })).not.toBeInTheDocument();
     expect(screen.getByTestId('chart').textContent).not.toContain('다온');
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+  it('[STAT-AST-003] 선택 기간에 전부 0원인 유형은 빼고 선택이 사라지면 전체 자산으로 돌아간다', async () => {
+    mockScope.isSessionVerified = true;
+    read.mockResolvedValue([
+      entry('TOTAL', '2019-01-01', 80), entry('TYPE_stock', '2019-01-01', 80),
+      entry('TOTAL', '2019-02-01', 0), entry('TYPE_stock', '2019-02-01', 0),
+    ]);
+    render(<AssetStatsPage />);
+    const total = await screen.findByRole('button', { name: '전체 자산' });
+    const chart = screen.getByTestId('chart');
+    expect(total).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '주식' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '전체 기간' }));
+    expect(total).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '주식' }));
+    fireEvent.click(total);
+    expect(JSON.parse(chart.textContent!).datasets).toMatchObject([{ label: '주식', data: [80, 0] }]);
+    fireEvent.click(screen.getByRole('button', { name: '3개월' }));
+    expect(screen.queryByRole('button', { name: '주식' })).not.toBeInTheDocument();
+    expect(total).toHaveAttribute('aria-pressed', 'true');
+    expect(total).toBeDisabled();
+    expect(screen.getByTestId('chart')).toBe(chart);
+    expect(JSON.parse(chart.textContent!).datasets).toMatchObject([{ label: '전체', data: [0] }]);
+    fireEvent.click(screen.getByRole('button', { name: '전체 기간' }));
+    expect(screen.getByRole('button', { name: '주식' })).toHaveAttribute('aria-pressed', 'false');
     expect(read).toHaveBeenCalledTimes(1);
   });
   it('switches periods locally without loading, repeated child reads, or lost chart selections', async () => {
