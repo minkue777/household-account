@@ -17,7 +17,7 @@ GitHub의 [단계별 조건 실행](https://docs.github.com/en/actions/reference
 
 [CI 49186955097](https://github.com/minkue777/household-account/actions/runs/49186955097/job/151312786064)에서 회전 후 테스트용 보조 화면이 먼저 닫혔다. 앱 작업 자체를 배경으로 보낸 뒤 정지 상태와 같은 작업의 복귀, 시작 문서를 확인한다. 퀵에딧은 누르는 도중 동일한 목록이 도착해도 손을 뗄 때 선택되는지 별도로 검증한다.
 
-GitHub Actions에서는 Android 플러그인과 앱 의존성을 Maven Central에서 찾지 못하면 [Google 미러도 조회한다](../../android/settings.gradle.kts). [CI 49184324474](https://github.com/minkue777/household-account/actions/runs/49184324474/job/151304302591)에서 여러 POM을 찾지 못한 원인은 미확정이다. 로컬 빌드의 저장소와 의존성 버전은 유지한다.
+GitHub Actions에서 앱과 계측 테스트 의존성은 Google Maven에 이어 [Maven Central의 Google 미러](../../android/settings.gradle.kts)를 먼저 조회하고, 미러에 없으면 Maven Central을 조회한다. [CI 49276610511](https://github.com/minkue777/household-account/actions/runs/49276610511/job/151608304483)에서 Android 테스트 실행 도구의 JAR 두 개를 Maven Central에서 받다가 HTTP 429가 발생했다. 메타데이터를 찾은 저장소에서 JAR도 받으므로 미러를 우선한다. 플러그인은 기존대로 Maven Central, Google 미러 순서로 조회한다. [이전 POM 조회 실패](https://github.com/minkue777/household-account/actions/runs/49184324474/job/151304302591)의 원인은 미확정이다. 로컬 빌드의 저장소와 의존성 버전은 유지한다.
 
 [CI 49180599741](https://github.com/minkue777/household-account/actions/runs/49180599741/job/151292287857)에서는 설치와 부팅에 성공했지만 최초 브리지 응답 확인 중 Activity가 교체되고 JavaScript 응답이 시간 초과됐다. 재생성 원인과 콜백 누락의 인과관계는 미확정이다. 최초 문서와 허용하지 않은 출처의 문서는 현재 WebView에서 대상 URL의 `onPageFinished`를 확인한 뒤 같은 UI 스레드 작업에서 조회를 시작한다. 기존 3초 응답·5초 조건 대기와 실제 터치·뒤로 가기·입력 보존·출처 검증은 유지한다.
 
