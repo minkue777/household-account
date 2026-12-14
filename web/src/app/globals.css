@@ -47,17 +47,30 @@
   visibility: hidden;
 }
 
-[data-startup-mode="admin"] .startup-brand,
-[data-startup-mode="admin"] .startup-dots {
+/* 첫 HTML에서 문서 이동 여부를 판별하기 전에는 배경과 점도 노출하지 않습니다. */
+@media (display-mode: standalone) {
+  [data-startup-mode="pending"] { visibility: hidden; }
+}
+
+:is([data-startup-mode="admin"], [data-startup-mode="continuation"]) :is(.startup-brand, .startup-dots) {
   display: none;
 }
 
-[data-startup-mode="admin"] {
+[data-startup-mode="admin"], [data-startup-mode="continuation"] {
   background: #fff;
 }
 
-[data-startup-mode="admin"] .startup-status {
+:is([data-startup-mode="admin"], [data-startup-mode="continuation"]) .startup-status {
   @apply not-sr-only;
+}
+
+/* 화면 읽기 안내는 유지하고, 같은 창에서 오래 기다릴 때만 글자를 보입니다. */
+[data-startup-mode="continuation"] .startup-status {
+  animation: startup-wait 1.2s step-end;
+}
+@keyframes startup-wait {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .startup-brand {

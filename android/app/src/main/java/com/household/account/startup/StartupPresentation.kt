@@ -21,7 +21,6 @@ internal class StartupPresentation(private val layout: StartupLayout) {
 
     init {
         layout.visibility = View.GONE
-        layout.isClickable = true
     }
 
     fun show() {
@@ -80,12 +79,12 @@ internal class StartupPresentation(private val layout: StartupLayout) {
         if (activeView !== view) return
         view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
             override fun onComplete(requestId: Long) {
-                if (activeView === view) hide()
+                if (activeView === view) hide(fade = true)
             }
         })
     }
 
-    fun hide(rendererGone: Boolean = false) {
+    fun hide(rendererGone: Boolean = false, fade: Boolean = false) {
         layout.removeCallbacks(revealOnBridgeFailure)
         if (!rendererGone) {
             script?.remove()
@@ -94,6 +93,6 @@ internal class StartupPresentation(private val layout: StartupLayout) {
         activeView = null
         script = null
         startedAt = null
-        layout.release()
+        layout.release(fade)
     }
 }

@@ -444,6 +444,8 @@ class MainActivityInstrumentationTest {
                     val startup = activity.findViewById<View>(R.id.startupImage)
                     assertEquals("첫 문서 위에 네이티브 시작 그림 한 장만 표시",
                         listOf(R.id.webView, R.id.startupImage), root.children.filter { it.isShown }.map { it.id }.toList())
+                    assertEquals("본문 준비 전에는 그림이 완전히 불투명", 1f, startup.alpha, 0f)
+                    assertTrue("준비 전 터치는 시작 그림이 받음", startup.isClickable)
                     assertEquals("가려진 웹 화면의 중복 읽기 방지", View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
                         activity.findViewById<WebView>(R.id.webView).importantForAccessibility)
                     assertTrue(startup.findViewById<ImageView>(R.id.startupArtwork).drawable != null)
@@ -475,6 +477,10 @@ class MainActivityInstrumentationTest {
                 scenario.onActivity { activity ->
                     assertEquals("본문이 보이면 웹 접근성 복원", View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,
                         activity.findViewById<WebView>(R.id.webView).importantForAccessibility)
+                    val startup = activity.findViewById<View>(R.id.startupImage)
+                    assertFalse("시작 그림이 터치를 계속 가로채지 않음", startup.isClickable)
+                    assertNull(startup.background)
+                    assertNull(startup.findViewById<ImageView>(R.id.startupArtwork).drawable)
                 }
                 evaluateWebView(scenario, "ready('repeat')")
                 waitUntil("화면을 인계한 뒤 중복 메시지 무시") {

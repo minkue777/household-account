@@ -3,6 +3,8 @@
   --winter-landscape:
     url('/winter/drift.svg') center bottom / 100% 22px no-repeat,
     url('/winter/night.svg') center top / auto var(--sky-height) repeat-x,
+    /* 그림이 도착하기 전에도 흰 제목 뒤에는 밤하늘이 보입니다. */
+    linear-gradient(#193957, #37638c) center top / 100% var(--sky-height) no-repeat,
     linear-gradient(#f0f5fa var(--sky-height), #dcecfb 190px, #dfebfbe0 420px, #e6edfa99 900px);
   padding-bottom: 54px;
   background:

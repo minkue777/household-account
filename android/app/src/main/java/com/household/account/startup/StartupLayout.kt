@@ -30,14 +30,29 @@ class StartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(context
     private val dots by lazy { findViewById<ViewGroup>(R.id.startupDots) }
     private var bundledScene = true
 
-    fun release() {
+    fun release(fade: Boolean = false) {
+        // 준비된 웹 화면은 즉시 사용할 수 있게 하고 그 위의 시작 그림만 걷습니다.
+        isClickable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (fade && isShown && ValueAnimator.areAnimatorsEnabled()) {
+            animate().alpha(0f).setDuration(150L).withEndAction { clearArtwork() }
+        } else {
+            animate().cancel()
+            clearArtwork()
+        }
+    }
+
+    private fun clearArtwork() {
         visibility = View.GONE
+        alpha = 1f
         picture.setImageDrawable(null)
         background = null
         title.text = null
     }
 
     fun bind(householdName: String?, scene: Bitmap? = null, artwork: Bitmap? = null) {
+        isClickable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         title.text = householdName?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name)
         if (scene != null && artwork != null) {
             background = BitmapDrawable(resources, scene)

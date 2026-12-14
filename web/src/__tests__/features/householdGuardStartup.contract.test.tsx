@@ -34,6 +34,45 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
   });
   afterEach(() => jest.useRealTimers());
 
+  it('아이폰 앱에서 같은 창으로 돌아오면 인증은 기다리고 3초 대기는 반복하지 않는다', () => {
+    const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    const navigation = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+    const origin = Object.getOwnPropertyDescriptor(performance, 'timeOrigin');
+    Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: () => [{ type: 'navigate' }] });
+    Object.defineProperty(performance, 'timeOrigin', { configurable: true, value: Date.now() });
+    try {
+      const first = render(guardedPage());
+      expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', 'brand');
+      act(() => jest.advanceTimersByTime(3000));
+      expect(screen.getByTestId('page-content')).toBeVisible();
+      window.dispatchEvent(new Event('pagehide'));
+      first.unmount();
+
+      // 다음 문서의 탐색 시작 시각은 이전 문서의 pagehide보다 조금 이를 수 있습니다.
+      Object.defineProperty(performance, 'timeOrigin', { configurable: true, value: Date.now() - 200 });
+      mockSession = { ...mockSession, isLoading: true, isAuthenticated: false };
+      const next = render(guardedPage());
+      expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', 'continuation');
+      expect(screen.queryByTestId('page-content')).not.toBeInTheDocument();
+      mockSession = { ...mockSession, isLoading: false, isAuthenticated: true };
+      next.rerender(guardedPage());
+      expect(screen.getByTestId('page-content')).toBeVisible();
+      next.unmount();
+
+      Object.defineProperty(performance, 'timeOrigin', { configurable: true, value: Date.now() + 60_000 });
+      render(guardedPage());
+      expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', 'brand');
+    } finally {
+      agent.mockRestore();
+      Reflect.deleteProperty(navigator, 'standalone');
+      if (navigation) Object.defineProperty(performance, 'getEntriesByType', navigation);
+      else Reflect.deleteProperty(performance, 'getEntriesByType');
+      if (origin) Object.defineProperty(performance, 'timeOrigin', origin);
+      else Reflect.deleteProperty(performance, 'timeOrigin');
+    }
+  });
+
   function rememberHousehold(name: string, householdId = 'household-1') {
     writeSignedInMembershipCache('uid-1', {
       kind: 'membership-found',

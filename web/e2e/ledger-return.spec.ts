@@ -1,8 +1,38 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount } from './emulator';
+import { devices, expect, test, type Page } from '@playwright/test';
+import { createHouseholdThroughUi, executeHouseholdCommand, observeIndexedDbOpens, resetTestAccount } from './emulator';
 import { addExpenseThroughUi } from './finance-helpers';
 
 test.beforeEach(resetTestAccount);
+
+test('[LED-001] 밤하늘 그림을 받지 못해도 첫 홈의 흰 제목 뒤는 어둡게 유지된다', async ({ page }) => {
+  let blocked = false;
+  await page.route('**/winter/night.svg', route => {
+    blocked = true;
+    return route.abort();
+  });
+  await createHouseholdThroughUi(page);
+  const title = await page.locator('header h1').screenshot({ scale: 'css' });
+  expect(blocked).toBe(true);
+
+  // 흰 글자와 눈송이를 제외한 제목 영역의 실제 밝기를 확인합니다.
+  const darkRatio = await page.evaluate(async png => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    let dark = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] + pixels[i + 1] + pixels[i + 2] < 3 * 140) dark++;
+    }
+    return dark / (image.width * image.height);
+  }, title.toString('base64'));
+  expect(darkRatio).toBeGreaterThan(0.7);
+});
 
 // 최종 화면만 기다리면 한 프레임 나타났다가 사라진 시작 화면을 놓칩니다.
 async function observeReturn(page: Page) {
@@ -70,6 +100,41 @@ test('[LED-001] 지출·수입·설정·통계 내부 이동에는 앱 시작 �
     await expect(header.getByRole('link', { name: '자산으로 이동' })).toBeVisible();
   }
   expect((await finish()).startupPaths).toEqual([]);
+});
+
+test.describe('iPhone 홈 화면 앱', () => {
+  test.use({ userAgent: devices['iPhone 13'].userAgent });
+
+  test('[LED-001] 설정 이동 요청이 실패해 새 문서를 열어도 시작 그림과 점이 다시 보이지 않는다', async ({ page }) => {
+    await observeIndexedDbOpens(page, true);
+    // 설정을 미리 읽는 경우도 포함해 내부 이동 요청만 실패시키고 실제 HTML은 그대로 받습니다.
+    let interrupted = false;
+    await page.route(url => url.pathname === '/settings' && url.searchParams.has('_rsc'), route => {
+      interrupted = true;
+      return route.abort();
+    });
+    await createHouseholdThroughUi(page);
+
+    // 기존 홈에는 설치하지 않고 이후 새 문서의 첫 프레임부터 관찰합니다.
+    await page.addInitScript(() => {
+      const observation = { continuation: false, visible: false };
+      Object.assign(window, { settingsStartup: observation });
+      const observe = () => {
+        observation.continuation ||= !!document.querySelector('[data-startup-mode="continuation"]');
+        observation.visible ||= Array.from(document.querySelectorAll('.startup-brand, .startup-dots'))
+          .some(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
+        if (!document.querySelector('header h1')) requestAnimationFrame(observe);
+      };
+      requestAnimationFrame(observe);
+    });
+    await Promise.all([
+      page.waitForRequest(request => request.isNavigationRequest() && new URL(request.url()).pathname === '/settings'),
+      page.getByRole('link', { name: '설정', exact: true }).click(),
+    ]);
+    await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible();
+    expect(interrupted).toBe(true);
+    expect(await page.evaluate(() => Reflect.get(window, 'settingsStartup'))).toEqual({ continuation: true, visible: false });
+  });
 });
 
 test('[LED-001][AND-012] 첫 카테고리 상세는 코드가 도착하면 별도 타이머를 기다리지 않고 열린다', async ({ page, request }) => {
