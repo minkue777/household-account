@@ -19,7 +19,7 @@ import ExpenseDialog from './ExpenseDialog';
 import ExpenseFormFields from '@/components/expense/ExpenseFormFields';
 import ExpenseActionButtons from '@/components/expense/ExpenseActionButtons';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { normalizeExpenseTags } from '@/lib/utils/expenseTags';
+import { normalizeExpenseTags, validateExpenseTags } from '@/lib/utils/expenseTags';
 
 interface ExpenseEditModalProps {
   expense: Expense;
@@ -197,6 +197,11 @@ export default function ExpenseEditModal({
         updates.date = date;
       }
     } else {
+      const tagDraft = validateExpenseTags([...tags, tagInput], expense.tags);
+      if ('error' in tagDraft) {
+        await showAlert(tagDraft.error);
+        return;
+      }
       const expenseUpdates = buildExpenseUpdates({
         original: {
           merchant: expense.merchant,
@@ -212,7 +217,7 @@ export default function ExpenseEditModal({
           category,
           memo,
           date,
-          tags: normalizeExpenseTags([...tags, tagInput]),
+          tags: tagDraft.tags,
         },
       });
 

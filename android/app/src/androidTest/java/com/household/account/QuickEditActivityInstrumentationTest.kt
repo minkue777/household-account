@@ -361,15 +361,67 @@ class QuickEditActivityInstrumentationTest {
                 fun assertDots(selected: String) {
                     assertEquals(selected, categories.children.single { it.isSelected }.contentDescription)
                     categories.children.forEachIndexed { index, button ->
-                        val icon = (button as LinearLayout).children.filterIsInstance<ImageView>().single()
-                        val pixels = icon.drawable.toBitmap(32, 32)
-                        assertEquals(catalog[index].label, Color.parseColor(colors[index]), pixels.getPixel(16, 16))
+                        assertTrue(catalog[index].label in button.descendantTexts())
+                        button.assertCategoryDot(colors[index])
                     }
                 }
                 assertDots("간식/커피")
                 categories.children.single { it.contentDescription == "비상금" }.performClick()
                 assertDots("비상금")
             }
+        }
+    }
+
+    private fun View.assertCategoryDot(color: String) {
+        val icon = (this as LinearLayout).children.filterIsInstance<ImageView>().single()
+        val pixels = icon.drawable.toBitmap(32, 32)
+        assertEquals(contentDescription.toString(), Color.parseColor(color), pixels.getPixel(16, 16))
+    }
+
+    private fun View.assertSelectedColors(fill: String, border: String) {
+        val pixels = background.toBitmap(160, 96)
+        assertEquals(Color.parseColor(fill), pixels.getPixel(80, 48))
+        assertTrue((0 until 80).any { pixels.getPixel(it, 48) == Color.parseColor(border) })
+    }
+
+    @Test
+    fun quickEditAndSplitDistinguishSamePrefixCategoriesAndSaveTheirIds() {
+        prepareLocalCommandSession()
+        launchQuickEdit("food").use { scenario ->
+            scenario.onActivity { activity ->
+                activity.showCategories(listOf(
+                    CategoryData(key = "food", label = "식비/장보기", color = "#FBBF24"),
+                    CategoryData(key = "out", label = "식비/외식", color = "#CBAA91")
+                ))
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                val shopping = categories.children.single { "식비/장보기" in it.descendantTexts() }
+                val dining = categories.children.single { "식비/외식" in it.descendantTexts() }
+                assertTrue(shopping.isSelected)
+                dining.assertCategoryDot("#CBAA91")
+                dining.performClick()
+                assertFalse(shopping.isSelected)
+                assertTrue(dining.isSelected)
+                dining.assertCategoryDot("#CBAA91")
+                dining.assertSelectedColors("#FFF1F2", "#BE123C")
+                activity.findViewById<Button>(R.id.btnSplit).performClick()
+            }
+            editSplitRows { rows ->
+                val categories = rows.getChildAt(0).findViewById<FlexboxLayout>(R.id.categoryContainer)
+                assertTrue(categories.children.single { "식비/외식" in it.descendantTexts() }.isSelected)
+                val shopping = categories.children.single { "식비/장보기" in it.descendantTexts() }
+                shopping.assertCategoryDot("#ECD400")
+                shopping.performClick()
+                assertTrue(shopping.isSelected)
+                shopping.assertCategoryDot("#ECD400")
+                shopping.assertSelectedColors("#EFF6FF", "#3B82F6")
+            }
+            onView(withId(R.id.btnConfirmSplit)).inRoot(isDialog()).perform(click())
+            val store = AndroidKeystoreQuickEditCommandOutboxStore(context)
+            waitUntil("카테고리 분리 저장 후 닫기") { scenario.state == Lifecycle.State.DESTROYED }
+            val operation = store.load().single().envelope.payload["operation"] as Map<*, *>
+            assertEquals("out", (operation["baseDraft"] as Map<*, *>)["categoryId"])
+            val items = operation["items"] as List<*>
+            assertEquals(listOf("food", "out"), items.map { (it as Map<*, *>)["categoryId"] })
         }
     }
 
@@ -389,7 +441,16 @@ class QuickEditActivityInstrumentationTest {
                 categories.showQuickEditCategories(catalog, categoryId) { selected = it }
                 assertFalse(categories.getChildAt(0).isSelected)
                 assertTrue(categories.getChildAt(1).isSelected)
-                assertTrue(categories.getChildAt(1).descendantTexts().contains("간식"))
+                val narrowButton = categories.getChildAt(1) as LinearLayout
+                narrowButton.measure(
+                    View.MeasureSpec.makeMeasureSpec((96 * activity.resources.displayMetrics.density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                val title = narrowButton.children.filterIsInstance<TextView>().single()
+                assertEquals("간식/디저트/커피", title.text.toString())
+                val layout = requireNotNull(title.layout)
+                assertTrue(layout.lineCount > 1)
+                assertEquals(title.text.length, layout.getLineEnd(layout.lineCount - 1))
                 categories.getChildAt(0).performClick()
                 assertEquals("category-abcd_123", selected)
                 assertFalse(categories.getChildAt(1).isSelected)
@@ -423,7 +484,7 @@ class QuickEditActivityInstrumentationTest {
             scenario.onActivity { activity ->
                 val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
                 (0 until categories.childCount).map(categories::getChildAt).single {
-                    "생활" in it.descendantTexts()
+                    "생활비" in it.descendantTexts()
                 }.performClick()
                 activity.findViewById<EditText>(R.id.etMemo).setText("다시 연 메모")
             }
@@ -431,7 +492,7 @@ class QuickEditActivityInstrumentationTest {
             scenario.onActivity { activity ->
                 val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
                 val selected = (0 until categories.childCount).map(categories::getChildAt).single { it.isSelected }
-                assertTrue("생활" in selected.descendantTexts())
+                assertTrue("생활비" in selected.descendantTexts())
                 activity.findViewById<Button>(R.id.btnSave).performClick()
             }
             val store = AndroidKeystoreQuickEditCommandOutboxStore(context)
@@ -542,7 +603,7 @@ class QuickEditActivityInstrumentationTest {
     fun sameCatalogReturningDuringTouchKeepsTheCategoryTap() {
         prepareLocalCommandSession()
         launchQuickEdit(categoryId = "food").use { scenario ->
-            onView(withText("생활")).perform(scrollTo())
+            onView(withText("생활비")).perform(scrollTo())
             scenario.onActivity { activity ->
                 val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
                 val living = categories.children.single { it.contentDescription == "생활비" }
@@ -569,16 +630,16 @@ class QuickEditActivityInstrumentationTest {
     fun cancellingDeletionPreservesTheNewCategorySelectionWithoutSubmitting() {
         prepareLocalCommandSession()
         launchQuickEdit(categoryId = "food").use { scenario ->
-            onView(withText("생활")).perform(scrollTo(), click())
+            onView(withText("생활비")).perform(scrollTo(), click())
             onView(withContentDescription("생활비")).check(matches(isSelected()))
             onView(withId(R.id.btnDelete)).perform(scrollTo(), click())
             onView(withText("취소")).inRoot(isDialog()).perform(click())
 
-            onView(withText("생활")).perform(scrollTo())
+            onView(withText("생활비")).perform(scrollTo())
             scenario.onActivity { activity ->
                 val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
                 val selected = (0 until categories.childCount).map(categories::getChildAt).single { it.isSelected }
-                assertTrue("생활" in selected.descendantTexts())
+                assertTrue("생활비" in selected.descendantTexts())
             }
             assertTrue(AndroidKeystoreQuickEditCommandOutboxStore(context).load().isEmpty())
         }

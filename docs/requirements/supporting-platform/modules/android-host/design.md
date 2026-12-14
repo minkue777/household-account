@@ -93,6 +93,8 @@ DEC-068에 따라 정상 영속 Web Auth를 우선 재사용합니다. Web Auth�
 
 ### 3.3 QuickEdit Client 계약
 
+웹 지출 추가·수정·분리와 Android 퀵에딧·분리는 [공통 팔레트](../../../../../web/src/shared/expense-ui/categoryPalette.json)에서 색점, 이전 색상 조합 보정, 선택 테두리와 배경을 읽습니다. 카테고리는 전체 이름으로 표시하고 선택과 저장에는 ID를 사용합니다. 태그 입력은 [공통 한도](../../../../../web/src/shared/expense-ui/limits.json)를 사용합니다. Android는 빌드 때 두 파일을 APK에 포함하므로 설치한 앱의 표시는 업데이트 후 바뀝니다. 양쪽 테스트는 [같은 입력과 기대 결과](../../../../../web/src/__tests__/fixtures/expense-ui/)를 사용합니다.
+
 ```kotlin
 data class QuickEditSnapshotV1(
     val transactionId: String,

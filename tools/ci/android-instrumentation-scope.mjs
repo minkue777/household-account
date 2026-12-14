@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const ANDROID_PREFIXES = ['android/', 'contracts/', 'web/src/platform/android-host/', 'tools/e2e/', 'tools/ci/'];
+const ANDROID_PREFIXES = ['android/', 'contracts/', 'web/src/platform/android-host/', 'web/src/shared/expense-ui/', 'tools/e2e/', 'tools/ci/'];
 const ANDROID_INTEGRATION_FILES = new Set([
   '.github/workflows/quality-gates.yml',
   'web/src/components/AppProviders.tsx',

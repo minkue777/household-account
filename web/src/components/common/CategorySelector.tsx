@@ -2,6 +2,7 @@
 
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryAccent } from '@/features/category-budget/categoryPalette';
+import palette from '@/shared/expense-ui/categoryPalette.json';
 
 interface CategorySelectorProps {
   value: string;
@@ -21,6 +22,7 @@ export default function CategorySelector({
 }: CategorySelectorProps) {
   const { activeCategories, isLoading } = useCategoryContext();
   const compact = size === 'sm';
+  const selectedStyle = compact ? palette.selection.compact : palette.selection.regular;
   const layout = compact
     ? 'flex flex-wrap gap-2'
     : 'grid auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-1.5';
@@ -45,12 +47,13 @@ export default function CategorySelector({
           key={key}
           type="button"
           aria-pressed={value === key}
+          style={value === key ? selectedStyle : undefined}
           onClick={() => onChange(key)}
           className={`flex items-center gap-1.5 border border-slate-200 text-left focus-visible:outline-offset-2 ${
             compact
-              ? 'rounded-lg px-2 py-1 text-xs text-slate-700 transition-colors hover:border-slate-300 aria-pressed:border-blue-500 aria-pressed:bg-blue-50'
+              ? 'rounded-lg px-2 py-1 text-xs text-slate-700 transition-colors hover:border-slate-300'
               : `min-h-11 rounded-[10px] py-1.5 pl-2 pr-[3px] text-[15px] font-[590] leading-[19px] tracking-[-.03em] text-slate-800
-                 aria-pressed:border-rose-700 aria-pressed:bg-rose-50 aria-pressed:text-rose-800 aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
+                 aria-pressed:text-rose-800 aria-pressed:shadow-[inset_0_0_0_0.5px_currentColor]`
           }`}
         >
           <span

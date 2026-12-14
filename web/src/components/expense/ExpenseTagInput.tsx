@@ -3,9 +3,10 @@
 import { useId, useMemo } from 'react';
 import { Plus, Tag, X } from 'lucide-react';
 import {
-  MAX_EXPENSE_TAG_LENGTH,
   MAX_EXPENSE_TAGS,
+  isExpenseTagTooLong,
   normalizeExpenseTags,
+  validateExpenseTags,
 } from '@/lib/utils/expenseTags';
 
 interface ExpenseTagInputProps {
@@ -27,10 +28,12 @@ export default function ExpenseTagInput({
   const descriptionId = `${inputId}-description`;
   const normalizedInput = normalizeExpenseTags([inputValue])[0] || '';
   const hasReachedLimit = tags.length >= MAX_EXPENSE_TAGS;
-  const candidates = useMemo(() => normalizeExpenseTags(availableTags), [availableTags]);
+  const draft = validateExpenseTags([...tags, inputValue], tags);
+  const inputError = 'error' in draft ? draft.error : undefined;
+  const candidates = useMemo(() => normalizeExpenseTags(availableTags).filter(tag => !isExpenseTagTooLong(tag)), [availableTags]);
   const query = normalizedInput.toLocaleLowerCase();
   const suggestions: string[] = [];
-  if (!hasReachedLimit) {
+  if (!hasReachedLimit && !inputError) {
     for (const tag of candidates) {
       if (tags.includes(tag) || !tag.toLocaleLowerCase().includes(query)) continue;
       suggestions.push(tag);
@@ -39,7 +42,7 @@ export default function ExpenseTagInput({
   }
 
   const addTag = (tag: string) => {
-    if (hasReachedLimit) return;
+    if (hasReachedLimit || inputError) return;
     onChange(normalizeExpenseTags([...tags, tag]));
     onInputChange('');
   };
@@ -81,9 +84,9 @@ export default function ExpenseTagInput({
               if (normalizedInput) addTag(normalizedInput);
             }
           }}
-          maxLength={MAX_EXPENSE_TAG_LENGTH}
           disabled={hasReachedLimit}
-          aria-describedby={hasReachedLimit ? descriptionId : undefined}
+          aria-invalid={inputError ? true : undefined}
+          aria-describedby={hasReachedLimit || inputError ? descriptionId : undefined}
           autoComplete="off"
           enterKeyHint="done"
           placeholder="태그 입력"
@@ -92,7 +95,7 @@ export default function ExpenseTagInput({
         <button
           type="button"
           onClick={() => addTag(normalizedInput)}
-          disabled={!normalizedInput || hasReachedLimit}
+          disabled={!normalizedInput || hasReachedLimit || Boolean(inputError)}
           aria-label="태그 추가"
           className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -100,7 +103,9 @@ export default function ExpenseTagInput({
           추가
         </button>
       </div>
-      {hasReachedLimit && (
+      {inputError ? (
+        <p role="alert" id={descriptionId} className="mt-1.5 text-xs text-rose-700">{inputError}</p>
+      ) : hasReachedLimit && (
         <p id={descriptionId} className="mt-1.5 text-xs text-slate-400">
           태그는 최대 {MAX_EXPENSE_TAGS}개까지 추가할 수 있어요.
         </p>

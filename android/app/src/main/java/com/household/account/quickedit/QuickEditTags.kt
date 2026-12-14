@@ -1,7 +1,7 @@
 package com.household.account.quickedit
 
-const val MAX_QUICK_EDIT_TAGS = 10
-const val MAX_QUICK_EDIT_TAG_LENGTH = 30
+import com.household.account.BuildConfig.MAX_EXPENSE_TAGS
+import com.household.account.BuildConfig.MAX_EXPENSE_TAG_LENGTH
 
 sealed interface QuickEditTagsValidation {
     data class Valid(val tags: List<String>) : QuickEditTagsValidation
@@ -23,11 +23,11 @@ fun validateQuickEditTags(
     if (originalTags != null && normalized == normalizeQuickEditTags(originalTags)) {
         return QuickEditTagsValidation.Valid(normalized)
     }
-    if (normalized.any { it.codePointCount(0, it.length) > MAX_QUICK_EDIT_TAG_LENGTH }) {
-        return QuickEditTagsValidation.Invalid("태그는 30자까지 입력할 수 있습니다")
+    if (normalized.any { it.codePointCount(0, it.length) > MAX_EXPENSE_TAG_LENGTH }) {
+        return QuickEditTagsValidation.Invalid("태그는 ${MAX_EXPENSE_TAG_LENGTH}자까지 입력할 수 있습니다")
     }
-    if (normalized.size > MAX_QUICK_EDIT_TAGS) {
-        return QuickEditTagsValidation.Invalid("태그는 최대 10개까지 추가할 수 있습니다")
+    if (normalized.size > MAX_EXPENSE_TAGS) {
+        return QuickEditTagsValidation.Invalid("태그는 최대 ${MAX_EXPENSE_TAGS}개까지 추가할 수 있습니다")
     }
     return QuickEditTagsValidation.Valid(normalized)
 }

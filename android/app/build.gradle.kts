@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.io.FileInputStream
 import java.util.Properties
@@ -25,6 +26,9 @@ fun readSettings(file: File): Map<*, *> {
 }
 
 val configDirectory = rootProject.file("../config")
+val expenseUi = rootProject.layout.projectDirectory.dir("../web/src/shared/expense-ui")
+val categoryPalette = providers.fileContents(expenseUi.file("categoryPalette.json")).asText.get()
+val tagLimits = JsonSlurper().parseText(providers.fileContents(expenseUi.file("limits.json")).asText.get()) as Map<*, *>
 val projectSettings = readSettings(configDirectory.resolve("project.local.json"))
 val firebaseWeb = projectSettings["web"] as? Map<*, *> ?: error("Firebase 웹 설정이 필요합니다.")
 val firebaseProjectId = projectSettings["projectId"] as? String ?: error("projectId가 필요합니다.")
@@ -98,9 +102,12 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 63
-        versionName = "2.0.25"
+        versionCode = 64
+        versionName = "2.0.26"
 
+        buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
+        buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())
+        buildConfigField("int", "MAX_EXPENSE_TAG_LENGTH", (tagLimits["maxTagLength"] as Int).toString())
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("String", "WEB_ENVIRONMENT_VERSION", "\"$webEnvironmentVersion\"")
         buildConfigField("String", "WEB_APP_URL", "\"$webAppUrl\"")
@@ -115,6 +122,7 @@ android {
             if (firebaseEmulatorE2e) "annotation" else "notAnnotation"
         ] = "com.household.account.e2e.FirebaseEmulatorE2E"
     }
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("../web/src/__tests__/fixtures/expense-ui"))
     if (firebaseEmulatorE2e) {
         sourceSets.getByName("debug") {
             manifest.srcFile("src/firebaseE2e/AndroidManifest.xml")

@@ -1,0 +1,48 @@
+[
+  {
+    "name": "기존 다섯 항목 조합",
+    "categories": [
+      { "label": "식비", "color": "#FBBF24", "dot": "#BE5900" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#704329" },
+      { "label": "비상금", "color": "#f87171", "dot": "#807400" },
+      { "label": "간식/커피", "color": "#A78BFA", "dot": "#9156C3" },
+      { "label": "여행", "color": "#818CF8", "dot": "#384E92" }
+    ]
+  },
+  {
+    "name": "직접 선택한 색과 함께 쓰는 이전 카테고리",
+    "categories": [
+      { "label": "식비", "color": "#A16A00", "dot": "#ECD400" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#704329" },
+      { "label": "비상금", "color": "#C74C43", "dot": "#F8794D" },
+      { "label": "간식/커피", "color": "#6033BA", "dot": "#A78BFA" },
+      { "label": "여행", "color": "#818CF8", "dot": "#384E92" }
+    ]
+  },
+  {
+    "name": "이름표 색으로 저장된 값과 사용자 지정 색",
+    "categories": [
+      { "label": "생활", "color": "#168647", "dot": "#4ADE80" },
+      { "label": "육아", "color": "#c8418b", "dot": "#F472B6" },
+      { "label": "차량", "color": "#00536A", "dot": "#066B80" },
+      { "label": "기타", "color": "#6D7480", "dot": "#9CA3AF" },
+      { "label": "비정기", "color": "#abcdef", "dot": "#abcdef" }
+    ]
+  },
+  {
+    "name": "같은 이름의 첫 항목이 기존 조합과 다른 경우",
+    "categories": [
+      { "label": "식비", "color": "#4ADE80", "dot": "#4ADE80" },
+      { "label": "식비", "color": "#FBBF24", "dot": "#ECD400" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#CBAA91" }
+    ]
+  },
+  {
+    "name": "첫 두 글자가 같은 이름과 짝이 없는 비상금",
+    "categories": [
+      { "label": "식비/장보기", "color": "#FBBF24", "dot": "#ECD400" },
+      { "label": "식비/외식", "color": "#CBAA91", "dot": "#CBAA91" },
+      { "label": "비상금", "color": "#F87171", "dot": "#F8794D" }
+    ]
+  }
+]

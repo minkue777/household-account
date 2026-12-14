@@ -21,7 +21,7 @@ import ExpenseActionButtons from '@/components/expense/ExpenseActionButtons';
 import ExpenseDialog from './ExpenseDialog';
 import ExpenseFormFields from '@/components/expense/ExpenseFormFields';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { normalizeExpenseTags } from '@/lib/utils/expenseTags';
+import { validateExpenseTags } from '@/lib/utils/expenseTags';
 
 export type AddExpenseDraft = ExpenseFormStateSnapshot & { splitMonths?: string };
 
@@ -144,8 +144,12 @@ function AddExpenseForm({
         toOptionalMemo(memo),
         splitMonths,
       ];
-      const normalizedTags = normalizeExpenseTags([...tags, tagInput]);
-      if (normalizedTags.length > 0) submission.push(normalizedTags);
+      const tagDraft = validateExpenseTags([...tags, tagInput]);
+      if ('error' in tagDraft) {
+        await showAlert(tagDraft.error);
+        return;
+      }
+      if (tagDraft.tags.length > 0) submission.push(tagDraft.tags);
     }
 
     isSubmittingRef.current = true;

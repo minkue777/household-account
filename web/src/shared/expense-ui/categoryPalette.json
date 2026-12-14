@@ -1,0 +1,38 @@
+{
+  "selection": {
+    "regular": { "borderColor": "#BE123C", "backgroundColor": "#FFF1F2" },
+    "compact": { "borderColor": "#3B82F6", "backgroundColor": "#EFF6FF" }
+  },
+  "options": [
+    { "value": "#4ADE80", "label": "초록", "badge": "#168647" },
+    { "value": "#2DD4BF", "label": "청록", "accent": "#16BACA", "badge": "#008277" },
+    { "value": "#34D399", "label": "짙은 청록", "accent": "#066B80", "badge": "#00536A" },
+    { "value": "#60A5FA", "label": "하늘", "badge": "#2577C7" },
+    { "value": "#384E92", "label": "네이비", "badge": "#384E92" },
+    { "value": "#A78BFA", "label": "보라", "badge": "#6033BA" },
+    { "value": "#9156C3", "label": "자수정", "badge": "#9156C3" },
+    { "value": "#F472B6", "label": "분홍", "badge": "#C8418B" },
+    { "value": "#DC2626", "label": "진빨강", "badge": "#B91D2D" },
+    { "value": "#F87171", "label": "산호색", "accent": "#F8794D", "badge": "#C74C43" },
+    { "value": "#BE5900", "label": "귤색", "badge": "#BE5900" },
+    { "value": "#FBBF24", "label": "노랑", "accent": "#ECD400", "badge": "#A16A00" },
+    { "value": "#807400", "label": "올리브", "badge": "#807400" },
+    { "value": "#704329", "label": "코코아 브라운", "badge": "#704329" },
+    { "value": "#9CA3AF", "label": "회색", "badge": "#6D7480" }
+  ],
+  "previous": [
+    { "value": "#2563EB", "label": "파랑", "badge": "#255BD6" },
+    { "value": "#818CF8", "label": "남색", "accent": "#4853A6", "badge": "#5964D4" },
+    { "value": "#FDBA74", "label": "살구", "badge": "#A4631B" },
+    { "value": "#BEF264", "label": "연두", "badge": "#617B24" },
+    { "value": "#67E8F9", "label": "밝은 청록", "badge": "#057F91" },
+    { "value": "#CBAA91", "label": "베이지", "badge": "#8E6D54" }
+  ],
+  "legacy": {
+    "식비": { "value": "#FBBF24", "badge": "#BE5900", "requires": ["외식/배달"] },
+    "외식/배달": { "value": "#CBAA91", "badge": "#704329", "requires": ["식비"] },
+    "비상금": { "value": "#F87171", "badge": "#807400", "requires": ["식비", "외식/배달"] },
+    "간식/커피": { "value": "#A78BFA", "badge": "#9156C3", "requires": ["여행"] },
+    "여행": { "value": "#818CF8", "badge": "#384E92", "requires": ["간식/커피"] }
+  }
+}

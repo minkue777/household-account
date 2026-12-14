@@ -10,42 +10,45 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.children
 import com.google.android.flexbox.FlexboxLayout
-import com.household.account.R
+import com.household.account.BuildConfig
 import com.household.account.data.CategoryData
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
-// 웹 categoryPalette.ts와 같은 기존 조합만 보정하고, 직접 선택한 이름표 색은 유지합니다.
-private data class LegacyColor(val original: String, val adjusted: String, val requires: List<String>)
-
-private val legacyColors = mapOf(
-    "식비" to LegacyColor("#FBBF24", "#BE5900", listOf("외식/배달")),
-    "외식/배달" to LegacyColor("#CBAA91", "#704329", listOf("식비")),
-    "비상금" to LegacyColor("#F87171", "#807400", listOf("식비", "외식/배달")),
-    "간식/커피" to LegacyColor("#A78BFA", "#9156C3", listOf("여행")),
-    "여행" to LegacyColor("#818CF8", "#384E92", listOf("간식/커피"))
-)
-
-private fun paletteAccent(color: String): String = when (color.uppercase()) {
-    "#FBBF24", "#A16A00" -> "#ECD400"
-    "#F87171", "#C74C43" -> "#F8794D"
-    "#6033BA" -> "#A78BFA"
-    "#8E6D54" -> "#CBAA91"
-    "#818CF8", "#5964D4" -> "#4853A6"
-    "#2DD4BF", "#008277" -> "#16BACA"
-    "#34D399", "#00536A" -> "#066B80"
-    else -> color.uppercase()
+private val palette = JSONObject(BuildConfig.CATEGORY_PALETTE)
+private val legacy = palette.getJSONObject("legacy")
+private val byColor = buildMap<String, JSONObject> {
+    for (group in listOf("options", "previous")) {
+        val options = palette.getJSONArray(group)
+        for (index in 0 until options.length()) {
+            val option = options.getJSONObject(index)
+            put(option.getString("value"), option)
+            put(option.getString("badge"), option)
+            if (option.has("accent")) put(option.getString("accent"), option)
+        }
+    }
 }
 
 internal fun quickEditCategoryAccent(category: CategoryData, categories: List<CategoryData>): String {
-    val rule = legacyColors[category.label]
-    if (rule == null || category.color.uppercase() != rule.original) return paletteAccent(category.color)
-    val matches = rule.requires.all { name ->
-        val pair = legacyColors.getValue(name)
-        val other = categories.firstOrNull { it.label == name } ?: return@all false
-        val accent = paletteAccent(other.color)
-        accent == pair.adjusted || accent == paletteAccent(pair.original)
+    val key = category.color.uppercase()
+    val option = byColor[key] ?: return category.color
+    val accent = option.optString("accent", option.getString("value"))
+    val rule = legacy.optJSONObject(category.label) ?: return accent
+    // 직접 선택한 이름표 색은 유지하고, 이전 저장값과 짝이 모두 맞을 때만 보정합니다.
+    if (key == option.getString("badge") || option.getString("value") != rule.getString("value")) return accent
+    fun stored(label: String) = categories.firstOrNull { it.label == label }?.color?.uppercase()
+    if (stored(category.label) != rule.getString("value")) return accent
+    val required = rule.getJSONArray("requires")
+    for (i in 0 until required.length()) {
+        val name = required.getString(i)
+        val pair = legacy.getJSONObject(name)
+        val other = stored(name) ?: return accent
+        if (other != pair.getString("badge") && byColor[other]?.getString("value") != pair.getString("value")) {
+            return accent
+        }
     }
-    return if (matches) rule.adjusted else paletteAccent(category.color)
+    val adjusted = byColor.getValue(rule.getString("badge"))
+    return adjusted.optString("accent", adjusted.getString("value"))
 }
 
 internal fun FlexboxLayout.showQuickEditCategories(
@@ -55,26 +58,19 @@ internal fun FlexboxLayout.showQuickEditCategories(
     onSelect: (String) -> Unit
 ) {
     fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-    val berry = context.getColor(R.color.quick_edit_berry)
+    val selectedStyle = palette.getJSONObject("selection").getJSONObject(if (compact) "compact" else "regular")
+    val selectedBackground = Color.parseColor(selectedStyle.getString("backgroundColor"))
+    val selectedBorder = Color.parseColor(selectedStyle.getString("borderColor"))
     val config = resources.configuration
-    // 좌우 여백 20dp씩을 제외하고 색점·안쪽 여백과 두 글자에 필요한 너비를 확보합니다.
-    val columns = ((config.screenWidthDp - 40) / (46 + 32 * config.fontScale)).toInt().coerceIn(2, 5)
+    // 기본 이름 세 글자를 기준으로 열 수를 정하고 긴 이름은 칸 안에서 줄을 바꿉니다.
+    val columns = ((config.screenWidthDp - 40) / (46 + 45 * config.fontScale)).toInt().coerceIn(2, 5)
 
     fun View.select(selected: Boolean) {
         isSelected = selected
         val border = GradientDrawable().apply {
             cornerRadius = dp(if (compact) 8 else 10).toFloat()
-            setColor(when {
-                !selected -> Color.WHITE
-                compact -> Color.parseColor("#EFF6FF")
-                else -> Color.parseColor("#FFF1F3")
-            })
-            val stroke = when {
-                !selected -> Color.parseColor("#DFE5EB")
-                compact -> Color.parseColor("#3B82F6")
-                else -> berry
-            }
-            setStroke(dp(if (selected) 2 else 1), stroke)
+            setColor(if (selected) selectedBackground else Color.WHITE)
+            setStroke(dp(if (selected) 2 else 1), if (selected) selectedBorder else Color.parseColor("#DFE5EB"))
         }
         background = if (compact) border else InsetDrawable(border, dp(3))
     }
@@ -85,8 +81,9 @@ internal fun FlexboxLayout.showQuickEditCategories(
             gravity = Gravity.CENTER
             contentDescription = category.label
             isFocusable = true
+            val verticalPadding = dp(if (compact) 4 else 8)
+            setPadding(dp(8), verticalPadding, dp(8), verticalPadding)
             if (compact) {
-                setPadding(16, 8, 16, 8)
                 layoutParams = FlexboxLayout.LayoutParams(-2, -2).apply { setMargins(0, 0, 8, 8) }
             } else {
                 minimumHeight = dp(50)
@@ -105,7 +102,7 @@ internal fun FlexboxLayout.showQuickEditCategories(
                 setImageDrawable(if (compact) dot else InsetDrawable(dot, dp(2)))
             })
             addView(TextView(context).apply {
-                text = if (compact) category.label else category.label.take(2)
+                text = category.label
                 textSize = if (compact) 12f else 15f
                 gravity = Gravity.CENTER
                 setTextColor(if (compact) Color.parseColor("#475569") else Color.parseColor("#243346"))

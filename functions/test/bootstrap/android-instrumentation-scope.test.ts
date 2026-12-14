@@ -26,6 +26,8 @@ describe('Android 에뮬레이터 검증의 변경 범위', () => {
     'android/gradle/wrapper/gradle-wrapper.properties',
     'contracts/schemas/system/household-command.v1.schema.json',
     'web/src/platform/android-host/androidHostBridge.ts',
+    'web/src/shared/expense-ui/categoryPalette.json',
+    'web/src/shared/expense-ui/limits.json',
     'web/src/components/AppProviders.tsx',
     'web/src/components/settings/QuickEditOverlaySettings.tsx',
     'web/src/composition/androidQuickEditUpdates.ts',
