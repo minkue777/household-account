@@ -397,20 +397,25 @@ class QuickEditActivityInstrumentationTest {
                 val shopping = categories.children.single { "식비/장보기" in it.descendantTexts() }
                 val dining = categories.children.single { "식비/외식" in it.descendantTexts() }
                 assertTrue(shopping.isSelected)
-                dining.assertCategoryDot("#CBAA91")
+                // 기존 베이지가 노랑으로 매핑돼도 두 항목은 이름과 ID로 구분됩니다.
+                shopping.assertCategoryDot("#ECD400")
+                dining.assertCategoryDot("#ECD400")
                 dining.performClick()
                 assertFalse(shopping.isSelected)
                 assertTrue(dining.isSelected)
-                dining.assertCategoryDot("#CBAA91")
+                dining.assertCategoryDot("#ECD400")
                 dining.assertSelectedColors("#FFF1F2", "#BE123C")
                 activity.findViewById<Button>(R.id.btnSplit).performClick()
             }
             editSplitRows { rows ->
                 val categories = rows.getChildAt(0).findViewById<FlexboxLayout>(R.id.categoryContainer)
-                assertTrue(categories.children.single { "식비/외식" in it.descendantTexts() }.isSelected)
+                val dining = categories.children.single { "식비/외식" in it.descendantTexts() }
+                assertTrue(dining.isSelected)
+                dining.assertCategoryDot("#ECD400")
                 val shopping = categories.children.single { "식비/장보기" in it.descendantTexts() }
                 shopping.assertCategoryDot("#ECD400")
                 shopping.performClick()
+                assertFalse(dining.isSelected)
                 assertTrue(shopping.isSelected)
                 shopping.assertCategoryDot("#ECD400")
                 shopping.assertSelectedColors("#EFF6FF", "#3B82F6")
