@@ -101,7 +101,7 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     const selected = screen.getByRole('button', { name: '식비', pressed: true });
     expect(selected).toBeVisible();
-    expect(selected.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: '#ef4444' });
+    expect(selected.querySelector('[aria-hidden="true"]')).toHaveStyle({ backgroundColor: '#F8794D' });
   });
 
   test('[MER-005] 카테고리와 기억 선택을 한 번 전달하고 서버 응답 전에 편집 화면을 숨긴다', async () => {

@@ -62,14 +62,14 @@ function MonthlyTrendChart({ expenses, startDate, endDate, enabledCategories, on
 
   const series = useMemo(() => {
     const result = [
-      { key: 'all', label: '전체', color: '#3B82F6' },
-      ...activeCategories,
-    ].map(category => ({
-      key: category.key,
-      label: category.label,
-      color: categoryAccent(category, activeCategories),
-      data: months.map(() => 0),
-    }));
+      { key: 'all', label: '전체', color: '#3B82F6', data: months.map(() => 0) },
+      ...activeCategories.map(category => ({
+        key: category.key,
+        label: category.label,
+        color: categoryAccent(category, activeCategories),
+        data: months.map(() => 0),
+      })),
+    ];
     const monthIndices = new Map(months.map((month, index) => [month, index]));
     const categorySeries = new Map(result.slice(1).map(item => [item.key, item]));
 

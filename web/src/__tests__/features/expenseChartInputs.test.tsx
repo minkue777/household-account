@@ -95,11 +95,11 @@ it('keeps empty trend months and includes inactive or unknown categories only in
     { label: '전체', data: [120, 0, 20], borderColor: '#3B82F6', backgroundColor: expect.any(Function),
       borderWidth: 3, fill: 'origin', cubicInterpolationMode: 'monotone', pointBackgroundColor: '#3B82F6',
       pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
-    { label: '식비', data: [100, 0, 0], borderColor: '#123456', backgroundColor: '#123456',
-      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#123456',
+    { label: '식비', data: [100, 0, 0], borderColor: '#066B80', backgroundColor: '#066B80',
+      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#066B80',
       pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
-    { label: '간식', data: [0, 0, 20], borderColor: '#654321', backgroundColor: '#654321',
-      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#654321',
+    { label: '간식', data: [0, 0, 20], borderColor: '#745147', backgroundColor: '#745147',
+      borderWidth: 2.5, fill: false, cubicInterpolationMode: 'monotone', pointBackgroundColor: '#745147',
       pointBorderColor: '#fff', pointBorderWidth: 1.5, pointHitRadius: 10 },
   ]);
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['전체20원', '식비0원', '간식20원']);
