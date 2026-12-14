@@ -104,7 +104,7 @@ export default function AssetHistoryModal({
       >
         <div className="winter-dialog-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
           <div className="mr-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
-            <AssetIcon type={asset.type} color={asset.color} size={32} />
+            <AssetIcon type={asset.type} color={asset.color} size={28} />
           </div>
           <div className="min-w-0">
             <h3 className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>

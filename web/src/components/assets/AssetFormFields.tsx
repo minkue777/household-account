@@ -82,7 +82,7 @@ export function AssetTypeGrid({
                 : undefined
             }
           >
-            <AssetIcon type={type} color={isSelected ? selectedColor : undefined} size={disabled ? 26 : 32} />
+            <AssetIcon type={type} color={isSelected ? selectedColor : undefined} size={disabled ? 22 : 28} />
             <span className={`whitespace-nowrap text-[13px] ${isSelected ? 'font-bold text-[#192635]' : 'font-medium text-slate-600'}`}>
               {config.label}
             </span>
