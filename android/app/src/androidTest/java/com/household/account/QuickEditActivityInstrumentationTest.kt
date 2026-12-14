@@ -2,6 +2,7 @@ package com.household.account
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -9,8 +10,11 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.LinearLayout
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -333,6 +337,36 @@ class QuickEditActivityInstrumentationTest {
             assertTrue(items.all { (it as Map<*, *>)["categoryId"] == categoryId })
             waitUntil("Worker 영속 예약 후 QuickEdit 닫기") { scenario.state == Lifecycle.State.DESTROYED }
             assertWorkerReservationExists()
+        }
+    }
+
+    @Test
+    fun selectedCategoryKeepsItsPaletteDotBeforeAndAfterSwitching() {
+        prepareLocalCommandSession()
+        launchQuickEdit("snack").use { scenario ->
+            scenario.onActivity { activity ->
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                val catalog = listOf(
+                    CategoryData(key = "food", label = "식비", color = "#FBBF24"),
+                    CategoryData(key = "snack", label = "간식/커피", color = "#A78BFA"),
+                    CategoryData(key = "dining", label = "외식/배달", color = "#CBAA91"),
+                    CategoryData(key = "reserve", label = "비상금", color = "#F87171"),
+                    CategoryData(key = "travel", label = "여행", color = "#818CF8")
+                )
+                categories.showQuickEditCategories(catalog, "snack") {}
+                val colors = listOf("#BE5900", "#9156C3", "#704329", "#807400", "#384E92")
+                fun assertDots(selected: String) {
+                    assertEquals(selected, categories.children.single { it.isSelected }.contentDescription)
+                    categories.children.forEachIndexed { index, button ->
+                        val icon = (button as LinearLayout).children.filterIsInstance<ImageView>().single()
+                        val pixels = icon.drawable.toBitmap(32, 32)
+                        assertEquals(catalog[index].label, Color.parseColor(colors[index]), pixels.getPixel(16, 16))
+                    }
+                }
+                assertDots("간식/커피")
+                categories.children.single { it.contentDescription == "비상금" }.performClick()
+                assertDots("비상금")
+            }
         }
     }
 

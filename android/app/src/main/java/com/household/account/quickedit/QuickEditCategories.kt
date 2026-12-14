@@ -3,13 +3,11 @@ package com.household.account.quickedit
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.children
 import com.google.android.flexbox.FlexboxLayout
 import com.household.account.R
@@ -104,12 +102,7 @@ internal fun FlexboxLayout.showQuickEditCategories(
                 }
                 val size = dp(if (compact) 12 else 16)
                 layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(5) }
-                setImageDrawable(if (compact) dot else StateListDrawable().apply {
-                    val check = requireNotNull(AppCompatResources.getDrawable(context, R.drawable.ic_quick_check)).mutate()
-                    check.setTint(berry)
-                    addState(intArrayOf(android.R.attr.state_selected), check)
-                    addState(intArrayOf(), InsetDrawable(dot, dp(2)))
-                })
+                setImageDrawable(if (compact) dot else InsetDrawable(dot, dp(2)))
             })
             addView(TextView(context).apply {
                 text = if (compact) category.label else category.label.take(2)
