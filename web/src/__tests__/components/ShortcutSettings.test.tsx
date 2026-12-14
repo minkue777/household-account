@@ -60,16 +60,20 @@ describe('iPhone 결제 자동 등록 설정', () => {
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer');
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
-      expect(screen.getByText(/해석하지 못한 알림과 문자만 진단용으로 원문을 저장/)).toBeVisible();
+      expect(screen.getByText(/지금만 볼 수 있어요. 공유하지 마세요/)).toBeVisible();
+      expect(screen.queryByText('서버 전송')).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(raw);
       const link = await openNotificationGuide();
       expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
         'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
       );
-      expect(screen.getByText(/발신자 제한 없이 ‘원’ 포함/)).toBeInTheDocument();
-      expect(screen.getByText(/기존 자동화는 끄고/)).toBeInTheDocument();
+      expect(screen.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
+      expect(screen.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /설명 복사/ })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+      expect(screen.queryByText(/모든 발신자/)).not.toBeInTheDocument();
+      expect(screen.getByText(/결제 필터에 맞는 앱 알림/)).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: '키 복사' }));
       await screen.findByRole('button', { name: '복사됨' });
       expect(writeText).toHaveBeenLastCalledWith(`Bearer ${raw}`);
@@ -189,6 +193,10 @@ describe('iPhone 결제 자동 등록 설정', () => {
       await screen.findByRole('button', { name: '키 발급 및 설치' })
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '재발급' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/설치 질문|서버와 개인 키|연결 확인 대기/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /연결 확인/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+    expect(screen.queryByText(/붙여 넣어|기존 키로/)).not.toBeInTheDocument();
   });
 
   it('[IOS-016][IOS-017] 기존 키로 연결을 확인하고 다른 키의 사용 기록은 인증 성공으로 표시하지 않는다', async () => {
@@ -199,7 +207,9 @@ describe('iPhone 결제 자동 등록 설정', () => {
     render(<ShortcutSettings />);
     fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
     const link = await openNotificationGuide();
-    expect(screen.getByText(/발급.{0,10}(없|않)|기존 키.{0,12}그대로/)).toBeInTheDocument();
+    expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
+      'shortcuts://run-shortcut?name=가계부 문자등록&input=text&text=[가계부 연결 확인]'
+    );
     startConnectionCheck(link);
     expect(mockStatus).toHaveBeenCalledTimes(1);
     fireEvent(document, new Event('visibilitychange'));

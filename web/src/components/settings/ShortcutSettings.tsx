@@ -251,13 +251,13 @@ export default function ShortcutSettings() {
         <KeyRound aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
         <div className="min-w-0 flex-1">
           <h2 className="break-keep text-[15px] font-semibold text-slate-800">iPhone 결제 자동 등록</h2>
-          <p className="mt-0.5 break-keep text-[13px] text-slate-500">
-            {active?.cardNotificationStatus ? cardStatus[active.cardNotificationStatus]
-              : active?.lastUsedAt ? '단축어 인증 확인 · 카드 앱 알림 대기'
-              : active ? '설치 후 아래에서 연결을 확인해 주세요.'
-              : shared ? '서버와 개인 키를 한 번에 연결해요.'
-              : '설치할 때 복사된 키를 한 번 붙여 넣어 주세요.'}
-          </p>
+          {active && (
+            <p className="mt-0.5 break-keep text-[13px] text-slate-500">
+              {active.cardNotificationStatus ? cardStatus[active.cardNotificationStatus]
+                : active.lastUsedAt ? '단축어 인증 확인 · 카드 앱 알림 대기'
+                : '연결 확인 대기'}
+            </p>
+          )}
           {active?.cardNotificationAt && (
             <p className="mt-1 text-xs text-slate-500">
               마지막 수신 {new Date(active.cardNotificationAt).toLocaleString('ko-KR', {
@@ -297,17 +297,6 @@ export default function ShortcutSettings() {
           기존 단축어
         </label>
       </fieldset>
-      <p className="break-keep text-[13px] leading-relaxed text-slate-600">
-        {shared
-          ? `iOS 27에서 ‘${sharedShortcut.name}’ 설치 질문에 복사한 연결 정보를 한 번 붙여 넣으세요.`
-          : '‘가계부 문자등록’을 쓰고 계시면 기존 키로 계속 사용할 수 있어요.'}
-        {active && !oneTimeCredential && ' 재발급하면 이전 키가 즉시 만료돼요.'}
-      </p>
-      {shared && (
-        <p className="mt-1.5 break-keep text-[13px] leading-relaxed text-slate-600">
-          선택한 앱의 알림과 ‘원’이 포함된 문자를 내 가계부 서버로 보내요. 결제와 무관한 내용도 포함될 수 있어요. 서버가 해석하지 못한 알림과 문자만 진단용으로 원문을 저장해요.
-        </p>
-      )}
       {invalidProject && (
         <p role="alert" className="mt-2 text-sm text-red-600">공용 단축어는 실제 Firebase 프로젝트에서만 설치할 수 있어요.</p>
       )}
@@ -323,10 +312,10 @@ export default function ShortcutSettings() {
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
           <p className="break-keep text-sm font-medium text-amber-800">
             {shared ? (copied ? '연결 정보를 복사했어요.' : '연결 정보를 복사해 주세요.')
-              : !url ? '기존 단축어에서 키를 직접 바꾸세요. 이 가계부의 설치 링크는 공용 단축어 전용입니다.'
-              : copied ? '키를 복사했어요. ‘가계부 문자등록’에 붙여 넣고 추가하세요.'
+              : !url ? '기존 단축어에서 키를 직접 바꾸세요.'
+              : copied ? '키를 복사했어요.'
               : '키 복사 후 설치 화면을 열어 붙여 넣으세요.'}
-            {' '}지금만 볼 수 있어요. 다른 사람에게 공유하지 마세요.
+            {' '}지금만 볼 수 있어요. 공유하지 마세요.
           </p>
           {showValue && (
             <code className="mt-2 block select-all break-all rounded-lg bg-white p-2 text-xs text-slate-700">
@@ -363,7 +352,7 @@ export default function ShortcutSettings() {
       {check && <p role="status" className="mt-2 break-keep text-[13px] text-slate-700">{check}</p>}
       {active?.cardNotificationStatus === 'unsupported' && (
         <p className="mt-2 break-keep text-[13px] text-slate-600">
-          새 형식이면 개인정보를 가린 알림 화면으로 지원을 요청해 주세요. 기존 단축어는 그대로 두셔도 됩니다. 이번 거래는 지출 내역을 확인한 뒤 직접 입력해 주세요.
+          문의 시 알림 화면의 개인정보를 가려 주세요.
         </p>
       )}
       {active && (

@@ -53,37 +53,17 @@ export default function ShortcutAutomationGuide({ shared, onCheck }: { shared: b
         <ChevronDown aria-hidden size={16} className="group-open:rotate-180" />
       </summary>
       {open && (
-        <div className="space-y-3 break-keep px-3 pb-3">
-          <section>
-            <h3 className="font-semibold text-slate-900">1. 가계부 연결 확인</h3>
-            <p>본인 계정에 카드를 등록하고 ‘{name}’을 설치해 주세요. 이미 설치했다면 키를 다시 발급할 필요가 없어요.</p>
-            <a href={checkUrl} onClick={onCheck} className="inline-flex min-h-10 items-center gap-1 font-semibold text-[#126047]">
-              지출 없이 연결 확인 <ArrowUpRight aria-hidden size={15} />
-            </a>
-            <p>처음 한 번 서버 연결을 허용하고 가계부로 돌아오세요. 단축어 이름을 바꿨다면 원래대로 돌려주세요.</p>
-          </section>
-          <section className="border-t border-emerald-900/10 pt-3">
-            <h3 className="font-semibold text-slate-900">{shared ? '2. 알림과 문자 확인' : '2. 카드 앱을 한 번에 선택'}</h3>
-            <p>{shared
-              ? '공유본에는 카드사 앱 10개와 토스·네이버페이·카카오페이가 들어 있어요. 설치 후 ‘알림’에 사용하는 앱이 빠져 있으면 추가해 주세요.'
-              : '결제 알림을 받는 카드사 앱만 선택하세요. 문자나 카카오톡은 선택하지 마세요.'}</p>
-            <p className="mt-1">현재 KB Pay·삼성카드·NH Pay·롯데카드의 일부 형식을 지원해요. 다른 카드사도 미리 선택해 두면 지원이 추가된 뒤부터 자동 등록돼요.</p>
-            {shared ? (
-              <p className="mt-1">‘메시지’는 발신자 제한 없이 ‘원’ 포함 조건으로 설정돼요.</p>
-            ) : <LegacyAutomationHelp />}
-          </section>
-          <section className="border-t border-emerald-900/10 pt-3">
-            <h3 className="font-semibold text-slate-900">3. 자동화 켜기</h3>
-            {shared && <p>같은 결제를 처리하는 기존 자동화는 끄고, 사용할 알림과 메시지 자동화만 ‘즉시 실행’으로 켜세요.</p>}
-            <p>{shared
-              ? '일부 인증번호 등을 제외한 앱 알림의 제목과 본문, 조건에 맞는 문자 내용이 가계부 서버로 전송됩니다.'
-              : '앱과 필터를 확인하고 자동화를 켜세요. 필터에 맞는 알림의 제목과 본문이 서버로 전송됩니다.'}
-              {' '}서버가 해석하지 못한 알림과 문자만 진단용으로 원문을 저장해요. 다음 결제 후 이곳에서 결과를 확인하세요.</p>
-          </section>
-          {!shared && <details className="border-t border-emerald-900/10 pt-2">
-            <summary className="cursor-pointer py-1 font-medium">iOS 26 이하 · 결제 문자로 등록</summary>
-            <p>단축어 앱 → 자동화 → 메시지에서 카드사 발신자를 선택하고 ‘즉시 실행 → {shortcutName}’으로 연결하세요. 승인과 취소 문자가 모두 포함되도록 설정하세요.</p>
-          </details>}
+        <div className="break-keep px-3 pb-3">
+          <a href={checkUrl} onClick={onCheck} className="inline-flex min-h-10 items-center gap-1 font-semibold text-[#126047]">
+            지출 없이 연결 확인 <ArrowUpRight aria-hidden size={15} />
+          </a>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-emerald-900/10 pt-2">
+            <dt className="font-medium">서버 전송</dt>
+            <dd>{shared ? '선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)' : '결제 필터에 맞는 앱 알림과 선택한 문자'}</dd>
+            <dt className="font-medium">진단 저장</dt>
+            <dd>해석하지 못한 알림과 문자의 원문만</dd>
+          </dl>
+          {!shared && <LegacyAutomationHelp />}
         </div>
       )}
     </details>
@@ -93,14 +73,11 @@ export default function ShortcutAutomationGuide({ shared, onCheck }: { shared: b
 function LegacyAutomationHelp() {
   return (
     <>
-      <div className="my-2 rounded-lg bg-white px-3 py-2">
-        <p>Apple Intelligence를 쓰시면 설명을 복사해 새 단축어의 설명란에 붙여 넣으세요. 생성된 동작은 아래와 비교해 주세요.</p>
-        <div className="flex flex-wrap items-center gap-x-4">
-          <CopyGuide value={description} label="설명 복사" />
-          <a href="shortcuts://create-shortcut" className="inline-flex min-h-10 items-center gap-1 font-semibold text-[#126047]">
-            새 단축어 열기 <ArrowUpRight aria-hidden size={15} />
-          </a>
-        </div>
+      <div className="my-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-white px-3">
+        <CopyGuide value={description} label="설명 복사" />
+        <a href="shortcuts://create-shortcut" className="inline-flex min-h-10 items-center gap-1 font-semibold text-[#126047]">
+          새 단축어 열기 <ArrowUpRight aria-hidden size={15} />
+        </a>
       </div>
       <details>
         <summary className="cursor-pointer py-1 font-semibold text-[#126047]">직접 만들기 · 동작 확인</summary>

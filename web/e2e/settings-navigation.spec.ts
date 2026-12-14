@@ -1,5 +1,5 @@
 import { devices, expect, test } from '@playwright/test';
-import { createHouseholdThroughUi, resetTestAccount } from './emulator';
+import { commitFixture, createHouseholdThroughUi, resetTestAccount } from './emulator';
 import { issueShortcut, submitShortcut } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
@@ -11,10 +11,14 @@ test.describe('iPhone 자동 등록', () => {
     const actor = await createHouseholdThroughUi(page);
     const credential = await issueShortcut(request, actor);
     await page.goto('/settings');
+    await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
+    await expect(page.getByText(/설치 질문에 복사한|재발급하면 이전 키/)).toHaveCount(0);
+    await expect(page.getByText('서버 전송')).toHaveCount(0);
     await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
     const check = page.getByRole('link', { name: '지출 없이 연결 확인' });
     await expect(check).toHaveAttribute('href', `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
-    await expect(page.getByText(/발신자 제한 없이 ‘원’ 포함/)).toBeVisible();
+    await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
+    await expect(page.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
     await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);
     await page.getByRole('radio', { name: '기존 단축어' }).check();
     await expect(check).toHaveAttribute('href', /^shortcuts:\/\/run-shortcut\?/);
@@ -31,9 +35,39 @@ test.describe('iPhone 자동 등록', () => {
     const header = page.getByTestId('shortcut-settings-header');
     await expect(header).toContainText('마지막 수신');
     await expect(header).toContainText('제목과 본문');
-    await expect(page.getByText(/개인정보를 가린 알림 화면/)).toBeVisible();
+    await expect(page.getByText(/알림 화면의 개인정보를 가려/)).toBeVisible();
     await expect(page.getByText('새카드1234', { exact: false })).toHaveCount(0);
   });
+});
+
+test('[REC-001] 긴 정기 지출 목록 끝에서도 바로 입력하고 취소하면 원래 위치로 돌아간다', async ({ page, request }) => {
+  const { householdId } = await createHouseholdThroughUi(page);
+  await commitFixture(request, Array.from({ length: 14 }, (_, index) => ({
+    path: `recurring_expenses/plan-${index}`,
+    value: { householdId, merchant: `정기 구독 ${index}`, category: 'fixed', amount: 5000, dayOfMonth: index + 1 },
+  })));
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: /^정기 지출\s*14개$/ }).click();
+  const trigger = page.getByRole('button', { name: '새 정기 지출 추가', exact: true });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: '새 정기 지출 추가' });
+  const merchant = dialog.getByLabel('가맹점명');
+  await expect(merchant).toBeFocused();
+  await expect(merchant).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 380 });
+  await expect(merchant).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: '추가', exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await merchant.fill('미저장 가맹점');
+  await page.setViewportSize({ width: 375, height: 667 });
+  await dialog.getByRole('button', { name: '취소' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await trigger.click();
+  await expect(merchant).toHaveValue('');
+  await dialog.getByRole('button', { name: '닫기' }).click();
 });
 
 test('설정의 네 섹션은 다른 화면에서 돌아오면 접히고 저장한 테마는 유지된다', async ({ page }, testInfo) => {

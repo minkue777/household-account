@@ -278,7 +278,7 @@ Android에서는 [본인 프로젝트용 앱](#android-앱-설치와-갱신)을 
 <details>
 <summary>가계부에서 ‘지출 없이 연결 확인’ 버튼 위치 보기</summary>
 
-<img src="docs/guide/shortcut.png" width="330" alt="카드사 앱 알림 연결 안내를 펼친 화면. 첫 번째 항목에 지출 없이 연결 확인이 있고 그 아래 알림과 문자 확인, 자동화 켜기 안내가 있습니다.">
+<img src="docs/guide/shortcut.png" width="330" alt="카드사 앱 알림 연결을 펼치면 지출 없이 연결 확인 버튼과 서버 전송·진단 저장 범위가 보입니다.">
 
 </details>
 
