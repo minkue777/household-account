@@ -8,7 +8,8 @@
         <item name="colorOnPrimary">@android:color/white</item>
     </style>
 
-    <style name="Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount" />
+    <style name="Startup.Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount" />
+    <style name="Theme.HouseholdAccount" parent="Startup.Theme.HouseholdAccount" />
 
     <!-- 키보드에 맞춰 창 전체를 조정하고 편집 폼만 화면 하단에 배치합니다. -->
     <style name="Theme.QuickEdit" parent="Theme.Material3.Light.NoActionBar">
