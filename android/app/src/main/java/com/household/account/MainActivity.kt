@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
@@ -155,9 +157,15 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) updater?.presentIfReady()
     }
 
-    override fun onUserInteraction() {
-        super.onUserInteraction()
-        updater?.onUserInteraction()
+    // onUserInteraction은 로그인·권한 창으로 전환할 때도 호출되므로 실제 입력만 구분합니다.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) updater?.onUserInteraction()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) updater?.onUserInteraction()
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

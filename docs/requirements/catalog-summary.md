@@ -2,8 +2,8 @@
 
 `node tools/requirements/update-catalog.mjs`로 생성합니다. 실행 결과나 구현 완료 개수가 아닌 문서 선언 집계입니다.
 
-- 요구사항: 250개 (고유 ID 250개)
-- Canonical 테스트 시나리오 ID: 235개
+- 요구사항: 251개 (고유 ID 251개)
+- Canonical 테스트 시나리오 ID: 236개
 
 | 소유 영역 | 요구사항 |
 |---|---:|
@@ -12,7 +12,7 @@
 | notifications | 14 |
 | payment-capture | 67 |
 | portfolio | 39 |
-| supporting-platform | 59 |
+| supporting-platform | 60 |
 | system | 9 |
 
 | 모듈 | 요구사항 | 테스트 시나리오 ID |
@@ -30,7 +30,7 @@
 | [contexts/portfolio/modules/dividends](contexts/portfolio/modules/dividends/requirements.md) | 8 | 9 |
 | [contexts/portfolio/modules/holdings-market-data](contexts/portfolio/modules/holdings-market-data/requirements.md) | 17 | 15 |
 | [contexts/portfolio/modules/portfolio](contexts/portfolio/modules/portfolio/requirements.md) | 9 | 12 |
-| [supporting-platform/modules/android-host](supporting-platform/modules/android-host/requirements.md) | 27 | 22 |
+| [supporting-platform/modules/android-host](supporting-platform/modules/android-host/requirements.md) | 28 | 23 |
 | [supporting-platform/modules/delivery-assurance](supporting-platform/modules/delivery-assurance/requirements.md) | 4 | 4 |
 | [supporting-platform/modules/external-operations](supporting-platform/modules/external-operations/requirements.md) | 6 | 6 |
 | [supporting-platform/modules/home-preferences](supporting-platform/modules/home-preferences/requirements.md) | 5 | 5 |
@@ -45,7 +45,7 @@
 | 임시 진단 | 1 |
 | 특성화 | 3 |
 | 특성화·목표 교정 | 1 |
-| 현재 명세 | 121 |
+| 현재 명세 | 122 |
 | 현재 명세·목표 보완 | 3 |
 | 현재·목표 | 3 |
 | 호환 | 3 |

@@ -1,6 +1,6 @@
 {
     "schemaVersion":  "native-real-code-coverage.v1",
-    "date":  "2026-09-28",
+    "date":  "2026-12-14",
     "note":  "실제 파일::메서드 연결입니다. 파일 전체를 명시한 경우 해당 Kotlin suite의 실제 운영 코드 assertion을 뜻하며, remaining이 있는 Canonical 시나리오는 전체 E2E 완료로 계산하지 않습니다. 실행 상태는 별도 실제 결과를 확인합니다.",
     "mappings":  [
                      {
@@ -360,6 +360,21 @@
                          "verifiedBehavior":  "실제 FcmService 등록 callback→인증 Command→binding 확인, 실제 foreground 시스템 알림 채널/내용/PendingIntent/MainActivity, data-only·다른 member·로그아웃 차단",
                          "remaining":  [
                                            "물리 FCM 수신과 OS background 외부 전달"
+                                       ]
+                     },
+                     {
+                         "canonicalId":  "T-ANDROID-UPDATE-001",
+                         "requirementIds":  [
+                                                "AND-015"
+                                            ],
+                         "tests":  [
+                                       "android/app/src/androidTest/java/com/household/account/update/ApkIdentityTest.kt::requiresMatchingPackageAndPublishedVersionWithHigherCode",
+                                       "android/app/src/androidTest/java/com/household/account/update/ApkIdentityTest.kt::rejectsMissingAndDifferentSignersEvenWhenAllOtherFieldsMatch",
+                                       "android/app/src/test/java/com/household/account/update/AppReleaseTest.kt"
+                                   ],
+                         "verifiedBehavior":  "실제 설치본·APK의 패키지와 서명 비교, 다른 서명·서명 누락·배포 버전 불일치·버전 코드 역행 거부. 단위 검사에서 GitHub 응답, 숫자 버전 순서, 다운로드 크기 및 해시를 검증합니다.",
+                         "remaining":  [
+                                           "공개 릴리스 다운로드, 설치 허용 설정과 시스템 설치는 서명 배포본을 사용해 별도 확인합니다."
                                        ]
                      },
                      {
