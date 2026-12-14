@@ -73,7 +73,13 @@ export interface AssuredDeliveryTransaction {
   saveEndpoint(endpoint: MobileNotificationEndpoint): Promise<void>;
 }
 
+export interface ExpenseNotificationPreview {
+  merchant: string;
+  amountInWon: number;
+}
+
 export interface DeliveryAssuranceStore {
+  readExpensePreview(householdId: string, expenseId: string): Promise<ExpenseNotificationPreview | null>;
   readInbox(eventId: string): Promise<StoredDeliveryAssuranceInbox | null>;
   runAcceptance<T>(
     eventId: string,
@@ -113,6 +119,7 @@ export interface DeliveryAssuranceProviderPort {
     endpointId: string;
     fid: string;
     payload: NotificationTarget["payload"];
+    preview?: ExpenseNotificationPreview;
   }): Promise<NotificationProviderOutcome>;
 }
 

@@ -13,6 +13,7 @@ import type {
   DeliveryAssuranceProviderPort,
   DeliveryAssuranceStore,
   DeliveryMembershipQueryPort,
+  ExpenseNotificationPreview,
   StoredAssuredDelivery,
   StoredDeliveryAssuranceInbox,
   StoredDeliveryAssuranceIntent,
@@ -133,6 +134,20 @@ export class FirebaseDeliveryMembershipQuery
 
 export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
   constructor(private readonly database: firestore.Firestore) {}
+
+  async readExpensePreview(householdId: string, expenseId: string): Promise<ExpenseNotificationPreview | null> {
+    if (!householdId || !expenseId || householdId.includes("/") || expenseId.includes("/")) return null;
+    const expense = await this.database.collection("households").doc(householdId)
+      .collection("ledgerTransactions").doc(expenseId).get().catch(() => null);
+    const data = expense?.data();
+    if (!data || data.householdId !== householdId || data.transactionType !== "expense" ||
+        data.lifecycleState !== "active" || data.deletedAt !== undefined) return null;
+
+    const merchant = typeof data.merchant === "string" ? data.merchant.replace(/\s+/g, " ").trim() : "";
+    const amountInWon = data.amountInWon ?? data.amount;
+    if (!merchant || !Number.isSafeInteger(amountInWon) || amountInWon <= 0) return null;
+    return { merchant, amountInWon };
+  }
 
   async readInbox(eventId: string): Promise<StoredDeliveryAssuranceInbox | null> {
     return mapInbox(
@@ -413,6 +428,7 @@ export class FirebaseFidDeliveryProvider
     endpointId: string;
     fid: string;
     payload: NotificationTarget["payload"];
+    preview?: ExpenseNotificationPreview;
   }) {
     try {
       const notificationData = {
@@ -425,7 +441,10 @@ export class FirebaseFidDeliveryProvider
       };
       await this.messaging.send({
         fid: input.fid,
-        notification: {
+        notification: input.preview ? {
+          title: Array.from(input.preview.merchant).slice(0, 60).join(""),
+          body: `${input.preview.amountInWon.toLocaleString("ko-KR")}원이 결제되었습니다.`,
+        } : {
           title: "가계부 알림",
           body: "새 지출 내역을 확인해 주세요.",
         },

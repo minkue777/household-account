@@ -57,6 +57,7 @@ emulator('실제 SDK 설치 등록·해제', () => {
   it.each([
     ['queued', false, false],
     ['membership', false, false],
+    ['preview', false, false],
     ['after-send', true, false],
     ['legacy-queue', false, false],
     ['legacy-result', true, false],
@@ -76,6 +77,10 @@ emulator('실제 SDK 설치 등록·해제', () => {
       const register = async () => execute('notifications.register-endpoint.v1', { fid, platform: 'ios-pwa' }) as
         Promise<{ endpointId: string; registrationVersion: number }>;
       await db.doc(`households/${phase}/members/recipient`).set({ status: 'active' });
+      await db.doc(`households/${phase}/ledgerTransactions/tx`).set({
+        householdId: phase, transactionType: 'expense', lifecycleState: 'active',
+        merchant: '동네 빵집', amountInWon: 12500, memo: '비공개',
+      });
       const initial = await register();
       const endpoint = db.doc(`notificationEndpoints/${initial.endpointId}`);
       if (phase === 'legacy-endpoint') await endpoint.update({ registrationId: FieldValue.delete() });
@@ -106,16 +111,28 @@ emulator('실제 SDK 설치 등록·해제', () => {
         await replace();
         return 'active';
       });
+      if (phase === 'preview') {
+        const read = store.readExpensePreview.bind(store);
+        vi.spyOn(store, 'readExpensePreview').mockImplementationOnce(async (householdId, expenseId) => {
+          const preview = await read(householdId, expenseId);
+          await replace();
+          return preview;
+        });
+      }
       const [id] = accepted.deliveryIds;
       const result = await delivery.deliver(id);
       expect(result).toEqual(sent ? { kind: 'PermanentFailure', code: 'FID_UNREGISTERED' } : { kind: 'StaleTarget', code: 'ENDPOINT_CHANGED' });
       expect(await delivery.deliver(id)).toEqual(result);
       expect(sendOne).toHaveBeenCalledTimes(sent ? 1 : 0);
+      if (sent) expect(sendOne).toHaveBeenCalledWith(expect.objectContaining({
+        preview: { merchant: '동네 빵집', amountInWon: 12500 },
+      }));
+      expect((await queued.ref.get()).get('preview')).toBeUndefined();
       const latest = (await endpoint.get()).data()!;
       expect(latest).toMatchObject({ registrationVersion: 1, bindingVersion: 1, status: inactivated ? 'inactive' : 'active' });
       expect(queued.get('expectedRegistrationId')).toEqual(expect.any(String));
       if (phase !== 'legacy-endpoint') expect(queued.get('expectedRegistrationId')).toBe(first.registrationId);
-      if (['queued', 'membership', 'after-send'].includes(phase)) expect(latest.registrationId).not.toBe(first.registrationId);
+      if (['queued', 'membership', 'preview', 'after-send'].includes(phase)) expect(latest.registrationId).not.toBe(first.registrationId);
       expect(initial).not.toHaveProperty('registrationId');
       if (inactivated) expect(latest.expiresAt.toDate()).toBeInstanceOf(Date);
       else expect(latest).not.toHaveProperty('expiresAt');

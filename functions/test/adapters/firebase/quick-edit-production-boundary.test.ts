@@ -74,6 +74,13 @@ describe("QuickEdit versioned wire → production Ledger and Notifications adapt
     expect(await dispatcher.consume(input)).toMatchObject({ kind: "Completed", status: "succeeded" });
     await dispatcher.consume(input);
     expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      fid: "other-b", notification: { title: "원본", body: "10,000원이 결제되었습니다." },
+      data: expect.objectContaining({ clickTarget: "expense-edit", expenseId: "expense" }),
+    }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      fid: "other-a", notification: { title: "가계부 알림", body: "새 지출 내역을 확인해 주세요." },
+    }));
     expect(subject.memory.documentsInCollection("notificationDeliveries").map(({ value }) => value.recipientMemberId).sort()).toEqual(["creator", "other", "other"]);
   });
 

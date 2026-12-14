@@ -111,6 +111,7 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     await subject.dispatcher.consume(recorded);
     expect(subject.send).toHaveBeenCalledTimes(shouldSend ? 1 : 0);
     if (shouldSend) expect(subject.send).toHaveBeenCalledWith(expect.objectContaining({
+      notification: { title: "가게", body: "12,000원이 결제되었습니다." },
       fid: "fid", data: expect.objectContaining({ clickTarget: "expense-edit", expenseId: saved.transactionId }),
     }));
   });
@@ -260,11 +261,53 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
   });
   it.each(["TransactionRecorded.v1", "CaptureDuplicateObserved.v1"])("[IOS-008][IOS-009][PUSH-004] %s를 실제 provider까지 한 번 전달하고 receipt를 재생한다", async (type) => {
     const subject = setup();
+    subject.memory.seed("households/house/ledgerTransactions/transaction", {
+      householdId: "house", lifecycleState: "active", transactionType: "expense",
+      merchant: "동네\n카페", amountInWon: 4700, originalMerchant: "원본 상호", memo: "개인 메모",
+    });
     await expect(subject.dispatcher.consume(event(type))).resolves.toMatchObject({ kind: "Completed", status: "succeeded" });
     await subject.dispatcher.consume(event(type));
     expect(subject.send).toHaveBeenCalledTimes(1);
-    expect(subject.send.mock.calls[0][0]).toMatchObject({ fid: "fid", data: { expenseId: "transaction", payloadVersion: "notification-payload.v1" } });
-    expect(subject.memory.documentsInCollection("notificationDeliveries")[0].value).toMatchObject({ status: "delivered", providerAttemptCount: 1, householdId: "house" });
+    const message = subject.send.mock.calls[0][0] as { notification: unknown };
+    expect(message).toMatchObject({
+      fid: "fid", notification: { title: "동네 카페", body: "4,700원이 결제되었습니다." },
+      data: { expenseId: "transaction", payloadVersion: "notification-payload.v1" },
+      webpush: { fcmOptions: { link: "/?edit=transaction" } },
+    });
+    const delivery = subject.memory.documentsInCollection("notificationDeliveries")[0].value;
+    expect(delivery).toMatchObject({ status: "delivered", providerAttemptCount: 1, householdId: "house" });
+    expect(JSON.stringify({ ...message, notification: undefined, delivery })).not.toMatch(/동네|4,?700|개인 메모|원본 상호/);
+  });
+
+  it.each([
+    { householdId: "other" }, { transactionType: "income" }, { lifecycleState: "deleted" },
+    { lifecycleState: "superseded" }, { deletedAt: now }, { merchant: " " }, { amountInWon: 0 },
+  ])("[PUSH-004] 유효한 지출 정보가 없으면 기본 문구를 유지한다 %j", async (change) => {
+    const subject = setup();
+    subject.memory.seed("households/house/ledgerTransactions/transaction", {
+      householdId: "house", lifecycleState: "active", transactionType: "expense",
+      merchant: "표시 금지", amountInWon: 5000, ...change,
+    });
+    await subject.dispatcher.consume(event());
+    expect(subject.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      notification: { title: "가계부 알림", body: "새 지출 내역을 확인해 주세요." },
+      data: expect.objectContaining({ expenseId: "transaction" }),
+    }));
+  });
+
+  it("[PUSH-004] 미리보기 조회만 실패해도 편집 링크는 한 번 전송한다", async () => {
+    const subject = setup();
+    const read = subject.memory.document.bind(subject.memory);
+    vi.spyOn(subject.memory, "document").mockImplementation(path => {
+      if (path === "households/house/ledgerTransactions/transaction") throw new Error("unavailable");
+      return read(path);
+    });
+    await subject.dispatcher.consume(event());
+    await subject.dispatcher.consume(event());
+    expect(subject.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      notification: { title: "가계부 알림", body: "새 지출 내역을 확인해 주세요." },
+      webpush: expect.objectContaining({ fcmOptions: { link: "/?edit=transaction" } }),
+    }));
   });
 
   it.each(["binding", "removed", "disabled", "logout"])("[PUSH-012][PUSH-014] 계획 뒤 %s 변경은 provider를 호출하지 않고 stale terminal로 끝난다", async (change) => {

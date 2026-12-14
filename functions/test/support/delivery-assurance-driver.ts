@@ -193,6 +193,8 @@ interface TerminalWaiter {
 }
 
 class FixtureDeliveryAssuranceStore implements DeliveryAssuranceStore {
+  async readExpensePreview() { return null; }
+
   private inbox: Map<string, StoredDeliveryAssuranceInbox>;
   private intents: Map<string, StoredDeliveryAssuranceIntent>;
   private deliveries: Map<string, StoredAssuredDelivery>;

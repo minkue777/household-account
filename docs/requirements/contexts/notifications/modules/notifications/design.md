@@ -120,7 +120,9 @@ FID는 Write DTO와 FCM Output Port command에만 존재하며 사용자 identit
 
 Payment Capture는 `CaptureDuplicateObserved.v1`의 producer와 원자 Outbox 기록까지만 소유합니다. Notifications의 `CaptureDuplicateNotificationHandler`가 이 Event의 Inbox claim, endpoint 선택, Delivery와 provider 결과를 소유하며 Payment Capture Subject가 endpoint Repository나 provider outcome을 직접 받지 않습니다.
 
-각 producer는 자기 Canonical 변경 또는 receipt와 같은 Unit of Work에서 공통 `OutboxAppendPort`로 Event를 한 번 기록합니다. payload에는 `householdId`, 안정적인 member/transaction 식별자, 업무 `source`, `originChannel`, `transactionType`, template 계산에 필요한 최소 금액·가맹점 정보만 포함하며 Shortcut/Android 알림 원문은 포함하지 않습니다.
+각 producer는 거래 변경 또는 수신 기록과 같은 작업에서 공통 `OutboxAppendPort`로 이벤트를 한 번 기록합니다. 이벤트에는 가구·멤버·거래 식별자와 수신자 결정에 필요한 정보를 넣습니다. 알림 원문과 미리보기용 가맹점명·금액은 넣지 않습니다.
+
+아이폰 PWA의 단축어 자동등록, 지정 카드 전달, 수동 알림은 발송 직전에 같은 가구의 활성 지출에서 가맹점명과 원화 금액을 읽습니다. 알림 제목에는 가맹점명을 한 줄로 최대 60자까지, 본문에는 ‘4,700원이 결제되었습니다.’ 형식으로 금액을 표시합니다. 조회 후에도 수신 기기의 등록과 가구원 권한을 다시 확인합니다. 지출이 없거나 유효한 두 값을 확인할 수 없는 경우와 Android 수신에는 기존 기본 문구를 사용합니다. 미리보기는 클릭 데이터와 전송 기록에 저장하지 않습니다.
 
 Notifications가 선택적으로 발행하는 `NotificationDelivered.v1`, `NotificationDeliveryFailed.v1`의 유일 producer는 Notifications입니다. 운영·사용자 상태 조회에 필요한 경우에만 발행하며 Ledger를 다시 변경하지 않습니다.
 

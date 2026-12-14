@@ -36,7 +36,7 @@ import type { NotificationTargetPlanner } from "./planNotificationTargets";
 import { decideTransactionCreatedRecipients } from "../domain/policies/transactionCreatedNotificationPolicy";
 
 type DeliveryClaim =
-  | { kind: "claimed"; delivery: StoredAssuredDelivery }
+  | { kind: "claimed"; delivery: StoredAssuredDelivery; platform: MobileNotificationEndpoint["platform"] }
   | { kind: "in-progress" }
   | { kind: "terminal"; delivery: StoredAssuredDelivery };
 
@@ -390,7 +390,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
 
         const sending = { ...delivery, status: "sending" as const, providerAttemptStartedAt: this.clock.now() };
         await transaction.saveDelivery(sending);
-        return { kind: "claimed", delivery: sending };
+        return { kind: "claimed", delivery: sending, platform: endpoint.platform };
       },
     );
 
@@ -416,6 +416,10 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       return toDeliveryResult(await this.completeDelivery(claim.delivery, outcome[membershipStatus], 0));
     }
 
+    // 미리보기는 전송 직전에만 읽고, 전송 기록과 클릭 데이터에는 남기지 않습니다.
+    const preview = claim.platform === "ios-pwa"
+      ? await this.store.readExpensePreview(claim.delivery.householdId, claim.delivery.payload.expenseId)
+      : null;
     const currentEndpoint = await this.store.runForDelivery(deliveryId, async (transaction) => {
       const currentDelivery = await transaction.readDelivery();
       const endpoint = await transaction.readEndpoint(claim.delivery.endpointId);
@@ -434,6 +438,7 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       endpointId: currentEndpoint.endpointId,
       fid: currentEndpoint.fid,
       payload: claim.delivery.payload,
+      ...(currentEndpoint.platform === "ios-pwa" && preview ? { preview } : {}),
     });
     return toDeliveryResult(
       await this.completeDelivery(
