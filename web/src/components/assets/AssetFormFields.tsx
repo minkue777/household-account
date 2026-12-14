@@ -299,7 +299,6 @@ export function PhysicalGoldFields({
           placeholder="0"
         />
       </AssetEntry>
-      <p className="mt-2 text-xs text-slate-500">1돈 = 3.75g · 소수점 입력 가능</p>
     </div>
   );
 }

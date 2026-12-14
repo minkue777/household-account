@@ -58,8 +58,11 @@ test.each([
 test('[GOLD-001] 실물 금의 보유 돈 수 수정은 최근 단가로 원 단위 재평가하고 메모는 유지한다', async () => {
   const asset = { ...base, type: 'gold' as const, subType: '실물', quantity: 2, currentBalance: 1_000_003, memo: '기념 선물' };
   render(<AssetEditModal isOpen asset={asset} onClose={jest.fn()} />);
+  const valuation = screen.getByRole('status', { name: '평가 금액' });
+  expect(valuation).toHaveTextContent(/^1,000,003원$/);
+  expect(screen.queryByRole('textbox', { name: /평가 금액/ })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('보유량 (돈)'), { target: { value: '0.5' } });
-  expect(screen.getByDisplayValue('250,001')).toBeDisabled();
+  expect(valuation).toHaveTextContent(/^250,001원$/);
   fireEvent.click(screen.getByRole('button', { name: '저장' }));
   await waitFor(() => expect(save).toHaveBeenCalledWith(base.id, expect.objectContaining({
     currentBalance: 250_001, quantity: 0.5, memo: '기념 선물',

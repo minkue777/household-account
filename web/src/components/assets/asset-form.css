@@ -49,8 +49,7 @@
 }
 
 .asset-entry input::placeholder { font-size: 14px; font-weight: 400; color: #8492a2; }
-.asset-entry input.asset-balance { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.asset-entry input:disabled { opacity: 1; color: #586b7c; }
+.asset-entry .asset-balance { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .holding-fields .asset-entry {
   grid-template-columns: min(50%, 134px) minmax(0, 1fr) auto;
   min-height: 52px;
@@ -76,5 +75,5 @@
   .asset-caption { font-size: 12px; gap: 4px; }
   .asset-caption svg { width: 15px; height: 15px; }
   .asset-choice button { padding-inline: 7px; font-size: 13px; }
-  .asset-entry input.asset-balance { font-size: 17px; }
+  .asset-entry .asset-balance { font-size: 17px; }
 }

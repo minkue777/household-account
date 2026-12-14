@@ -318,8 +318,10 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
             )}
 
             {isPhysicalGold && (
-              <AssetEntry icon={WalletMinimal} label="평가 금액" unit="원">
-                <input type="text" value={physicalGoldEvaluatedBalance.toLocaleString()} readOnly disabled />
+              <AssetEntry icon={WalletMinimal} label="평가 금액">
+                <output className="asset-balance col-span-2 text-right tracking-tight text-slate-800 [overflow-wrap:anywhere]">
+                  {physicalGoldEvaluatedBalance.toLocaleString('ko-KR')}<span className="ml-0.5 text-sm font-medium text-slate-600">원</span>
+                </output>
               </AssetEntry>
             )}
 

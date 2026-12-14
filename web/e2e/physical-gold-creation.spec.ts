@@ -34,6 +34,7 @@ test('[AST-001][GOLD-001][GOLD-002] 모바일에서 처음 입력한 실물 금 
   await add.getByLabel('보유량 (돈)').fill('2.5');
   await add.getByPlaceholder('메모 입력').fill('돌 선물');
   await expect(add.getByLabel('평가 금액')).toHaveText('1,292,809원');
+  await expect(add.getByText(/1돈\s*=/)).toHaveCount(0);
   await add.getByLabel('보유량 (돈)').scrollIntoViewIfNeeded();
   await expect(add.getByLabel('보유량 (돈)')).toBeInViewport();
   await expect(add.getByRole('button', { name: '추가', exact: true })).toBeInViewport();
@@ -56,7 +57,10 @@ test('[AST-001][GOLD-001][GOLD-002] 모바일에서 처음 입력한 실물 금 
   await card.click();
   const edit = modal(page, '자산 수정');
   await expect(edit.getByLabel('보유량 (돈)')).toHaveValue('2.5');
+  await expect(edit.getByRole('status', { name: '평가 금액' })).toHaveText('1,292,809원');
+  await expect(edit.getByText(/1돈\s*=/)).toHaveCount(0);
   await expect(edit.getByPlaceholder('메모 입력')).toHaveValue('돌 선물');
+  await page.screenshot({ path: testInfo.outputPath('physical-gold-edit.png') });
   // 실제 공급자 HTTP 응답만 대체해 1돈 = 3.75g 단위의 후속 평가도 검증합니다.
   const urls = await runScheduled('assetValuationDaily', new Date().toISOString(), [{
     urlIncludes: '/marketindex/metals/M04020000',
