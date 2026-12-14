@@ -17,6 +17,7 @@ test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 �
     await page.goto('/', { waitUntil: 'commit' });
     const startup = page.locator('[data-startup-screen]');
     await expect(startup.getByRole('heading', { name: '모두의 가계부' })).toBeVisible();
+    await expect(startup).toHaveCSS('background-color', 'rgb(6, 25, 68)');
     for (const asset of ['startup-night.', 'startup-illustration.', '.js']) {
       await expect.poll(() => held.some(url => url.includes(asset))).toBe(true);
     }

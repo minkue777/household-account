@@ -274,7 +274,10 @@ class WebStartupFirebaseE2ETest {
               const caption = subtitle.getBoundingClientRect();
               const indicator = dots.getBoundingClientRect();
               const screen = root.getBoundingClientRect();
-              return getComputedStyle(root).backgroundColor === 'rgb(6, 25, 68)' &&
+              const sky = getComputedStyle(root);
+              const scene = [...document.querySelectorAll('link[rel="preload"][as="image"][media]')]
+                .find(link => link.href.includes('/startup-') && matchMedia(link.media).matches);
+              return sky.backgroundColor === 'rgb(6, 25, 68)' && scene && sky.backgroundImage.includes(scene.href) &&
                 getComputedStyle(title).visibility === 'visible' && getComputedStyle(image).objectFit === 'contain' &&
                 image.naturalWidth === 1345 && image.naturalHeight === 1169 &&
                 picture.width > 0 && picture.width <= 324 && picture.width * devicePixelRatio <= image.naturalWidth &&

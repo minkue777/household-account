@@ -13,7 +13,7 @@
     radial-gradient(circle, #fffceb 1px, transparent 1.6px) 12px 7px / 111px 127px,
     radial-gradient(circle, #ffffffab .6px, transparent 1.1px) 4px 17px / 71px 89px,
     var(--startup-moon),
-    linear-gradient(#061944, #123676 25%, #2b63a1 50%, #4179b5 63%, #aac3de 76%, #c9def3 85%, #365687 91%, #193158);
+    linear-gradient(#061944, #123676 25%, #2b63a1 50%, #4179b5 63%, #aac3de 76%, #c9def3 85%, #365687 91%, #193158) #061944;
   --village-lights: url('../assets/startup-lights.webp');
   --village-glints: url('../assets/startup-glints.webp');
 }
