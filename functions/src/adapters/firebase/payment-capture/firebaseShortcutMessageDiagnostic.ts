@@ -43,12 +43,13 @@ export class FirebaseShortcutMessageDiagnosticAdapter
       const text = input.rawMessage.normalize("NFKC").replace(/[\s\p{Cf}]/gu, "");
       if (/인증|비밀번호|일회용|본인확인|로그인|보안코드|확인코드|otp|passcode|password|verificationcode|securitycode|bearer|(?:\d-?){13,}/iu.test(text)) return;
 
-      // 사전에 지정한 가구·키·거절 본문만 일치할 때, 기존 진단 문서에 한 번만 기록한다.
+      // 대화방 제목과 줄바꿈이 달라도 지정된 테스트 문구만 한 번 기록한다.
       const ref = this.database.collection("households").doc(input.actor.householdId)
         .collection("shortcutNotificationDiagnostics").doc(input.credentialIdHash);
       const sample = await ref.get();
-      if (!sample.createTime || !sample.updateTime || sample.get("rawMessage") !== undefined ||
-          sample.get("expectedPayloadHash") !== input.payloadHash) return;
+      if (!sample.createTime || !sample.updateTime || sample.get("rawMessage") !== undefined) return;
+      const marker = sample.get("expectedText");
+      if (typeof marker !== "string" || marker.length < 8 || !text.includes(marker)) return;
       const expiresAt = sample.get("expiresAt");
       if (!(expiresAt instanceof Timestamp) || expiresAt.toMillis() <= Date.now() ||
           expiresAt.toMillis() > sample.createTime.toMillis() + MAX_SAMPLE_WINDOW_MS) return;

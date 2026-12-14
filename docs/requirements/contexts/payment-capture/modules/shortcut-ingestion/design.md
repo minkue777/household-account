@@ -249,7 +249,7 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 
 ### 5.2.1 인증된 문자 parser 성공·거부 원문 진단
 
-이 경로는 [DEC-002](../../../../governance/decisions.md#dec-002)와 [DEC-047](../../../../governance/decisions.md#dec-047)을 따르는 임시 Infrastructure Adapter입니다. Credential Adapter와 Membership Query가 모두 성공해 `ActorContext`가 확정된 뒤 parser가 성공 또는 typed rejection을 반환하면 호출합니다. 성공 원문은 정상 업무 지연을 직렬로 더하지 않도록 Payment Intake와 병렬 저장합니다. 인증·인가 실패와 ingress·wire schema 실패는 제외합니다. 연결 확인과 파싱에 성공한 앱 알림은 제외합니다. 거절된 앱 알림은 재전송을 포함해 [일회성 진단](runtime-configuration.md#앱-알림-일회성-진단)이 지정한 가구·키·본문과 일치할 때만 별도 문서에 기록합니다. 서버 시각으로 최대 2시간을 검사하고 문서 버전을 조건으로 한 번만 갱신합니다.
+이 경로는 [DEC-002](../../../../governance/decisions.md#dec-002)와 [DEC-047](../../../../governance/decisions.md#dec-047)을 따르는 임시 Infrastructure Adapter입니다. Credential Adapter와 Membership Query가 모두 성공해 `ActorContext`가 확정된 뒤 parser가 성공 또는 typed rejection을 반환하면 호출합니다. 성공 원문은 정상 업무 지연을 직렬로 더하지 않도록 Payment Intake와 병렬 저장합니다. 인증·인가 실패와 ingress·wire schema 실패는 제외합니다. 연결 확인과 파싱에 성공한 앱 알림은 제외합니다. 거절된 앱 알림은 재전송을 포함해 [일회성 진단](runtime-configuration.md#앱-알림-일회성-진단)이 지정한 가구·키와 일치하고 지정한 테스트 문구가 포함될 때만 별도 문서에 기록합니다. 서버 시각으로 최대 2시간을 검사하고 문서 버전을 조건으로 한 번만 갱신합니다.
 
 `notification_debug_logs` 문서는 다음 최소 schema를 가집니다.
 

@@ -27,38 +27,38 @@ emulator("[IOS-014] 앱 알림 한 건 진단", () => {
     const key = householdId + "-key";
     const ref = db.doc("households/" + householdId + "/shortcutNotificationDiagnostics/" + hashes.hash(key));
     const raw = " [카드알림]\r\n대화방\r\n테스트 승인 100원 ";
+    const otherTitle = "[카드알림]\n다른 대화방\n[Web발신]\n테스트 승인\n100원";
     const send = (text: string, credential = key) => processor.process({
       bearerCredential: credential, normalizedMessage: text.trim(),
       diagnosticRawMessage: text, requestedAt: new Date().toISOString(),
     });
-    const arm = (text: string, ms = 60_000) => ref.set({
-      expectedPayloadHash: hashes.hash(text.trim()), expiresAt: Timestamp.fromMillis(Date.now() + ms),
+    const arm = (ms = 60_000) => ref.set({
+      expectedText: "테스트승인100원", expiresAt: Timestamp.fromMillis(Date.now() + ms),
     });
     try {
       const rejected = { kind: "error", code: "UNSUPPORTED_MESSAGE", retryable: false };
       expect(await send(raw)).toEqual(rejected);
       expect((await ref.get()).exists).toBe(false);
       for (const ms of [-1, 3 * 60 * 60 * 1000]) {
-        await arm(raw, ms);
+        await arm(ms);
         expect(await send(raw)).toEqual(rejected);
         expect((await ref.get()).get("rawMessage")).toBeUndefined();
       }
       const secret = raw + " 인\u200b 증번호 123456";
-      await arm(secret);
+      await arm();
       expect(await send(secret)).toEqual(rejected);
       expect((await ref.get()).get("rawMessage")).toBeUndefined();
-      const fresh = raw + " 새 테스트";
-      await arm(fresh);
-      expect(await send(fresh)).toEqual(rejected);
-      expect((await ref.get()).get("rawMessage")).toBe(fresh);
-      await arm(raw);
+      await arm();
+      expect(await send(otherTitle)).toEqual(rejected);
+      expect((await ref.get()).get("rawMessage")).toBe(otherTitle);
+      await arm();
       await send(raw, key + "-other");
-      await send(raw + "다른 내용");
+      await send(raw.replace("100원", "110원"));
       expect((await ref.get()).get("rawMessage")).toBeUndefined();
-      const results = await Promise.all([send(raw), send(raw.trim())]);
+      const results = await Promise.all([send(raw), send(otherTitle)]);
       expect(results).toEqual([rejected, rejected]);
       const captured = await ref.get();
-      expect([raw, raw.trim()]).toContain(captured.get("rawMessage"));
+      expect([raw, otherTitle]).toContain(captured.get("rawMessage"));
       expect(captured.get("parserRejectionCode")).toBe("UNSUPPORTED_MESSAGE");
       expect(await send(raw)).toEqual(rejected);
       expect((await ref.get()).updateTime).toEqual(captured.updateTime);
