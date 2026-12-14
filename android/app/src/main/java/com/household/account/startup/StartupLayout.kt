@@ -29,6 +29,7 @@ class StartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(context
     private val subtitle by lazy { findViewById<TextView>(R.id.startupSubtitle) }
     private val dots by lazy { findViewById<ViewGroup>(R.id.startupDots) }
     private var bundledScene = true
+    var onReleased: (() -> Unit)? = null
 
     fun release(fade: Boolean = false) {
         // 준비된 웹 화면은 즉시 사용할 수 있게 하고 그 위의 시작 그림만 걷습니다.
@@ -48,6 +49,7 @@ class StartupLayout(context: Context, attrs: AttributeSet) : FrameLayout(context
         picture.setImageDrawable(null)
         background = null
         title.text = null
+        onReleased?.invoke()
     }
 
     fun bind(householdName: String?, scene: Bitmap? = null, artwork: Bitmap? = null) {

@@ -103,6 +103,13 @@ val webEnvironmentVersion = providers.gradleProperty("WEB_ENVIRONMENT_VERSION")
 require(webEnvironmentVersion.matches(Regex("[A-Za-z0-9._-]{1,64}")))
 val notificationDiagnostics = providers.gradleProperty("notificationDiagnostics")
     .map(String::toBooleanStrict).getOrElse(false)
+// 개인 설치는 자신의 공개 저장소를 명시한 경우에만 해당 저장소를 조회합니다.
+val updateRepository = providers.gradleProperty("householdUpdateRepository").orNull ?: Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
+}.getProperty("householdUpdateRepository", "")
+require(updateRepository.isEmpty() || updateRepository.matches(Regex("[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*"))) {
+    "householdUpdateRepository에 공개 GitHub 저장소를 OWNER/REPO 형식으로 지정하세요."
+}
 val firebaseEmulatorE2e = providers.gradleProperty("firebaseE2e")
     .map(String::toBoolean).getOrElse(false)
 val firebaseWebEmulatorE2e = providers.gradleProperty("firebaseWebE2e")
@@ -133,8 +140,8 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 73
-        versionName = "2.0.35"
+        versionCode = 74
+        versionName = "2.0.36"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
         buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())
@@ -158,6 +165,9 @@ android {
         assets.srcDir(startupBundle.map { it.dir("assets") })
     }
     sourceSets.getByName("test").resources.srcDir(rootProject.file("../web/src/__tests__/fixtures/expense-ui"))
+    if (updateRepository.isNotEmpty()) {
+        sourceSets.getByName("release").manifest.srcFile("src/autoUpdate/AndroidManifest.xml")
+    }
     if (firebaseEmulatorE2e) {
         sourceSets.getByName("debug") {
             manifest.srcFile("src/firebaseE2e/AndroidManifest.xml")
@@ -185,9 +195,11 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("String", "UPDATE_REPOSITORY", "\"\"")
             buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", notificationDiagnostics.toString())
         }
         release {
+            buildConfigField("String", "UPDATE_REPOSITORY", JsonOutput.toJson(updateRepository))
             buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", "false")
             isMinifyEnabled = false
             if (keystorePropertiesFile.exists()) {

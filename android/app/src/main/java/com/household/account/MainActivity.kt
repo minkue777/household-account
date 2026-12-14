@@ -43,6 +43,8 @@ import com.household.account.startup.AppLaunchDurationClock
 import com.household.account.startup.OneShotExecutionGate
 import com.household.account.startup.StartupArtworkCache
 import com.household.account.startup.StartupPresentation
+import com.household.account.startup.StartupLayout
+import com.household.account.update.AppUpdater
 import com.household.account.webhost.AndroidHostBridge
 import com.household.account.webhost.TrustedWebOrigin
 import com.household.account.webhost.NotificationListenerAccess
@@ -65,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var webMessageScope: CoroutineScope? = null
     private lateinit var permissionLayout: LinearLayout
     private lateinit var startup: StartupPresentation
+    private var updater: AppUpdater? = null
     private var freshLaunch = false
     private val resumeRefreshGate = FirstResumeRefreshGate()
     private val webStartupGate = OneShotExecutionGate()
@@ -86,7 +89,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         permissionLayout = findViewById(R.id.permissionLayout)
-        startup = StartupPresentation(findViewById(R.id.startupImage))
+        val startupLayout = findViewById<StartupLayout>(R.id.startupImage)
+        startup = StartupPresentation(startupLayout)
+        if (BuildConfig.UPDATE_REPOSITORY.isNotEmpty()) {
+            updater = AppUpdater(this)
+            startupLayout.onReleased = { updater?.presentIfReady() }
+        }
         freshLaunch = savedInstanceState == null
         if (savedInstanceState?.getString("webEnvironmentVersion") == TrustedWebOrigin.ENVIRONMENT_VERSION) {
             savedInstanceState.getString("webRecoveryUrl")?.takeIf(TrustedWebOrigin::contains)?.let {
@@ -140,6 +148,16 @@ class MainActivity : AppCompatActivity() {
         setupWebView(view)
         appLaunchDurationClock.markWebViewReady()
         checkPermissionAndShowContent()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updater?.presentIfReady()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        updater?.onUserInteraction()
     }
 
     override fun onResume() {
@@ -374,6 +392,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWebView() {
+        val newLaunch = freshLaunch
         permissionLayout.visibility = View.GONE
         val view = webView ?: WebView(this).also {
             window.setBackgroundDrawableResource(android.R.color.white)
@@ -402,6 +421,7 @@ class MainActivity : AppCompatActivity() {
             if (view.url == null) view.loadUrl(lastTrustedUrl)
         }
 
+        updater?.check(newLaunch)
         if (!webStartupGate.tryEnter()) return
         requestPushPermissionOnceIfNeeded()
 

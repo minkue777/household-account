@@ -297,6 +297,22 @@ Android에서는 [본인 프로젝트용 앱](#android-앱-설치와-갱신)을 
 2. 다운로드한 파일을 복제한 저장소의 `config/google-services.json`으로 저장합니다. 예전 설치에서 사용자 홈의 `.household-account/PROJECT_ID/google-services.json`에 보관한 파일도 개인 설치 도구가 읽습니다. 직접 개발할 때는 `config/`로 복사하세요.
 3. 최초 빌드와 업데이트 때마다 복제한 저장소 루트에서 `npm --prefix tools/independent run android -- PROJECT_ID`를 실행합니다. 출력된 Android 폴더를 Android Studio에서 열어 본인 키로 서명합니다. 개발 중에는 두 설정 파일을 준비한 뒤 포크의 `android/`를 직접 열어도 됩니다. 업데이트에는 처음 사용한 서명 키와 패키지 이름을 계속 사용하세요.
 
+#### GitHub에서 Android 앱 자동 업데이트 받기
+
+가계부를 여는 기기마다 이 기능이 포함된 서명 APK를 처음 한 번 직접 설치하세요. 기존 앱 위에 설치하면 됩니다. 앱을 삭제하면 기기에 저장된 설정이 사라질 수 있습니다.
+
+1. 본인의 **공개** GitHub 저장소를 사용하세요. 다른 사람의 저장소나 토큰을 지정하지 마세요. 빌드할 Android 폴더의 `local.properties`에 기존 SDK 설정을 유지하고 아래 한 줄을 추가합니다. `OWNER/REPO`를 본인 GitHub 계정과 저장소 이름으로 바꾸세요. 이 파일은 커밋하지 않습니다. 개인 설치 도구가 새 폴더를 만들면 새 폴더에도 설정해야 합니다.
+
+   ```properties
+   householdUpdateRepository=OWNER/REPO
+   ```
+
+2. 최초 배포와 이후 업데이트 모두 같은 패키지명·서명 키·저장소를 사용합니다. `android/app/build.gradle.kts`의 `versionCode`와 숫자 세 부분으로 된 `versionName`을 모두 올리고 서명된 release APK를 만드세요. 명령줄에서는 빌드할 때마다 `-PhouseholdUpdateRepository=OWNER/REPO`로 지정해도 됩니다. 설정이 없거나 debug 빌드이면 업데이트를 조회하지 않습니다.
+3. [GitHub Releases](https://docs.github.com/ko/repositories/releasing-projects-on-github/managing-releases-in-a-repository)에 정식 릴리스를 만들고 **최신 릴리스**로 공개합니다. 예를 들어 버전이 `2.0.36`이면 태그는 `v2.0.36`, 첨부할 파일은 `household-account-v2.0.36.apk`입니다. APK만 첨부하고 서명 키와 설정 파일은 공개하지 마세요. 이전 파일을 교체하지 않고 매번 새 버전을 올리면 됩니다.
+4. `https://api.github.com/repos/OWNER/REPO/releases/latest`에서 새 태그와 APK의 `digest`가 보이는지 확인합니다. 앱은 이 주소에서 자동으로 비교하므로 별도의 버전 파일이나 Firebase 설정이 필요 없습니다.
+
+새 버전이 나오면 앱을 열 때 백그라운드에서 다운로드합니다. 처음에는 **설치 허용하기**를 누르고 Android 설정에서 **이 출처 허용**을 켠 뒤 돌아오세요. 지원 기기는 이후 자동 설치하며 기기 정책에 따라 설치 확인이나 Play 프로텍트 검사가 표시될 수 있습니다. 설치가 끝나면서 앱이 닫히면 다시 열어 주세요. 이미 사용 중인 화면에서는 **업데이트** 버튼을 눌러 설치할 수 있습니다. **나중에**를 선택하면 해당 버전의 안내를 하루 미룹니다.
+
 ## 설치가 멈추면
 
 - 계정·권한·앱이 일치하지 않으면 [프로젝트 권한](https://console.cloud.google.com/iam-admin/iam)과 ID를 확인하세요. 기존 데이터·권한을 삭제하지 마세요. API 사용 설정이 필요하면 해당 프로젝트에서 오류에 나온 API만 설정하고 대상 확인을 다시 실행합니다.
