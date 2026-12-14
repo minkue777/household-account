@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, devices, type APIRequestContext } from '@playwright/test';
 import { callEmulatorFunction, createHouseholdThroughUi, resetTestAccount, E2E_PROJECT_ID } from './emulator';
-import { issueShortcut, ledgerRecords, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
+import { issueShortcut, ledgerRecords, paymentCommand, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
@@ -154,33 +154,38 @@ test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 �
 
 test.describe('iPhone 설정', () => {
 test.use({ userAgent: devices['iPhone 13'].userAgent });
-test('[IOS-013] 설정에서 최초 발급한 키는 다시 노출하지 않고 재발급하면 이전 키를 즉시 거절한다', async ({ page, request }) => {
+test('[IOS-013] 최초 발급한 키는 설정에 다시 노출하지 않고 재발급하면 이전 키를 즉시 거절한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor);
   await page.goto('/settings');
-  // 공용 단축어는 demo- 프로젝트를 받지 않는다. 서버 발급 전에 막아 기존 키를 보존한다.
-  await expect(page.getByRole('radio', { name: '공용 단축어' })).toBeChecked();
-  await expect(page.getByRole('button', { name: '키 발급 및 설치', exact: true })).toBeDisabled();
-  await expect(page.getByText(/실제 Firebase 프로젝트에서만/)).toBeVisible();
-  await page.getByRole('radio', { name: '기존 단축어' }).check();
-  await page.getByRole('button', { name: '키 발급 및 설치', exact: true }).click();
-  const code = page.locator('code');
-  await expect(page.getByRole('button', { name: '직접 보기' })).toBeVisible();
-  await expect(code).toHaveCount(0);
-  await page.getByRole('button', { name: '직접 보기' }).click();
-  await expect(code).toContainText('Bearer ');
-  const first = (await code.innerText()).replace(/^Bearer\s+/, '').trim();
-  await expect(page.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', /^https:\/\//);
+  // demo 프로젝트에서는 공용 단축어에 배포용 연결 정보를 복사하거나 키를 교체할 수 없다.
+  const issue = page.getByRole('button', { name: '키 발급 및 설치', exact: true });
+  const reissue = page.getByRole('button', { name: '재발급', exact: true });
+  await expect(issue).toBeDisabled();
+  await expect(page.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
+  await expect(page.getByText(/실제 Firebase 프로젝트에서만/)).toHaveCount(0);
+
+  // 발급 상태는 실제 에뮬레이터 명령으로 변경하고 화면 재진입과 키 교체 효력을 함께 확인한다.
+  const { rawCredential: first, credentialId, credentialVersion } = await issueShortcut(request, actor);
   await page.reload();
-  await expect(page.getByRole('button', { name: '재발급', exact: true })).toBeVisible();
+  await expect(reissue).toBeDisabled();
+  await expect(page.getByText('연결 확인 대기')).toBeVisible();
   await expect(page.locator('code')).toHaveCount(0);
-  await page.getByRole('radio', { name: '기존 단축어' }).check();
-  await page.getByRole('button', { name: '재발급', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '재발급', exact: true }).click();
-  await page.getByRole('button', { name: '직접 보기' }).click();
-  await expect(code).toContainText('Bearer ');
-  const replacement = (await code.innerText()).replace(/^Bearer\s+/, '').trim();
+  await expect(page.getByRole('button', { name: '직접 보기' })).toHaveCount(0);
+  expect(await shortcutCredential(request, actor)).not.toHaveProperty('rawCredential');
+
+  const result = await paymentCommand(request, actor, 'shortcut.reissue-credential.v1', {
+    currentCredentialId: credentialId, expectedVersion: credentialVersion,
+  });
+  expect(result).toMatchObject({ kind: 'issued', rawCredential: expect.any(String) });
+  const replacement = result.rawCredential;
   expect(replacement).not.toBe(first);
+  await page.reload();
+  await expect(reissue).toBeDisabled();
+  await expect(page.locator('code')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '설치 화면 열기' })).toHaveCount(0);
+  expect(await shortcutCredential(request, actor)).toMatchObject({ credentialId: result.credentialId, masked: true });
   expect((await submitShortcut(request, first, shortcutMessage())).status).toBeGreaterThanOrEqual(400);
   expect((await submitShortcut(request, replacement, shortcutMessage())).status).toBe(200);
 });

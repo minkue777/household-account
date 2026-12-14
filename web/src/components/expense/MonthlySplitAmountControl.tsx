@@ -34,11 +34,7 @@ export default function MonthlySplitAmountControl({
             type="button"
             onClick={onToggle}
             aria-expanded={showSplitInput}
-            className={`px-3 py-2 rounded-lg border transition-colors ${
-              showSplitInput
-                ? 'bg-purple-100 border-purple-300 text-purple-600'
-                : 'border-slate-300 text-slate-500 hover:bg-slate-50'
-            }`}
+            className="rounded-lg transition-colors"
             title="월별 분할"
           >
             월별 분할
@@ -59,15 +55,15 @@ export default function MonthlySplitAmountControl({
               pattern="[0-9]*"
               value={splitMonthsInput}
               onChange={(e) => onSplitMonthsInputChange(e.target.value)}
-              className={`w-20 px-3 py-1.5 border rounded-lg focus:outline-none focus:ring-2 text-center ${
+              className={`min-h-11 w-20 px-3 py-1.5 border rounded-lg focus:outline-none focus:ring-2 text-center ${
                 splitMonthsError
                   ? 'border-red-400 focus:ring-red-400'
-                  : 'border-slate-300 focus:ring-purple-500'
+                  : 'border-slate-300 focus:ring-rose-700'
               }`}
             />
             <span className="text-sm text-slate-600">개월 분할</span>
             {hasPreviewAmount && (
-              <span className="ml-auto break-keep text-sm text-purple-600">
+              <span className="ml-auto break-keep text-sm font-medium text-rose-800">
                 월 {Math.floor((amountForPreview as number) / monthsForPreview).toLocaleString()}원
               </span>
             )}

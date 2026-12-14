@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Trash2, X } from 'lucide-react';
 import ModalOverlay from '@/components/common/ModalOverlay';
 
 interface SettingsEditorDialogProps {
@@ -10,14 +10,15 @@ interface SettingsEditorDialogProps {
   pending: boolean;
   canSave: boolean;
   error: string;
-  readWarning: ReactNode;
+  readWarning?: ReactNode;
+  onDelete?: () => void;
   onSave: () => Promise<void>;
   onClose: () => void;
   children: ReactNode;
 }
 
 export default function SettingsEditorDialog({
-  title, submitLabel, pending, canSave, error, readWarning, onSave, onClose, children,
+  title, submitLabel, pending, canSave, error, readWarning, onSave, onClose, onDelete, children,
 }: SettingsEditorDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -82,6 +83,11 @@ export default function SettingsEditorDialog({
           <div className="winter-dialog-header flex shrink-0 items-center gap-2 py-3 pl-5 pr-3">
             <h2 className="text-xl font-bold">{title}</h2>
             <span className="winter-dialog-ornaments" aria-hidden />
+            {onDelete && (
+              <button type="button" className="winter-dialog-icon rounded-lg" aria-label="삭제" disabled={pending} onClick={onDelete}>
+                <Trash2 aria-hidden size={19} />
+              </button>
+            )}
             <button ref={closeRef} type="button" className="winter-dialog-icon rounded-lg" aria-label="닫기" disabled={pending} onClick={onClose}>
               <X aria-hidden size={22} />
             </button>

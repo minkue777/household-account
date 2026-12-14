@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, ChevronDown, Info, Share2, Split, Trash2, Undo2, X } from 'lucide-react';
-import AmountInput from '@/components/common/AmountInput';
+import { CalendarDays, Check, Info, Share2, Split, Trash2, Undo2 } from 'lucide-react';
+import { getLedgerPrimaryText } from '@/lib/utils/ledgerDisplay';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import ModalOverlay from '@/components/common/ModalOverlay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { Expense, TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
@@ -313,48 +312,15 @@ export default function ExpenseEditModal({
   const actionConfirmLabel =
     pendingActionConfirm === 'updateSplitGroup' ? '변경' : '진행';
 
-  const renderIncomeFields = () => (
-    <div className="space-y-4">
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">항목</label>
-        <input
-          type="text"
-          value={memo}
-          onChange={(event) => setMemo(event.target.value)}
-          placeholder="항목을 입력하세요"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">금액</label>
-        <AmountInput value={amount} onChange={setAmount} />
-      </div>
-
-      <div>
-        <label className="mb-1 block text-sm font-medium text-slate-700">날짜</label>
-        <div className="relative">
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className="w-full appearance-none rounded-lg border border-slate-300 px-3 py-2 pr-12 focus:outline-none focus:ring-2 focus:ring-blue-500 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
-          />
-          <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        </div>
-      </div>
-    </div>
-  );
-
   const renderExpenseExtraSections = () => (
     <>
       {category !== expense.category && allowRememberMerchant && (
-        <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-lg bg-blue-50 p-3">
+        <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-lg bg-rose-50 p-3">
           <input
             type="checkbox"
             checked={rememberMerchant}
             onChange={(event) => setRememberMerchant(event.target.checked)}
-            className="h-4 w-4 rounded text-blue-500 focus:ring-blue-500"
+            className="h-4 w-4 shrink-0 rounded accent-[#ba1b31] focus:ring-rose-700"
           />
           <div>
             <span className="text-sm font-medium text-slate-700">이 가맹점 기억하기</span>
@@ -367,15 +333,15 @@ export default function ExpenseEditModal({
       )}
 
       {mergedItemCount > 0 && onUnmerge && (
-        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <div className="mt-4 rounded-xl bg-slate-50 p-3">
           <div className="mb-2 flex items-center gap-2">
-            <Info className="h-4 w-4 text-amber-600" />
-            <span className="text-sm font-medium text-amber-800">
+            <Info className="h-4 w-4 text-slate-600" />
+            <span className="text-sm font-medium text-slate-800">
               {mergedItemCount}개의 항목이 합쳐져 있습니다
             </span>
           </div>
           {expense.mergedFrom && expense.mergedFrom.length > 0 ? (
-            <div className="mb-2 space-y-1 text-xs text-amber-700">
+            <div className="mb-2 space-y-1 text-xs text-slate-600">
               {expense.mergedFrom.map((item, index) => (
                 <div key={index} className="break-words">
                   · {item.merchant} {item.amount.toLocaleString()}원
@@ -383,13 +349,13 @@ export default function ExpenseEditModal({
               ))}
             </div>
           ) : (
-            <p className="mb-2 text-xs text-amber-700">
+            <p className="mb-2 text-xs text-slate-600">
               원본 항목은 서버에 안전하게 보존되어 있습니다.
             </p>
           )}
           <button
             onClick={() => setPendingActionConfirm('unmerge')}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-white transition-colors hover:bg-amber-600"
+            className="flex w-full items-center justify-center gap-2 min-h-11 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-rose-800 ring-1 ring-inset ring-rose-200"
           >
             <Undo2 className="h-4 w-4" />
             합치기 되돌리기
@@ -398,7 +364,7 @@ export default function ExpenseEditModal({
       )}
 
       {expense.derivedFromTransactionId && onRestoreItemSplit && (
-        <button type="button" className="mt-4 w-full rounded-lg bg-amber-500 px-4 py-2 text-white" onClick={async () => {
+        <button type="button" className="mt-4 w-full min-h-11 rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-800" onClick={async () => {
           if (isSubmittingRef.current) return;
           isSubmittingRef.current = true;
           try { await onRestoreItemSplit(); onClose(); }
@@ -408,10 +374,10 @@ export default function ExpenseEditModal({
       )}
 
       {expense.splitGroupId && (onCancelSplitGroup || onUpdateSplitGroup) && (
-        <div className="mt-4 rounded-lg border border-purple-200 bg-purple-50 p-3">
+        <div className="mt-4 rounded-xl bg-slate-50 p-3">
           <div className="mb-2 flex items-center gap-2">
-            <CalendarDays className="h-4 w-4 text-purple-600" />
-            <span className="text-sm font-medium text-purple-800">
+            <CalendarDays className="h-4 w-4 text-slate-600" />
+            <span className="text-sm font-medium text-slate-800">
               월별 분할 ({expense.splitIndex}/{expense.splitTotal})
             </span>
           </div>
@@ -421,20 +387,21 @@ export default function ExpenseEditModal({
               <div className="flex items-center gap-2">
                 <input
                   type="number"
+                  aria-label="변경할 분할 개월 수"
                   min="2"
                   max="24"
                   value={editSplitMonths}
                   onChange={(event) =>
                     setEditSplitMonths(Math.max(2, Number.parseInt(event.target.value, 10) || 2))
                   }
-                  className="w-20 rounded-lg border border-purple-300 px-3 py-1.5 text-center"
+                  className="h-11 w-20 rounded-lg border border-slate-300 px-3 text-center focus:outline-rose-700"
                 />
-                <span className="text-sm text-purple-700">개월로 변경</span>
+                <span className="text-sm text-slate-600">개월로 변경</span>
               </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowEditSplitGroup(false)}
-                  className="flex-1 rounded-lg border border-purple-300 px-3 py-1.5 text-sm text-purple-600 hover:bg-purple-100"
+                  className="min-h-11 flex-1 rounded-xl bg-white px-2 text-sm font-medium text-slate-700 ring-1 ring-inset ring-slate-200"
                 >
                   취소
                 </button>
@@ -444,7 +411,7 @@ export default function ExpenseEditModal({
                       setPendingActionConfirm('updateSplitGroup');
                     }
                   }}
-                  className="flex-1 rounded-lg bg-purple-500 px-3 py-1.5 text-sm text-white hover:bg-purple-600"
+                  className="expense-primary min-h-11 flex-1 rounded-xl px-2 text-sm text-white"
                 >
                   변경
                 </button>
@@ -455,7 +422,7 @@ export default function ExpenseEditModal({
               {onUpdateSplitGroup && (
                 <button
                   onClick={() => setShowEditSplitGroup(true)}
-                  className="flex-1 rounded-lg border border-purple-300 px-3 py-2 text-sm text-purple-600 hover:bg-purple-100"
+                  className="min-h-11 flex-1 rounded-xl bg-white px-2 text-sm font-medium text-slate-700 ring-1 ring-inset ring-slate-200"
                 >
                   개월 수 변경
                 </button>
@@ -463,7 +430,7 @@ export default function ExpenseEditModal({
               {onCancelSplitGroup && (
                 <button
                   onClick={handleCancelSplitGroup}
-                  className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm text-white hover:bg-amber-600"
+                  className="min-h-11 flex-1 rounded-xl bg-rose-50 px-2 text-sm font-semibold text-rose-800"
                 >
                   분할 취소
                 </button>
@@ -477,48 +444,46 @@ export default function ExpenseEditModal({
 
   const renderExpenseActionRow = () => (
     <div className="expense-edit-actions mt-4 space-y-2">
-      <div className="flex gap-2">
-        {onOpenSplit && !expense.splitGroupId && (
-          <button
-            onClick={() => {
-              onClose();
-              onOpenSplit();
-            }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 py-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-300"
-          >
-            <Split className="h-4 w-4" />
-            분리
-          </button>
-        )}
-        {onNotifyPartner && (
-          <button
-            onClick={() => void handleNotifyPartner()}
-            disabled={isSubmitting}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 py-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-300"
-          >
-            <Share2 className="h-4 w-4" />
-            알림 보내기
-          </button>
-        )}
-      </div>
+      {!isIncome && ((onOpenSplit && !expense.splitGroupId) || onNotifyPartner) && (
+        <div className="flex gap-2">
+          {onOpenSplit && !expense.splitGroupId && (
+            <button
+              onClick={() => {
+                onClose();
+                onOpenSplit();
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 py-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-300"
+            >
+              <Split className="h-4 w-4" />
+              분리
+            </button>
+          )}
+          {onNotifyPartner && (
+            <button
+              onClick={() => void handleNotifyPartner()}
+              disabled={isSubmitting}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 py-2.5 font-medium text-slate-800 transition-colors hover:bg-slate-300"
+            >
+              <Share2 className="h-4 w-4" />
+              알림 보내기
+            </button>
+          )}
+        </div>
+      )}
 
       <ExpenseActionButtons
-        size="large"
         leftButton={
           onDelete
             ? {
                 label: '삭제',
                 onClick: () => setShowDeleteConfirm(true),
-                variant: 'neutral',
                 disabled: isSubmitting,
-                icon: (
-                  <Trash2 className="h-4 w-4" />
-                ),
+                icon: <Trash2 aria-hidden className="h-4 w-4" />,
               }
             : undefined
         }
         rightButton={
-          showSplitInput && onSplitMonths
+          !isIncome && showSplitInput && onSplitMonths
             ? {
                 label: '분할 적용',
                 onClick: () => {
@@ -529,16 +494,12 @@ export default function ExpenseEditModal({
                   onSplitMonths(months);
                   onClose();
                 },
-                variant: 'accent',
               }
             : {
                 label: isSubmitting ? '저장 중...' : '저장',
                 onClick: () => void handleSave(),
-                variant: 'primary',
-                disabled: isSubmitting,
-                icon: (
-                  <Check className="h-4 w-4" />
-                ),
+                disabled: isSubmitting || (isIncome && (!memo.trim() || parsePositiveExpenseAmount(amount) === null)),
+                icon: <Check aria-hidden className="h-4 w-4" />,
               }
         }
       />
@@ -547,94 +508,46 @@ export default function ExpenseEditModal({
 
   return (
     <>
-      {isIncome ? (
-        <ModalOverlay
-          className="fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-900/30 px-4 pb-4 pt-16 backdrop-blur-sm"
-          onClose={onClose}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="수입 수정"
-            className="w-full min-w-0 max-w-md overflow-x-hidden rounded-2xl bg-white p-6 shadow-xl"
-          >
-            <fieldset disabled={isSubmitting} className="min-w-0">
-              <div className="mb-4 flex items-center justify-between text-slate-800">
-                <h3 className="text-lg font-semibold">수입 수정</h3>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100"
-                  aria-label="닫기"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              {renderIncomeFields()}
-              <ExpenseActionButtons
-                className="mt-6"
-                size="large"
-                leftButton={
-                  onDelete
-                    ? {
-                        label: '삭제',
-                        onClick: () => setShowDeleteConfirm(true),
-                        variant: 'neutral',
-                        disabled: isSubmitting,
-                      }
-                    : undefined
-                }
-                rightButton={{
-                  label: isSubmitting ? '저장 중...' : '저장',
-                  onClick: () => void handleSave(),
-                  variant: 'primary',
-                  disabled: isSubmitting,
-                }}
-              />
-            </fieldset>
-          </div>
-        </ModalOverlay>
-      ) : (
-        <ExpenseDialog
-          title="지출 수정"
-          detail={[expense.date, expense.time, displayCardLabel].filter(Boolean).join(' · ')}
-          onClose={onClose}
-          isSubmitting={isSubmitting}
-        >
-          <ExpenseFormFields
-            merchant={merchant}
-            onMerchantChange={setMerchant}
-            amount={amount}
-            onAmountChange={setAmount}
-            category={category}
-            onCategoryChange={setCategory}
-            memo={memo}
-            onMemoChange={setMemo}
-            tags={tags}
-            onTagsChange={setTags}
-            tagInput={tagInput}
-            onTagInputChange={setTagInput}
-            availableTags={availableTags}
-            date={date}
-            onDateChange={setDate}
-            monthlySplit={{
-              enabled: Boolean(onSplitMonths && !expense.splitGroupId),
-              showSplitInput,
-              splitMonthsInput,
-              splitMonthsError,
-              onToggle: toggleSplitInput,
-              onSplitMonthsInputChange: handleSplitMonthsInputChange,
-            }}
-          />
-          {renderExpenseExtraSections()}
-          {renderExpenseActionRow()}
-        </ExpenseDialog>
-      )}
+      <ExpenseDialog
+        title={isIncome ? '수입 수정' : '지출 수정'}
+        detail={[expense.date, expense.time, displayCardLabel].filter(Boolean).join(' · ')}
+        onClose={onClose}
+        isSubmitting={isSubmitting}
+      >
+        <ExpenseFormFields
+          transactionType={transactionType}
+          merchant={merchant}
+          onMerchantChange={setMerchant}
+          amount={amount}
+          onAmountChange={setAmount}
+          category={category}
+          onCategoryChange={setCategory}
+          memo={memo}
+          onMemoChange={setMemo}
+          tags={tags}
+          onTagsChange={setTags}
+          tagInput={tagInput}
+          onTagInputChange={setTagInput}
+          availableTags={availableTags}
+          date={date}
+          onDateChange={setDate}
+          monthlySplit={{
+            enabled: Boolean(onSplitMonths && !expense.splitGroupId),
+            showSplitInput,
+            splitMonthsInput,
+            splitMonthsError,
+            onToggle: toggleSplitInput,
+            onSplitMonthsInputChange: handleSplitMonthsInputChange,
+          }}
+        />
+        {!isIncome && renderExpenseExtraSections()}
+        {renderExpenseActionRow()}
+      </ExpenseDialog>
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}
         title={`${transactionLabel} 삭제`}
-        message={`정말 ${transactionLabel} 항목을 삭제하시겠습니까?`}
+        message={`${getLedgerPrimaryText(expense, transactionType)} · ${expense.amount.toLocaleString('ko-KR')}원\n이 ${transactionLabel} 내역을 삭제할까요?`}
         confirmLabel="삭제"
         cancelLabel="취소"
         variant="danger"

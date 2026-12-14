@@ -1,0 +1,40 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/update_card"
+    android:orientation="vertical">
+
+    <TextView
+        style="@style/QuickDialogTitle"
+        android:drawableStart="@drawable/ic_quick_delete"
+        android:text="지출 삭제" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_weight="1">
+        <TextView
+            android:id="@+id/deleteMessage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="18dp"
+            android:textSize="15sp"
+            android:lineSpacingExtra="4dp"
+            android:textColor="#344455" />
+    </ScrollView>
+
+    <LinearLayout style="@style/QuickDialogActions">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cancelDelete"
+            style="@style/QuickEditAction"
+            android:layout_marginEnd="10dp"
+            android:text="취소" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/confirmDelete"
+            style="@style/QuickEditAction"
+            android:text="@string/quick_edit_delete"
+            android:textColor="@android:color/white"
+            app:backgroundTint="@color/quick_edit_berry" />
+    </LinearLayout>
+</LinearLayout>

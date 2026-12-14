@@ -3,34 +3,41 @@
 import { formatNumericDraft } from '@/lib/utils/decimalInput';
 import { CircleCheck, Layers, Loader2, Plus, Search, WalletMinimal } from 'lucide-react';
 import { AssetEntry } from './AssetFormFields';
-import { formatStockPrice } from './assetDisplay';
+import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
+import { formatCoinValue, formatStockPrice } from './assetDisplay';
 import { useRef, useState } from 'react';
-import type { StockPriceInfo, StockSearchResult } from '@/types/asset';
+import type { CryptoSearchResult, StockPriceInfo, StockSearchResult } from '@/types/asset';
 
-export interface StockSearchState {
+interface SearchState {
   searchQuery: string;
   setSearchQuery: (value: string) => void;
-  searchResults: StockSearchResult[];
   isSearching: boolean;
-  selectedStock: StockSearchResult | null;
-  selectStock: (stock: StockSearchResult) => void;
   quantity: string;
   setQuantityInput: (value: string) => void;
   avgPrice: string;
   setAvgPriceInput: (value: string) => void;
   currentPrice: number | null;
-  currentPriceInfo?: StockPriceInfo | null;
   isLoadingPrice: boolean;
   isAddingHolding: boolean;
 }
 
-interface StockSearchFormProps {
-  state: StockSearchState;
+export interface StockSearchState extends SearchState {
+  searchResults: StockSearchResult[];
+  selectedStock: StockSearchResult | null;
+  selectStock: (stock: StockSearchResult) => void;
+  currentPriceInfo?: StockPriceInfo | null;
+}
+
+export interface CryptoSearchState extends SearchState {
+  searchResults: CryptoSearchResult[];
+  selectedCoin: CryptoSearchResult | null;
+  selectCoin: (coin: CryptoSearchResult) => void;
+}
+
+interface HoldingSearchFormProps {
+  state: StockSearchState | CryptoSearchState;
   onAdd: () => void;
-  theme?: 'emerald' | 'amber';
-  searchLabel?: string;
-  searchPlaceholder?: string;
-  addButtonLabel?: string;
+  isGoldEtf?: boolean;
 }
 
 const THEME_STYLES = {
@@ -48,7 +55,8 @@ const THEME_STYLES = {
   },
 } as const;
 
-function getDisplayCode(stock: Pick<StockSearchResult, 'code' | 'market'>) {
+function getDisplayCode(stock: StockSearchResult | CryptoSearchResult) {
+  if (!('market' in stock)) return stock.code;
   if (stock.code === 'FUND:K55301EW0012') {
     return '펀드 · EW001';
   }
@@ -74,9 +82,10 @@ function formatUsdPrice(price?: number) {
 
 const SEARCH_RESULT_BATCH_SIZE = 30;
 
-function StockSearchResults({ results, onSelect }: {
-  results: StockSearchResult[];
-  onSelect: (stock: StockSearchResult) => void;
+function SearchResults<T extends StockSearchResult | CryptoSearchResult>({ results, onSelect, label }: {
+  results: T[];
+  onSelect: (instrument: T) => void;
+  label: string;
 }) {
   const [visibleCount, setVisibleCount] = useState(SEARCH_RESULT_BATCH_SIZE);
   const showMore = () => setVisibleCount((count) => Math.min(results.length, count + SEARCH_RESULT_BATCH_SIZE));
@@ -84,22 +93,22 @@ function StockSearchResults({ results, onSelect }: {
   return (
     <div
       role="region"
-      aria-label="종목 검색 결과"
+      aria-label={`${label} 검색 결과`}
       className="mt-1 max-h-48 w-full overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white"
       onScroll={(event) => {
         const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
         if (scrollHeight - scrollTop - clientHeight <= 64) showMore();
       }}
     >
-      {results.slice(0, visibleCount).map((stock) => (
+      {results.slice(0, visibleCount).map((item) => (
         <button
-          key={`${stock.market}-${stock.code}`}
+          key={'market' in item ? `${item.market}-${item.code}` : item.code}
           type="button"
-          onClick={() => onSelect(stock)}
+          onClick={() => onSelect(item)}
           className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-slate-50"
         >
-          <span className="min-w-0 break-keep text-[15px] font-medium text-slate-800 [overflow-wrap:anywhere]">{stock.name}</span>
-          <span className="max-w-[42%] text-right text-xs text-slate-500 [overflow-wrap:anywhere]">{getDisplayCode(stock)}</span>
+          <span className="min-w-0 break-keep text-[15px] font-medium text-slate-800 [overflow-wrap:anywhere]">{item.name}</span>
+          <span className="max-w-[42%] text-right text-xs text-slate-500 [overflow-wrap:anywhere]">{getDisplayCode(item)}</span>
         </button>
       ))}
       {visibleCount < results.length && (
@@ -111,36 +120,33 @@ function StockSearchResults({ results, onSelect }: {
   );
 }
 
-export default function StockSearchForm({
+export default function HoldingSearchForm({
   state,
   onAdd,
-  theme = 'emerald',
-  searchLabel = '종목 검색',
-  searchPlaceholder = '종목명 입력',
-  addButtonLabel = '종목 추가',
-}: StockSearchFormProps) {
+  isGoldEtf = false,
+}: HoldingSearchFormProps) {
   const {
     searchQuery,
     setSearchQuery,
-    searchResults,
     isSearching,
-    selectedStock,
-    selectStock,
     quantity,
     setQuantityInput,
     avgPrice,
     setAvgPriceInput,
     currentPrice,
-    currentPriceInfo,
     isLoadingPrice,
     isAddingHolding,
   } = state;
 
   const searchInput = useRef<HTMLInputElement>(null);
-  const priceInfo = currentPriceInfo || null;
-  const themeStyle = THEME_STYLES[theme];
-  const isFund = selectedStock?.instrumentType === 'fund';
-  const averagePriceLabel = isFund ? '평균 매입 기준가' : '평균 매입가';
+  const isCrypto = 'selectedCoin' in state;
+  const stock = isCrypto ? null : state.selectedStock;
+  const selected = isCrypto ? state.selectedCoin : stock;
+  const label = isCrypto ? '코인' : isGoldEtf ? 'ETF' : '종목';
+  const priceInfo = isCrypto ? null : state.currentPriceInfo;
+  const themeStyle = isGoldEtf ? THEME_STYLES.amber : THEME_STYLES.emerald;
+  const isFund = stock?.instrumentType === 'fund';
+  const averagePriceLabel = isCrypto ? '평균 매수가' : isFund ? '평균 매입 기준가' : '평균 매입가';
   const usdPriceLabel = formatUsdPrice(priceInfo?.sourcePrice);
 
   function changeSelection() {
@@ -153,35 +159,37 @@ export default function StockSearchForm({
   }
 
   return (
-    <div data-pwa-draft-value={selectedStock?.code ?? ''}>
-      <div className="relative" hidden={!!selectedStock}>
+    <div data-pwa-draft-value={selected?.code ?? ''}>
+      <div className="relative" hidden={!!selected}>
         <Search aria-hidden className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
         <input
           ref={searchInput}
           type="text"
-          aria-label={searchLabel}
+          aria-label={`${label} 검색`}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={searchPlaceholder}
+          placeholder={`${label}명 입력`}
           className={`h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base placeholder:text-slate-500 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
         />
         {isSearching && (
           <Loader2 className={`absolute right-3 top-3.5 h-4 w-4 animate-spin ${themeStyle.accent}`} />
         )}
 
-        {searchResults.length > 0 && !selectedStock && (
-          <StockSearchResults key={searchQuery} results={searchResults} onSelect={selectStock} />
-        )}
+        {state.searchResults.length > 0 && !selected && (isCrypto ? (
+          <SearchResults key={searchQuery} label={label} results={state.searchResults} onSelect={state.selectCoin} />
+        ) : (
+          <SearchResults key={searchQuery} label={label} results={state.searchResults} onSelect={state.selectStock} />
+        ))}
       </div>
 
-      {selectedStock && (
+      {selected && (
         <>
           <div className={`flex items-center gap-2 rounded-xl border bg-white py-3 pl-3 pr-1 ${themeStyle.selectedCard}`}>
             <CircleCheck aria-hidden className={`h-[18px] w-[18px] shrink-0 ${themeStyle.accent}`} />
             <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 break-keep [overflow-wrap:anywhere]">
               <div className="min-w-0">
-                <p className="text-[15px] font-semibold leading-5 text-slate-900">{selectedStock.name}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{getDisplayCode(selectedStock)}</p>
+                <p className="text-[15px] font-semibold leading-5 text-slate-900">{selected.name}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{getDisplayCode(selected)}</p>
               </div>
               {isLoadingPrice ? (
                 <Loader2 className={`h-4 w-4 animate-spin ${themeStyle.accent}`} />
@@ -189,7 +197,7 @@ export default function StockSearchForm({
                 <div className="min-w-0 text-right tabular-nums">
                   <p className="font-semibold text-slate-900">
                     {isFund ? '기준가 ' : ''}
-                    {formatStockPrice(currentPrice, selectedStock.market)}원
+                    {stock ? formatStockPrice(currentPrice, stock.market) : formatCoinValue(currentPrice)}원
                   </p>
                   {isFund && priceInfo?.quoteAsOf ? (
                     <p className="text-xs text-slate-600">{priceInfo.quoteAsOf} 기준</p>
@@ -202,7 +210,7 @@ export default function StockSearchForm({
             </div>
             <button
               type="button"
-              aria-label={`${selectedStock.name} 변경`}
+              aria-label={`${selected.name} 변경`}
               className={`min-h-11 min-w-11 shrink-0 rounded-lg text-[13px] font-semibold hover:bg-slate-50 ${themeStyle.accent}`}
               onClick={changeSelection}
             >
@@ -211,10 +219,10 @@ export default function StockSearchForm({
           </div>
 
           <div className="holding-fields">
-            <AssetEntry icon={Layers} label={isFund ? '보유 좌수' : '보유 수량'} unit={isFund ? '좌' : '주'}>
+            <AssetEntry icon={Layers} label={isFund ? '보유 좌수' : '보유 수량'} unit={isCrypto ? undefined : isFund ? '좌' : '주'}>
               <input
                 type="text"
-                inputMode={isFund ? 'decimal' : 'numeric'}
+                inputMode={isCrypto || isFund ? 'decimal' : 'numeric'}
                 aria-label={isFund ? '보유 좌수' : '보유 수량'}
                 value={formatNumericDraft(quantity)}
                 onChange={(e) => setQuantityInput(e.target.value)}
@@ -223,26 +231,36 @@ export default function StockSearchForm({
               />
             </AssetEntry>
             <AssetEntry icon={WalletMinimal} label={averagePriceLabel} unit="원" optional>
-              <input
-                type="text"
-                inputMode={isFund ? 'decimal' : 'numeric'}
-                aria-label={selectedStock.market === 'US' ? '평균 매입가 (원 기준, 선택)' : `${averagePriceLabel} (선택)`}
-                value={formatNumericDraft(avgPrice)}
-                onChange={(e) => setAvgPriceInput(e.target.value)}
-                placeholder="0"
-                className="asset-balance text-right"
-              />
+              {isFund ? (
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="평균 매입 기준가 (선택)"
+                  value={formatNumericDraft(avgPrice)}
+                  onChange={(e) => setAvgPriceInput(e.target.value)}
+                  placeholder="0"
+                  className="asset-balance text-right"
+                />
+              ) : (
+                <FormattedIntegerInput
+                  aria-label={stock?.market === 'US' ? '평균 매입가 (원 기준, 선택)' : `${averagePriceLabel} (선택)`}
+                  value={avgPrice}
+                  onValueChange={setAvgPriceInput}
+                  placeholder="0"
+                  className="asset-balance text-right"
+                />
+              )}
             </AssetEntry>
           </div>
 
           <button
             type="button"
             onClick={onAdd}
-            disabled={!selectedStock || !quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice)) || isAddingHolding}
+            disabled={!quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice)) || isAddingHolding}
             className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl font-semibold text-white disabled:bg-slate-100 disabled:text-slate-500 ${themeStyle.button}`}
           >
             {!isAddingHolding && <Plus aria-hidden className="h-4 w-4" />}
-            {isAddingHolding ? '추가 중...' : addButtonLabel}
+            {isAddingHolding ? '추가 중...' : `${label} 추가`}
           </button>
         </>
       )}

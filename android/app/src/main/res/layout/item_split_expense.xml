@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="12dp">
 
         <!-- 항목 헤더 -->
         <LinearLayout
@@ -30,16 +30,16 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="항목 1"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold"
-                android:textColor="#475569" />
+                android:textColor="@color/quick_edit_berry" />
 
             <ImageButton
                 android:id="@+id/btnRemove"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                android:src="@drawable/ic_quick_delete"
                 android:contentDescription="삭제"
                 android:visibility="gone" />
         </LinearLayout>
@@ -49,18 +49,18 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="가맹점명"
-            android:textSize="12sp"
-            android:textColor="#94A3B8"
+            android:textSize="13sp"
+            android:textColor="#5E6D7D"
             android:layout_marginBottom="4dp" />
 
         <EditText
             android:id="@+id/etMerchant"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="40dp"
+            android:minHeight="44dp"
             android:background="@drawable/edit_text_background"
             android:padding="10dp"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:inputType="text"
             android:maxLines="1"
             android:layout_marginBottom="12dp" />
@@ -70,8 +70,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="금액"
-            android:textSize="12sp"
-            android:textColor="#94A3B8"
+            android:textSize="13sp"
+            android:textColor="#5E6D7D"
             android:layout_marginBottom="4dp" />
 
         <LinearLayout
@@ -85,21 +85,21 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content"
-                android:minHeight="40dp"
+                android:minHeight="44dp"
                 android:background="@drawable/edit_text_background"
                 android:padding="10dp"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:inputType="number"
                 android:maxLines="1" />
 
             <TextView
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_height="44dp"
                 android:gravity="center"
                 android:paddingStart="8dp"
                 android:paddingEnd="4dp"
                 android:text="원"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textColor="#64748B" />
         </LinearLayout>
 
@@ -108,8 +108,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="카테고리"
-            android:textSize="12sp"
-            android:textColor="#94A3B8"
+            android:textSize="13sp"
+            android:textColor="#5E6D7D"
             android:layout_marginBottom="4dp" />
 
         <com.google.android.flexbox.FlexboxLayout
@@ -126,19 +126,19 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="메모 (선택)"
-            android:textSize="12sp"
-            android:textColor="#94A3B8"
+            android:textSize="13sp"
+            android:textColor="#5E6D7D"
             android:layout_marginBottom="4dp" />
 
         <EditText
             android:id="@+id/etMemo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="40dp"
+            android:minHeight="44dp"
             android:background="@drawable/edit_text_background"
             android:padding="10dp"
             android:hint="메모 입력"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:inputType="text"
             android:maxLines="1" />
 

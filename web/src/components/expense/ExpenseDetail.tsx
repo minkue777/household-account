@@ -177,7 +177,7 @@ export default function ExpenseDetail({
         </div>
       )}
 
-      <div className={isIncome ? 'space-y-3 py-3' : 'divide-y divide-slate-100'}>
+      <div className="divide-y divide-slate-100">
         {expenses.length === 0 && (
           <div className="py-8 text-center text-slate-400">{transactionLabel} 내역이 없습니다</div>
         )}

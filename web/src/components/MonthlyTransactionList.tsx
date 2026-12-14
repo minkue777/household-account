@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Category, Expense, TransactionType } from '@/types/expense';
-import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
+import ExpenseCategoryBadge, { IncomeBadge } from './expense/ExpenseCategoryBadge';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
 import ExpenseTags from './expense/ExpenseTags';
 
@@ -39,11 +39,10 @@ interface MonthlyTransactionListProps {
 export default function MonthlyTransactionList({
   months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType,
 }: MonthlyTransactionListProps) {
-  const type = searchType ?? 'expense';
   const visibleExpenses = useMemo(() => {
     const group = months.find(group => group.month === expandedMonth);
     if (!group) return [];
-    // 검색은 원장의 날짜·시각 순서를 그대로 사용합니다.
+    // 검색과 수입 내역은 원장의 날짜·시각 순서를 그대로 사용합니다.
     return searchType ? group.expenses : group.expenses.slice().sort((left, right) => right.date.localeCompare(left.date));
   }, [months, expandedMonth, searchType]);
 
@@ -68,33 +67,42 @@ export default function MonthlyTransactionList({
               <span className="text-xs text-slate-500">{group.expenses.length}건</span>
               <span className="ml-auto text-[15px] font-semibold tabular-nums tracking-tight text-[#192635] [overflow-wrap:anywhere]">{group.total.toLocaleString()}원</span>
             </button>
-            {expanded && <div className="divide-y divide-slate-100">
-              {visibleExpenses.map(expense => {
-                const secondary = getLedgerSecondaryText(expense, type);
-                return (
-                  <button
-                    type="button"
-                    key={expense.id}
-                    onClick={() => onExpenseClick(expense)}
-                    className="flex w-full items-center gap-2.5 px-2 py-3 text-left text-sm transition-colors [@media(hover:hover)]:hover:bg-slate-50"
-                  >
-                    {searchType === 'expense' && <ExpenseCategoryBadge category={expense.category} />}
-                    {searchType === 'income' && (
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500 text-xs font-medium text-white">수입</span>
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-slate-800">{getLedgerPrimaryText(expense, type)}</span>
-                      <span className="mt-0.5 flex flex-wrap gap-x-1 break-keep text-xs text-slate-500 [overflow-wrap:anywhere]">
-                        <span>{expense.date}{secondary && ` · ${secondary}`}</span>
-                        {searchType === 'expense' && <ExpenseTags tags={expense.tags} />}
-                      </span>
-                    </span>
-                    <span className="max-w-[55%] shrink-0 text-right font-semibold tabular-nums text-slate-800 [overflow-wrap:anywhere]">{expense.amount.toLocaleString()}원</span>
-                  </button>
-                );
-              })}
-            </div>}
+            {expanded && (
+              <TransactionRows expenses={visibleExpenses} searchType={searchType} onExpenseClick={onExpenseClick} />
+            )}
           </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TransactionRows({
+  expenses, searchType, onExpenseClick,
+}: Pick<MonthlyTransactionListProps, 'searchType' | 'onExpenseClick'> & { expenses: Expense[] }) {
+  const type = searchType ?? 'expense';
+  return (
+    <div className="divide-y divide-slate-100">
+      {expenses.map(expense => {
+        const secondary = getLedgerSecondaryText(expense, type);
+        return (
+          <button
+            type="button"
+            key={expense.id}
+            onClick={() => onExpenseClick(expense)}
+            className="flex w-full items-center gap-2.5 px-2 py-3 text-left text-sm transition-colors [@media(hover:hover)]:hover:bg-slate-50"
+          >
+            {searchType === 'expense' && <ExpenseCategoryBadge category={expense.category} />}
+            {searchType === 'income' && <IncomeBadge />}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-slate-800">{getLedgerPrimaryText(expense, type)}</span>
+              <span className="mt-0.5 flex flex-wrap gap-x-1 break-keep text-xs text-slate-500 [overflow-wrap:anywhere]">
+                <span>{expense.date}{secondary && ` · ${secondary}`}</span>
+                {searchType === 'expense' && <ExpenseTags tags={expense.tags} />}
+              </span>
+            </span>
+            <span className="max-w-[55%] shrink-0 text-right font-semibold tabular-nums text-slate-800 [overflow-wrap:anywhere]">{expense.amount.toLocaleString()}원</span>
+          </button>
         );
       })}
     </div>

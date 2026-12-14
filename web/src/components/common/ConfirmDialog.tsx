@@ -1,6 +1,8 @@
 'use client';
 
-import Portal from './Portal';
+import { useId, type ReactNode } from 'react';
+import { CircleAlert, CircleHelp, PencilLine } from 'lucide-react';
+import ModalOverlay from './ModalOverlay';
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -11,15 +13,11 @@ interface ConfirmDialogProps {
   variant?: 'danger' | 'default';
   pending?: boolean;
   error?: string;
+  children?: ReactNode;
   onConfirm: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }
 
-/**
- * 확인 다이얼로그 컴포넌트
- * variant='danger': 삭제 등 위험한 작업용 (빨간색 버튼)
- * variant='default': 일반 확인용 (파란색 버튼)
- */
 export default function ConfirmDialog({
   isOpen,
   title,
@@ -29,49 +27,71 @@ export default function ConfirmDialog({
   variant = 'default',
   pending = false,
   error,
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const description = useId();
   if (!isOpen) return null;
 
-  const confirmButtonClass = variant === 'danger'
-    ? 'bg-red-500 text-white hover:bg-red-600'
-    : 'bg-blue-500 text-white hover:bg-blue-600';
+  const danger = variant === 'danger';
+  const Icon = danger || !onCancel ? CircleAlert : children ? PencilLine : CircleHelp;
+  const action = 'min-h-12 min-w-0 flex-1 rounded-xl px-3 py-2 font-semibold disabled:opacity-60';
 
   return (
-    <Portal>
-      <div className="fixed inset-0 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center z-[9999]">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          className="bg-white rounded-2xl p-6 m-4 max-w-sm w-full shadow-xl"
-        >
-          <h3 className="text-lg font-semibold text-slate-800 mb-3">
-            {title}
-          </h3>
-          <p className="text-slate-600 mb-6">
+    <ModalOverlay className="fixed inset-0 z-[10000] flex items-start justify-center overflow-y-auto bg-slate-950/40 p-4 backdrop-blur-sm">
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        aria-describedby={description}
+        aria-busy={pending}
+        className="my-auto w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xl"
+        onSubmit={event => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!pending) onConfirm();
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.stopPropagation();
+            if (!pending) (onCancel ?? onConfirm)();
+          }
+        }}
+      >
+        <div className="winter-dialog-header flex items-center gap-2.5 px-5 py-4" data-danger={danger}>
+          <Icon aria-hidden size={21} className="shrink-0" />
+          <h3 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h3>
+        </div>
+        <div className="p-5">
+          <p id={description} className="whitespace-pre-line break-keep text-[15px] leading-6 text-slate-700 [overflow-wrap:anywhere]">
             {message}
           </p>
-          <div className="flex gap-3">
+          {children}
+          {error && <p role="alert" className="mt-3 break-words text-sm text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2.5">
+            {onCancel && (
+              <button
+                type="button"
+                autoFocus={danger && !children}
+                onClick={onCancel}
+                disabled={pending}
+                className={`${action} bg-slate-100 text-slate-700 hover:bg-slate-200`}
+              >
+                {cancelLabel}
+              </button>
+            )}
             <button
-              onClick={onCancel}
+              type="submit"
+              autoFocus={!children && (!danger || !onCancel)}
               disabled={pending}
-              className="flex-1 py-2 px-4 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
-            >
-              {cancelLabel}
-            </button>
-            <button
-              onClick={onConfirm}
-              disabled={pending}
-              className={`flex-1 py-2 px-4 rounded-lg transition-colors ${confirmButtonClass}`}
+              className={`${action} text-white disabled:bg-slate-400 ${danger ? 'bg-[#ba1b31] hover:bg-[#a41529]' : 'winter-dialog-primary'}`}
             >
               {confirmLabel}
             </button>
           </div>
-          {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
         </div>
-      </div>
-    </Portal>
+      </form>
+    </ModalOverlay>
   );
 }

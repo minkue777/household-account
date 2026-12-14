@@ -1,5 +1,6 @@
 import { useId } from 'react';
-import { CalendarDays, ChevronDown, NotebookPen, Store } from 'lucide-react';
+import { CalendarDays, ChevronDown, NotebookPen, Store, Wallet } from 'lucide-react';
+import type { TransactionType } from '@/types/expense';
 import AmountInput from '@/components/common/AmountInput';
 import CategorySelector from '@/components/common/CategorySelector';
 import MonthlySplitAmountControl from '@/components/expense/MonthlySplitAmountControl';
@@ -15,6 +16,7 @@ interface MonthlySplitControlProps {
 }
 
 interface ExpenseFormFieldsProps {
+  transactionType: TransactionType;
   merchant: string;
   onMerchantChange: (value: string) => void;
   amount: string;
@@ -48,6 +50,7 @@ function ExpenseDateDisplay({ value }: { value: string }) {
 }
 
 export default function ExpenseFormFields({
+  transactionType,
   merchant,
   onMerchantChange,
   amount,
@@ -66,20 +69,22 @@ export default function ExpenseFormFields({
   onDateChange,
 }: ExpenseFormFieldsProps) {
   const id = useId();
+  const isIncome = transactionType === 'income';
+  const amountField = <AmountInput id={`${id}-amount`} value={amount} onChange={onAmountChange} formatOnBlur />;
 
   return (
     <div className="expense-form-fields">
       <div className="expense-row">
         <label htmlFor={`${id}-merchant`}>
-          <Store aria-hidden="true" />
-          가맹점명
+          {isIncome ? <Wallet aria-hidden /> : <Store aria-hidden />}
+          {isIncome ? '항목' : '가맹점명'}
         </label>
         <input
           id={`${id}-merchant`}
           type="text"
-          value={merchant}
-          onChange={(event) => onMerchantChange(event.target.value)}
-          placeholder="가맹점명을 입력하세요"
+          value={isIncome ? memo : merchant}
+          onChange={(event) => isIncome ? onMemoChange(event.target.value) : onMerchantChange(event.target.value)}
+          placeholder={isIncome ? '항목을 입력하세요' : '가맹점명을 입력하세요'}
         />
       </div>
 
@@ -91,17 +96,21 @@ export default function ExpenseFormFields({
           </svg>
           금액
         </label>
-        <MonthlySplitAmountControl
-          {...monthlySplit}
-          amountField={<AmountInput id={`${id}-amount`} value={amount} onChange={onAmountChange} formatOnBlur />}
-          amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
-        />
+        {isIncome ? amountField : (
+          <MonthlySplitAmountControl
+            {...monthlySplit}
+            amountField={amountField}
+            amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
+          />
+        )}
       </div>
 
-      <div className="expense-categories" role="group" aria-labelledby={`${id}-categories`}>
-        <h4 id={`${id}-categories`} className="mb-2.5 text-sm font-semibold text-slate-600">카테고리</h4>
-        <CategorySelector value={category} onChange={onCategoryChange} />
-      </div>
+      {!isIncome && (
+        <div className="expense-categories" role="group" aria-labelledby={`${id}-categories`}>
+          <h4 id={`${id}-categories`} className="mb-2.5 text-sm font-semibold text-slate-600">카테고리</h4>
+          <CategorySelector value={category} onChange={onCategoryChange} />
+        </div>
+      )}
 
       <div className="expense-row">
         <label htmlFor={`${id}-date`}>
@@ -121,26 +130,30 @@ export default function ExpenseFormFields({
         </div>
       </div>
 
-      <div className="expense-row">
-        <label htmlFor={`${id}-memo`}>
-          <NotebookPen aria-hidden="true" />
-          메모
-        </label>
-        <input
-          id={`${id}-memo`}
-          type="text"
-          value={memo}
-          onChange={(event) => onMemoChange(event.target.value)}
-          placeholder="메모를 입력하세요"
-        />
-      </div>
-      <ExpenseTagInput
-        tags={tags}
-        onChange={onTagsChange}
-        inputValue={tagInput}
-        onInputChange={onTagInputChange}
-        availableTags={availableTags}
-      />
+      {!isIncome && (
+        <>
+          <div className="expense-row">
+            <label htmlFor={`${id}-memo`}>
+              <NotebookPen aria-hidden="true" />
+              메모
+            </label>
+            <input
+              id={`${id}-memo`}
+              type="text"
+              value={memo}
+              onChange={(event) => onMemoChange(event.target.value)}
+              placeholder="메모를 입력하세요"
+            />
+          </div>
+          <ExpenseTagInput
+            tags={tags}
+            onChange={onTagsChange}
+            inputValue={tagInput}
+            onInputChange={onTagInputChange}
+            availableTags={availableTags}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -15,10 +15,9 @@ import { useCryptoHoldingManager } from '@/lib/utils/useCryptoHoldingManager';
 import { getAssetSignedBalance } from '@/lib/assets/assetMath';
 import { formatSignedWon, formatWon, profitColor } from './assetDisplay';
 import { AssetIcon } from './assetIcons';
-import StockSearchForm from './StockSearchForm';
+import HoldingSearchForm from './HoldingSearchForm';
 import StockHoldingList from './StockHoldingList';
 import ManualHoldingForm from './ManualHoldingForm';
-import CryptoSearchForm from './CryptoSearchForm';
 import CryptoHoldingList from './CryptoHoldingList';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 
@@ -170,37 +169,9 @@ export default function AssetHistoryModal({
             </div>
           )}
 
-          {(isStock || isGoldEtf) && (
+          {isHoldingManaged && (
             <div className="px-5 pb-4 pt-3 sm:px-6">
-              {isGoldEtf || stockInputMode === 'search' ? (
-                <StockSearchForm
-                  theme={isGoldEtf ? 'amber' : 'emerald'}
-                  searchLabel={isGoldEtf ? 'ETF 검색' : '종목 검색'}
-                  searchPlaceholder={isGoldEtf ? 'ETF명 입력' : '종목명 입력'}
-                  addButtonLabel={isGoldEtf ? 'ETF 추가' : '종목 추가'}
-                  state={{
-                    searchQuery: stockManager.searchQuery,
-                    setSearchQuery: stockManager.setSearchQuery,
-                    searchResults: stockManager.searchResults,
-                    isSearching: stockManager.isSearching,
-                    selectedStock: stockManager.selectedStock,
-                    selectStock: stockManager.selectStock,
-                    quantity: stockManager.quantity,
-                    setQuantityInput: stockManager.setQuantityInput,
-                    avgPrice: stockManager.avgPrice,
-                    setAvgPriceInput: stockManager.setAvgPriceInput,
-                    currentPrice: stockManager.currentPrice,
-                    currentPriceInfo: stockManager.currentPriceInfo,
-                    isLoadingPrice: stockManager.isLoadingPrice,
-                    isAddingHolding: stockManager.isAddingHolding,
-                  }}
-                  onAdd={async () => {
-                    if (await stockManager.addHolding() === false) {
-                      await showAlert('보유 종목 추가에 실패했습니다.');
-                    }
-                  }}
-                />
-              ) : (
+              {isStock && stockInputMode === 'manual' ? (
                 <ManualHoldingForm
                   name={stockManager.manualName}
                   onNameChange={stockManager.setManualName}
@@ -213,36 +184,22 @@ export default function AssetHistoryModal({
                     }
                   }}
                 />
+              ) : (
+                <HoldingSearchForm
+                  state={isCrypto ? cryptoManager : stockManager}
+                  isGoldEtf={isGoldEtf}
+                  onAdd={async () => {
+                    const added = await (isCrypto ? cryptoManager : stockManager).addHolding();
+                    if (added === false) {
+                      await showAlert(isCrypto ? '코인 추가에 실패했습니다.' : '보유 종목 추가에 실패했습니다.');
+                    }
+                  }}
+                />
               )}
             </div>
           )}
 
-          {isCrypto && (
-            <CryptoSearchForm
-              state={{
-                searchQuery: cryptoManager.searchQuery,
-                setSearchQuery: cryptoManager.setSearchQuery,
-                searchResults: cryptoManager.searchResults,
-                isSearching: cryptoManager.isSearching,
-                selectedCoin: cryptoManager.selectedCoin,
-                selectCoin: cryptoManager.selectCoin,
-                quantity: cryptoManager.quantity,
-                setQuantityInput: cryptoManager.setQuantityInput,
-                avgPrice: cryptoManager.avgPrice,
-                setAvgPriceInput: cryptoManager.setAvgPriceInput,
-                currentPrice: cryptoManager.currentPrice,
-                isLoadingPrice: cryptoManager.isLoadingPrice,
-                isAddingHolding: cryptoManager.isAddingHolding,
-              }}
-              onAdd={async () => {
-                if (await cryptoManager.addHolding() === false) {
-                  await showAlert('코인 추가에 실패했습니다.');
-                }
-              }}
-            />
-          )}
-
-          <div className={`px-5 pb-4 pt-1 sm:px-6 ${isStock || isGoldEtf ? 'border-t-[6px] border-slate-100' : ''}`}>
+          <div className={`px-5 pb-4 pt-1 sm:px-6 ${isHoldingManaged ? 'border-t-[6px] border-slate-100' : ''}`}>
             {isStock || isGoldEtf ? (
               <StockHoldingList
                 holdings={stockManager.holdings}

@@ -65,7 +65,7 @@ export default function InvitationSettings() {
             <button
               type="button"
               onClick={() => void copyInvitation()}
-              className="rounded-lg p-2 text-slate-500 hover:bg-white hover:text-blue-500"
+              className="rounded-lg p-2 text-slate-500 hover:bg-white hover:text-emerald-800"
               aria-label="초대 코드 복사"
             >
               <Copy className="h-4 w-4" />

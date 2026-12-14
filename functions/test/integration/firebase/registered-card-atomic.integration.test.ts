@@ -31,24 +31,28 @@ describeWithEmulator("[CARD-005][T-CARD-005] 실제 등록 카드 저장", () =>
     const sdkLog: string[] = [];
     let release!: () => void;
     const bothPrepared = new Promise<void>(resolve => { release = resolve; });
+    let finishFirst!: () => void;
+    const firstDone = new Promise<void>(resolve => { finishFirst = resolve; });
     setLogFunction(message => sdkLog.push(message));
-    const observed = vi.spyOn(db, "runTransaction").mockImplementation(operation => {
+    const observed = vi.spyOn(db, "runTransaction").mockImplementation((operation, options) => {
       const index = attempts.push(0) - 1;
       return runTransaction(async transaction => {
-        const firstAttempt = ++attempts[index] === 1;
-        const result = await operation(transaction);
-        if (firstAttempt) {
-          // 동일한 초기 상태의 두 등록을 준비한 뒤 실제 SDK의 commit 충돌·재시도를 검증합니다.
-          firstResults.push(result);
-          if (firstResults.length === inputs.length) release();
-          await bothPrepared;
+        // 첫 커밋은 서로 충돌시킨다. 양쪽 모두 중단된 경우 재시도끼리 같은 잠금을 다시 잡지 않게 한다.
+        if (++attempts[index] > 1) {
+          if (index === 1) await firstDone;
+          return operation(transaction);
         }
+        const result = await operation(transaction).catch(error => { release(); throw error; });
+        firstResults.push(result);
+        if (firstResults.length === inputs.length) release();
+        await bothPrepared;
         return result;
-      });
+      }, options).finally(() => { if (index === 0) finishFirst(); });
     });
     onTestFailed(() => console.error({ attempts, firstResults, sdkLog }));
     onTestFinished(() => {
       release();
+      finishFirst();
       observed.mockRestore();
       setLogFunction(null);
     });

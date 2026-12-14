@@ -1,10 +1,9 @@
 package com.household.account.quickedit
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.view.LayoutInflater
 import android.view.View
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -23,11 +22,11 @@ internal fun Activity.showQuickEditSplitDialog(
     categories: List<CategoryData>,
     onSubmit: (items: List<Map<String, Any>>, dismiss: () -> Unit) -> Unit
 ) {
-    val dialog = AlertDialog.Builder(this, R.style.Theme_QuickEdit)
-        .create()
+    val dialog = Dialog(this)
 
     val view = LayoutInflater.from(this).inflate(R.layout.dialog_split_expense, null)
-    dialog.setView(view)
+    dialog.setContentView(view)
+    dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
     val splits = QuickEditSplitDraft(draft)
 
@@ -113,9 +112,9 @@ internal fun Activity.showQuickEditSplitDialog(
 
     dialog.show()
 
-    // 다이얼로그 크기 설정
+    val display = resources.displayMetrics
     dialog.window?.setLayout(
-        WindowManager.LayoutParams.MATCH_PARENT,
-        (resources.displayMetrics.heightPixels * 0.85).toInt()
+        minOf(display.widthPixels - (32 * display.density).toInt(), (480 * display.density).toInt()),
+        (display.heightPixels * 0.85).toInt()
     )
 }

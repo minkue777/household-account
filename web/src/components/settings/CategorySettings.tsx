@@ -9,7 +9,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { CATEGORY_COLOR_OPTIONS } from '@/features/category-budget/categoryPalette';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
+import { Check, Edit2, Plus, Star, Tags, Trash2 } from 'lucide-react';
 import { useCategoryReorder } from './useCategoryReorder';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
@@ -176,6 +176,65 @@ function CategorySettingsEditor() {
     }
   );
 
+  function categoryForm(mode: 'add' | 'edit') {
+    const creating = mode === 'add';
+    const label = creating ? newLabel : editLabel;
+    const cancel = () => {
+      if (mutationInFlightRef.current) return;
+      if (!creating) return handleCancelEdit();
+      setShowAddForm(false);
+      setNewLabel('');
+      setNewColor(initialColor);
+      setNewBudget('');
+    };
+
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <ColorPicker label={label} value={creating ? newColor : editColor} onChange={creating ? setNewColor : setEditColor} />
+          <input
+            type="text"
+            aria-label="카테고리명"
+            value={label}
+            onChange={event => (creating ? setNewLabel : setEditLabel)(event.target.value)}
+            placeholder="카테고리명"
+            autoFocus={creating}
+            className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-semibold text-slate-800 outline-none focus:border-emerald-700"
+          />
+        </div>
+        <label className="block text-sm font-medium text-slate-700">
+          월 예산 <span className="font-normal text-slate-500">(선택)</span>
+          <span className="mt-2 flex h-12 items-center gap-2 rounded-xl border border-slate-200 px-3 focus-within:border-emerald-700">
+            <input
+              type="number"
+              inputMode="numeric"
+              aria-label="월 예산"
+              value={creating ? newBudget : editBudget}
+              onChange={event => (creating ? setNewBudget : setEditBudget)(event.target.value)}
+              placeholder="예산 없음"
+              className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold tabular-nums outline-none placeholder:font-normal"
+            />
+            <span className="text-slate-600">원</span>
+          </span>
+        </label>
+        <div className="grid grid-cols-2 gap-2 font-semibold">
+          <button type="button" onClick={cancel} disabled={isMutating} className="h-12 rounded-xl bg-slate-100 text-slate-700">
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={creating ? handleAddCategory : handleSaveEdit}
+            disabled={isMutating || !label.trim()}
+            className="winter-dialog-primary flex h-12 items-center justify-center gap-1.5 rounded-xl text-white disabled:bg-slate-300"
+          >
+            <Check aria-hidden size={18} />
+            {pendingMutation === mode ? '저장 중…' : creating ? '추가' : '저장'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <SettingsSectionButton
@@ -204,61 +263,15 @@ function CategorySettingsEditor() {
                   : undefined}
                 className={`relative p-4 ${
                   reorder.preview?.id === category.id
-                    ? 'z-10 bg-white shadow-lg ring-2 ring-blue-300'
+                    ? 'z-10 bg-white shadow-lg ring-2 ring-emerald-600'
                     : reorder.preview?.targetId === category.id
-                      ? 'bg-blue-50 ring-2 ring-inset ring-blue-300'
+                      ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-600'
                       : ''
                 }`}
               >
                 {editingId === category.id ? (
-                  // 편집 모드
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <ColorPicker label={editLabel} value={editColor} onChange={setEditColor} />
-                      <input
-                        type="text"
-                        value={editLabel}
-                        onChange={(e) => setEditLabel(e.target.value)}
-                        placeholder="카테고리명"
-                        className="min-w-0 flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm text-slate-500 mb-1">
-                        월 예산 (선택사항)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          value={editBudget}
-                          onChange={(e) => setEditBudget(e.target.value)}
-                          placeholder="예산 없음"
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 pr-10"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                          원
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleCancelEdit}
-                        disabled={isMutating}
-                        className="flex-1 py-2 px-4 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
-                      >
-                        취소
-                      </button>
-                      <button
-                        onClick={handleSaveEdit}
-                        disabled={isMutating || !editLabel.trim()}
-                        className="flex-1 py-2 px-4 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:bg-slate-300"
-                      >
-                        {pendingMutation === 'edit' ? '저장 중..' : '저장'}
-                      </button>
-                    </div>
-                  </div>
+                  categoryForm('edit')
                 ) : (
-                  // 보기 모드
                   <div className="flex items-center justify-between">
                     <div className="min-w-0 flex-1 flex items-center gap-2">
                       <button
@@ -285,7 +298,7 @@ function CategorySettingsEditor() {
                         <div className="font-medium text-slate-800 flex flex-wrap items-center gap-2 break-all">
                           {category.label}
                           {defaultCategory === category.key && (
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-600">
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
                               기본
                             </span>
                           )}
@@ -306,8 +319,8 @@ function CategorySettingsEditor() {
                         disabled={isMutating || catalogVersion === null}
                         className={`p-2 rounded-lg transition-colors ${
                           defaultCategory === category.key
-                            ? 'text-blue-500 bg-blue-50'
-                            : 'text-slate-400 hover:text-blue-500 hover:bg-blue-50'
+                            ? 'text-emerald-700 bg-emerald-50'
+                            : 'text-slate-400 hover:text-emerald-700 hover:bg-emerald-50'
                         }`}
                         title="기본 카테고리로 설정"
                       >
@@ -345,72 +358,17 @@ function CategorySettingsEditor() {
 
           {/* 새 카테고리 추가 */}
           {showAddForm ? (
-            <div className="p-4 border-t border-slate-200 bg-slate-50 rounded-b-2xl">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <ColorPicker label={newLabel} value={newColor} onChange={setNewColor} />
-                  <input
-                    type="text"
-                    value={newLabel}
-                    onChange={(e) => setNewLabel(e.target.value)}
-                    placeholder="카테고리명"
-                    className="min-w-0 flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    autoFocus
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm text-slate-500 mb-1">
-                    월 예산 (선택사항)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      value={newBudget}
-                      onChange={(e) => setNewBudget(e.target.value)}
-                      placeholder="예산 없음"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 pr-10"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                      원
-                    </span>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      if (mutationInFlightRef.current) return;
-                      setShowAddForm(false);
-                      setNewLabel('');
-                      setNewColor(initialColor);
-                      setNewBudget('');
-                    }}
-                    disabled={isMutating}
-                    className="flex-1 py-2 px-4 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
-                  >
-                    취소
-                  </button>
-                  <button
-                    onClick={() => {
-                      void handleAddCategory();
-                    }}
-                    disabled={isMutating || !newLabel.trim()}
-                    className="flex-1 py-2 px-4 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:bg-slate-300"
-                  >
-                    {pendingMutation === 'add' ? '추가 중..' : '추가'}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <div className="border-t border-slate-100 p-4">{categoryForm('add')}</div>
           ) : (
             <button
               onClick={() => {
                 if (!mutationInFlightRef.current) setShowAddForm(true);
               }}
               disabled={isMutating}
-              className="w-full p-4 border-t border-slate-200 flex items-center justify-center gap-2 text-blue-500 hover:bg-blue-50 transition-colors rounded-b-2xl"
+              className="flex w-full items-center justify-center gap-2 border-t border-slate-100 p-4 font-semibold text-emerald-800 hover:bg-emerald-50"
             >
               <Plus className="h-5 w-5" />
-              <span className="font-medium">새 카테고리 추가</span>
+              새 카테고리 추가
             </button>
           )}
         </div>
@@ -427,6 +385,7 @@ function CategorySettingsEditor() {
         confirmLabel="삭제"
         cancelLabel="취소"
         variant="danger"
+        pending={pendingMutation === 'delete'}
         onConfirm={() => {
           void handleDelete();
         }}

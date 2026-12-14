@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import IncomeSummaryModal from '@/components/expense/IncomeSummaryModal';
 import type { Expense } from '@/types/expense';
 
@@ -6,6 +7,30 @@ jest.mock('@/components/expense/ExpenseEditModal', () => ({ __esModule: true, de
   onSave: (changes: { memo: string }) => Promise<void>; onDelete: () => Promise<void>;
 }) => <div><button onClick={() => void onSave({ memo: '작성 중인 초안' })}>초안 저장</button>
   <button onClick={() => void onDelete()}>초안 삭제</button></div> }));
+
+test('연 수입은 최신 월의 내역을 시각 역순으로 열고 다른 달을 누르면 해당 월만 펼친다', () => {
+  const income: Expense = {
+    id: 'oct', aggregateVersion: 1, transactionType: 'income', category: 'etc',
+    date: '2026-10-05', time: '10:00', merchant: '수입', memo: '급여', amount: 3000,
+  };
+  render(<IncomeSummaryModal
+    isOpen mode="yearly" currentYear={2026} currentMonth={10} onClose={jest.fn()}
+    expenses={[
+      income,
+      { ...income, id: 'sep', date: '2026-09-25', memo: '환급금', amount: 2000 },
+      { ...income, id: 'bonus', time: '17:00', memo: '상여금', amount: 1000 },
+    ]}
+  />);
+  const dialog = within(screen.getByRole('dialog', { name: '2026년 수입 내역' }));
+  expect(dialog.getByText('3건 · 6,000원')).toBeVisible();
+  expect(dialog.getByRole('button', { name: /2026년 10월.*4,000원/, expanded: true })).toBeVisible();
+  const items = dialog.getAllByRole('button', { name: /급여|상여금/ });
+  expect(items[0]).toHaveTextContent('상여금');
+  expect(items[1]).toHaveTextContent('급여');
+  fireEvent.click(dialog.getByRole('button', { name: /2026년 9월/, expanded: false }));
+  expect(dialog.queryByText('상여금')).not.toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: /환급금/ })).toBeVisible();
+});
 
 test.each(['save', 'delete'])('[LED-005] 수입 요약 %s는 편집을 시작한 버전을 전달한다', async action => {
   const expense: Expense = { id: 'income', aggregateVersion: 1, transactionType: 'income', category: 'salary',

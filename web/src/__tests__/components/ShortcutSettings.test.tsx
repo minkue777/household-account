@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import ShortcutSettings from '@/components/settings/ShortcutSettings';
+import { AppDialogProvider } from '@/contexts/AppDialogContext';
 
 const mockStatus = jest.fn();
 const mockIssue = jest.fn();
@@ -16,14 +17,27 @@ jest.mock('@/features/payment-capture/application/shortcutCredentials', () => ({
     revoke: (...args: unknown[]) => mockRevoke(...args),
   },
 }));
-jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showConfirm: async () => true }) }));
 jest.mock('@/platform/firebase/firebaseEmulatorConfig', () => ({
   ...jest.requireActual('@/platform/firebase/firebaseEmulatorConfig'),
   firebaseRuntimeProjectId: 'my-family-project',
 }));
 
+function renderSettings() {
+  return render(<AppDialogProvider><ShortcutSettings /></AppDialogProvider>);
+}
+
+async function respondToReissue(choice: '재발급' | '취소') {
+  fireEvent.click(await screen.findByRole('button', { name: '재발급' }));
+  const dialog = await screen.findByRole('dialog', { name: '단축어 키 재발급' });
+  expect(dialog).toHaveTextContent('이전 키는 즉시 사용할 수 없습니다.');
+  expect(mockReissue).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: choice }));
+  });
+}
+
 async function openNotificationGuide() {
-  fireEvent.click(await screen.findByText(/iOS 27/, { selector: 'summary' }));
+  fireEvent.click(await screen.findByText(/카드사 앱 알림 연결/, { selector: 'summary' }));
   return screen.findByRole('link', { name: /연결 확인/ });
 }
 
@@ -46,15 +60,15 @@ describe('iPhone 결제 자동 등록 설정', () => {
     jest.clearAllMocks();
   });
 
-  it('[IOS-013] 공용 파일에 한 번 붙여 넣고, 설치본을 바꿔도 재발급 없이 같은 키를 복사한다', async () => {
+  it('[IOS-013] 공용 단축어 하나만 제공하고 발급 직후 재발급 없이 같은 연결 정보를 다시 복사한다', async () => {
     mockStatus.mockResolvedValue({ kind: 'notFound' });
     mockIssue.mockResolvedValue(issued);
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
-      expect(screen.getByRole('radio', { name: '공용 단축어' })).toBeChecked();
+      renderSettings();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       await screen.findByText(/연결 정보를 복사했어요/);
       expect(writeText).toHaveBeenCalledWith(connection);
@@ -71,17 +85,12 @@ describe('iPhone 결제 자동 등록 설정', () => {
       expect(screen.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
       expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /설명 복사/ })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
-      expect(screen.queryByText(/모든 발신자/)).not.toBeInTheDocument();
-      expect(screen.getByText(/결제 필터에 맞는 앱 알림/)).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: '키 복사' }));
-      await screen.findByRole('button', { name: '복사됨' });
-      expect(writeText).toHaveBeenLastCalledWith(`Bearer ${raw}`);
-      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', issued.installUrl);
-      fireEvent.click(screen.getByRole('radio', { name: '공용 단축어' }));
+      expect(screen.queryByText('기존 단축어')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '키 복사' })).not.toBeInTheDocument();
+      writeText.mockClear();
       fireEvent.click(screen.getByRole('button', { name: '연결 정보 복사' }));
-      await screen.findByText(/연결 정보를 복사했어요/);
-      expect(writeText).toHaveBeenLastCalledWith(connection);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(connection));
+      expect(open).toHaveBeenCalledTimes(1);
       expect(mockIssue).toHaveBeenCalledTimes(1);
       expect(mockReissue).not.toHaveBeenCalled();
     } finally {
@@ -99,16 +108,15 @@ describe('iPhone 결제 자동 등록 설정', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
-      expect(screen.getByRole('radio', { name: '공용 단축어' })).toBeChecked();
-      fireEvent.click(await screen.findByRole('button', { name: '재발급' }));
+      renderSettings();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      await respondToReissue('재발급');
       await waitFor(() => expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer'));
       expect(mockReissue).toHaveBeenCalledWith('existing', 2);
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
       expect(document.body.innerHTML).not.toContain(raw);
-      fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
-      expect(screen.queryByRole('link', { name: '설치 화면 열기' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('link')).toHaveLength(1);
       expect(open).toHaveBeenCalledTimes(1);
     } finally {
       open.mockRestore();
@@ -124,8 +132,8 @@ describe('iPhone 결제 자동 등록 설정', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
-      expect(screen.getByRole('radio', { name: '공용 단축어' })).toBeChecked();
+      renderSettings();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       const reveal = await screen.findByRole('button', { name: '직접 보기' });
       expect(open).not.toHaveBeenCalled();
@@ -149,7 +157,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
+      renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('연결 정보 형식');
       expect(writeText).not.toHaveBeenCalled();
@@ -174,7 +182,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       },
     });
 
-    render(<ShortcutSettings />);
+    renderSettings();
 
     const header = screen.getByTestId('shortcut-settings-header');
     expect(await within(header).findByRole('button', { name: '재발급' })).toBeInTheDocument();
@@ -187,7 +195,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
   it('발급된 키가 없으면 최초 발급 및 설치 버튼을 표시한다', async () => {
     mockStatus.mockResolvedValue({ kind: 'notFound' });
 
-    render(<ShortcutSettings />);
+    renderSettings();
 
     expect(
       await screen.findByRole('button', { name: '키 발급 및 설치' })
@@ -195,8 +203,9 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(screen.queryByRole('button', { name: '재발급' })).not.toBeInTheDocument();
     expect(screen.queryByText(/설치 질문|서버와 개인 키|연결 확인 대기/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /연결 확인/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
-    expect(screen.queryByText(/붙여 넣어|기존 키로/)).not.toBeInTheDocument();
+    expect(screen.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+    expect(screen.queryByText(/기존 단축어|공용 단축어|붙여 넣어|기존 키로/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('[IOS-016][IOS-017] 기존 키로 연결을 확인하고 다른 키의 사용 기록은 인증 성공으로 표시하지 않는다', async () => {
@@ -204,11 +213,10 @@ describe('iPhone 결제 자동 등록 설정', () => {
     mockStatus.mockResolvedValueOnce({ kind: 'found', credential }).mockResolvedValue({
       kind: 'found', credential: { ...credential, credentialId: 'replacement', lastUsedAt: '2026-12-02T01:00:00Z' },
     });
-    render(<ShortcutSettings />);
-    fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+    renderSettings();
     const link = await openNotificationGuide();
     expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
-      'shortcuts://run-shortcut?name=가계부 문자등록&input=text&text=[가계부 연결 확인]'
+      'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
     );
     startConnectionCheck(link);
     expect(mockStatus).toHaveBeenCalledTimes(1);
@@ -219,51 +227,30 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(mockRevoke).not.toHaveBeenCalled();
   });
 
-  it('[IOS-016][IOS-017] 키를 노출하지 않고 연결·필터·설명을 제공하며 복귀 후 서버 인증과 카드 알림 처리를 구분한다', async () => {
-    const credential = { credentialId: 'new-key-id', credentialVersion: 1, issuedAt: '2026-12-01T01:00:00Z' };
+  it('[IOS-016][IOS-017] 인증 링크에 연결 정보를 노출하지 않고 복귀 후 서버 인증과 카드 알림 처리를 구분한다', async () => {
+    const credential = { credentialId: issued.credentialId, credentialVersion: 1, issuedAt: '2026-12-01T01:00:00Z' };
     const used = { ...credential, status: 'active', masked: true, lastUsedAt: '2026-12-01T01:01:00Z' };
     mockStatus.mockResolvedValueOnce({ kind: 'notFound' })
       .mockResolvedValueOnce({ kind: 'found', credential: used })
       .mockResolvedValue({ kind: 'found', credential: { ...used, cardNotificationStatus: 'recorded' } });
-    mockIssue.mockResolvedValue({
-      ...credential, kind: 'issued', rawCredential: 'private-key', installUrl: 'https://www.icloud.com/shortcuts/test-install',
-    });
+    mockIssue.mockResolvedValue(issued);
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     try {
-      render(<ShortcutSettings />);
-      fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+      renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       const link = await openNotificationGuide();
       fireEvent.click(screen.getByRole('button', { name: '직접 보기' }));
-      expect(screen.getByText('Bearer private-key')).toBeInTheDocument();
+      expect(screen.getByText(connection)).toBeInTheDocument();
       expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
-        'shortcuts://run-shortcut?name=가계부 문자등록&input=text&text=[가계부 연결 확인]'
+        'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
       );
-      expect(writeText).toHaveBeenCalledWith('Bearer private-key');
-      writeText.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: /설명 복사/ }));
-      fireEvent.click(screen.getByText(/직접 만들기/, { selector: 'summary' }));
-      fireEvent.click(screen.getByRole('button', { name: /필터 복사/ }));
-      await waitFor(() => expect(screen.getAllByRole('button', { name: /복사했어요/ })).toHaveLength(2));
-      expect(writeText).toHaveBeenCalledTimes(2);
-      const [[description], [filter]] = writeText.mock.calls;
-      expect(filter).toContain('카드알림');
-      expect(filter).toContain('승인|취소');
-      expect(filter).toContain('OTP');
-      // 단축어의 ICU 시작 플래그를 JS 플래그로 바꿔 실제 복사한 식을 검사한다.
-      const payments = new RegExp(filter.replace(/^\(\?is\)/, ''), 'is');
-      const futureCard = '[카드알림]\n새카드\n가맹점에서 6,500원 사용';
-      expect(futureCard.match(payments)?.[0]).toBe(futureCard);
-      for (const excluded of ['OTP', '인증 번호', '로그인', '거절', '광고', '결제 예정']) {
-        expect(payments.test(futureCard + '\n' + excluded)).toBe(false);
-      }
-      expect(description).toContain(filter);
-      expect(description).toContain('가계부 문자등록');
-      expect([description, filter].join('\n')).not.toMatch(/private-key|new-key-id|Bearer|https?:\/\//i);
-
+      expect(writeText).toHaveBeenCalledWith(connection);
+      expect(link.getAttribute('href')).not.toContain(issued.credentialId);
+      expect(link.getAttribute('href')).not.toContain('my-family-project');
+      expect(screen.queryByText(/설명 복사|필터 복사|직접 만들기/)).not.toBeInTheDocument();
       startConnectionCheck(link);
       visibility.mockReturnValueOnce('hidden');
       fireEvent(document, new Event('visibilitychange'));
@@ -272,7 +259,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/서버 인증을 확인/));
       const header = screen.getByTestId('shortcut-settings-header');
       expect(header).toHaveTextContent(/카드 앱 알림 대기/);
-      expect(screen.queryByText('Bearer private-key')).not.toBeInTheDocument();
+      expect(screen.queryByText(connection)).not.toBeInTheDocument();
       fireEvent(document, new Event('visibilitychange'));
       await waitFor(() => expect(header).toHaveTextContent(/카드 앱 알림 처리 확인/));
       expect(mockStatus).toHaveBeenCalledTimes(3);
@@ -293,46 +280,40 @@ describe('iPhone 결제 자동 등록 설정', () => {
       kind: 'found',
       credential: { credentialId: 'existing', status: 'active', lastUsedAt: '2026-12-01T01:00:00Z', cardNotificationStatus },
     });
-    render(<ShortcutSettings />);
+    renderSettings();
     const header = screen.getByTestId('shortcut-settings-header');
     await within(header).findByRole('button', { name: '재발급' });
     expect(header).toHaveTextContent(message);
     expect(header).not.toHaveTextContent(/알림 대기|처리 확인/);
   });
 
-  it('[T-IOS-INSTALL-001][IOS-013] 실제 설치 화면은 Authorization 값을 복사하고 원문 없는 서버 설치 URL을 연다', async () => {
+  it('[T-IOS-INSTALL-001][IOS-013] 설치 화면에서 발급한 연결 정보는 재진입 후 재노출하지 않는다', async () => {
     mockStatus.mockResolvedValue({ kind: 'notFound' });
-    const result = {
-      kind: 'issued', credentialId: 'credential-new', credentialVersion: 1,
-      rawCredential: 'one-time-secret', installUrl: 'https://www.icloud.com/shortcuts/test-install',
-      issuedAt: '2026-10-05T09:00:00+09:00',
-    };
-    mockIssue.mockResolvedValue(result);
+    mockIssue.mockResolvedValue(issued);
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      const view = render(<ShortcutSettings />);
-      fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+      const view = renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       fireEvent.click(await screen.findByRole('button', { name: '직접 보기' }));
-      expect(await screen.findByText('Bearer one-time-secret')).toBeInTheDocument();
-      expect(writeText).toHaveBeenCalledWith('Bearer one-time-secret');
-      await waitFor(() => expect(open).toHaveBeenCalledWith(result.installUrl, '_blank', 'noopener,noreferrer'));
-      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', result.installUrl);
+      expect(await screen.findByText(connection)).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith(connection);
+      await waitFor(() => expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer'));
+      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
 
       view.unmount();
-      mockStatus.mockResolvedValue({ kind: 'found', credential: { credentialId: result.credentialId, credentialVersion: 1, status: 'active' } });
-      render(<ShortcutSettings />);
+      mockStatus.mockResolvedValue({ kind: 'found', credential: { credentialId: issued.credentialId, credentialVersion: 1, status: 'active' } });
+      renderSettings();
       await screen.findByRole('button', { name: '재발급' });
-      expect(screen.queryByText('Bearer one-time-secret')).not.toBeInTheDocument();
+      expect(screen.queryByText(connection)).not.toBeInTheDocument();
       expect(mockRevoke).not.toHaveBeenCalled();
     } finally {
       open.mockRestore();
     }
   });
 
-  it.each([false, true])('[IOS-013] Safari의 복사 요청은 탭 직후 시작하고 키가 발급되어야 설치 화면을 연다 (공용 %s)', async shared => {
+  it('[IOS-013] Safari의 복사 요청은 탭 직후 시작하고 키가 발급되어야 설치 화면을 연다', async () => {
     mockStatus.mockResolvedValue({ kind: 'notFound' });
     let issue!: (value: unknown) => void;
     mockIssue.mockReturnValue(new Promise(resolve => { issue = resolve; }));
@@ -345,22 +326,20 @@ describe('iPhone 결제 자동 등록 설정', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
-      if (!shared) fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+      renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       expect(write).toHaveBeenCalledTimes(1);
       expect(open).not.toHaveBeenCalled();
-      const installUrl = 'https://www.icloud.com/shortcuts/demo';
       await act(async () => {
-        issue({ kind: 'issued', credentialId: 'abc', credentialVersion: 1, rawCredential: shared ? raw : 'private', installUrl });
+        issue(issued);
       });
       const item = write.mock.calls[0][0][0];
       const blob = await item.content['text/plain'];
       const reader = new FileReader();
       const content = new Promise(resolve => { reader.onload = () => resolve(reader.result); });
       reader.readAsText(blob);
-      expect(await content).toBe(shared ? connection : 'Bearer private');
-      await waitFor(() => expect(open).toHaveBeenCalledWith(shared ? sharedUrl : installUrl, '_blank', 'noopener,noreferrer'));
+      expect(await content).toBe(connection);
+      await waitFor(() => expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer'));
     } finally {
       open.mockRestore();
       if (saved) Object.defineProperty(window, 'ClipboardItem', saved);
@@ -370,25 +349,59 @@ describe('iPhone 결제 자동 등록 설정', () => {
 
   it('[T-IOS-INSTALL-001][IOS-013] 복사 권한 거절은 발급을 되돌리지 않고 명시적 복사와 설치 링크를 보존한다', async () => {
     mockStatus.mockResolvedValue({ kind: 'notFound' });
-    mockIssue.mockResolvedValue({
-      kind: 'issued', credentialId: 'credential-new', credentialVersion: 1,
-      rawCredential: 'recoverable-secret', installUrl: 'https://www.icloud.com/shortcuts/test-install',
-      issuedAt: '2026-10-05T09:00:00+09:00',
-    });
+    mockIssue.mockResolvedValue(issued);
     const writeText = jest.fn().mockRejectedValueOnce(new Error('Clipboard denied')).mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     try {
-      render(<ShortcutSettings />);
-      fireEvent.click(screen.getByRole('radio', { name: '기존 단축어' }));
+      renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-      fireEvent.click(await screen.findByRole('button', { name: '키 복사' }));
-      await screen.findByRole('button', { name: '복사됨' });
-      expect(writeText).toHaveBeenLastCalledWith('Bearer recoverable-secret');
-      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', 'https://www.icloud.com/shortcuts/test-install');
+      fireEvent.click(await screen.findByRole('button', { name: '연결 정보 복사' }));
+      await screen.findByText(/연결 정보를 복사했어요/);
+      expect(writeText).toHaveBeenLastCalledWith(connection);
+      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
       expect(open).not.toHaveBeenCalled();
       expect(mockIssue).toHaveBeenCalledTimes(1);
       expect(mockRevoke).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('[IOS-013] 재발급을 취소하면 이미 정상 연결된 키는 변경하지 않는다', async () => {
+    mockStatus.mockResolvedValue({ kind: 'found', credential: {
+      credentialId: issued.credentialId, credentialVersion: 1, status: 'active', cardNotificationStatus: 'recorded',
+    } });
+    renderSettings();
+    await respondToReissue('취소');
+    expect(mockReissue).not.toHaveBeenCalled();
+    expect(mockRevoke).not.toHaveBeenCalled();
+    expect(screen.getByText('카드 앱 알림 처리 확인')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '직접 보기' })).not.toBeInTheDocument();
+  });
+
+  it('[IOS-013] 최초 발급 후 재발급하면 이전 연결 정보가 사라지고 새 키만 복사하고 표시한다', async () => {
+    const newRaw = raw.replace(issued.credentialId, '9cb48367-ba4b-4c47-986a-3333a0451300');
+    mockStatus.mockResolvedValue({ kind: 'notFound' });
+    mockIssue.mockResolvedValue(issued);
+    mockReissue.mockResolvedValue({ ...issued, rawCredential: newRaw, credentialId: newRaw.split('.')[2], credentialVersion: 2 });
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      renderSettings();
+      fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
+      fireEvent.click(await screen.findByRole('button', { name: '직접 보기' }));
+      expect(screen.getByText(connection)).toBeVisible();
+      await respondToReissue('재발급');
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+      expect(mockReissue).toHaveBeenCalledWith(issued.credentialId, 1);
+      expect(writeText.mock.calls).toEqual([[connection], [`my-family-project|${newRaw}`]]);
+      expect(document.body.innerHTML).not.toContain(raw);
+      expect(document.body.innerHTML).not.toContain(newRaw);
+      fireEvent.click(screen.getByRole('button', { name: '직접 보기' }));
+      expect(screen.getByText(`my-family-project|${newRaw}`)).toBeVisible();
+      expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
     } finally {
       open.mockRestore();
     }
@@ -399,7 +412,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       kind: 'found', credential: { credentialId: 'existing', credentialVersion: 2, status: 'active' },
     });
     mockIssue.mockResolvedValue({ kind: 'alreadyIssued', credentialId: 'existing', credentialVersion: 2 });
-    render(<ShortcutSettings />);
+    renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
     await screen.findByText('이미 발급된 키는 다시 볼 수 없습니다. 필요하면 재발급해 주세요.');
     expect(screen.queryByRole('link', { name: '설치 화면 열기' })).not.toBeInTheDocument();

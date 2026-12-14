@@ -20,12 +20,9 @@ test.describe('iPhone 자동 등록', () => {
     await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
     await expect(page.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
     await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);
-    await page.getByRole('radio', { name: '기존 단축어' }).check();
-    await expect(check).toHaveAttribute('href', /^shortcuts:\/\/run-shortcut\?/);
-    expect(decodeURIComponent((await check.getAttribute('href'))!)).toContain('name=가계부 문자등록&');
-    await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveAttribute('href', 'shortcuts://create-shortcut');
-    await page.locator('summary').filter({ hasText: '직접 만들기' }).click();
-    await expect(page.getByRole('button', { name: '결제 필터 복사' })).toBeVisible();
+    await expect(page.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+    await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
+    await expect(page.getByText('직접 만들기', { exact: false })).toHaveCount(0);
     await expect(page.locator('code')).toHaveCount(0);
 
     const sample = '[카드알림]\n새카드\n새카드1234 승인 6,500원 10/12 10:22 가맹점';

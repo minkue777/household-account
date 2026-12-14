@@ -2,7 +2,7 @@ import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import StockSearchForm, { type StockSearchState } from '@/components/assets/StockSearchForm';
+import HoldingSearchForm, { type StockSearchState } from '@/components/assets/HoldingSearchForm';
 import type { StockSearchResult } from '@/types/asset';
 
 const results: StockSearchResult[] = Array.from({ length: 65 }, (_, index) => ({
@@ -22,18 +22,18 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
     const us = state({ selectedStock: { name: '미국 종목', code: 'US:AAA', market: 'US' },
       searchResults: [], currentPrice: 12345.6789, currentPriceInfo: { code: 'US:AAA', name: '미국 종목',
         currency: 'KRW', sourceCurrency: 'USD', sourcePrice: 9.23, price: 12345.6789, previousClose: 12300, change: 45.6789, changePercent: 0.37 } });
-    const view = render(<StockSearchForm state={us} onAdd={jest.fn()} />);
+    const view = render(<HoldingSearchForm state={us} onAdd={jest.fn()} />);
     expect(screen.getByText('12,346원')).toBeVisible();
     expect(screen.getByText('$9.23')).toBeVisible();
     const fund = state({ selectedStock: { name: '펀드', code: 'FUND:123', market: 'KOFIA_FUND', instrumentType: 'fund' },
       searchResults: [], currentPrice: 1234.5678 });
-    view.rerender(<StockSearchForm state={fund} onAdd={jest.fn()} />);
+    view.rerender(<HoldingSearchForm state={fund} onAdd={jest.fn()} />);
     expect(screen.getByText('기준가 1,234.5678원')).toBeVisible();
   });
 
   test('스크롤과 더 보기로 마지막 묶음까지 확장하고 마지막 종목을 선택한다', () => {
     const selectStock = jest.fn();
-    render(<StockSearchForm state={state({ selectStock })} onAdd={jest.fn()} />);
+    render(<HoldingSearchForm state={state({ selectStock })} onAdd={jest.fn()} />);
     const region = screen.getByRole('region', { name: '종목 검색 결과' });
     const stocks = () => within(region).getAllByRole('button', { name: /^검색 ETF/ });
     expect(stocks()).toHaveLength(30);
@@ -50,11 +50,11 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
   });
 
   test('검색어 변경은 목록 DOM과 스크롤·표시 범위를 초기화한다', () => {
-    const { rerender } = render(<StockSearchForm state={state()} onAdd={jest.fn()} />);
+    const { rerender } = render(<HoldingSearchForm state={state()} onAdd={jest.fn()} />);
     const before = screen.getByRole('region', { name: '종목 검색 결과' });
     fireEvent.click(within(before).getByRole('button', { name: '더 보기' }));
     before.scrollTop = 500;
-    rerender(<StockSearchForm state={state({ searchQuery: 'ETF' })} onAdd={jest.fn()} />);
+    rerender(<HoldingSearchForm state={state({ searchQuery: 'ETF' })} onAdd={jest.fn()} />);
     const after = screen.getByRole('region', { name: '종목 검색 결과' });
     expect(after).not.toBe(before);
     expect(after.scrollTop).toBe(0);
@@ -68,7 +68,7 @@ test('펀드 검색 후 좌수와 기준가를 입력하는 동안 소수점과 
   function Form() {
     const [quantity, setQuantity] = useState('');
     const [avgPrice, setAvgPrice] = useState('');
-    return <StockSearchForm state={state({
+    return <HoldingSearchForm state={state({
       selectedStock: { market: 'KOFIA_FUND', instrumentType: 'fund', code: 'FUND:K1', name: '펀드' },
       quantity, setQuantityInput: raw => setQuantity(sanitizeDecimalInput(raw)),
       avgPrice, setAvgPriceInput: raw => setAvgPrice(sanitizeDecimalInput(raw)),

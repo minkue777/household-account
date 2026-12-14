@@ -1,13 +1,12 @@
-import { shortcutAuthorizationValue, shortcutConnectionValue } from '@/features/payment-capture/application/shortcutCredentials';
+import { shortcutConnectionValue } from '@/features/payment-capture/application/shortcutCredentials';
 
 describe('iPhone 단축어 설치 인증값 계약', () => {
-  it('가져오기 질문에 붙여넣을 값은 Authorization 헤더 전체다', () => {
-    const credential = 'hca-shortcut.v1.credential-id.secret';
-
-    expect(shortcutAuthorizationValue(credential)).toBe(`Bearer ${credential}`);
-  });
-
   const raw = 'hca-shortcut.v1.1cb48367-ba4b-4c47-986a-3333a0451300.' + 'Ab0-_'.repeat(8) + '0aA';
+
+  it('Authorization 헤더와 가져오기 질문의 연결정보를 구분한다', () => {
+    expect(shortcutConnectionValue(`Bearer ${raw}`, 'my-family-project')).toBeNull();
+    expect(shortcutConnectionValue(raw, 'my-family-project')).not.toContain('Bearer ');
+  });
 
   it.each(['household-first', 'household-second'])('공용 설치본은 %s 프로젝트와 키를 한 줄에 담는다', project => {
     expect(shortcutConnectionValue(raw, project)).toBe(`${project}|${raw}`);

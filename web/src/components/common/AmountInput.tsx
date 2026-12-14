@@ -29,7 +29,7 @@ export default function AmountInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className={`peer w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 pr-10 ${className}`}
+        className={`peer w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 pr-10 ${className}`}
       />
       {grouped && (
         <span aria-hidden="true" className="expense-amount-display pointer-events-none bg-white peer-focus:invisible">

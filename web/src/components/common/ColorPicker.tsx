@@ -75,15 +75,15 @@ export default function ColorPicker({ label, value, onChange }: ColorPickerProps
             aria-modal="true"
             aria-label="카테고리 색상"
             onKeyDown={event => { if (event.key === 'Escape') close(); }}
-            className="max-h-[90dvh] w-full max-w-[22rem] overflow-y-auto rounded-2xl bg-white px-4 pb-4 pt-2 shadow-xl"
+            className="max-h-[90dvh] w-full max-w-[22rem] overflow-y-auto rounded-2xl bg-white shadow-xl"
           >
-            <div className="mb-2 flex items-center gap-3">
-              <h3 className="ml-1 mr-auto text-lg font-bold text-slate-900">카테고리 색상</h3>
-              <button type="button" autoFocus aria-label="색상 선택 닫기" onClick={close} className="-mr-2 grid h-11 w-11 place-items-center text-slate-500">
+            <div className="winter-dialog-header flex items-center gap-3 py-2 pl-5 pr-2">
+              <h3 className="mr-auto text-lg font-semibold">카테고리 색상</h3>
+              <button type="button" autoFocus aria-label="색상 선택 닫기" onClick={close} className="winter-dialog-icon rounded-lg">
                 <X size={20} />
               </button>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-5 gap-2 p-4">
               {CATEGORY_COLOR_OPTIONS.map(swatch)}
             </div>
           </div>

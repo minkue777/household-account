@@ -1,21 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, X } from 'lucide-react';
-import Portal from '@/components/common/Portal';
+import { X } from 'lucide-react';
+import ModalOverlay from '@/components/common/ModalOverlay';
 import { Expense } from '@/types/expense';
-import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
+import MonthlyTransactionList, { groupMonthlyTransactions, TransactionRows } from '../MonthlyTransactionList';
 import ExpenseEditModal from './ExpenseEditModal';
 import { useExpenseEditor } from './hooks/useExpenseEditor';
 
 type IncomeSummaryMode = 'monthly' | 'yearly';
-
-interface MonthlyGroup {
-  yearMonth: string;
-  label: string;
-  expenses: Expense[];
-  total: number;
-}
 
 interface IncomeSummaryModalProps {
   isOpen: boolean;
@@ -56,32 +49,7 @@ export default function IncomeSummaryModal({
 
   const sortedExpenses = useMemo(() => [...expenses].sort(compareExpenses), [expenses]);
 
-  const groupedExpenses = useMemo<MonthlyGroup[]>(() => {
-    return sortedExpenses.reduce<MonthlyGroup[]>((groups, expense) => {
-      const yearMonth = expense.date.slice(0, 7);
-      const existingGroup = groups.find((group) => group.yearMonth === yearMonth);
-
-      if (existingGroup) {
-        existingGroup.expenses.push(expense);
-        existingGroup.total += expense.amount;
-        return groups;
-      }
-
-      const [year, month] = yearMonth.split('-');
-      groups.push({
-        yearMonth,
-        label: `${year}년 ${Number.parseInt(month, 10)}월`,
-        expenses: [expense],
-        total: expense.amount,
-      });
-      return groups;
-    }, []);
-  }, [sortedExpenses]);
-
-  const totalAmount = useMemo(
-    () => sortedExpenses.reduce((sum, expense) => sum + expense.amount, 0),
-    [sortedExpenses]
-  );
+  const { months, total } = useMemo(() => groupMonthlyTransactions(sortedExpenses), [sortedExpenses]);
 
   const title = mode === 'monthly' ? `${currentMonth}월 수입 내역` : `${currentYear}년 수입 내역`;
 
@@ -93,12 +61,12 @@ export default function IncomeSummaryModal({
     }
 
     if (mode === 'yearly') {
-      setExpandedMonth(groupedExpenses[0]?.yearMonth ?? null);
+      setExpandedMonth(months[0]?.month ?? null);
       return;
     }
 
     setExpandedMonth(null);
-  }, [groupedExpenses, isOpen, mode, setSelectedExpense]);
+  }, [months, isOpen, mode, setSelectedExpense]);
 
   const handleSaveEdit = async (updates: {
     amount?: number;
@@ -122,108 +90,56 @@ export default function IncomeSummaryModal({
     await onDelete(selectedExpense.id, selectedExpense.aggregateVersion);
   };
 
-  const renderExpenseRow = (expense: Expense) => {
-    const primaryText = getLedgerPrimaryText(expense, 'income');
-    const secondaryText = getLedgerSecondaryText(expense, 'income');
-
-    return (
-      <div
-        key={expense.id}
-        onClick={() => setSelectedExpense(expense)}
-        className="flex cursor-pointer items-center justify-between p-3 transition-colors hover:bg-slate-50"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500 text-xs font-medium text-white">
-            수입
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium text-slate-800">{primaryText}</div>
-            <div className="text-xs text-slate-500">
-              {expense.date}
-              {secondaryText ? ` · ${secondaryText}` : ''}
-            </div>
-          </div>
-        </div>
-        <div className="ml-3 flex-shrink-0 font-semibold text-slate-800">
-          {expense.amount.toLocaleString()}원
-        </div>
-      </div>
-    );
-  };
-
   if (!isOpen) {
     return null;
   }
 
   return (
     <>
-      <Portal>
+      <ModalOverlay
+        className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"
+        onClose={onClose}
+      >
         <div
-          className="fixed inset-0 z-[9999] flex items-start justify-center bg-slate-900/30 px-4 pt-12 backdrop-blur-sm md:pt-20"
-          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
         >
-          <div
-            className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="border-b border-slate-100 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-800">{title}</h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    {sortedExpenses.length}건 · {totalAmount.toLocaleString()}원
-                  </p>
-                </div>
-                <button
-                  onClick={onClose}
-                  className="rounded-xl p-3 transition-colors hover:bg-slate-100"
-                  aria-label="닫기"
-                >
-                  <X className="h-5 w-5 text-slate-500" />
-                </button>
-              </div>
+          <div className="winter-dialog-header flex shrink-0 items-center gap-3 py-3 pl-5 pr-3">
+            <div className="min-w-0">
+              <h3 className="text-lg font-semibold">{title}</h3>
+              <p className="mt-0.5 text-sm tabular-nums text-emerald-50 [overflow-wrap:anywhere]">
+                {sortedExpenses.length}건 · {total.toLocaleString()}원
+              </p>
             </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {sortedExpenses.length === 0 ? (
-                <div className="py-12 text-center text-slate-400">등록된 수입이 없습니다.</div>
-              ) : mode === 'monthly' ? (
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <div className="divide-y divide-slate-100">{sortedExpenses.map(renderExpenseRow)}</div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {groupedExpenses.map((group) => (
-                    <div key={group.yearMonth} className="overflow-hidden rounded-xl border border-slate-200">
-                      <button
-                        onClick={() =>
-                          setExpandedMonth(expandedMonth === group.yearMonth ? null : group.yearMonth)
-                        }
-                        className="flex w-full items-center justify-between bg-slate-50 p-4 transition-colors hover:bg-slate-100"
-                      >
-                        <div className="flex items-center gap-2">
-                          <ChevronRight
-                            className={`h-4 w-4 text-slate-500 transition-transform ${
-                              expandedMonth === group.yearMonth ? 'rotate-90' : ''
-                            }`}
-                          />
-                          <span className="font-semibold text-slate-800">{group.label}</span>
-                          <span className="text-sm text-slate-500">{group.expenses.length}건</span>
-                        </div>
-                        <span className="font-semibold text-slate-800">{group.total.toLocaleString()}원</span>
-                      </button>
-
-                      {expandedMonth === group.yearMonth && (
-                        <div className="divide-y divide-slate-100">{group.expenses.map(renderExpenseRow)}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <span aria-hidden className="winter-dialog-ornaments" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="winter-dialog-icon shrink-0 rounded-lg"
+              aria-label="닫기"
+            >
+              <X aria-hidden className="size-5" />
+            </button>
+          </div>
+          <div className="overflow-y-auto px-3 py-1.5">
+            {sortedExpenses.length === 0 ? (
+              <div className="py-12 text-center text-sm text-slate-500">등록된 수입이 없습니다.</div>
+            ) : mode === 'monthly' ? (
+              <TransactionRows expenses={sortedExpenses} searchType="income" onExpenseClick={setSelectedExpense} />
+            ) : (
+              <MonthlyTransactionList
+                months={months}
+                expandedMonth={expandedMonth}
+                onExpandedMonthChange={setExpandedMonth}
+                onExpenseClick={setSelectedExpense}
+                searchType="income"
+              />
+            )}
           </div>
         </div>
-      </Portal>
+      </ModalOverlay>
 
       {selectedExpense && (
         <ExpenseEditModal

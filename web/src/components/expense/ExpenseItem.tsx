@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Expense, TransactionType } from '@/types/expense';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
-import ExpenseCategoryBadge from './ExpenseCategoryBadge';
+import ExpenseCategoryBadge, { IncomeBadge } from './ExpenseCategoryBadge';
 import ExpenseTags from './ExpenseTags';
 import { useLongPressDrag } from '@/platform/interaction/longPressGesture';
 
@@ -136,9 +136,7 @@ export default function ExpenseItem({
           if (touch.isTouching()) event.preventDefault();
         }}
         style={{ touchAction: isDragging || draggingExpenseId ? 'none' : 'pan-y' }}
-        className={`flex items-center justify-between rounded-xl transition-colors cursor-pointer select-none ${
-          isIncome ? 'p-3 bg-slate-50' : 'min-h-[60px] py-2'
-        } ${
+        className={`flex min-h-[60px] cursor-pointer select-none items-center justify-between rounded-xl py-2 transition-colors ${
           isDragging
             ? 'bg-blue-200 border-2 border-blue-500 scale-105 shadow-lg opacity-90'
             : isDropTarget || isDragOver
@@ -147,13 +145,9 @@ export default function ExpenseItem({
         }`}
       >
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          {isIncome ? (
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-500 text-xs font-semibold text-white">수입</span>
-          ) : (
-            <ExpenseCategoryBadge category={expense.category} />
-          )}
+          {isIncome ? <IncomeBadge /> : <ExpenseCategoryBadge category={expense.category} />}
           <div className="min-w-0 flex-1">
-            <div className={`truncate text-slate-800 ${isIncome ? 'font-medium' : 'text-[15px] font-semibold'}`}>
+            <div className="truncate text-[15px] font-semibold text-slate-800">
               {primaryText}
             </div>
             {(secondaryText || (transactionType === 'expense' && !!expense.tags?.length)) && (
@@ -164,7 +158,7 @@ export default function ExpenseItem({
             )}
           </div>
         </div>
-        <div className="ml-2 shrink-0 font-semibold text-slate-800">
+        <div className="ml-2 max-w-[55%] shrink-0 text-right font-semibold text-slate-800 [overflow-wrap:anywhere]">
           {expense.amount.toLocaleString()}원
         </div>
       </div>

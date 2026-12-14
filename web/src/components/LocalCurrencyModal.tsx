@@ -1,7 +1,7 @@
 'use client';
 
 import { CreditCard, X } from 'lucide-react';
-import Portal from '@/components/common/Portal';
+import ModalOverlay from '@/components/common/ModalOverlay';
 import { Expense } from '@/types/expense';
 import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
 
@@ -18,71 +18,54 @@ export default function LocalCurrencyModal({
   onClose,
   onExpenseClick,
 }: LocalCurrencyModalProps) {
+  const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
-    <Portal>
+    <ModalOverlay onClose={onClose}>
       <div
-        className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-sm"
-        onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label="지역화폐 지출내역"
+        className="my-auto flex max-h-[80dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+        onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
       >
-        <div
-          className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between border-b border-slate-100 p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 text-blue-600">
-                <CreditCard className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-slate-800">지역화폐 지출내역</h3>
-                <div className="text-sm text-slate-500">
-                  <p>{currentMonth}월 · {expenses.length}건</p>
-                  <p>{expenses.reduce((sum, expense) => sum + expense.amount, 0).toLocaleString()}원</p>
-                </div>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="rounded-lg p-2 transition-colors hover:bg-slate-100"
-              aria-label="닫기"
-            >
-              <X className="h-5 w-5 text-slate-500" />
-            </button>
+        <div className="winter-dialog-header flex shrink-0 items-center gap-3 px-4 py-3">
+          <CreditCard aria-hidden className="h-6 w-6 shrink-0 text-amber-100" />
+          <div className="flex-1">
+            <h3 className="text-lg font-semibold">지역화폐 지출내역</h3>
+            <p className="text-sm tabular-nums text-emerald-50">
+              {currentMonth}월 · {expenses.length}건 · {total.toLocaleString()}원
+            </p>
           </div>
+          <button type="button" autoFocus onClick={onClose} className="winter-dialog-icon shrink-0 rounded-lg" aria-label="닫기">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-          <div className="max-h-[60vh] overflow-y-auto p-4">
-            {expenses.length === 0 ? (
-              <div className="py-8 text-center text-slate-400">
-                이번 달 지역화폐 지출 내역이 없습니다.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {expenses.map((expense) => (
-                  <div
-                    key={expense.id}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl bg-slate-50 p-3 transition-colors hover:bg-slate-100"
-                    onClick={() => onExpenseClick(expense)}
-                  >
-                    <ExpenseCategoryBadge category={expense.category} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-slate-800">
-                        {expense.merchant}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {expense.date}
-                        {expense.memo && ` · ${expense.memo}`}
-                      </div>
-                    </div>
-                    <div className="flex-shrink-0 font-semibold text-slate-800">
-                      {expense.amount.toLocaleString()}원
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+        <div className="divide-y divide-slate-100 overflow-y-auto overscroll-contain px-4">
+          {expenses.length === 0 && (
+            <p className="py-10 text-center text-sm text-slate-500">이번 달 지역화폐 지출 내역이 없습니다.</p>
+          )}
+          {expenses.map(expense => (
+            <button
+              type="button"
+              key={expense.id}
+              className="flex w-full items-center gap-3 py-3.5 text-left hover:bg-slate-50"
+              onClick={() => onExpenseClick(expense)}
+            >
+              <ExpenseCategoryBadge category={expense.category} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-slate-800">{expense.merchant}</span>
+                <span className="block truncate text-[13px] text-slate-500">
+                  {expense.date}{expense.memo && ` · ${expense.memo}`}
+                </span>
+              </span>
+              <span className="shrink-0 font-semibold tabular-nums text-slate-800">
+                {expense.amount.toLocaleString()}원
+              </span>
+            </button>
+          ))}
         </div>
       </div>
-    </Portal>
+    </ModalOverlay>
   );
 }

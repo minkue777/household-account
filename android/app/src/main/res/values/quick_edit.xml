@@ -17,6 +17,28 @@
     <string name="quick_edit_notify">알림 보내기</string>
     <string name="quick_edit_delete">삭제</string>
     <string name="quick_edit_save">저장</string>
+    <string name="quick_edit_delete_message">%1$s · %2$s원\n이 지출 내역을 삭제할까요?</string>
+
+    <style name="QuickDialogTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/quick_dialog_title</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:padding">18dp</item>
+        <item name="android:drawableTint">@android:color/white</item>
+        <item name="android:drawablePadding">10dp</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">18sp</item>
+    </style>
+
+    <style name="QuickDialogActions">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:paddingBottom">18dp</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
 
     <style name="QuickEditRow">
         <item name="android:layout_width">match_parent</item>

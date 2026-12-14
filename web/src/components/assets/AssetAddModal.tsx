@@ -25,9 +25,8 @@ import {
   PhysicalGoldFields,
   SavingsRecurringFields,
 } from './AssetFormFields';
-import { formatStockPrice, formatWon } from './assetDisplay';
-import StockSearchForm, { StockSearchState } from './StockSearchForm';
-import CryptoSearchForm, { CryptoSearchState } from './CryptoSearchForm';
+import { formatCoinValue, formatStockPrice, formatWon } from './assetDisplay';
+import HoldingSearchForm, { type StockSearchState, type CryptoSearchState } from './HoldingSearchForm';
 import { HOUSEHOLD_OWNER_OPTION } from '@/lib/assets/memberOptions';
 import { calculateHoldingValue, getHoldingPriceScale } from '@/lib/assets/holdingValuation';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
@@ -251,12 +250,11 @@ function AssetAddForm({
 
   const handleRemovePendingHolding = (index: number) => {
     if (index === 0) nextPositionAttempt.current = {};
-    setPendingHoldings((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleRemovePendingCryptoHolding = (index: number) => {
-    if (index === 0) nextPositionAttempt.current = {};
-    setPendingCryptoHoldings((prev) => prev.filter((_, i) => i !== index));
+    if (type === 'crypto') {
+      setPendingCryptoHoldings((prev) => prev.filter((_, i) => i !== index));
+    } else {
+      setPendingHoldings((prev) => prev.filter((_, i) => i !== index));
+    }
   };
 
   const handleSubmit = async () => {
@@ -384,17 +382,10 @@ function AssetAddForm({
     isAddingHolding: false,
   };
 
-  const pendingStockTotal = pendingHoldings.reduce((sum, holding) => {
-    return sum + calculateHoldingValue(holding);
-  }, 0);
-
-  const pendingCryptoTotal = pendingCryptoHoldings.reduce((sum, holding) => {
-    return sum + calculateHoldingValue(holding);
-  }, 0);
-  const stockPendingWrapperClass = isGoldEtf
+  const pendingTotal = remainingPositions.reduce((sum, holding) => sum + calculateHoldingValue(holding), 0);
+  const pendingWrapperClass = isGoldEtf
     ? 'space-y-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3'
     : 'space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3';
-  const stockPendingTitleClass = isGoldEtf ? 'text-amber-800' : 'text-slate-700';
 
   return (
     <ModalOverlay onClose={isSubmitting ? undefined : onClose}>
@@ -513,116 +504,60 @@ function AssetAddForm({
 
           </fieldset>
 
-          {isStockLikeAsset && (
-            <>
-              {!createdAssetId && <StockSearchForm
-                theme={isGoldEtf ? 'amber' : 'emerald'}
-                searchLabel={isGoldEtf ? 'ETF 검색' : '종목 검색'}
-                searchPlaceholder={isGoldEtf ? 'ETF명 입력' : '종목명 입력'}
-                addButtonLabel={isGoldEtf ? 'ETF 추가' : '종목 추가'}
-                state={stockSearchState}
-                onAdd={handleAddPendingHolding}
-              />}
-
-              {pendingHoldings.length > 0 && (
-                <div className={stockPendingWrapperClass}>
-                  <div className="flex items-center justify-between">
-                    <p className={`text-sm font-medium ${stockPendingTitleClass}`}>
-                      추가할 {isGoldEtf ? 'ETF' : '종목'}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      예상 평가금액 {formatWon(pendingStockTotal)}원
-                    </p>
-                  </div>
-                  {pendingHoldings.map((holding, index) => {
-                    const holdingValue = calculateHoldingValue(holding);
-                    const isFund = holding.instrumentType === 'fund';
-
-                    return (
-                      <div
-                        key={`${holding.stockCode}-${index}`}
-                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-800">
-                            {holding.stockName}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}
-                            {isFund ? '좌' : '주'}
-                            {holding.avgPrice
-                              ? ` · ${isFund ? '매입 기준가' : '평단'} ${formatStockPrice(holding.avgPrice, holding.market)}원`
-                              : ''}
-                            {holdingValue > 0 ? ` · ${formatWon(holdingValue)}원` : ''}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={holding.stockName + ' 제외'}
-                          onClick={() => handleRemovePendingHolding(index)}
-                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
+          {!createdAssetId && (isStockLikeAsset || type === 'crypto') && (
+            <HoldingSearchForm
+              state={type === 'crypto' ? cryptoSearchState : stockSearchState}
+              isGoldEtf={isGoldEtf}
+              onAdd={type === 'crypto' ? handleAddPendingCryptoHolding : handleAddPendingHolding}
+            />
           )}
 
-          {type === 'crypto' && (
-            <>
-              {!createdAssetId && <CryptoSearchForm
-                state={cryptoSearchState}
-                onAdd={handleAddPendingCryptoHolding}
-              />}
+          {remainingPositions.length > 0 && (
+            <div className={pendingWrapperClass}>
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <p className={`text-sm font-medium ${isGoldEtf ? 'text-amber-800' : 'text-slate-700'}`}>
+                  추가할 {type === 'crypto' ? '코인' : isGoldEtf ? 'ETF' : '종목'}
+                </p>
+                <p className="text-xs text-slate-600">예상 평가금액 {formatWon(pendingTotal)}원</p>
+              </div>
+              {remainingPositions.map((holding, index) => {
+                const isCoin = 'marketCode' in holding;
+                const isFund = !isCoin && holding.instrumentType === 'fund';
+                const title = isCoin ? holding.coinName : holding.stockName;
+                const code = isCoin ? holding.marketCode : holding.stockCode;
+                const holdingValue = calculateHoldingValue(holding);
+                const quantity = isCoin
+                  ? formatCoinValue(holding.quantity)
+                  : holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 }) + (isFund ? '좌' : '주');
+                const avgPrice = holding.avgPrice
+                  ? isCoin ? formatCoinValue(holding.avgPrice) : formatStockPrice(holding.avgPrice, holding.market)
+                  : null;
 
-              {pendingCryptoHoldings.length > 0 && (
-                <div className="space-y-2 rounded-xl border border-orange-100 bg-orange-50/70 p-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium text-orange-800">추가할 코인</p>
-                    <p className="text-xs text-slate-500">
-                      예상 평가금액 {Math.round(pendingCryptoTotal).toLocaleString()}원
-                    </p>
+                return (
+                  <div key={`${code}-${index}`} className="flex items-center justify-between rounded-lg border border-slate-100 bg-white py-2 pl-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-800">
+                        {title}
+                        {isCoin && <span className="ml-1.5 text-xs text-slate-500">{code}</span>}
+                      </p>
+                      <p className="break-keep text-xs text-slate-600 [overflow-wrap:anywhere]">
+                        {quantity}
+                        {avgPrice ? ` · ${isFund ? '매입 기준가' : '평단'} ${avgPrice}원` : ''}
+                        {holdingValue > 0 ? ` · ${formatWon(holdingValue)}원` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={title + ' 제외'}
+                      onClick={() => handleRemovePendingHolding(index)}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
-                  {pendingCryptoHoldings.map((holding, index) => {
-                    const holdingValue = calculateHoldingValue(holding);
-
-                    return (
-                      <div
-                        key={`${holding.marketCode}-${index}`}
-                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-800">
-                            {holding.coinName}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {holding.quantity.toLocaleString('ko-KR', {
-                              minimumFractionDigits: 0,
-                              maximumFractionDigits: 8,
-                            })}
-                            {holding.avgPrice ? ` · 평단 ${holding.avgPrice.toLocaleString()}원` : ''}
-                            {holdingValue > 0 ? ` · ${Math.round(holdingValue).toLocaleString()}원` : ''}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-400">{holding.marketCode}</p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={holding.coinName + ' 제외'}
-                          onClick={() => handleRemovePendingCryptoHolding(index)}
-                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
+                );
+              })}
+            </div>
           )}
 
           {!createdAssetId && <AssetMemoField value={memo} onChange={setMemo} />}

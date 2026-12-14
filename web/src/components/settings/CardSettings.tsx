@@ -6,8 +6,8 @@ import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 import { useSettingsMutation } from './useSettingsMutation';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import ModalOverlay from '@/components/common/ModalOverlay';
-import { Check, CreditCard, Plus, X } from 'lucide-react';
+import SettingsEditorDialog from './SettingsEditorDialog';
+import { Check, CreditCard, Plus } from 'lucide-react';
 import {
   addRegisteredCard,
   deleteRegisteredCard,
@@ -39,7 +39,26 @@ function getCardLabelTitle(tab: CardTab): string {
   }
 }
 
-const CARD_NUMBER_HINT = '입력하지 않으면 해당 카드의 모든 결제를 가계부에 등록합니다.';
+function CardNumberField({ value, onChange }: { value: string; onChange: (digits: string) => void }) {
+  return (
+    <label className="block text-sm font-medium text-slate-700">
+      카드번호 끝 4자리 <span className="font-normal text-slate-500">(선택)</span>
+      <input
+        type="text"
+        aria-label="카드번호 끝 4자리"
+        inputMode="numeric"
+        maxLength={4}
+        value={value}
+        onChange={event => onChange(event.target.value.replace(/\D/g, '').slice(0, 4))}
+        placeholder="예: 1234"
+        className="mt-2 block h-12 w-full rounded-xl border border-slate-200 px-3 text-base tabular-nums outline-none focus:border-emerald-700"
+      />
+      <span className="mt-1 block break-keep text-xs font-normal text-slate-500">
+        입력하지 않으면 해당 카드의 모든 결제를 가계부에 등록합니다.
+      </span>
+    </label>
+  );
+}
 
 function getCardCategory(cardLabel: string): CardTab {
   if (isNumberlessLabel(cardLabel)) {
@@ -84,7 +103,6 @@ function CardSettingsForm({
   const [detailCardLastFour, setDetailCardLastFour] = useState('');
   const [isSavingDetail, setIsSavingDetail] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const [formError, setFormError] = useState('');
   const [detailError, setDetailError] = useState('');
   const hidesCardNumber = isNumberlessLabel(selectedLabel);
   const selectedCard = cards.find((card) => card.id === selectedCardId) ?? null;
@@ -115,10 +133,6 @@ function CardSettingsForm({
   }, [selectedLabel, tabLabelOptions]);
 
   useEffect(() => {
-    setFormError('');
-  }, [selectedLabel, cardLastFour]);
-
-  useEffect(() => {
     if (detailHidesCardNumber) {
       setDetailCardLastFour('');
     }
@@ -144,11 +158,9 @@ function CardSettingsForm({
       if (!documentId) {
         throw new Error('이미 등록된 카드입니다.');
       }
-
     }, () => {
       setCardLastFour('');
       setSelectedLabel(tabLabelOptions[0] ?? '삼성');
-      setFormError('');
       setIsAdding(false);
     });
   };
@@ -189,12 +201,8 @@ function CardSettingsForm({
     }
 
     await mutation.run(() => deleteRegisteredCard(pendingDeleteId, pendingDeleteVersion), () => {
-
-    if (selectedCardId === pendingDeleteId) {
-      setSelectedCardId(null);
-    }
-
-    setPendingDeleteId(null);
+      if (selectedCardId === pendingDeleteId) setSelectedCardId(null);
+      setPendingDeleteId(null);
     });
   };
 
@@ -241,7 +249,7 @@ function CardSettingsForm({
               </div>
 
               {isAdding ? (
-                <div className="bg-slate-50 p-4">
+                <div className="p-4">
                   <div className="space-y-4">
                     <fieldset>
                       <legend className="mb-3 text-sm font-semibold text-slate-700">
@@ -268,27 +276,9 @@ function CardSettingsForm({
                       </div>
                     </fieldset>
 
-                    {!hidesCardNumber && (
-                      <div>
-                        <label className="mb-1 block text-sm text-slate-600">
-                          카드번호 끝 4자리 <span className="text-slate-400">(선택)</span>
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={cardLastFour}
-                          onChange={(event) =>
-                            setCardLastFour(event.target.value.replace(/\D/g, '').slice(0, 4))
-                          }
-                          placeholder="예: 1234"
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                        />
-                        <p className="mt-1 text-xs text-slate-500">{CARD_NUMBER_HINT}</p>
-                      </div>
-                    )}
+                    {!hidesCardNumber && <CardNumberField value={cardLastFour} onChange={setCardLastFour} />}
 
-                    {(formError || mutation.error) && <p role="alert" className="text-sm text-red-500">{formError || mutation.error}</p>}
+                    {mutation.error && <p role="alert" className="text-sm text-red-700">{mutation.error}</p>}
 
                     <div className="flex gap-2">
                       <button
@@ -298,9 +288,8 @@ function CardSettingsForm({
                           setIsAdding(false);
                           setCardLastFour('');
                           setSelectedLabel(tabLabelOptions[0] ?? '삼성');
-                          setFormError('');
                         }}
-                        className="flex-1 rounded-lg border border-slate-300 px-4 py-2 text-slate-600 transition-colors hover:bg-slate-100"
+                        className="h-12 flex-1 rounded-xl bg-slate-100 font-semibold text-slate-700"
                       >
                         취소
                       </button>
@@ -309,9 +298,9 @@ function CardSettingsForm({
                           void handleSave();
                         }}
                         disabled={!canSave || mutation.pending}
-                        className="flex-1 rounded-lg bg-emerald-700 px-4 py-2 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="winter-dialog-primary flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl font-semibold text-white disabled:bg-slate-300"
                       >
-                        저장
+                        <Check aria-hidden size={18} /> 저장
                       </button>
                     </div>
                   </div>
@@ -350,7 +339,7 @@ function CardSettingsForm({
               {!isAdding && ownerMemberId && ownerName && !isLoading && !loadError && (
                 <button
                   onClick={() => setIsAdding(true)}
-                  className="flex w-full items-center justify-center gap-2 border-t border-slate-200 p-4 font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
+                  className="flex w-full items-center justify-center gap-2 border-t border-slate-100 p-4 font-semibold text-emerald-800 hover:bg-emerald-50"
                 >
                   <Plus className="h-5 w-5" />
                   카드 등록
@@ -361,76 +350,29 @@ function CardSettingsForm({
         </div>
       )}
 
-      {selectedCard && (
-        <ModalOverlay onClose={() => setSelectedCardId(null)}>
-          <div
-            className="my-auto w-full max-w-md rounded-3xl bg-white shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900">등록 카드 수정</h3>
-                <p className="mt-1 text-sm text-slate-500">{formatCardDisplay(selectedCard)}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCardId(null)}
-                className="rounded-full p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-                aria-label="닫기"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      {selectedCard && !pendingDeleteCard && (
+        <SettingsEditorDialog
+          title="등록 카드 수정"
+          submitLabel="저장"
+          pending={isSavingDetail}
+          canSave={canSaveDetail}
+          error={detailError}
+          onClose={() => setSelectedCardId(null)}
+          onSave={handleSaveDetail}
+          onDelete={() => {
+            mutation.clearError();
+            setPendingDeleteId(selectedCard.id);
+            setPendingDeleteVersion(editingCardVersion);
+          }}
+        >
+          <div className="space-y-4 py-5">
+            <div className="mx-auto w-48 max-w-full">
+              <PaymentCardFace label={selectedCard.cardLabel} lastFour={detailCardLastFour} />
+              <p className="mt-2 text-center text-sm font-medium text-slate-600">{formatCardDisplay(selectedCard)}</p>
             </div>
-
-            <div className="space-y-4 px-5 py-5">
-              <div className="mx-auto w-48 max-w-full rounded-xl">
-                <PaymentCardFace label={selectedCard.cardLabel} lastFour={detailCardLastFour} />
-              </div>
-
-              {!detailHidesCardNumber && (
-                <div>
-                  <label className="mb-1 block text-sm text-slate-600">
-                    카드번호 끝 4자리 <span className="text-slate-400">(선택)</span>
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={detailCardLastFour}
-                    onChange={(event) =>
-                      setDetailCardLastFour(event.target.value.replace(/\D/g, '').slice(0, 4))
-                    }
-                    placeholder="예: 1234"
-                    className="w-full rounded-2xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  />
-                  <p className="mt-1 text-xs text-slate-500">{CARD_NUMBER_HINT}</p>
-                </div>
-              )}
-
-              {detailError && <p className="text-sm text-red-500">{detailError}</p>}
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => { setPendingDeleteId(selectedCard.id); setPendingDeleteVersion(editingCardVersion); }}
-                  className="flex-1 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 font-medium text-red-600 transition-colors hover:bg-red-100"
-                >
-                  삭제
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleSaveDetail();
-                  }}
-                  disabled={!canSaveDetail || isSavingDetail}
-                  className="flex-1 rounded-2xl bg-emerald-700 px-4 py-3 font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isSavingDetail ? '저장 중...' : '저장'}
-                </button>
-              </div>
-            </div>
+            {!detailHidesCardNumber && <CardNumberField value={detailCardLastFour} onChange={setDetailCardLastFour} />}
           </div>
-        </ModalOverlay>
+        </SettingsEditorDialog>
       )}
 
       <ConfirmDialog
@@ -445,7 +387,7 @@ function CardSettingsForm({
         onConfirm={() => {
           void handleDelete();
         }}
-        onCancel={() => setPendingDeleteId(null)}
+        onCancel={() => { mutation.clearError(); setPendingDeleteId(null); }}
       />
     </div>
   );

@@ -11,14 +11,14 @@ test('[SPL-001][LED-008][LED-009][T-LED-012][LED-012] 항목 분할은 합계·�
   expect(original.fields?.tags?.arrayValue?.values).toEqual(expectedTags);
   const sourceId = documentId(original);
   await (await openExpenseEdit(page, sourceId)).getByRole('button', { name: '분리', exact: true }).click();
-  const split = page.getByRole('heading', { name: '지출 내역 분리', exact: true }).locator('..');
-  const firstItem = split.locator('div.p-4.border').nth(0);
-  const secondItem = split.locator('div.p-4.border').nth(1);
-  await firstItem.locator('input[type="text"]').first().fill('분할 식품');
-  await firstItem.locator('input[inputmode="numeric"]').fill('4000');
+  const split = page.getByRole('dialog', { name: '지출 내역 분리', exact: true });
+  const firstItem = split.getByRole('group', { name: '항목 1', exact: true });
+  const secondItem = split.getByRole('group', { name: '항목 2', exact: true });
+  await firstItem.getByLabel('가맹점명').fill('분할 식품');
+  await firstItem.getByLabel('항목 1 금액').fill('4000');
   await firstItem.getByRole('button', { name: '식비', exact: true }).click();
-  await secondItem.locator('input[type="text"]').first().fill('분할 생활');
-  await expect(secondItem.locator('input[inputmode="numeric"]')).toHaveValue('6001');
+  await secondItem.getByLabel('가맹점명').fill('분할 생활');
+  await expect(secondItem.getByLabel('항목 2 금액')).toHaveValue('6001');
   await split.getByRole('button', { name: '나누기', exact: true }).click();
   let children: Awaited<ReturnType<typeof readExpenseDocuments>> = [];
   await expect.poll(async () => {
@@ -45,9 +45,9 @@ test('[SPL-001][LED-008][LED-009] 세 항목 분리는 마지막 잔액과 역�
   const original = await addExpenseThroughUi(page, request, { merchant: '세 항목 장보기', amount: 31000, category: '생활비' });
   const sourceId = documentId(original);
   await (await openExpenseEdit(page, sourceId)).getByRole('button', { name: '분리', exact: true }).click();
-  const split = page.getByRole('heading', { name: '지출 내역 분리', exact: true }).locator('..');
-  const items = split.locator('div.p-4.border');
-  const amount = (index: number) => items.nth(index).locator('input[inputmode="numeric"]');
+  const split = page.getByRole('dialog', { name: '지출 내역 분리', exact: true });
+  const items = split.getByRole('group', { name: /^항목 \d+$/ });
+  const amount = (index: number) => items.nth(index).getByLabel(`항목 ${index + 1} 금액`);
   await split.getByRole('button', { name: '항목 추가', exact: true }).click();
   await expect(items).toHaveCount(3);
   await amount(0).fill('10000');

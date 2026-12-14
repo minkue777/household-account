@@ -1,10 +1,6 @@
 import { getHouseholdCommandClient } from '@/composition/webCommandRuntime';
 import { getHouseholdQueryClient } from '@/composition/webQueryRuntime';
 
-export function shortcutAuthorizationValue(rawCredential: string): string {
-  return `Bearer ${rawCredential}`;
-}
-
 // 공용 단축어가 고정된 리전과 함수 이름으로 주소를 조립한다. 임의 URL은 넘기지 않는다.
 export function isShortcutProject(projectId: string): boolean {
   return /^(?!demo-)[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId);

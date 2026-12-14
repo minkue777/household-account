@@ -25,8 +25,16 @@ test('[CARD-001][CARD-002][CARD-005] 카드 등록·중복 안내·끝 번호 �
   expect((await records(request, `households/${actor.householdId}/registeredCards`)).filter(row => row.lifecycle !== 'retired')).toHaveLength(1);
   await page.getByRole('button', { name: '취소', exact: true }).click();
   await page.locator(`[data-card-id="${id}"]`).click();
-  await page.getByPlaceholder('예: 1234').fill('5678');
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '등록 카드 수정' });
+  const number = editor.getByLabel('카드번호 끝 4자리');
+  await expect(number).toHaveValue('1234');
+  await number.fill('5678');
+  await editor.getByRole('button', { name: '삭제' }).click();
+  const confirmation = page.getByRole('dialog', { name: '등록 카드 삭제' });
+  await expect(confirmation).toContainText('1234');
+  await confirmation.getByRole('button', { name: '취소' }).click();
+  await expect(number).toHaveValue('5678');
+  await editor.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.locator(`[data-card-id="${id}"]`)).toContainText('5678');
   const afterEdit = await submitRaw(request, actor, rawNotification({ merchant: '수정 카드 거래', card: '5678' }));
   expect(afterEdit.transactionResult.kind).toBe('created');
@@ -34,8 +42,9 @@ test('[CARD-001][CARD-002][CARD-005] 카드 등록·중복 안내·끝 번호 �
   await expect(paymentCommand(request, actor, 'payment-configuration.update-card.v1', { cardId: id, expectedVersion: saved.aggregateVersion,
     changes: { cardLabel: '삼성' } })).rejects.toThrow('CARD_IDENTITY_CHANGE_REQUIRES_REREGISTRATION');
   await page.locator(`[data-card-id="${id}"]`).click();
-  await page.getByRole('button', { name: '삭제', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '삭제', exact: true }).click();
+  await editor.getByRole('button', { name: '삭제', exact: true }).click();
+  await expect(confirmation).toContainText('5678');
+  await confirmation.getByRole('button', { name: '삭제', exact: true }).click();
   await expect(page.locator('[data-card-id]')).toHaveCount(0);
   const expense = (await records(request, `households/${actor.householdId}/ledgerTransactions`)).find(row => row.id === captured.transactionResult.transactionId)!;
   expect(expense.cardDisplay).toContain('1234');

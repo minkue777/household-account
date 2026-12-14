@@ -1,9 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
-import AmountInput from '@/components/common/AmountInput';
-import ModalOverlay from '@/components/common/ModalOverlay';
+import { Check } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
@@ -180,17 +178,15 @@ function AddExpenseForm({
 
   const actions = (
     <ExpenseActionButtons
-      size={isIncome ? 'default' : 'large'}
-      className={isIncome ? 'mt-6 gap-3' : 'expense-edit-actions'}
+      className="expense-edit-actions"
       leftButton={{
         label: '취소',
         onClick: onClose,
-        variant: isIncome ? 'outline' : 'neutral',
       }}
       rightButton={{
         label: isSubmitting ? '추가 중...' : '추가',
         onClick: () => void handleSubmit(),
-        icon: !isIncome && <Check aria-hidden className="h-4 w-4" />,
+        icon: <Check aria-hidden className="h-4 w-4" />,
         disabled: isSubmitting || (isIncome
           ? parsePositiveExpenseAmount(amount) === null || memo.trim().length === 0
           : !isExpenseSubmitEnabled(merchant, amount)),
@@ -198,85 +194,40 @@ function AddExpenseForm({
     />
   );
 
-  if (!isIncome) {
-    return (
-      <ExpenseDialog
-        title="지출 추가"
-        detail={date ? `${date} · 수동` : '수동'}
-        onClose={onClose}
-        isSubmitting={isSubmitting}
-      >
-        <ExpenseFormFields
-          merchant={merchant}
-          onMerchantChange={setMerchant}
-          amount={amount}
-          onAmountChange={setAmount}
-          category={category}
-          onCategoryChange={setCategory}
-          memo={memo}
-          onMemoChange={setMemo}
-          tags={tags}
-          onTagsChange={setTags}
-          tagInput={tagInput}
-          onTagInputChange={setTagInput}
-          availableTags={availableTags}
-          date={date}
-          onDateChange={setDate}
-          monthlySplit={{
-            enabled: true,
-            showSplitInput,
-            splitMonthsInput,
-            splitMonthsError,
-            onToggle: toggleSplitInput,
-            onSplitMonthsInputChange: handleSplitMonthsInputChange,
-          }}
-        />
-        {actions}
-      </ExpenseDialog>
-    );
-  }
-
   return (
-    <ModalOverlay onClose={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-expense-modal-title"
-        className="m-4 w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
-      >
-        <h2 id="add-expense-modal-title" className="mb-6 text-xl font-bold text-slate-800">수입 추가</h2>
-        <div className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">항목</label>
-            <input
-              type="text"
-              value={memo}
-              onChange={(event) => setMemo(event.target.value)}
-              placeholder="항목을 입력하세요"
-              className="w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">금액</label>
-            <AmountInput value={amount} onChange={setAmount} className="px-4" />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">날짜</label>
-            <div className="relative">
-              <input
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                className="w-full appearance-none rounded-lg border border-slate-300 px-4 py-2 pr-12 focus:outline-none focus:ring-2 focus:ring-blue-500 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-12 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
-              />
-              <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            </div>
-          </div>
-        </div>
-        {actions}
-      </div>
-    </ModalOverlay>
+    <ExpenseDialog
+      title={isIncome ? '수입 추가' : '지출 추가'}
+      detail={date ? `${date} · 수동` : '수동'}
+      onClose={onClose}
+      isSubmitting={isSubmitting}
+    >
+      <ExpenseFormFields
+        transactionType={transactionType}
+        merchant={merchant}
+        onMerchantChange={setMerchant}
+        amount={amount}
+        onAmountChange={setAmount}
+        category={category}
+        onCategoryChange={setCategory}
+        memo={memo}
+        onMemoChange={setMemo}
+        tags={tags}
+        onTagsChange={setTags}
+        tagInput={tagInput}
+        onTagInputChange={setTagInput}
+        availableTags={availableTags}
+        date={date}
+        onDateChange={setDate}
+        monthlySplit={{
+          enabled: true,
+          showSplitInput,
+          splitMonthsInput,
+          splitMonthsError,
+          onToggle: toggleSplitInput,
+          onSplitMonthsInputChange: handleSplitMonthsInputChange,
+        }}
+      />
+      {actions}
+    </ExpenseDialog>
   );
 }

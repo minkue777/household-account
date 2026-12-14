@@ -1,5 +1,6 @@
 import type { StockHolding } from '@/types/asset';
 
+export const formatCoinValue = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 8 }).format;
 export const formatWon = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 }).format;
 export const formatSignedWon = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 0, signDisplay: 'exceptZero',

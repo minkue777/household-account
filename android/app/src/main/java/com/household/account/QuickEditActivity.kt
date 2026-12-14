@@ -1,6 +1,6 @@
 package com.household.account
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
@@ -414,14 +414,24 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     private fun showDeleteConfirmation() {
-        AlertDialog.Builder(this)
-            .setTitle("삭제 확인")
-            .setMessage("\"${original.merchant}\" ${NumberFormat.getNumberInstance(Locale.KOREA).format(original.amountInWon)}원을 삭제하시겠습니까?")
-            .setPositiveButton("삭제") { _, _ ->
-                deleteExpense()
-            }
-            .setNegativeButton("취소", null)
-            .show()
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_delete_expense)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.findViewById<TextView>(R.id.deleteMessage).text = getString(
+            R.string.quick_edit_delete_message, original.merchant,
+            NumberFormat.getNumberInstance(Locale.KOREA).format(original.amountInWon)
+        )
+        dialog.findViewById<Button>(R.id.cancelDelete).setOnClickListener { dialog.dismiss() }
+        dialog.findViewById<Button>(R.id.confirmDelete).setOnClickListener {
+            dialog.dismiss()
+            deleteExpense()
+        }
+        dialog.show()
+        val display = resources.displayMetrics
+        dialog.window?.setLayout(
+            minOf(display.widthPixels - (32 * display.density).toInt(), (384 * display.density).toInt()),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun deleteExpense() {

@@ -125,8 +125,8 @@ request body에는 householdId·createdBy·memberName·deviceOwner·owner를 넣
 1. Google 로그인과 활성 Membership을 검증한 설정 화면이 `IssueShortcutCredential`을 호출합니다.
 2. Application은 CSPRNG로 충분한 엔트로피의 원문을 만들고 강한 단방향 hash만 저장합니다. 최초 연결에서 활성 자격이 있으면 기존 발급 정보만 반환합니다. 명시적 재발급은 같은 uid/member/household의 현재 자격 ID와 버전이 일치할 때만 기존 자격 폐기와 신규 발급을 함께 처리합니다. 사용 시각은 기존 자격에만 기록하며 삭제된 자격을 다시 만들지 않습니다.
 3. 최초 발급 응답만 원문을 반환합니다. 동일 idempotency key가 재전송되면 발급 receipt의 credentialId·credentialVersion으로 `AlreadyIssued`를 반환하고 원문·설치 URL은 재생하지 않으며 새 credential도 만들지 않습니다. receipt에는 원문이나 복호화 가능한 값을 저장하지 않습니다.
-4. 설정의 가구원 초대 다음에 `iPhone 결제 자동 등록`을 배치합니다. `키 발급 및 설치`는 선택한 방식에 맞는 값을 복사한 뒤 설치 링크를 엽니다. 복사에 실패하면 수동 복사와 설치 링크를 제공합니다. `AlreadyIssued`이면 재발급 방법을 안내합니다. 활성 키가 있으면 재발급 버튼과 연결 안내, 마지막 앱 알림 수신 시각과 처리 상태를 표시하고 키 원문과 키 발급·사용 시각은 다시 보여주지 않습니다.
-5. 기본 `가계부 결제 자동등록`은 설치 질문이 하나입니다. 웹은 현재 Firebase 프로젝트 ID와 키를 `projectId|shortcutCredential` 한 줄로 복사합니다. 단축어는 이 값을 검증한 뒤 `asia-northeast3`의 프로젝트별 `addExpenseFromMessage` 주소와 `Authorization` 헤더를 구성합니다. 개인 키는 설치 URL이나 JSON 본문에 넣지 않습니다. 기존 `가계부 문자등록`은 `Bearer <shortcutCredential>` 형식을 유지합니다. 방식별 링크와 입력 형식은 [런타임 구성](runtime-configuration.md)에 둡니다.
+4. 설정의 가구원 초대 다음에 `iPhone 결제 자동 등록`을 배치합니다. `iOS 27부터 지원합니다.`를 항상 표시합니다. `키 발급 및 설치`는 프로젝트별 연결 정보를 복사한 뒤 공용 설치 링크를 엽니다. 복사에 실패하면 수동 복사와 설치 링크를 제공합니다. `AlreadyIssued`이면 재발급 방법을 안내합니다. 활성 키가 있으면 재발급 버튼과 연결 안내, 마지막 앱 알림 수신 시각과 처리 상태를 표시하고 키 원문과 키 발급·사용 시각은 다시 보여주지 않습니다.
+5. `가계부 결제 자동등록`은 설치 질문이 하나입니다. 웹은 현재 Firebase 프로젝트 ID와 키를 `projectId|shortcutCredential` 한 줄로 복사합니다. 단축어는 이 값을 검증한 뒤 `asia-northeast3`의 프로젝트별 `addExpenseFromMessage` 주소와 `Authorization` 헤더를 구성합니다. 개인 키는 설치 URL이나 JSON 본문에 넣지 않습니다. 이미 설치한 `가계부 문자등록`은 `Bearer <shortcutCredential>` 형식으로 계속 동작합니다. 링크와 입력 형식은 [런타임 구성](runtime-configuration.md)에 둡니다.
 6. iOS 27 공용 단축어는 카드 앱 10개와 토스·네이버페이·카카오페이의 알림, `원`이 포함된 문자 자동화를 담고 있습니다. 일부 인증번호·비밀번호 표현을 제외하지만 광고 알림과 개인 문자도 전송될 수 있습니다. 사용자는 선택한 앱과 문자 기본 조건을 확인한 뒤 즉시 실행을 켭니다. 앱 알림은 `[카드알림]` 다음에 제목과 본문을, 문자는 내용을 전송합니다. 서버는 인증과 민감정보 검사를 통과한 앱 알림·문자 중 파서가 거부한 원문만 본인 Firebase에 진단용으로 저장합니다. 기존 개인용 자동화는 키 재발급 없이 계속 사용할 수 있습니다.
 7. 설치 실패·분실·기기 변경은 로그인 설정의 새 idempotency key를 사용하는 명시적 `재발급`으로 복구합니다. 재발급은 기존 자격을 서버에서 원자 폐기하지만 사용자가 별도로 누르는 폐기 UI는 제공하지 않습니다. PWA 로그아웃만으로는 Shortcut credential을 폐기하지 않습니다.
 
@@ -369,7 +369,7 @@ contracts/
 
 ### 현행 설치 책임과 검증 경계
 
-설정 화면은 `shortcutCredentialHouseholdCommandHandlers`가 호출하는 `shortcutCredentialLifecycleApplication`의 `Issued` 응답에서 원문과 설치 URL을 받습니다. `ShortcutSettings`는 기본으로 프로젝트 공통 iCloud 링크를 열고, 기존 설치 방식은 서버에 설정한 기존 링크를 사용합니다. 같은 키를 두 형식으로 복사할 수 있는 시점은 발급 응답을 보유한 동안뿐입니다.
+설정 화면은 `shortcutCredentialHouseholdCommandHandlers`가 호출하는 `shortcutCredentialLifecycleApplication`의 `Issued` 응답에서 원문과 설치 URL을 받습니다. `ShortcutSettings`는 서버가 돌려준 링크와 무관하게 공용 iCloud 링크 한 개만 사용합니다. 발급 응답을 보유한 동안만 연결 정보를 복사할 수 있습니다. 발급과 재발급은 유효한 프로젝트에서만 가능하며 `demo-` 프로젝트는 발급 전에 차단합니다.
 
 `shortcut-credential-storage-and-installer.contract.test.ts`는 실제 lifecycle을 직접 호출하여 hash 저장, 원문 단회 응답, 재발급 경합·실패·재전송을 확인합니다. `ShortcutSettings.test.tsx`는 실제 화면에서 복사·설치 링크, 복사 실패 후 수동 진행, metadata 재조회 시 원문 비노출을 확인합니다. 기존 설치 정의의 문자열 비교는 외부 iCloud Shortcut 내용의 검증이 아니므로, 이 검사 성공을 공유 Shortcut 내부의 POST·JSON·Authorization 설정 인증으로 표현하지 않습니다. 해당 설치 계약은 유지하며 실제 HTTP 계약 검사와 외부 설치물 검증의 경계를 구분합니다.
 

@@ -4,7 +4,11 @@
   background:
     linear-gradient(90deg, #d6ae5f, #f2d59e, #ce9845) bottom / 100% 2px no-repeat,
     url('/winter/stars.svg') right top / 90% 95% no-repeat,
-    linear-gradient(105deg, #084e3d, #0e674c 58%, #074835);
+    var(--dialog-background, linear-gradient(105deg, #084e3d, #0e674c 58%, #074835));
+}
+
+.winter-dialog-header[data-danger="true"] {
+  --dialog-background: linear-gradient(110deg, #9f1025, #ca2435 59%, #af1025);
 }
 
 .winter-dialog-ornaments {
@@ -60,8 +64,8 @@
   background: url('/winter/receipt-bear.webp') right 42px bottom 3px / var(--bear-width) auto no-repeat;
 }
 
-.winter-expense-heading h3 { font-size: 21px; font-weight: 710; letter-spacing: -.035em; }
-.winter-expense-editor { --berry: #ba1b31; --label-width: 86px; }
+.winter-expense-editor { --entry-accent: #ba1b31; --label-width: 86px; }
+.winter-expense-editor[data-income="true"] { --entry-accent: #096147; }
 .winter-expense-editor .expense-row {
   display: grid;
   grid-template-columns: var(--label-width) minmax(0, 1fr);
@@ -86,7 +90,9 @@
   stroke-width: 1.75;
   color: #788696;
 }
-.winter-expense-editor .expense-row:focus-within { box-shadow: inset 0 -1.5px var(--berry); }
+.winter-expense-editor .expense-row:focus-within { box-shadow: inset 0 -1.5px var(--entry-accent); }
+.winter-expense-editor .expense-split-item .expense-row { min-height: 46px; }
+.expense-split-item + .expense-split-item { border-top: 1px solid #d7e0e6; padding-top: 8px; }
 .winter-expense-editor .expense-row input:not([min]),
 .expense-date-display {
   min-width: 0;
@@ -123,7 +129,7 @@
 }
 .expense-date-display > span { font-size: 14px; }
 .expense-date > svg { right: 3px; color: #788698; }
-.expense-date:focus-within > svg { color: var(--berry); }
+.expense-date:focus-within > svg { color: var(--entry-accent); }
 /* 터치 기기는 날짜 선택창을 닫아도 입력 포커스가 남는다. */
 @media (pointer: fine) {
   .expense-date input:focus-visible + .expense-date-display { visibility: hidden; }
@@ -171,7 +177,7 @@
   text-decoration-color: #c5cfd9;
   text-underline-offset: 4px;
 }
-.winter-expense-editor .expense-amount-line > button[aria-expanded="true"] { color: var(--berry); text-decoration-color: currentColor; }
+.winter-expense-editor .expense-amount-line > button[aria-expanded="true"] { color: var(--entry-accent); text-decoration-color: currentColor; }
 .winter-expense-editor .expense-tags { border-bottom: 0; }
 .winter-expense-editor .expense-tags > :not(label, .expense-tag-entry) { grid-column: 1 / -1; }
 .winter-expense-editor .expense-tag-entry { grid-area: 1 / 2; }
@@ -187,7 +193,7 @@
 .winter-expense-editor .expense-edit-actions { margin-top: 15px; }
 .winter-expense-editor .expense-edit-actions button { font-size: 15.5px; line-height: 24px; font-weight: 570; letter-spacing: -.02em; }
 .winter-expense-editor .expense-edit-actions button.bg-slate-200 { color: #344455; background-color: #eaf0f5; }
-.winter-expense-editor .expense-primary:enabled { background-color: var(--berry); font-weight: 670; }
+.winter-expense-editor .expense-primary:enabled { background-color: var(--entry-accent); font-weight: 670; }
 .winter-expense-editor .expense-edit-actions button:active { filter: brightness(.94); }
 
 @media (max-width: 374px) {

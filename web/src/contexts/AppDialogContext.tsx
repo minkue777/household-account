@@ -2,17 +2,15 @@
 
 import {
   createContext,
-  type FormEvent,
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 
-import Portal from '@/components/common/Portal';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 
 interface ConfirmOptions {
   title: string;
@@ -149,7 +147,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
   return (
     <AppDialogContext.Provider value={api}>
       {children}
-      {current && <AppDialogSurface request={current} onFinish={finish} />}
+      {current && <AppDialogSurface key={current.id} request={current} onFinish={finish} />}
     </AppDialogContext.Provider>
   );
 }
@@ -165,88 +163,30 @@ function AppDialogSurface({
     request.kind === 'prompt' ? request.initialValue : ''
   );
 
-  useEffect(() => {
-    setInputValue(request.kind === 'prompt' ? request.initialValue : '');
-  }, [request]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (request.kind === 'alert') onFinish(undefined);
-      else if (request.kind === 'confirm') onFinish(false);
-      else onFinish(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onFinish, request.kind]);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (request.kind === 'alert') onFinish(undefined);
-    else if (request.kind === 'confirm') onFinish(true);
-    else onFinish(inputValue);
-  };
-
-  const cancel = () => {
-    if (request.kind === 'confirm') onFinish(false);
-    else if (request.kind === 'prompt') onFinish(null);
-  };
-
-  const confirmClass =
-    request.kind !== 'alert' && request.variant === 'danger'
-      ? 'bg-red-500 hover:bg-red-600'
-      : 'bg-blue-500 hover:bg-blue-600';
-
+  const isAlert = request.kind === 'alert';
   return (
-    <Portal>
-      <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-sm">
-        <form
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={`app-dialog-title-${request.id}`}
-          onSubmit={submit}
-          className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl"
-        >
-          <h2
-            id={`app-dialog-title-${request.id}`}
-            className="text-lg font-semibold text-slate-800"
-          >
-            {request.title}
-          </h2>
-          <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-600">
-            {request.message}
-          </p>
-
-          {request.kind === 'prompt' && (
-            <input
-              autoFocus
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              placeholder={request.placeholder}
-              className="mt-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-          )}
-
-          <div className="mt-6 flex gap-3">
-            {request.kind !== 'alert' && (
-              <button
-                type="button"
-                onClick={cancel}
-                className="flex-1 rounded-lg border border-slate-300 px-4 py-2 text-slate-600 hover:bg-slate-50"
-              >
-                {request.cancelLabel}
-              </button>
-            )}
-            <button
-              autoFocus={request.kind !== 'prompt'}
-              type="submit"
-              className={`flex-1 rounded-lg px-4 py-2 text-white ${confirmClass}`}
-            >
-              {request.confirmLabel}
-            </button>
-          </div>
-        </form>
-      </div>
-    </Portal>
+    <ConfirmDialog
+      isOpen
+      title={request.title}
+      message={request.message}
+      confirmLabel={request.confirmLabel}
+      {...(!isAlert && {
+        variant: request.variant,
+        cancelLabel: request.cancelLabel,
+        onCancel: () => onFinish(request.kind === 'prompt' ? null : false),
+      })}
+      onConfirm={() => onFinish(request.kind === 'prompt' ? inputValue : isAlert ? undefined : true)}
+    >
+      {request.kind === 'prompt' && (
+        <input
+          autoFocus
+          aria-label={request.title}
+          value={inputValue}
+          onChange={(event) => setInputValue(event.target.value)}
+          placeholder={request.placeholder}
+          className="mt-4 min-h-12 w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-800 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100"
+        />
+      )}
+    </ConfirmDialog>
   );
 }

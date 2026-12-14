@@ -4,7 +4,7 @@ import '@testing-library/jest-dom';
 import AssetAddModal from '@/components/assets/AssetAddModal';
 import { addAsset, addStockHolding } from '@/lib/assetService';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
-import type { StockSearchState } from '@/components/assets/StockSearchForm';
+import type { StockSearchState } from '@/components/assets/HoldingSearchForm';
 import type { StockPriceInfo, StockSearchResult } from '@/types/asset';
 
 const mockShowAlert = jest.fn().mockResolvedValue(undefined);
@@ -13,7 +13,7 @@ jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showAle
 jest.mock('@/features/portfolio/application/portfolioQueries', () => ({ portfolioQueries: {
   searchStocks: jest.fn().mockResolvedValue([]), searchCrypto: jest.fn().mockResolvedValue([]), getStockQuote: jest.fn(), getCryptoQuote: jest.fn(),
 } }));
-jest.mock('@/components/assets/StockSearchForm', () => ({ __esModule: true, default: ({ state, onAdd }: { state: StockSearchState; onAdd: () => void }) => <div>
+jest.mock('@/components/assets/HoldingSearchForm', () => ({ __esModule: true, default: ({ state, onAdd }: { state: StockSearchState; onAdd: () => void }) => <div>
   <button onClick={() => state.selectStock({ code: 'A', name: '주식 A', market: 'KRX' })}>A 선택</button>
   <button onClick={() => state.selectStock({ code: 'B', name: '주식 B', market: 'KRX' })}>B 선택</button>
   <button onClick={() => state.setSearchQuery('')}>선택 취소</button>

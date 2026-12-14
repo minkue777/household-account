@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { useState, type ComponentProps } from 'react';
 
@@ -85,6 +85,30 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockShowAlert.mockResolvedValue(undefined);
+  });
+
+  test.each([
+    { type: 'expense', title: '지출 삭제', field: '가맹점명', name: '테스트 가맹점' },
+    { type: 'income', title: '수입 삭제', field: '항목', name: '교통비 정산' },
+  ] as const)('$title 확인은 수정 중인 값 대신 저장된 항목을 명시하고 취소하면 초안을 유지한다', ({ type, title, field, name }) => {
+    const onDelete = jest.fn();
+    render(<EditorHarness
+      expense={{ ...expense, transactionType: type, memo: '교통비 정산' }}
+      transactionType={type}
+      onSave={jest.fn()}
+      onDelete={onDelete}
+    />);
+    fireEvent.change(screen.getByLabelText(field), { target: { value: '변경 중' } });
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '32000' } });
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+    const prompt = screen.getByRole('dialog', { name: title });
+    expect(prompt).toHaveTextContent(name);
+    expect(prompt).toHaveTextContent('10,000원');
+    expect(prompt).not.toHaveTextContent('변경 중');
+    fireEvent.click(within(prompt).getByRole('button', { name: '취소' }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(field)).toHaveValue('변경 중');
+    expect(screen.getByLabelText('금액')).toHaveValue(32000);
   });
 
   test('목록 갱신은 편집 초안을 보존하고 같은 거래를 다시 선택하면 새 원본으로 초기화한다', () => {

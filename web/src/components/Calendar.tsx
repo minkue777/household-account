@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Snowflake } from 'lucide-react';
 import type { LedgerDay } from '@/features/ledger/domain/ledgerDays';
 import { useCategoryContext } from '@/contexts/CategoryContext';
-import Portal from './common/Portal';
+import ModalOverlay from './common/ModalOverlay';
 import { getTodayLocalDate, getSeoulCalendarParts } from '@/lib/utils/date';
 import { getLedgerPrimaryText } from '@/lib/utils/ledgerDisplay';
 
@@ -120,44 +120,44 @@ export default function Calendar({
 
       {/* 년/월 선택 모달 */}
       {showYearMonthPicker && (
-        <Portal>
+        <ModalOverlay onClose={() => setShowYearMonthPicker(false)}>
           <div
-            className="fixed inset-0 bg-slate-900/20 backdrop-blur-sm z-[9999] flex items-center justify-center p-4"
-            onClick={() => setShowYearMonthPicker(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="연월 선택"
+            className="my-auto w-full max-w-xs overflow-hidden rounded-2xl bg-white shadow-xl"
+            onKeyDown={event => { if (event.key === 'Escape') setShowYearMonthPicker(false); }}
           >
-            <div
-              className="bg-white rounded-2xl p-4 shadow-xl w-72"
-              onClick={(e) => e.stopPropagation()}
-            >
-            {/* 년도 선택 */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="winter-dialog-header flex items-center justify-between p-2">
               <button
                 onClick={() => setPickerYear(pickerYear - 1)}
-                className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+                className="winter-dialog-icon rounded-lg"
                 aria-label="이전 해"
               >
-                <ChevronLeft className="h-5 w-5 text-slate-600" />
+                <ChevronLeft className="h-5 w-5" />
               </button>
-              <span className="text-xl font-bold text-slate-800">{pickerYear}년</span>
+              <span aria-live="polite" className="text-lg font-semibold">{pickerYear}년</span>
               <button
                 onClick={() => setPickerYear(pickerYear + 1)}
-                className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+                className="winter-dialog-icon rounded-lg"
                 aria-label="다음 해"
               >
-                <ChevronRight className="h-5 w-5 text-slate-600" />
+                <ChevronRight className="h-5 w-5" />
               </button>
             </div>
 
             {/* 월 선택 그리드 */}
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-4 gap-2 p-4">
               {MONTHS.map((m) => (
                 <button
                   key={m}
                   onClick={() => handleYearMonthSelect(m)}
-                  className={`py-3 rounded-xl text-sm font-medium transition-colors ${
+                  aria-pressed={pickerYear === year && m === month}
+                  autoFocus={m === month}
+                  className={`min-h-11 rounded-xl text-[15px] font-semibold ${
                     pickerYear === year && m === month
-                      ? 'bg-blue-500 text-white'
-                      : 'hover:bg-slate-100 text-slate-700'
+                      ? 'winter-dialog-primary text-white'
+                      : 'bg-slate-50 text-slate-700 hover:bg-emerald-50'
                   }`}
                 >
                   {m}월
@@ -174,13 +174,12 @@ export default function Calendar({
                 }
                 setShowYearMonthPicker(false);
               }}
-              className="w-full mt-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-medium text-slate-700 transition-colors"
+              className="min-h-12 w-full border-t border-slate-200 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
             >
               오늘로 이동
             </button>
-            </div>
           </div>
-        </Portal>
+        </ModalOverlay>
       )}
 
       {/* 요일 헤더 */}

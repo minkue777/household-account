@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useRef } from 'react';
-import { Plus, X } from 'lucide-react';
+import { useId, useState, useRef } from 'react';
+import { Check, Coins, NotebookPen, Plus, Store, X } from 'lucide-react';
 import type { Expense } from '@/types/expense';
 import type { SplitItem } from '@/lib/expenseService';
-import Portal from '../common/Portal';
+import ExpenseDialog from './ExpenseDialog';
+import ExpenseActionButtons from './ExpenseActionButtons';
 import CategorySelector from '../common/CategorySelector';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
@@ -31,10 +32,10 @@ export default function ExpenseSplitModal(props: ExpenseSplitModalProps) {
 function ExpenseSplitForm({
   expense,
   initialSplits,
-  isOpen,
   onClose,
   onSave,
 }: ExpenseSplitModalProps) {
+  const id = useId();
   const { showAlert } = useAppDialog();
   const [splits, setSplits] = useState<SplitItem[]>(() => initialSplits ?? [
     { merchant: expense.merchant, amount: Math.floor(expense.amount / 2), category: expense.category, memo: '' },
@@ -44,10 +45,11 @@ function ExpenseSplitForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
 
+  const totalSplit = splits.reduce((sum, item) => sum + item.amount, 0);
+
   // 분할 항목 추가
   const handleAddSplit = () => {
-    const totalUsed = splits.reduce((sum, s) => sum + s.amount, 0);
-    const remaining = Math.max(0, expense.amount - totalUsed);
+    const remaining = Math.max(0, expense.amount - totalSplit);
     setSplits([...splits, { merchant: expense.merchant, amount: remaining, category: expense.category, memo: '' }]);
   };
 
@@ -93,7 +95,6 @@ function ExpenseSplitForm({
       return;
     }
 
-    const totalSplit = splits.reduce((sum, s) => sum + s.amount, 0);
     if (totalSplit !== expense.amount) {
       void showAlert(
         `분할 금액의 합(${totalSplit.toLocaleString()}원)이 원래 금액(${expense.amount.toLocaleString()}원)과 일치하지 않습니다.`,
@@ -125,145 +126,108 @@ function ExpenseSplitForm({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <Portal>
-      <div
-        className="fixed inset-0 bg-slate-900/20 backdrop-blur-sm flex items-start justify-center z-[9999] pt-20 pb-4 px-4 overflow-y-auto"
-        onClick={onClose}
-      >
-        <div
-          className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <h3 className="text-lg font-semibold text-slate-800 mb-2">
-            지출 내역 분리
-          </h3>
-          <p className="text-sm text-slate-500 mb-4">
-            {expense.merchant} {expense.amount.toLocaleString()}원을 여러 항목으로 나눕니다
-          </p>
-          {splits.length > 2 && (
-            <p className="text-xs text-slate-500 mb-4">
-              마지막 항목이 남은 금액에 맞춰집니다. 마지막 항목을 수정하면 바로 앞 항목이 조정됩니다.
-            </p>
-          )}
-
-          {/* 분할 합계 표시 */}
-          <div className="mb-4 p-3 bg-slate-100 rounded-lg">
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-600">분할 합계</span>
-              <span className={`font-medium ${
-                splits.reduce((sum, s) => sum + s.amount, 0) === expense.amount
-                  ? 'text-green-600'
-                  : 'text-red-500'
-              }`}>
-                {splits.reduce((sum, s) => sum + s.amount, 0).toLocaleString()}원 / {expense.amount.toLocaleString()}원
-              </span>
-            </div>
-          </div>
-
-          {/* 분할 항목들 */}
-          <div className="space-y-4 mb-4">
-            {splits.map((split, index) => (
-              <div key={index} className="p-4 border border-slate-200 rounded-xl">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-medium text-slate-700">항목 {index + 1}</span>
-                  {splits.length > 2 && (
-                    <button
-                      onClick={() => handleRemoveSplit(index)}
-                      className="text-slate-400 hover:text-red-500"
-                      aria-label={`항목 ${index + 1} 삭제`}
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* 가맹점명 */}
-                <div className="mb-3">
-                  <label className="block text-xs text-slate-500 mb-1">가맹점명</label>
-                  <input
-                    type="text"
-                    value={split.merchant}
-                    onChange={(e) => handleUpdateSplit(index, 'merchant', e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                  />
-                </div>
-
-                {/* 금액 */}
-                <div className="mb-3">
-                  <label className="block text-xs text-slate-500 mb-1">금액</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      aria-label={`항목 ${index + 1} 금액`}
-                      value={getAmountInputValue(index, split.amount)}
-                      onChange={(e) => handleAmountInputChange(index, e.target.value)}
-                      onFocus={() => {
-                        if (split.amount === 0) {
-                          setEmptyAmountIndex(index);
-                        }
-                      }}
-                      onBlur={() => setEmptyAmountIndex(null)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm pr-10"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">원</span>
-                  </div>
-                </div>
-
-                {/* 카테고리 */}
-                <div className="mb-3">
-                  <label className="block text-xs text-slate-500 mb-1">카테고리</label>
-                  <CategorySelector
-                    value={split.category}
-                    onChange={(category) => handleUpdateSplit(index, 'category', category)}
-                    size="sm"
-                  />
-                </div>
-
-                {/* 메모 */}
-                <div>
-                  <label className="block text-xs text-slate-500 mb-1">메모 (선택)</label>
-                  <input
-                    type="text"
-                    value={split.memo || ''}
-                    onChange={(e) => handleUpdateSplit(index, 'memo', e.target.value)}
-                    placeholder="메모 입력"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* 항목 추가 버튼 */}
-          <button
-            onClick={handleAddSplit}
-            className="w-full py-2 px-4 border border-dashed border-slate-300 rounded-lg text-slate-500 hover:bg-slate-50 transition-colors flex items-center justify-center gap-2 mb-4"
-          >
-            <Plus className="h-4 w-4" />
-            항목 추가
-          </button>
-
-          <div className="flex gap-3">
-            <button
-              onClick={onClose}
-              className="flex-1 py-2 px-4 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
-            >
-              취소
-            </button>
-            <button
-              onClick={() => void handleSaveSplit()}
-              disabled={isSubmitting}
-              className="flex-1 py-2 px-4 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:bg-slate-300"
-            >
-              {isSubmitting ? '나누는 중...' : '나누기'}
-            </button>
-          </div>
-        </div>
+    <ExpenseDialog
+      title="지출 내역 분리"
+      detail={`${expense.merchant} · ${expense.amount.toLocaleString()}원`}
+      onClose={onClose}
+      isSubmitting={isSubmitting}
+    >
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
+        <span className="font-medium text-slate-600">분할 합계</span>
+        <span className={`ml-auto text-right font-semibold tabular-nums tracking-tight ${totalSplit === expense.amount ? 'text-emerald-800' : 'text-rose-700'}`}>
+          {totalSplit.toLocaleString()}원 / {expense.amount.toLocaleString()}원
+        </span>
       </div>
-    </Portal>
+      {splits.length > 2 && (
+        <p className="mt-2 break-keep text-xs leading-5 text-slate-500">
+          마지막 항목이 남은 금액에 맞춰집니다. 마지막 항목을 수정하면 바로 앞 항목이 조정됩니다.
+        </p>
+      )}
+
+      {splits.map((split, index) => {
+        const itemId = `${id}-${index}`;
+        const itemName = `항목 ${index + 1}`;
+        return (
+          <section key={index} role="group" aria-label={itemName} className="expense-split-item mt-3">
+            <div className="flex min-h-10 items-center justify-between">
+              <h4 className="font-semibold text-[#a71830]">{itemName}</h4>
+              {splits.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveSplit(index)}
+                  className="-mr-3 grid size-11 place-items-center rounded-xl text-slate-500 active:bg-rose-50"
+                  aria-label={`${itemName} 삭제`}
+                >
+                  <X aria-hidden className="size-5" />
+                </button>
+              )}
+            </div>
+            <div className="expense-row">
+              <label htmlFor={`${itemId}-merchant`}><Store aria-hidden />가맹점명</label>
+              <input
+                id={`${itemId}-merchant`}
+                type="text"
+                value={split.merchant}
+                onChange={(e) => handleUpdateSplit(index, 'merchant', e.target.value)}
+              />
+            </div>
+            <div className="expense-row">
+              <label htmlFor={`${itemId}-amount`}><Coins aria-hidden />금액</label>
+              <div className="flex min-w-0 items-center gap-2">
+                <input
+                  id={`${itemId}-amount`}
+                  type="text"
+                  inputMode="numeric"
+                  aria-label={`${itemName} 금액`}
+                  className="flex-1 tabular-nums"
+                  value={getAmountInputValue(index, split.amount)}
+                  onChange={(e) => handleAmountInputChange(index, e.target.value)}
+                  onFocus={() => { if (split.amount === 0) setEmptyAmountIndex(index); }}
+                  onBlur={() => setEmptyAmountIndex(null)}
+                />
+                <span className="text-sm text-slate-500">원</span>
+              </div>
+            </div>
+            <div className="expense-row">
+              <label htmlFor={`${itemId}-memo`}><NotebookPen aria-hidden />메모</label>
+              <input
+                id={`${itemId}-memo`}
+                type="text"
+                value={split.memo || ''}
+                onChange={(e) => handleUpdateSplit(index, 'memo', e.target.value)}
+                placeholder="메모 입력"
+              />
+            </div>
+            <div className="mt-3" role="group" aria-label="카테고리">
+              <p className="mb-2 text-sm font-medium text-slate-600">카테고리</p>
+              <CategorySelector
+                value={split.category}
+                onChange={(category) => handleUpdateSplit(index, 'category', category)}
+              />
+            </div>
+          </section>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={handleAddSplit}
+        className="mt-4 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl border border-rose-200 text-sm font-semibold text-rose-800 active:bg-rose-50"
+      >
+        <Plus aria-hidden className="size-4" />
+        항목 추가
+      </button>
+      <ExpenseActionButtons
+        className="expense-edit-actions"
+        leftButton={{ label: '취소', onClick: onClose }}
+        rightButton={{
+          label: isSubmitting ? '나누는 중...' : '나누기',
+          onClick: () => void handleSaveSplit(),
+          icon: <Check aria-hidden className="size-4" />,
+          disabled: isSubmitting,
+        }}
+      />
+    </ExpenseDialog>
   );
 }
