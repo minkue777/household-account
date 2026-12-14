@@ -512,7 +512,7 @@ export default function AssetStatsPage() {
                   </p>
                 </>}
                 {periodChange !== 0 && (
-                  <p className={`mt-1.5 text-sm font-semibold tabular-nums ${periodChange > 0 ? 'text-red-500' : 'text-blue-500'}`}>
+                  <p className={`mt-1.5 text-sm font-semibold tracking-tight ${periodChange > 0 ? 'text-red-500' : 'text-blue-500'}`}>
                     {periodChange > 0 ? '+' : ''}
                     {periodChange.toLocaleString()}원 ({periodChangeRate > 0 ? '+' : ''}
                     {periodChangeRate.toFixed(2)}%)

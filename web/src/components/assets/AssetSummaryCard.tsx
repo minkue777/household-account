@@ -251,7 +251,7 @@ export default function AssetSummaryCard({
         <p data-testid="asset-total" className="winter-total">{formatWon(totalBalance)}<span>원</span></p>
         <p className="mt-0.5 text-[13px] text-slate-500">({formatKoreanUnit(totalBalance)}원)</p>
         {visibleDailyChange !== 0 && (
-          <p className={`mt-1.5 text-sm font-semibold tabular-nums ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>
+          <p className={`mt-1.5 text-sm font-semibold tracking-tight ${isPositive ? 'text-red-500' : 'text-blue-500'}`}>
             {isPositive ? '+' : ''}
             {changeRate.toFixed(2)}% ({formatWon(Math.abs(visibleDailyChange))}원)
           </p>
