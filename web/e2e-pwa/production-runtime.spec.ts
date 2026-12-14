@@ -34,10 +34,16 @@ test('[T-PWA-INSTALL-001] 이미지와 앱 JS가 오기 전에도 밤하늘을 �
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(image, 0, 0);
       const pixel = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data;
-      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0] };
+      const village = ctx.getImageData(0, 615, image.width, 110).data;
+      let lights = 0;
+      for (let i = 0; i < village.length; i += 4) {
+        if (village[i] > 190 && village[i] - village[i + 2] > 65) lights++;
+      }
+      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0], lights };
     }, frame.toString('base64'));
     expect(colors.horizon - colors.sky).toBeGreaterThan(80);
     expect(colors.moon).toBeGreaterThan(220);
+    expect(colors.lights).toBeGreaterThan(100);
 
     await page.evaluate(() => sessionStorage.setItem('household-account.admin-household-view.v1',
       JSON.stringify({ householdId: 'admin-preview', householdName: '관리자 조회' })));

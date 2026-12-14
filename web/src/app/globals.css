@@ -5,22 +5,17 @@
 [data-startup-screen] {
   /* 원본이 내려오기 전에도 첫 프레임에 밤하늘을 그립니다. 불투명한 원본이 맨 위를 덮습니다. */
   --startup-scene: url('../assets/startup-night.webp');
-  --startup-moon:
-    radial-gradient(circle 6.7vw at 81% calc(15.2% - 3.5vw), #344868 97%, transparent),
-    radial-gradient(circle 6.4vw at 75% 15.2%, #fff9e0, #ffe091 98%, #ffeabb4d 100%, transparent 400%);
+  --startup-preview: theme('backgroundImage.startup-night');
   background:
     var(--startup-scene) center / 100% 100% no-repeat,
-    radial-gradient(circle, #fffceb 1px, transparent 1.6px) 12px 7px / 111px 127px,
-    radial-gradient(circle, #ffffffab .6px, transparent 1.1px) 4px 17px / 71px 89px,
-    var(--startup-moon),
-    linear-gradient(#061944, #123676 25%, #2b63a1 50%, #4179b5 63%, #aac3de 76%, #c9def3 85%, #365687 91%, #193158) #061944;
+    var(--startup-preview) center / 100% 100% no-repeat #061944;
   --village-lights: url('../assets/startup-lights.webp');
   --village-glints: url('../assets/startup-glints.webp');
 }
 @media (min-aspect-ratio: 2/3) {
   [data-startup-screen] {
     --startup-scene: url('../assets/startup-tablet.webp');
-    --startup-moon: none;
+    --startup-preview: theme('backgroundImage.startup-tablet');
     --village-lights: url('../assets/startup-lights-tablet.webp');
     --village-glints: url('../assets/startup-glints-tablet.webp');
   }
@@ -28,7 +23,7 @@
 @media (orientation: landscape) {
   [data-startup-screen] {
     --startup-scene: url('../assets/startup-wide.webp');
-    --startup-moon: none;
+    --startup-preview: theme('backgroundImage.startup-wide');
     --village-lights: url('../assets/startup-lights-wide.webp');
     --village-glints: url('../assets/startup-glints-wide.webp');
   }
