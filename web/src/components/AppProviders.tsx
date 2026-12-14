@@ -27,6 +27,7 @@ import { clearRetiredHomeReadSnapshots } from '@/platform/read-model/retiredHome
 import { startAndroidQuickEditUpdates } from '@/composition/androidQuickEditUpdates';
 import { StartupDisplayProvider } from '@/contexts/StartupDisplayContext';
 import { StartupHandoff } from '@/contexts/StartupHandoff';
+import { useAndroidUpdateScreen } from './AndroidUpdateScreen';
 
 const MUTATION_PRELOAD_DELAY_AFTER_LEDGER_MS = 3_000;
 const MUTATION_PRELOAD_IDLE_TIMEOUT_MS = 15_000;
@@ -273,27 +274,29 @@ function AdminHouseholdViewBanner() {
 }
 
 export default function AppProviders({ children }: { children: React.ReactNode }) {
+  const updateScreen = useAndroidUpdateScreen();
   return (
     <AppDialogProvider>
-      <HouseholdProvider>
+      <HouseholdProvider sessionEnabled={updateScreen === null}>
         <RetiredHomeReadSnapshotCleanup />
         <PwaRuntimeUpdate />
         <PwaNotificationNavigation />
-        <AuthenticatedPlatformEffects />
-        <AdminHouseholdViewBanner />
-        <ThemeProvider>
-          <CategoryProvider>
-            <LedgerReadModelProvider>
-              <StartupDisplayProvider>
-                <StartupHandoff>
-                  <HouseholdGuard>
-                    {children}
-                  </HouseholdGuard>
-                </StartupHandoff>
-              </StartupDisplayProvider>
-            </LedgerReadModelProvider>
-          </CategoryProvider>
-        </ThemeProvider>
+        <StartupDisplayProvider>
+          <StartupHandoff>
+            {/* 구 APK도 업데이트 안내가 준비되면 네이티브 시작 그림을 내려야 합니다. */}
+            {updateScreen ?? <>
+              <AuthenticatedPlatformEffects />
+              <AdminHouseholdViewBanner />
+              <ThemeProvider>
+                <CategoryProvider>
+                  <LedgerReadModelProvider>
+                    <HouseholdGuard>{children}</HouseholdGuard>
+                  </LedgerReadModelProvider>
+                </CategoryProvider>
+              </ThemeProvider>
+            </>}
+          </StartupHandoff>
+        </StartupDisplayProvider>
       </HouseholdProvider>
     </AppDialogProvider>
   );

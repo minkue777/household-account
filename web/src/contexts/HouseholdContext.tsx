@@ -141,7 +141,7 @@ function isTransientHouseholdReadFailure(error: unknown): boolean {
   return TRANSIENT_FIRESTORE_READ_CODES.has(String((error as { code: unknown }).code));
 }
 
-export function HouseholdProvider({ children }: { children: ReactNode }) {
+export function HouseholdProvider({ children, sessionEnabled = true }: { children: ReactNode; sessionEnabled?: boolean }) {
   const [sessionState, setSessionState] = useState<HouseholdSessionState>('resolving');
   const [isSessionVerified, setIsSessionVerified] = useState(false);
   const [remoteSessionStatus, setRemoteSessionStatus] =
@@ -455,6 +455,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
   }, [activateRemoteSession, clearResolvedSession, endpointRegistration, householdRef, updateProfile]);
 
   useEffect(() => {
+    if (!sessionEnabled) return;
     const recovery = observeMembershipRecovery(
       activeUserRef,
       resolutionGenerationRef,
@@ -514,6 +515,7 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
     endpointRegistration,
     restoreAdministratorHouseholdView,
     restoreSignedInUser,
+    sessionEnabled,
   ]);
 
   const signIn = useCallback(async () => {

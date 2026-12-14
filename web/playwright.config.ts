@@ -7,6 +7,7 @@ import {
 
 process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE = 'true';
 process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = E2E_PROJECT_ID;
+process.env.NEXT_PUBLIC_ANDROID_UPDATE_REPOSITORY = 'example/household-account';
 process.env.NEXT_PUBLIC_E2E_TEST_MODE = 'true';
 process.env.NEXT_PUBLIC_E2E_TEST_EMAIL = E2E_EMAIL;
 process.env.NEXT_PUBLIC_E2E_TEST_PASSWORD = E2E_PASSWORD;

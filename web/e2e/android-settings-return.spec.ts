@@ -23,7 +23,8 @@ test('[LED-001] Android 설정에서 문서를 다시 여는 뒤로가기도 시
       onmessage: null,
       async postMessage(message) {
         const { requestId, operation } = JSON.parse(message);
-        const value = operation === 'auth.sign-in' ? await Reflect.get(window, 'issueWebViewSession')()
+        const value = operation === 'app.get-version' ? { version: '2.1.0' }
+          : operation === 'auth.sign-in' ? await Reflect.get(window, 'issueWebViewSession')()
           : operation === 'session.refresh' ? scope : undefined;
         window.HouseholdNativeBridge?.onmessage?.({ data: JSON.stringify({
           contractVersion: 'android-bridge-response.v1', requestId,
