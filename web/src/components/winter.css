@@ -437,9 +437,9 @@ button.balance-card-glass:active { background: #f0f6fc; }
   position: absolute;
   pointer-events: none;
   z-index: 3;
-  top: -13px;
+  top: -14px;
   width: 100%;
-  height: 24px;
+  height: 26px;
   background: url('/winter/calendar-bow.svg') center / contain no-repeat;
 }
 

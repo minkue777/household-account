@@ -1,17 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 24">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 74 26">
   <defs>
+    <linearGradient id="ribbon" x2=".25" y2="1">
+      <stop stop-color="#ef6456"/>
+      <stop offset=".55" stop-color="#d73540"/>
+      <stop offset="1" stop-color="#ab2136"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#d68a30"/>
+      <stop offset=".44" stop-color="#ffdc83"/>
+      <stop offset="1" stop-color="#e9a33b"/>
+    </linearGradient>
     <g id="half">
-      <path fill="#b43240" d="M24 8Q21 15 14 21l-1-4-5-1Q17 13 21 7Z"/>
-      <path fill="#d3494c" d="M24 7C19 4 11-1 7 2 4 4 3 10 5 12 8 15 17 11 24 10Z"/>
-      <path fill="#a92d3c" d="M22 9Q7 5 5 11Q6 15 22 9"/>
-      <g transform="translate(22 11) rotate(24)">
-        <circle cy="11" r="1.5" fill="#da9436"/>
-        <path fill="#f5c465" d="M-4.8 9Q-3.5 7-3.5 4a3.5 3.5 0 0 1 7 0Q3.5 7 4.8 9Z"/>
-        <path stroke="#e4a448" stroke-width="1.6" stroke-linecap="round" d="M-4.5 9h9"/>
+      <!-- 솔가지 -->
+      <path fill="#145942" d="M24 12Q16 4 5 5l6 4Q5 8 0 12l10 1-5 3q9 1 19-4"/>
+      <path fill="#378258" d="M23 12Q19 4 10 2l6 7-9-4q2 5 10 6l-9 3q8 1 15-2"/>
+      <path fill="none" stroke="#88aa66" stroke-linecap="round" d="M3 12q8-2 18 0M14 11l-4-3m8 3-4-5m-4 5-4-1"/>
+      <circle cx="13" cy="14" r="1.7" fill="#d9413d"/>
+      <circle cx="16" cy="16" r="1.5" fill="#ef5b48"/>
+      <!-- 접힌 리본 -->
+      <path fill="url(#ribbon)" d="M36 10Q31 19 23 24l-1-4-5-.5Q26 16 30 9Z"/>
+      <path fill="url(#ribbon)" d="M36 9C29 4 21-1 18 2Q14 5 14 12C15 18 24 15 36 12Z"/>
+      <path fill="#991d32" d="M35 11Q17 7 15 13Q17 17 35 11"/>
+      <path fill="none" stroke="#ff9980" stroke-linecap="round" d="M18 5q1-6 12 1"/>
+      <!-- 종 -->
+      <g transform="translate(33.8 11.5) rotate(23)">
+        <path fill="url(#gold)" d="M-5.5 9.6Q-4 8-4 4.5a4 4 0 0 1 8 0Q4 8 5.5 9.6Z"/>
+        <path fill="none" stroke="#fff2b6" stroke-linecap="round" d="M-2.2 5.6q0-2.5 1.5-3"/>
+        <ellipse cy="10" rx="5.3" ry="1.6" fill="#a25927" stroke="#f4b64c" stroke-width="1.2"/>
+        <circle cy="11.1" r="1.65" fill="#ffcd6c"/>
       </g>
     </g>
   </defs>
   <use href="#half"/>
-  <use href="#half" transform="translate(50) scale(-1 1)"/>
-  <rect x="21" y="5" width="8" height="8" rx="3" fill="#bd3441"/>
+  <use href="#half" transform="translate(74) scale(-1 1)"/>
+  <rect x="32.5" y="6" width="9" height="9" rx="3.5" fill="url(#ribbon)"/>
 </svg>
