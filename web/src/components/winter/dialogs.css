@@ -135,8 +135,8 @@
 .winter-expense-editor .amount-input {
   display: grid;
   align-items: center;
-  font-size: 21px;
-  font-weight: 635;
+  font-size: 19px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -.04em;
   color: #192635;
@@ -203,7 +203,7 @@
   .winter-expense-editor { --label-width: 65px; }
   .winter-expense-editor .expense-row > label { font-size: 12px; gap: 4px; }
   .winter-expense-editor .expense-row > label svg { width: 15px; height: 15px; }
-  .winter-expense-editor .amount-input { font-size: 19px; }
+  .winter-expense-editor .amount-input { font-size: 18px; }
   .winter-expense-editor .expense-amount-line > button { font-size: 12px; }
   .winter-expense-editor .expense-tag-entry { gap: 2px; }
   .winter-expense-editor .expense-tag-entry button { padding-inline: 2px; font-size: 13px; }
