@@ -390,6 +390,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
       let releaseChunks!: () => void;
       const chunksHeld = new Promise<void>(resolve => { releaseChunks = resolve; });
       let heldChunks = 0;
+      let releaseFonts!: () => void;
+      const fontsHeld = new Promise<void>(resolve => { releaseFonts = resolve; });
+      await restarted.route(/\.woff2(\?|$)/, async route => {
+        await fontsHeld;
+        await route.continue();
+      });
       let releaseParser!: () => void;
       const parserHeld = new Promise<void>(resolve => { releaseParser = resolve; });
       let heldParserResponses = 0;
@@ -446,11 +452,28 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const documentResponse = await restarted.goto('/', { waitUntil: 'commit' });
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
+        await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
+        const firstScreen = await restarted.locator('[data-startup-screen]').elementHandle();
+        const firstTitle = await restarted.getByRole('heading', { name: householdName }).elementHandle();
+        const titleGeometry = () => restarted.locator('.startup-title,.startup-subtitle').evaluateAll(lines =>
+          lines.map(line => {
+            const { x, y, width, height } = line.getBoundingClientRect();
+            const style = getComputedStyle(line);
+            return { x, y, width, height, family: style.fontFamily };
+          }));
+        const beforeFonts = await titleGeometry();
+        expect(beforeFonts).toHaveLength(2);
+        for (const line of beforeFonts) {
+          expect(line.family).toContain('system-ui');
+          expect(line.family).not.toMatch(/Pretendard|startupFont/);
+          expect(line.width).toBeGreaterThan(0);
+        }
+        releaseFonts();
         await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
@@ -479,6 +502,9 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
         await expect(restarted.getByRole('status').getByText('가계부 · 자산관리')).toBeVisible();
         await restarted.evaluate(() => document.fonts.ready);
+        expect(await firstScreen!.evaluate(node => node.isConnected)).toBe(true);
+        expect(await firstTitle!.evaluate(node => node.isConnected)).toBe(true);
+        expect(await titleGeometry()).toEqual(beforeFonts);
         const artwork = restarted.getByRole('status').locator('img');
         await expect(artwork).toBeVisible();
         await expect.poll(() => artwork.evaluate((image: HTMLImageElement) =>
@@ -553,7 +579,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.titleFontSize).toBeCloseTo(short ? 25 : Math.max(24, Math.min(size.width * .106, screenHeight * .0575, 44)), 1);
           expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, screenHeight * .023, 17)), 1);
           expect(layout.subtitleWeight).toBe('580');
-          expect(layout.subtitleFamily).toContain('Pretendard Variable');
+          expect(layout.subtitleFamily).toContain('system-ui');
           expect(layout.dotsTop).toBeGreaterThan(layout.groupBottom + 16);
           expect(layout.dotsBottomInset).toBeCloseTo(screenHeight * (short ? .04 : .07), 1);
           expect(layout.fontLoaded).toBe(true);
@@ -577,6 +603,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect.poll(() => restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
         const frames = await restarted.evaluate(() => (window as typeof window & { homeStartupFrames: string[] }).homeStartupFrames);
         expect(frames, '인증 대기부터 첫 홈까지 빈 화면이나 다른 로딩 단계를 거치면 안 됩니다.').toEqual(['loading', 'home']);
+        const allTitles = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
+        expect([...new Set(allTitles)]).toEqual([householdName]);
         await expect(restarted.getByText('로딩중...', { exact: true })).toHaveCount(0);
         const originalCalendar = await calendar.elementHandle();
         await writeFirestoreFixture(request, balancePath, {
@@ -592,6 +620,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           body: Buffer.from(JSON.stringify({ heldParserResponses, heldChunks, firstTitleFrames, hydrationErrors, heldAuthResponses, beforeAuthMarks, heldBalanceResponses, marks, frames, artworkLayouts }, null, 2)) });
       } finally {
         releaseParser();
+        releaseFonts();
         releaseChunks();
         releaseAuth();
         release();

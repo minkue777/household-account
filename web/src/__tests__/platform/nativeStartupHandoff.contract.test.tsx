@@ -88,14 +88,19 @@ describe('공통 웹 시작 화면과 기존 Android 앱의 시작 화면 인계
 
   it('인증 로딩에서 원장 로딩으로 교체되는 동안 보내지 않고 전체 준비 뒤에 보낸다', () => {
     const view = render(<StartupHandoff><AppLoadingScreen key="auth" /></StartupHandoff>);
+    const initialScreen = screen.getByRole('status');
+    const initialTitle = screen.getByRole('heading');
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
     nextFrame();
     view.rerender(<StartupHandoff><AppLoadingScreen key="ledger" /></StartupHandoff>);
     nextFrame();
+    expect(screen.getByRole('status')).toBe(initialScreen);
+    expect(screen.getByRole('heading')).toBe(initialTitle);
     expect(postMessage).not.toHaveBeenCalled();
     view.rerender(<StartupHandoff><main>준비된 홈</main></StartupHandoff>);
     nextFrame();
+    expect(initialScreen).not.toBeInTheDocument();
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
 

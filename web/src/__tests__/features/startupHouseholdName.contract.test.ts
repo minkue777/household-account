@@ -1,6 +1,6 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from '@/features/access-household/application/adminHouseholdViewSelection';
 import { SIGNED_IN_MEMBERSHIP_STORAGE_KEY, writeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
-import { readStartupHouseholdName, STARTUP_HOUSEHOLD_NAME_SCRIPT } from '@/features/access-household/application/startupHouseholdName';
+import { readStartupHouseholdName, STARTUP_DISPLAY_SCRIPT, STARTUP_HOUSEHOLD_NAME_SCRIPT } from '@/features/access-household/application/startupHouseholdName';
 import { readStartupDisplayMode } from '@/features/access-household/application/startupDisplayMode';
 
 function remember(name: string) {
@@ -16,14 +16,19 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, '', '/');
-    document.body.innerHTML = '<div data-startup-screen data-startup-mode="pending"><h1 class="startup-title">모두의 가계부</h1></div>';
   });
+
+  function paintFirstFrame() {
+    document.body.innerHTML = '<div data-startup-screen data-startup-mode="pending"><h1 class="startup-title">모두의 가계부</h1></div>';
+    window.eval(STARTUP_DISPLAY_SCRIPT);
+    window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+  }
 
   it.each(['다솜바다네', '아침햇살네', '함께 쓰는 가계부', '<img src=x onerror=alert(1)>네'])('저장된 %s를 HTML 해석 없이 실제 문자로 먼저 표시한다', name => {
     remember(name);
     expect(readStartupHouseholdName()).toBe(name);
     expect(STARTUP_HOUSEHOLD_NAME_SCRIPT).not.toContain(name);
-    window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+    paintFirstFrame();
     expect(document.querySelector('h1')?.textContent).toBe(name);
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('h1')?.childElementCount).toBe(0);
@@ -39,7 +44,7 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
       if (value === null) localStorage.removeItem(SIGNED_IN_MEMBERSHIP_STORAGE_KEY);
       else localStorage.setItem(SIGNED_IN_MEMBERSHIP_STORAGE_KEY, value);
       expect(readStartupHouseholdName()).toBe('');
-      window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+      paintFirstFrame();
       expect(document.querySelector('h1')?.textContent).toBe('모두의 가계부');
     }
   });
@@ -48,14 +53,14 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     remember('다솜바다네');
     sessionStorage.setItem(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY, JSON.stringify({ householdId: 'other', householdName: '다른 가구' }));
     expect(readStartupHouseholdName()).toBe('');
-    window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+    paintFirstFrame();
     expect(document.querySelector('h1')?.textContent).toBe('모두의 가계부');
     expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', 'admin');
     sessionStorage.clear();
     const denied = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Storage denied'); });
     try {
       expect(readStartupHouseholdName()).toBe('');
-      expect(() => window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT)).not.toThrow();
+      expect(paintFirstFrame).not.toThrow();
       expect(document.querySelector('h1')?.textContent).toBe('모두의 가계부');
       expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', 'brand');
     } finally {
@@ -68,7 +73,7 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
   ])('%s의 첫 HTML과 hydration이 같은 표시 모드 %s를 사용한다', (path, mode) => {
     window.history.replaceState({}, '', path);
     expect(readStartupDisplayMode()).toBe(mode);
-    window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+    paintFirstFrame();
     expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', mode);
   });
 });

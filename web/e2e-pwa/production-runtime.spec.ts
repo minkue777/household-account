@@ -32,6 +32,7 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     await page.reload({ waitUntil: 'commit' });
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
+    await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
 
     // CSS 선언만 확인하면 아직 다운로드되지 않은 원본 URL도 정상으로 보입니다.
@@ -56,12 +57,24 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
       for (let i = 0; i < center.length; i += 4) {
         if (center[i] > 150 && center[i] - center[i + 1] > 70) santaRed++;
       }
-      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0], lights, santaRed };
+      // DOM의 문자만 있고 화면에는 곰만 보이는 경우도 검출합니다.
+      const palePixels = (top: number, height: number) => {
+        const pixels = ctx.getImageData(60, top, 270, height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 190 && pixels[i + 1] > 205 && pixels[i + 2] > 220) count++;
+        }
+        return count;
+      };
+      return { sky: pixel(20, 40)[2], horizon: pixel(20, 630)[2], moon: pixel(281, 136)[0], lights, santaRed,
+        title: palePixels(450, 60), subtitle: palePixels(515, 30) };
     }, frame.toString('base64'));
     expect(colors.horizon - colors.sky).toBeGreaterThan(80);
     expect(colors.moon).toBeGreaterThan(220);
     expect(colors.lights).toBeGreaterThan(100);
     expect(colors.santaRed).toBeGreaterThan(200);
+    expect(colors.title).toBeGreaterThan(250);
+    expect(colors.subtitle).toBeGreaterThan(40);
 
     await page.evaluate(() => sessionStorage.setItem('household-account.admin-household-view.v1',
       JSON.stringify({ householdId: 'admin-preview', householdName: '관리자 조회' })));

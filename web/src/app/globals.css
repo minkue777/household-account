@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 [data-startup-screen] {
+  z-index: 60;
   /* 원본이 내려오기 전에도 첫 프레임에 밤하늘을 그립니다. 불투명한 원본이 맨 위를 덮습니다. */
   --startup-scene: url('../assets/startup-night.webp');
   --startup-preview: theme('backgroundImage.startup-night');
@@ -49,7 +50,7 @@
 
 /* 첫 HTML에서 문서 이동 여부를 판별하기 전에는 배경과 점도 노출하지 않습니다. */
 @media (display-mode: standalone) {
-  [data-startup-mode="pending"] { visibility: hidden; }
+  [data-startup-mode="pending"]:not([data-startup-ios]) { visibility: hidden; }
 }
 
 :is([data-startup-mode="admin"], [data-startup-mode="continuation"]) :is(.startup-brand, .startup-dots) {
@@ -104,6 +105,16 @@
   line-height: 1.45;
   letter-spacing: .155em;
   padding-left: .155em;
+}
+
+/* 설치한 iPhone 앱은 첫 프레임부터 같은 기기 글꼴로 두 줄을 그립니다. */
+[data-startup-ios] .startup-title {
+  font-family: ui-rounded, system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -.045em;
+}
+[data-startup-ios] .startup-subtitle {
+  font-family: system-ui, sans-serif;
 }
 
 .startup-dots {
