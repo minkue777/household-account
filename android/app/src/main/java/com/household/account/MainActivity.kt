@@ -16,6 +16,8 @@ import android.view.ViewGroup
 import android.view.ViewStub
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.RenderProcessGoneDetail
@@ -39,6 +41,8 @@ import com.household.account.paymentcapture.AndroidCaptureDelivery
 import com.household.account.startup.FirstResumeRefreshGate
 import com.household.account.startup.AppLaunchDurationClock
 import com.household.account.startup.OneShotExecutionGate
+import com.household.account.startup.StartupArtworkCache
+import com.household.account.startup.StartupPresentation
 import com.household.account.webhost.AndroidHostBridge
 import com.household.account.webhost.TrustedWebOrigin
 import com.household.account.webhost.NotificationListenerAccess
@@ -46,6 +50,7 @@ import com.household.account.service.CardNotificationListenerService
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -59,6 +64,8 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var webMessageScope: CoroutineScope? = null
     private lateinit var permissionLayout: LinearLayout
+    private lateinit var startup: StartupPresentation
+    private var freshLaunch = false
     private val resumeRefreshGate = FirstResumeRefreshGate()
     private val webStartupGate = OneShotExecutionGate()
     private var webNavigationStarted = false
@@ -72,11 +79,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 시스템 아이콘과 창 배경이 같아 별도의 종료 애니메이션이 필요하지 않습니다.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         setContentView(R.layout.activity_main)
 
         permissionLayout = findViewById(R.id.permissionLayout)
+        startup = StartupPresentation(findViewById(R.id.startupImage))
+        freshLaunch = savedInstanceState == null
         if (savedInstanceState?.getString("webEnvironmentVersion") == TrustedWebOrigin.ENVIRONMENT_VERSION) {
             savedInstanceState.getString("webRecoveryUrl")?.takeIf(TrustedWebOrigin::contains)?.let {
                 lastTrustedUrl = it
@@ -90,9 +98,14 @@ class MainActivity : AppCompatActivity() {
             com.household.account.service.NotificationDiagnostics.attach(this)
         }
         setupPermissionButtons()
-        // 첫 프레임은 앱 아이콘만 표시하고 로딩 디자인은 웹이 담당합니다.
-        // 화면 재생성은 기존처럼 상태 복원 전에 WebView를 준비합니다.
-        if (savedInstanceState == null) {
+        // 첫 프레임부터 완성된 그림과 가구명을 보여 준 다음 Chromium을 초기화합니다.
+        if (freshLaunch) {
+            val listener = isNotificationListenerEnabled()
+            val overlay = isOverlayPermissionGranted()
+            if (listener && overlay) startup.show() else {
+                showPermissionScreen()
+                updatePermissionUI(listener, overlay)
+            }
             findViewById<View>(R.id.container).doOnPreDraw { root ->
                 root.post { if (!isFinishing && !isDestroyed) initializeWebView() }
             }
@@ -165,6 +178,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun releaseWebView(view: WebView, rendererGone: Boolean = false) {
         if (webView !== view) return
+        startup.hide(rendererGone)
         webView = null
         webMessageScope?.cancel()
         webMessageScope = null
@@ -219,11 +233,23 @@ class MainActivity : AppCompatActivity() {
             readAppLaunchTimings = appLaunchDurationClock::snapshotTimings
         )
         view.apply {
-            // 웹이 그려지면 별도의 뷰나 타이머 없이 창의 앱 아이콘을 덮습니다.
             setBackgroundColor(Color.TRANSPARENT)
             webViewClient = object : WebViewClient() {
+                override fun onPageCommitVisible(view: WebView, url: String?) {
+                    if (webView === view) startup.onDocumentVisible(view)
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (webView === view && request.isForMainFrame) startup.hide()
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                    if (webView === view && request.isForMainFrame) startup.hide()
+                }
+
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (webView !== view || url.isNullOrBlank() || url == "about:blank") return
+                    startup.onDocumentVisible(view)
                     // 로드 완료만으로는 첫 프레임을 그릴 준비가 되었다고 볼 수 없습니다.
                     view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                         override fun onComplete(requestId: Long) {
@@ -279,7 +305,7 @@ class MainActivity : AppCompatActivity() {
                 if (webView !== view || !isMainFrame || sourceOrigin.toString() != TrustedWebOrigin.APP_ORIGIN) return@addWebMessageListener
                 messageScope.launch {
                     if (webView !== view) return@launch
-                    val response = hostBridge.handle(message.data.orEmpty())
+                    val response = hostBridge.handle(message.data.orEmpty(), startup.readyCallback(view))
                     ensureActive()
                     if (webView === view) replyProxy.postMessage(response)
                 }
@@ -347,7 +373,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWebView() {
         permissionLayout.visibility = View.GONE
         val view = webView ?: WebView(this).also {
-            window.setBackgroundDrawableResource(R.drawable.launch_background)
+            window.setBackgroundDrawableResource(android.R.color.white)
             it.id = R.id.webView
             it.layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -360,6 +386,10 @@ class MainActivity : AppCompatActivity() {
 
         if (!webNavigationStarted) {
             webNavigationStarted = true
+            if (freshLaunch) {
+                freshLaunch = false
+                startup.startNavigation(view)
+            }
             appLaunchDurationClock.markNavigationRequested()
             pendingNavigation?.let { view.restoreState(it) }
             pendingNavigation = null
@@ -373,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         requestPushPermissionOnceIfNeeded()
 
         val appContext = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) { StartupArtworkCache(appContext).refresh() }
         AndroidCaptureDelivery.scheduleRetry(appContext) {
             HouseholdPreferences.snapshot(appContext)?.memberName?.isNotEmpty() == true
         }
@@ -392,6 +423,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPermissionScreen() {
+        startup.hide()
         webView?.visibility = View.GONE
         permissionLayout.visibility = View.VISIBLE
     }

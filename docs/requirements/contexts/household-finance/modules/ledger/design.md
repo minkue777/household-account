@@ -1,5 +1,5 @@
 # 거래 원장 모듈 상세 설계
-
+웹은 HTML에서 화면 비율에 맞는 배경 한 장과 곰돌이 그림을 미리 요청한다. Android가 첫 문서에 전달한 유효한 표시 경과 시간과 문서 경과 시간을 합쳐 3초 중 남은 시간만 기다린다. 이 값이 없으면 웹 기준으로 3초를 적용한다. `StartupHandoff`는 다음 프레임에서 공통 시작 화면이 사라진 것을 확인하고, 새 경과 시간 신호나 [기존 APK의 지원 신호](../../../../../operations/startup-native-handoff-2026-10-15.md)가 있고 브리지가 연결됐을 때만 `startup.content-ready`를 한 번 돌려준다. 인증에서 원장 로딩으로 바뀌거나 로그인 코드를 기다리는 중에는 완료를 알리지 않는다.
 외화 자동 수집은 원화 `amountInWon`과 선택 `foreignPayment` 증거를 서버에 함께 저장한다. 일반 수정은 서버에서 증거를 보존하며 클라이언트 명령으로 증거를 바꾸지 않는다. Web 조회·수정 응답 Mapper는 원화 금액만 화면 모델로 전달하고 개별 내역과 합계도 원화만 표시한다. 엔화 표시 전용 컴포넌트·클라이언트 증거 Mapper는 두지 않는다. [환율·실패·변환 계약](../../../../../operations/toss-yen-payment-2026-11-02.md)을 따른다.
 
 > 2026-09-17 실행 경로 정리: Command는 [실제 handler](../../../../../../functions/src/bootstrap/commands/ledgerHouseholdCommandHandlers.ts)가 조립하는 Basic Ledger·Item Split·Monthly Split Lifecycle·Transformation Lineage Service가 담당합니다. 검색은 [Web 원장 서비스](../../../../../../web/src/lib/expenseService.ts)의 bounded snapshot과 페이지/요약 계산을 사용합니다. 이 실행 경로와 중복되던 미사용 Service·검색 Query는 제거했습니다. 정기 거래의 원장 posting 계약은 [Ledger 공개 계약](../../../../../../functions/src/contexts/household-finance/ledger/public.ts)이 제공하며 Finance UoW가 commit합니다.

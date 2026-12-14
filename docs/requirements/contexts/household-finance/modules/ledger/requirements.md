@@ -1,5 +1,5 @@
 # 거래 원장 모듈 요구사항
-
+LED-001은 PWA와 Android가 같은 그림과 표시 정책을 사용합니다. Android v2.0.31부터 앱에서 먼저 표시한 시간을 웹의 최소 3초에 포함합니다. v2.0.23~30은 웹만 표시하고 [기존 APK의 시작 화면 인계](../../../../../operations/startup-native-handoff-2026-10-15.md)도 지원합니다. 인증에서 원장 준비로 바뀌는 시점에는 로딩을 종료하지 않습니다. 홈 데이터 준비·오류 표시 조건은 공통으로 적용합니다.
 > 상위 Bounded Context: [Household Finance](../../requirements.md)  
 > 아키텍처 역할: Core Domain / Application  
 > 상세 설계: [모듈 상세 설계](design.md)  

@@ -33,7 +33,7 @@ class AndroidHostBridge(
         )
     }
 
-    suspend fun handle(rawMessage: String): String {
+    suspend fun handle(rawMessage: String, onStartupContentReady: (() -> Unit)? = null): String {
         val request = runCatching { JSONObject(rawMessage) }.getOrNull()
             ?: return rejected("invalid-request", "INVALID_JSON")
         val requestId = request.optString("requestId")
@@ -44,6 +44,14 @@ class AndroidHostBridge(
             ?: return rejected(requestId, "PAYLOAD_REQUIRED")
 
         return when (request.optString("operation")) {
+            "startup.content-ready" -> when {
+                onStartupContentReady == null -> rejected(requestId, "UNKNOWN_OPERATION")
+                payload.length() != 0 -> rejected(requestId, "INVALID_PAYLOAD")
+                else -> {
+                    onStartupContentReady()
+                    succeeded(requestId, JSONObject())
+                }
+            }
             QuickEditUpdateFeedbackBridge.GET_OPERATION, QuickEditUpdateFeedbackBridge.ACK_OPERATION -> try {
                 succeeded(requestId, updateFeedbackBridge.handle(request.getString("operation"), payload))
             } catch (error: CancellationException) {

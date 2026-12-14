@@ -58,6 +58,7 @@ declare global {
   interface Window {
     HouseholdNativeBridge?: HouseholdNativeBridgeObject;
     __HOUSEHOLD_NATIVE_STARTUP__?: boolean;
+    __HOUSEHOLD_STARTUP_ELAPSED_MS__?: number;
   }
 }
 

@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -62,7 +64,7 @@ class WebStartupFirebaseE2ETest {
         var scenario: ActivityScenario<MainActivity>? = null
         try {
             withTimeout(30_000) { auth.signInWithEmailAndPassword(fixture.getString("email"), fixture.getString("password")).await() }
-            HouseholdPreferences.replaceAuthenticatedSession(context, householdId, memberId, "Web startup E2E")
+            HouseholdPreferences.replaceAuthenticatedSession(context, householdId, memberId, "Web startup E2E", STARTUP_TITLE)
             writeFixture("households/$householdId/homePreferences/home", JSONObject()
                 .put("left", JSONObject().put("stringValue", "MONTHLY_EXPENSE"))
                 .put("right", JSONObject().put("stringValue", "LOCAL_CURRENCY_BALANCE"))
@@ -105,25 +107,46 @@ class WebStartupFirebaseE2ETest {
                 shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
                 if (Build.VERSION.SDK_INT >= 33) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
                 eventually("Required permissions applied") { Settings.canDrawOverlays(context) }
-                active.onActivity { it.findViewById<android.view.View>(R.id.btnCheckPermission).performClick() }
+                val shownAt = SystemClock.elapsedRealtime()
+                active.onActivity {
+                    it.findViewById<View>(R.id.btnCheckPermission).performClick()
+                    assertTrue(it.findViewById<View>(R.id.startupImage).isShown)
+                }
                 fun assertWebViewIsUncovered() = active.onActivity { activity ->
                     val container = activity.findViewById<ViewGroup>(R.id.container)
                     assertEquals("Only the active WebView is visible", listOf(webView), container.children.filter { it.isShown }.toList())
+                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, webView.importantForAccessibility)
+                }
+                suspend fun awaitHandoff() {
+                    eventually("The first rendered content is visible without a second startup") {
+                        var revealed = false
+                        active.onActivity { revealed = !it.findViewById<View>(R.id.startupImage).isShown }
+                        revealed
+                    }
+                    assertTrue("Startup artwork visible for at least 3s", SystemClock.elapsedRealtime() - shownAt >= 3_000)
+                    assertWebViewIsUncovered()
                 }
                 if (!preparing) {
-                    eventually("One visible Web startup screen during real initial reads") {
+                    eventually("Single startup during real initial reads, native time available to the first document") {
                         evaluate("""Boolean(window.nativeE2e?.liteResponses > 0 &&
+                            Number.isFinite(window.__HOUSEHOLD_STARTUP_ELAPSED_MS__) &&
                             typeof window.__HOUSEHOLD_NATIVE_STARTUP__ === 'undefined' &&
                             document.querySelectorAll('[data-startup-screen]').length === 1 &&
                             document.querySelector('[data-startup-mode="brand"] .startup-title')?.innerText === '$STARTUP_TITLE' &&
                             document.querySelector('.startup-brand')?.getBoundingClientRect().width > 0)
                         """.trimIndent()) == true
                     }
-                    assertWebViewIsUncovered()
+                    active.onActivity { activity ->
+                        val container = activity.findViewById<ViewGroup>(R.id.container)
+                        assertEquals(listOf(R.id.webView, R.id.startupImage), container.children.filter { it.isShown }.map { it.id }.toList())
+                        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, webView.importantForAccessibility)
+                        assertEquals(STARTUP_TITLE, activity.findViewById<TextView>(R.id.startupHouseholdName).text.toString())
+                    }
                 }
                 eventually("Actual application login button or authenticated calendar") {
                     evaluate("Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
                 }
+                awaitHandoff()
                 evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('테스트 계정으로 로그인'))?.click();true")
                 try {
                     eventually("Real server home data and paint command accepted (preparing=$preparing)") {
@@ -150,7 +173,9 @@ class WebStartupFirebaseE2ETest {
                 }
                 val duration = startup.getJSONObject("payload").getDouble("clientStartupDurationMs")
                 assertEquals("android", startup.getJSONObject("payload").getString("platform"))
-                assertTrue("Home must respect the shared 3s minimum", startup.getDouble("completePaintAt") >= 3_000)
+                val priorDisplay = (evaluate("window.__HOUSEHOLD_STARTUP_ELAPSED_MS__") as Number).toDouble()
+                assertEquals("Permission guide time is excluded", 0.0, priorDisplay, 0.0)
+                assertTrue("Home must respect the shared 3s minimum", priorDisplay + startup.getDouble("completePaintAt") >= 3_000)
                 assertTrue(duration >= beforeNavigationElapsed)
                 assertTrue(duration <= SystemClock.elapsedRealtime() - startedAt)
                 assertTrue("Native measurement includes the real phase before Web navigation", duration - startup.getDouble("completePaintAt") >= beforeNavigationElapsed - 250)
@@ -262,7 +287,8 @@ class WebStartupFirebaseE2ETest {
         private const val WEB_STARTUP_LAYOUT = """
             (() => {
               const screens = document.querySelectorAll('[data-startup-screen]');
-              if (screens.length !== 1 || document.hidden || window.__HOUSEHOLD_NATIVE_STARTUP__) return false;
+              if (screens.length !== 1 || document.hidden || window.__HOUSEHOLD_NATIVE_STARTUP__ ||
+                  typeof window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ !== 'undefined') return false;
               const root = screens[0];
               const image = root.querySelector('img.startup-illustration');
               const title = root.querySelector('.startup-title');

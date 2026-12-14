@@ -1,4 +1,20 @@
 const workerVersion = process.env.VERCEL_GIT_COMMIT_SHA || require('node:crypto').randomUUID();
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+
+// 앱은 웹 빌드가 실제 사용하는 원본의 해시가 바뀔 때만 다음 실행용 그림을 받습니다.
+function publishStartupArtwork() {
+  const dest = path.join(__dirname, 'public/launch/artwork-v1');
+  fs.mkdirSync(dest, { recursive: true });
+  const manifest = {};
+  for (const name of ['night', 'tablet', 'wide', 'illustration']) {
+    const bytes = fs.readFileSync(path.join(__dirname, 'src/assets', `startup-${name}.webp`));
+    manifest[name] = createHash('sha256').update(bytes).digest('hex');
+    fs.writeFileSync(path.join(dest, `${name}.webp`), bytes);
+  }
+  fs.writeFileSync(`${dest}.json`, JSON.stringify(manifest));
+}
 const { web, vapidPublicKey } = require('./scripts/project-config.cjs').webProject();
 const withPWA = require('next-pwa')({
   dest: 'public',
@@ -48,7 +64,10 @@ const withPWA = require('next-pwa')({
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  generateBuildId: async () => workerVersion,
+  generateBuildId: async () => {
+    publishStartupArtwork();
+    return workerVersion;
+  },
   env: {
     NEXT_PUBLIC_PWA_WORKER_VERSION: workerVersion,
     NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE: process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_SUITE || 'false',

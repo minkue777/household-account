@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { isAndroidHostAvailable, requestAndroidHost } from '@/platform/android-host/androidHostBridge';
+import { nativeStartupElapsed } from './StartupDisplayContext';
 
 const StartupHandoffCheck = createContext<() => void>(() => {});
 const StartupComplete = createContext(false);
@@ -19,7 +20,8 @@ export function StartupHandoff({ children }: { children: React.ReactNode }) {
       frame.current = null;
       if (!mounted.current || document.querySelector('[data-startup-screen]')) return;
       setComplete(true);
-      if (window.__HOUSEHOLD_NATIVE_STARTUP__ !== true || !isAndroidHostAvailable()) return;
+      if (nativeStartupElapsed() === undefined &&
+          !(window.__HOUSEHOLD_NATIVE_STARTUP__ === true && isAndroidHostAvailable())) return;
       void requestAndroidHost('startup.content-ready', {}).catch(() => {
         // Web 화면은 그대로 사용하며 Native가 문서 오류·전환 실패를 처리합니다.
       });

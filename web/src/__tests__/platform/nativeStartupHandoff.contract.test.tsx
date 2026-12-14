@@ -60,6 +60,7 @@ describe('공통 웹 시작 화면과 기존 Android 앱의 시작 화면 인계
   afterEach(() => {
     cleanup();
     delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+    delete window.__HOUSEHOLD_STARTUP_ELAPSED_MS__;
     delete window.HouseholdNativeBridge;
     jest.restoreAllMocks();
     jest.useRealTimers();
@@ -107,16 +108,77 @@ describe('공통 웹 시작 화면과 기존 Android 앱의 시작 화면 인계
     expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it('동적 로그인 청크가 준비될 때까지 기존 시작 화면 marker를 유지한다', () => {
-    const tree = () => <StartupDisplayProvider><StartupHandoff>
+  function loginTree() {
+    return <StartupDisplayProvider><StartupHandoff>
       <HouseholdGuard><main>홈</main></HouseholdGuard>
     </StartupHandoff></StartupDisplayProvider>;
-    const view = render(tree());
+  }
+
+  function expectLoginAfter(remainingMs: number) {
+    mockLoginReady = true;
+    render(loginTree());
+    act(() => jest.advanceTimersByTime(remainingMs - 1));
+    expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
+    expect(postMessage).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(1));
+    expect(screen.getByRole('main')).toHaveTextContent('로그인');
+    expect(postMessage).not.toHaveBeenCalled();
+    nextFrame();
+  }
+
+  it.each([
+    { nativeMs: 1_200, remainingMs: 1_400 },
+    { nativeMs: 0, remainingMs: 2_600 },
+  ])('Android에서 그림을 본 $nativeMs ms와 문서 시작 후 400ms를 합쳐 3초만 기다린다', ({ nativeMs, remainingMs }) => {
+    delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+    window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = nativeMs;
+    jest.advanceTimersByTime(400);
+    expectLoginAfter(remainingMs);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(postMessage.mock.calls[0][0])).toMatchObject({ operation: 'startup.content-ready', payload: {} });
+  });
+
+  it.each([2_600, 3_500])('Android 표시 %i ms와 문서 준비 400ms로 3초를 채웠으면 바로 본문을 표시한다', nativeMs => {
+    delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+    window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = nativeMs;
+    jest.advanceTimersByTime(400);
+    mockLoginReady = true;
+    render(loginTree());
+    expect(screen.getByRole('main')).toHaveTextContent('로그인');
+    nextFrame();
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '3000'])(
+    'Android 경과 시간이 %p이면 웹에서 3초를 표시하고 인계 신호를 보내지 않는다', elapsed => {
+      delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+      Object.assign(window, { __HOUSEHOLD_STARTUP_ELAPSED_MS__: elapsed });
+      jest.advanceTimersByTime(400);
+      expectLoginAfter(3_000);
+      expect(postMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  it('PWA에는 Android 경과 시간 값이 있어도 웹의 3초를 그대로 적용한다', () => {
+    delete window.HouseholdNativeBridge;
+    delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+    window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = 3_500;
+    jest.advanceTimersByTime(400);
+    expectLoginAfter(3_000);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['기존', '새'])('%s Android에서 3초가 지나도 로그인 화면이 준비될 때까지 인계를 보류한다', version => {
+    if (version === '새') {
+      delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+      window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = 3_500;
+    }
+    const view = render(loginTree());
     act(() => jest.advanceTimersByTime(3_016));
     expect(screen.getByRole('status')).toHaveAttribute('data-startup-screen');
     expect(postMessage).not.toHaveBeenCalled();
     mockLoginReady = true;
-    view.rerender(tree());
+    view.rerender(loginTree());
     expect(screen.getByRole('main')).toHaveTextContent('로그인');
     nextFrame();
     expect(postMessage).toHaveBeenCalledTimes(1);

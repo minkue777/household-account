@@ -2,6 +2,8 @@
 
 # PWA auto-generated files
 public/sw.js
+public/launch/artwork-v1.json
+public/launch/artwork-v1/
 public/workbox-*.js
 public/sw.js.map
 public/workbox-*.js.map

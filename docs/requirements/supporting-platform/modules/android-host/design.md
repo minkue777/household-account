@@ -1,14 +1,16 @@
 # Android Host·WebView·QuickEdit 모듈 상세 설계
-
+AND-003은 첫 프레임에 네트워크나 WebView 초기화 없이 시작 그림을 표시한다. 웹의 원본을 APK에 함께 넣고 이후 배포된 그림은 검증해 다음 실행부터 사용한다.
 AND-003은 앱 실행 직후 기본 런처 아이콘만 사용합니다. APK 빌드는 웹 로딩 이미지에 의존하지 않습니다. 로딩 화면의 디자인과 최소 표시 시간은 PWA와 공통인 웹에서 관리합니다.
+Android 12 이상의 시스템 시작 창은 남색 바탕과 APK에 포함된 산타 그림을 사용한다. 필수 권한이 있으면 새 실행 첫 프레임에서 `StartupLayout`에 화면 크기별 배경과 그림, 검증된 세션의 가구명 또는 앱 이름, 부제와 점을 함께 표시한다. 이후 WebView를 생성한다. 권한이 없으면 안내를 먼저 표시한다.
 
+웹 빌드는 `startup-{night,tablet,wide,illustration}.webp` 원본과 SHA-256 목록을 같은 출처의 `/launch/artwork-v1/`와 `/launch/artwork-v1.json`에 게시한다. 앱은 탐색을 시작한 후 별도 스레드에서만 이 고정 경로를 조회한다. 크기·해시·정적 WebP 디코딩 검사를 통과한 네 장을 앱 전용 파일로 원자 교체한다. 새 그림은 다음 실행부터 사용하고, 실패 시 직전 정상본 또는 내장 그림을 사용한다. 원본이 내장본으로 돌아오면 캐시를 해제한다. 시스템 시작 아이콘과 네이티브 배치는 APK에 포함된다.
 AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../../operations/android-startup-diagnostics-2026-10-04.md)를 따릅니다. Native Activity clock의 두 준비 mark와 Web navigation clock의 기존 진단을 각각의 범위로 검증하며 서로 차감하지 않습니다. 기존 bridge·방문 명령·total 로그를 확장하고 최신 자료 표시 조건 및 플랫폼별 조회 경로를 유지합니다.
-
+첫 신뢰 문서에만 `__HOUSEHOLD_STARTUP_ELAPSED_MS__`로 첫 그림 표시부터 탐색 직전까지 걸린 시간을 전달한다. 브리지가 있는 웹은 여기에 `performance.now()`를 더해 최소 3초에서 뺀다. `data-startup-handoff="elapsed-v1"`이 있는 시작 화면을 준비된 본문이 대체하면 `startup.content-ready`를 한 번 보낸다. 앱은 해당 WebView의 실제 그리기 준비 콜백에서 그림을 걷고 접근성을 복구한다. 권한·오류 화면은 가리지 않는다. 구 문서·관리자 조회는 자체 준비 신호를 기다리지 않으며, 신호가 유실돼도 웹의 20초 오류 경계 이후 25초 보호 타이머가 문서를 드러낸다. 화면 재생성·렌더러 복구에는 시작 그림을 다시 올리지 않는다.
 > 요구사항: [Android Host·WebView·QuickEdit 모듈 요구사항](requirements.md)  
 > 상위 지도: [지원·읽기·플랫폼 영역](../../requirements.md)  
 > 공통 형식: [모듈 상세 설계 규약](../../../governance/module-design-standard.md)  
 > 목표 아키텍처: [목표 Clean Architecture 설계](../../../../architecture/target-clean-architecture.md)
-
+v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터와 기존 `__HOUSEHOLD_NATIVE_STARTUP__` 신호에 대한 인계를 유지한다. 경과 시간 없이 기존 신호만 받은 웹은 3초를 자체 계산한다. 두 신호가 없는 PWA 및 v2.0.23~30에서는 웹만 시작 화면을 표시한다.
 ## 1. 설계 목적과 추적성
 
 이 설계는 `AND-*`, `QE-*` 요구사항을 Android UI shell과 얇은 Client Adapter로 구현하기 위한 기준이다. Android Host는 거래 규칙을 판정하거나 Firestore에 직접 쓰지 않는다. OS 권한, WebView, origin 제한, local mirror와 QuickEdit 화면을 소유하고 모든 거래 변경은 Ledger 공개 Command로 위임한다.
