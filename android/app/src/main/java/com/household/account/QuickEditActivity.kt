@@ -123,8 +123,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
         initViews()
         setupUI()
-        categories = CategoryRepository.DEFAULT_CATEGORIES
-        setupCategoryButtons()
+        showCategories(CategoryRepository.DEFAULT_CATEGORIES)
         loadCategories()
         setupButtons()
         onBackPressedDispatcher.addCallback(
@@ -235,27 +234,29 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         activityScope.launch {
             try {
                 val householdId = editingScope.householdId
-                categories = withContext(Dispatchers.IO) {
+                val loaded = withContext(Dispatchers.IO) {
                     categoryRepository.getActiveCategories(householdId)
                 }
                 if (!QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
                     finish()
                     return@launch
                 }
-                setupCategoryButtons()
+                showCategories(loaded)
             } catch (e: Exception) {
                 if (!QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
                     finish()
                     return@launch
                 }
                 // 기본 카테고리 사용
-                categories = CategoryRepository.DEFAULT_CATEGORIES
-                setupCategoryButtons()
+                showCategories(CategoryRepository.DEFAULT_CATEGORIES)
             }
         }
     }
 
-    private fun setupCategoryButtons() {
+    internal fun showCategories(loaded: List<CategoryData>) {
+        // 조회 실패로 같은 기본 목록이 돌아와도 누르는 중인 버튼을 교체하지 않습니다.
+        if (loaded == categories) return
+        categories = loaded
         categoryContainer.showQuickEditCategories(categories, selectedCategoryKey) { selectedCategoryKey = it }
     }
 

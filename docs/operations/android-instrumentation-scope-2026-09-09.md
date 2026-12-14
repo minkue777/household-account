@@ -5,7 +5,7 @@
 - 자동 실행 대상: `android/**`, `contracts/**`, `web/src/platform/android-host/**`, Android bridge·인증·Firebase 연결 파일. 경로 판정은 [실행 스크립트](../../tools/ci/android-instrumentation-scope.mjs) 한 곳에서 관리한다.
 - Web 글자·색상·레이아웃·카테고리 UI 변경은 에뮬레이터 대상이 아니다. 관련 Web 테스트·빌드·모바일 브라우저 검증은 유지한다.
 - `android-instrumentation` job은 먼저 변경 범위를 확인한다. 관련 변경이 없으면 이를 summary에 기록하고 성공 종료하며, SDK 준비·APK 빌드·에뮬레이터 부팅·계측 테스트를 실행하지 않는다. 이 성공은 계측 테스트를 실행해 통과했다는 뜻이 아니다.
-- 관련 변경이 있으면 기존 18개 계측 테스트를 그대로 실행한다. 비교 범위를 확인하지 못한 경우도 성공으로 처리하지 않는다. 다른 네 job과 Firebase 배포 wrapper의 정확한 HEAD 확인은 유지한다.
+- 관련 변경이 있으면 기본 계측 테스트 전체를 실행한다. 비교 범위를 확인하지 못한 경우도 성공으로 처리하지 않는다. 다른 네 job과 Firebase 배포 wrapper의 정확한 HEAD 확인은 유지한다.
 - 여러 커밋을 함께 push하면 전체 push 범위를 비교하고, PR은 공통 조상을 기준으로 비교한다. 삭제·이름 변경된 Android 경로도 검사한다.
 - Android 에뮬레이터 실행 환경 자체를 확인해야 하는 경우 GitHub Actions 수동 실행은 전체 검증을 수행한다. 일반 Web 표시 수정에 수동 실행을 추가로 요구하지 않는다.
 
@@ -14,6 +14,8 @@
 GitHub의 [단계별 조건 실행](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsif)을 사용한다.
 
 ## 에뮬레이터 부팅과 검사 결과
+
+[CI 49186955097](https://github.com/minkue777/household-account/actions/runs/49186955097/job/151312786064)에서 회전 후 테스트용 보조 화면이 먼저 닫혔다. 앱 작업 자체를 배경으로 보낸 뒤 정지 상태와 같은 작업의 복귀, 시작 문서를 확인한다. 퀵에딧은 누르는 도중 동일한 목록이 도착해도 손을 뗄 때 선택되는지 별도로 검증한다.
 
 GitHub Actions에서는 Android 플러그인과 앱 의존성을 Maven Central에서 찾지 못하면 [Google 미러도 조회한다](../../android/settings.gradle.kts). [CI 49184324474](https://github.com/minkue777/household-account/actions/runs/49184324474/job/151304302591)에서 여러 POM을 찾지 못한 원인은 미확정이다. 로컬 빌드의 저장소와 의존성 버전은 유지한다.
 

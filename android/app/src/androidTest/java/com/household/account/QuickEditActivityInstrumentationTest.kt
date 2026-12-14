@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -32,6 +33,7 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.hasFocus
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
+import androidx.test.espresso.matcher.ViewMatchers.isSelected
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -40,6 +42,7 @@ import org.hamcrest.Matcher
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.quickedit.showQuickEditCategories
 import com.household.account.data.CategoryData
+import com.household.account.data.CategoryRepository
 import com.household.account.quickedit.AndroidKeystoreQuickEditCommandOutboxStore
 import com.household.account.quickedit.AndroidKeystoreQuickEditQueueStore
 import com.household.account.quickedit.QuickEditCoordinator
@@ -536,10 +539,38 @@ class QuickEditActivityInstrumentationTest {
     }
 
     @Test
+    fun sameCatalogReturningDuringTouchKeepsTheCategoryTap() {
+        prepareLocalCommandSession()
+        launchQuickEdit(categoryId = "food").use { scenario ->
+            onView(withText("생활")).perform(scrollTo())
+            scenario.onActivity { activity ->
+                val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                val living = categories.children.single { it.contentDescription == "생활비" }
+                val x = living.x + living.width / 2f
+                val y = living.y + living.height / 2f
+                val down = SystemClock.uptimeMillis()
+                fun touch(action: Int) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                    try {
+                        categories.dispatchTouchEvent(event)
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                touch(MotionEvent.ACTION_DOWN)
+                activity.showCategories(CategoryRepository.DEFAULT_CATEGORIES)
+                touch(MotionEvent.ACTION_UP)
+            }
+            onView(withContentDescription("생활비")).check(matches(isSelected()))
+        }
+    }
+
+    @Test
     fun cancellingDeletionPreservesTheNewCategorySelectionWithoutSubmitting() {
         prepareLocalCommandSession()
         launchQuickEdit(categoryId = "food").use { scenario ->
             onView(withText("생활")).perform(scrollTo(), click())
+            onView(withContentDescription("생활비")).check(matches(isSelected()))
             onView(withId(R.id.btnDelete)).perform(scrollTo(), click())
             onView(withText("취소")).inRoot(isDialog()).perform(click())
 

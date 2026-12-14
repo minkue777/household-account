@@ -1,5 +1,6 @@
 package com.household.account
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.Manifest
@@ -255,8 +256,17 @@ class MainActivityInstrumentationTest {
                         "document.images[0].complete && document.images[0].naturalWidth === 120 && document.images[0].naturalHeight === 60",
                         afterPage = document.url) == "true"
                 }
-                scenario.moveToState(Lifecycle.State.CREATED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                // 회전 직후 테스트용 EmptyActivity가 닫혀 앱이 먼저 복귀하는 경합을 피합니다.
+                val task = context.getSystemService(ActivityManager::class.java).appTasks.single {
+                    it.taskInfo.baseActivity == ComponentName(context, MainActivity::class.java)
+                }
+                scenario.onActivity { assertTrue("가로 화면을 배경으로 이동", it.moveTaskToBack(true)) }
+                waitUntil("회전한 앱이 실제로 정지") { scenario.state == Lifecycle.State.CREATED }
+                task.moveToFront()
+                waitUntil("같은 앱 작업이 전경으로 복귀") { scenario.state == Lifecycle.State.RESUMED }
+                waitUntil("복귀한 화면의 시작 문서 준비") {
+                    evaluateWebView(scenario, "!document.hidden", afterPage = document.url) == "true"
+                }
                 scenario.onActivity { assertOnlyWebViewShown(it) }
                 assertEquals("모두의 가계부", evaluateWebViewText(scenario, "document.querySelector('h1').innerText"))
             }
