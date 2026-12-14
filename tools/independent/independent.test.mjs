@@ -184,7 +184,7 @@ test('복제본의 검사·대상 조회·Android 준비는 배포 요청과 구
 });
 
 test('새 프로젝트는 공용 설치본으로 연결하고 기존 프로젝트의 전용 설치본도 보존한다', () => {
-  const shared = 'https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732';
+  const shared = 'https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6';
   const legacy = 'https://www.icloud.com/shortcuts/' + 'b'.repeat(32);
   const siteRoot = mkdtempSync(join(tmpdir(), 'household-shortcut-'));
   const codebases = ['functions', 'functions-payment-capture', 'functions-access-session'];

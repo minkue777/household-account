@@ -5,7 +5,7 @@
 ## 비밀과 설치 템플릿
 
 - `SHORTCUT_CREDENTIAL_PEPPER`는 Firebase Secret으로 주입하며 32바이트 이상의 임의값이어야 합니다. 원문 자격 증명은 Firestore·명령 receipt·로그에 저장하지 않고 `HMAC-SHA-256` 결과만 `shortcutCredentials`에 저장합니다.
-- 웹의 기본 설치 링크는 프로젝트와 무관하게 [가계부 결제 자동등록](https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732)입니다. 공개본과 설치 URL에는 개인 키가 없습니다. 설치 질문에 답한 개인 단축어는 공유하지 않습니다.
+- 웹의 기본 설치 링크는 프로젝트와 무관하게 [가계부 결제 자동등록](https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6)입니다. 공개본과 설치 URL에는 개인 키가 없습니다. 설치 질문에 답한 개인 단축어는 공유하지 않습니다.
 - 서버는 키 발급에 `SHORTCUT_INSTALL_URL`을 요구합니다. 운영 서버는 기존 [가계부 문자등록](https://www.icloud.com/shortcuts/6d8f2e82d1424763bb3b7cdada1b95da) 링크를 유지합니다. 독립 설치 도구는 저장된 프로젝트별 링크가 없으면 공용 링크를 사용합니다.
 - `SHORTCUT_CREDENTIAL_KEY_VERSION`은 현재 hash key 운용 버전을 식별합니다.
 

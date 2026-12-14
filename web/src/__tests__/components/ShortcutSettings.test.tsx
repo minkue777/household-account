@@ -33,7 +33,7 @@ function startConnectionCheck(link: HTMLElement) {
 }
 
 describe('iPhone 결제 자동 등록 설정', () => {
-  const sharedUrl = 'https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732';
+  const sharedUrl = 'https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6';
   const raw = 'hca-shortcut.v1.1cb48367-ba4b-4c47-986a-3333a0451300.' + 'a'.repeat(43);
   const issued = {
     kind: 'issued', credentialId: '1cb48367-ba4b-4c47-986a-3333a0451300', credentialVersion: 1,
@@ -85,9 +85,12 @@ describe('iPhone 결제 자동 등록 설정', () => {
     }
   });
 
-  it('[IOS-013] 공용 링크 설정 시 재발급한 값은 클립보드에만 복사하고 공용 설치 링크를 연다', async () => {
+  it.each([
+    sharedUrl,
+    'https://www.icloud.com/shortcuts/c3022bb4b7574c3483946f3c5a144732',
+  ])('[IOS-013] 서버의 공용 링크가 %s일 때 최신 공용 설치 링크만 연다', async installUrl => {
     mockStatus.mockResolvedValue({ kind: 'found', credential: { credentialId: 'existing', credentialVersion: 2, status: 'active' } });
-    mockReissue.mockResolvedValue({ ...issued, credentialVersion: 3, installUrl: sharedUrl });
+    mockReissue.mockResolvedValue({ ...issued, credentialVersion: 3, installUrl });
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);

@@ -79,7 +79,9 @@ export default function ShortcutSettings() {
 
   function installUrl(result: IssuedCredential) {
     if (shared) return sharedShortcut.installUrl;
-    return result.installUrl.toLowerCase() === sharedShortcut.installUrl ? null : result.installUrl;
+    // 개인 서버가 이전 공용 링크를 반환해도 Bearer 키만 받는 문자등록용으로 열지 않습니다.
+    const sharedUrls = [sharedShortcut.installUrl, ...sharedShortcut.previousInstallUrls];
+    return sharedUrls.includes(result.installUrl.toLowerCase()) ? null : result.installUrl;
   }
   const url = oneTimeCredential && installUrl(oneTimeCredential);
 
