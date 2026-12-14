@@ -19,6 +19,12 @@ interface DividendSnapshotEvent extends DividendSnapshotEventRecord {
   isEstimated?: boolean;
 }
 
+function isPaidDividend(event: DividendSnapshotEvent, today: string) {
+  if (event.isEstimated) return false;
+  // 지급 상태가 없는 이전 내역만 서울 날짜 기준으로 구분합니다.
+  return event.status === undefined ? event.paymentDate <= today : event.status === 'paid';
+}
+
 function supportsDividendInfo(holding: StockHolding) {
   return (
     (holding.holdingType || 'stock') === 'stock' &&
@@ -387,7 +393,7 @@ function AssetDividendChart({
                           </div>
                         </div>
                         <div className="ml-auto text-right">
-                          <p className="font-bold tracking-tight">
+                          <p className={`font-bold tracking-tight ${isPaidDividend(event, today) ? 'text-[#ce1f2d]' : 'text-[#d0575f]'}`}>
                             {event.totalAmount.toLocaleString()}원
                           </p>
                           <p className="mt-1 text-xs text-[#586b7c]">

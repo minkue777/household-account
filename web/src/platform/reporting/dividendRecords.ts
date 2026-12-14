@@ -8,6 +8,7 @@ export interface DividendSnapshotEventRecord {
   stockCode: string;
   stockName: string;
   paymentDate: string;
+  status?: 'fixed' | 'paid';
   perShareAmount: number;
   quantity: number;
   totalAmount: number;

@@ -102,6 +102,8 @@ test('[T-DIV-002][T-DIV-005][JOB-DIV-002][DIV-001][DIV-002][DIV-006] 실제 KIND
   await canvas.click({ position: barPosition! });
   const detail = page.locator('div.fixed.inset-0').filter({ has: page.getByRole('heading', { name: `${Number(tomorrow.slice(5, 7))}월 배당금`, exact: true }) }).last();
   await expect(detail.getByText('예상 배당금', { exact: true })).toBeVisible();
+  const amount = detail.getByRole('listitem').getByText('240원', { exact: true });
+  await expect(amount).toHaveCSS('color', 'rgb(208, 87, 95)');
   await expect(detail.getByText('2주', { exact: true })).toBeVisible();
   expect(await documents(request, 'dividend_events')).toEqual(announced);
 
@@ -117,4 +119,6 @@ test('[T-DIV-002][T-DIV-005][JOB-DIV-002][DIV-001][DIV-002][DIV-006] 실제 KIND
   await expect(detail.getByText('2주', { exact: true })).toBeVisible();
   await expect(detail.getByText('배당금', { exact: true })).toBeVisible();
   await expect(detail.getByText('예상 배당금', { exact: true })).toHaveCount(0);
+  // 기준 수량은 확정됐지만 지급일 전이므로 예정 색상을 유지합니다.
+  await expect(amount).toHaveCSS('color', 'rgb(208, 87, 95)');
 });

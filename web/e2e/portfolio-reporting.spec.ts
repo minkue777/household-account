@@ -227,6 +227,7 @@ test('[T-DIV-001][T-DIV-004][T-DIV-007][T-JOB-DIV-001][DIV-001][DIV-003][DIV-004
   await expect(detail.getByText('10주', { exact: true })).toBeVisible();
   await expect(detail.getByText('E2E 기준 수량 0주', { exact: true })).toHaveCount(0);
   await expect(detail.getByText('1,200원', { exact: true })).toHaveCount(2);
+  await expect(detail.getByRole('listitem').getByText('1,200원', { exact: true })).toHaveCSS('color', 'rgb(206, 31, 45)');
   expect((await documents(request, 'dividend_snapshots'))[0]).toEqual(projectionBeforeView);
   await detail.getByRole('button').click();
   await card.getByRole('button', { name: '이전 배당 연도' }).click();
