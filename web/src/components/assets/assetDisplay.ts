@@ -11,5 +11,5 @@ export function formatStockPrice(price: number, market: StockHolding['market']) 
 }
 
 export function profitColor(amount: number) {
-  return amount > 0 ? 'text-[#cd4144]' : amount < 0 ? 'text-[#3170d7]' : 'text-slate-600';
+  return amount > 0 ? 'text-red-500' : amount < 0 ? 'text-blue-500' : 'text-slate-600';
 }
