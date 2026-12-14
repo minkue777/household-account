@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -105,14 +107,20 @@ class WebStartupFirebaseE2ETest {
                 if (Build.VERSION.SDK_INT >= 33) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
                 eventually("Required permissions applied") { Settings.canDrawOverlays(context) }
                 active.onActivity { it.findViewById<android.view.View>(R.id.btnCheckPermission).performClick() }
+                fun assertWebViewIsUncovered() = active.onActivity { activity ->
+                    val container = activity.findViewById<ViewGroup>(R.id.container)
+                    assertEquals("Only the active WebView is visible", listOf(webView), container.children.filter { it.isShown }.toList())
+                }
                 if (!preparing) {
-                    eventually("Real initial reads are held behind the native startup screen") {
-                        evaluate("Boolean(window.__HOUSEHOLD_NATIVE_STARTUP__ && window.nativeE2e?.liteResponses > 0 && document.querySelector('[data-startup-screen]'))") == true
+                    eventually("One visible Web startup screen during real initial reads") {
+                        evaluate("""Boolean(window.nativeE2e?.liteResponses > 0 &&
+                            typeof window.__HOUSEHOLD_NATIVE_STARTUP__ === 'undefined' &&
+                            document.querySelectorAll('[data-startup-screen]').length === 1 &&
+                            document.querySelector('[data-startup-mode="brand"] .startup-title')?.innerText === '$STARTUP_TITLE' &&
+                            document.querySelector('.startup-brand')?.getBoundingClientRect().width > 0)
+                        """.trimIndent()) == true
                     }
-                    active.onActivity { activity ->
-                        assertEquals("The document finishing must not replace native branding with Web branding",
-                            android.view.View.VISIBLE, activity.findViewById<android.view.View>(R.id.startupImage).visibility)
-                    }
+                    assertWebViewIsUncovered()
                 }
                 eventually("Actual application login button or authenticated calendar") {
                     evaluate("Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
@@ -128,11 +136,10 @@ class WebStartupFirebaseE2ETest {
                     throw error
                 }
                 val first = JSONObject(evaluate("JSON.stringify(window.nativeE2e)").toString())
-                eventually("Prepared content replaces native startup directly") {
-                    var hidden = false
-                    active.onActivity { hidden = it.findViewById<android.view.View>(R.id.startupImage).visibility == android.view.View.GONE }
-                    hidden && evaluate("document.querySelector('[data-startup-screen]') === null") == true
+                eventually("Prepared content replaces the Web startup screen directly") {
+                    evaluate("document.querySelector('[data-startup-screen]') === null") == true
                 }
+                assertWebViewIsUncovered()
                 if (preparing) {
                     File(context.filesDir, "native-startup-cold-e2e-result.json").writeText(first.toString())
                     active.close()
@@ -144,6 +151,7 @@ class WebStartupFirebaseE2ETest {
                 }
                 val duration = startup.getJSONObject("payload").getDouble("clientStartupDurationMs")
                 assertEquals("android", startup.getJSONObject("payload").getString("platform"))
+                assertTrue("Home must respect the shared 3s minimum", startup.getDouble("completePaintAt") >= 3_000)
                 assertTrue(duration >= beforeNavigationElapsed)
                 assertTrue(duration <= SystemClock.elapsedRealtime() - startedAt)
                 assertTrue("Native measurement includes the real phase before Web navigation", duration - startup.getDouble("completePaintAt") >= beforeNavigationElapsed - 250)
@@ -195,10 +203,16 @@ class WebStartupFirebaseE2ETest {
                 eventually("Reload holds all four real initial reads in a new document") {
                     evaluate("Boolean(window.nativeE2e && window.nativeE2e.documentId !== ${JSONObject.quote(firstDocumentId)} && window.nativeE2e.heldLiteResponses >= 4 && document.querySelector('[role=\"status\"][aria-busy=\"true\"]'))") == true
                 }
+                // 실제 출시용 웹 그림과 제목은 지연된 문서에서 확인해 빠른 홈 전환과 경합하지 않습니다.
+                eventually("Real startup artwork, title, subtitle and dots fit the WebView") {
+                    evaluate(WEB_STARTUP_LAYOUT) == true
+                }
+                assertWebViewIsUncovered()
                 eventually("The whole first-home deadline must show an error and retry while reads remain pending") {
                     evaluate("Boolean(document.querySelector('main [role=\"alert\"]')?.textContent.includes('가계부를 불러오지 못했습니다.') && document.querySelector('main [role=\"alert\"] button')?.textContent === '다시 시도')") == true
                 }
-                assertTrue(evaluate("performance.now() >= 20000 && !document.querySelector('.calendar-glass') && performance.getEntriesByName('household-account:startup:home:first-complete-paint').length === 0 && window.nativeE2e.commands.length === 0") == true)
+                assertTrue(evaluate("performance.now() >= 20000 && !document.querySelector('.calendar-glass, [data-startup-screen]') && performance.getEntriesByName('household-account:startup:home:first-complete-paint').length === 0 && window.nativeE2e.commands.length === 0") == true)
+                assertWebViewIsUncovered()
                 evaluate("window.nativeE2e.releaseLite();true")
                 eventually("Late successful reads recover the same document with the real server balance") {
                     evaluate("Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && document.body.innerText.includes('36,890') && !document.querySelector('main [role=\"alert\"]') && window.nativeE2e.commands.some(x=>x.command==='access.record-app-visit.v1' && x.success))") == true
@@ -244,6 +258,37 @@ class WebStartupFirebaseE2ETest {
 
     companion object {
         private const val LITE_RESPONSE_DELAY_MS = 2500
+        // 가구 생성 시 서버가 입력값 'Native E2E'에 붙인 '네'까지 실제 저장된 이름으로 확인한다.
+        private const val STARTUP_TITLE = "Native E2E네"
+        private const val WEB_STARTUP_LAYOUT = """
+            (() => {
+              const screens = document.querySelectorAll('[data-startup-screen]');
+              if (screens.length !== 1 || document.hidden || window.__HOUSEHOLD_NATIVE_STARTUP__) return false;
+              const root = screens[0];
+              const image = root.querySelector('img.startup-illustration');
+              const title = root.querySelector('.startup-title');
+              const subtitle = root.querySelector('.startup-subtitle');
+              const dots = root.querySelector('.startup-dots');
+              if (!image?.complete || !title || !subtitle || !dots) return false;
+              const picture = image.getBoundingClientRect();
+              const heading = title.getBoundingClientRect();
+              const caption = subtitle.getBoundingClientRect();
+              const indicator = dots.getBoundingClientRect();
+              const screen = root.getBoundingClientRect();
+              return getComputedStyle(root).backgroundColor === 'rgb(6, 25, 68)' &&
+                getComputedStyle(title).visibility === 'visible' && getComputedStyle(image).objectFit === 'contain' &&
+                image.naturalWidth === 1345 && image.naturalHeight === 1169 &&
+                picture.width > 0 && picture.width <= 324 && picture.width * devicePixelRatio <= image.naturalWidth &&
+                Math.abs(picture.height - picture.width * 1169 / 1345) < 1 &&
+                Math.abs(picture.left + picture.width / 2 - screen.width / 2) < 1 &&
+                picture.top >= 23 && picture.bottom < heading.top && heading.bottom < caption.top &&
+                title.innerText === '$STARTUP_TITLE' && getComputedStyle(title).color === 'rgb(255, 250, 240)' &&
+                title.scrollWidth <= title.clientWidth && subtitle.innerText === '가계부 · 자산관리' &&
+                getComputedStyle(subtitle).color === 'rgb(227, 245, 255)' &&
+                dots.children.length === 3 && indicator.height === 7 && caption.bottom < indicator.top &&
+                Math.abs(indicator.left + indicator.width / 2 - screen.width / 2) < 1 && indicator.bottom < screen.bottom;
+            })()
+        """
         // Hold only Listen transport until the first real home; do not fabricate SDK results or clocks.
         private const val OBSERVE_REAL_OPERATIONS = """
             (() => {

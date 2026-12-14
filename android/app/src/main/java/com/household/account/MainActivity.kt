@@ -14,14 +14,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceError
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.RenderProcessGoneDetail
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -59,7 +56,6 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var webMessageScope: CoroutineScope? = null
     private lateinit var permissionLayout: LinearLayout
-    private lateinit var startupImage: View
     private val resumeRefreshGate = FirstResumeRefreshGate()
     private val webStartupGate = OneShotExecutionGate()
     private var webNavigationStarted = false
@@ -77,7 +73,6 @@ class MainActivity : AppCompatActivity() {
 
         webView = findViewById(R.id.webView)
         permissionLayout = findViewById(R.id.permissionLayout)
-        startupImage = findViewById(R.id.startupImage)
 
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
@@ -203,36 +198,15 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.coroutineContext + SupervisorJob(lifecycleScope.coroutineContext[Job])
         )
         webMessageScope = messageScope
-        val contentReadySupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         val hostBridge = AndroidHostBridge(
             context = this,
             consumeAppLaunchDurationMillis = appLaunchDurationClock::consumeElapsedMillis,
-            readAppLaunchTimings = appLaunchDurationClock::snapshotTimings,
-            onStartupContentReady = { finishStartup(view) }
+            readAppLaunchTimings = appLaunchDurationClock::snapshotTimings
         )
         view.apply {
+            // 웹 시작 화면이 그려지기 전에는 시스템 시작 창과 같은 배경을 유지합니다.
+            setBackgroundColor(ContextCompat.getColor(context, R.color.startup_background))
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    if (webView !== view) return
-                    if (contentReadySupported && TrustedWebOrigin.contains(url)) {
-                        // 새 Web은 실제 내용이 준비됐다는 신호까지 Native 브랜드를 유지합니다.
-                        view.evaluateJavascript(
-                            "document.querySelector('meta[name=\"household-native-startup\"]')?.content === 'content-ready-v1'"
-                        ) { supported -> if (supported != "true") finishStartup(view) }
-                    } else {
-                        finishStartup(view)
-                    }
-                }
-
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (webView === view && request.isForMainFrame) startupImage.visibility = View.GONE
-                }
-
-                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                    if (webView === view && request.isForMainFrame) startupImage.visibility = View.GONE
-                }
-
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
                     handleRendererGone(view, detail)
 
@@ -269,13 +243,6 @@ class MainActivity : AppCompatActivity() {
                 setSupportMultipleWindows(false)
             }
         }
-        if (contentReadySupported) {
-            WebViewCompat.addDocumentStartJavaScript(
-                view,
-                "if (window.top === window) window.__HOUSEHOLD_NATIVE_STARTUP__ = true;",
-                setOf(TrustedWebOrigin.APP_ORIGIN)
-            )
-        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(
                 view,
@@ -287,22 +254,10 @@ class MainActivity : AppCompatActivity() {
                     if (webView !== view) return@launch
                     val response = hostBridge.handle(message.data.orEmpty())
                     ensureActive()
-                    if (webView === view) {
-                        if (startupImage.visibility == View.VISIBLE) renderStartupHouseholdName()
-                        replyProxy.postMessage(response)
-                    }
+                    if (webView === view) replyProxy.postMessage(response)
                 }
             }
         }
-    }
-
-    private fun finishStartup(view: WebView) {
-        if (webView !== view || startupImage.visibility != View.VISIBLE) return
-        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-            override fun onComplete(requestId: Long) {
-                if (webView === view) startupImage.visibility = View.GONE
-            }
-        })
     }
 
     private fun setupPermissionButtons() {
@@ -362,13 +317,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderStartupHouseholdName() {
-        // 표시용 로컬 읽기 실패가 앱 시작이나 실제 인증 복원을 막지 않게 합니다.
-        val name = runCatching { HouseholdPreferences.snapshot(applicationContext)?.householdName }
-            .getOrNull()?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
-        findViewById<TextView>(R.id.startupHouseholdName).text = name
-    }
-
     private fun showWebView() {
         permissionLayout.visibility = View.GONE
         val view = webView ?: WebView(this).also {
@@ -383,8 +331,6 @@ class MainActivity : AppCompatActivity() {
         view.visibility = View.VISIBLE
 
         if (!webNavigationStarted) {
-            renderStartupHouseholdName()
-            startupImage.visibility = View.VISIBLE
             webNavigationStarted = true
             appLaunchDurationClock.markNavigationRequested()
             pendingNavigation?.let { view.restoreState(it) }
@@ -419,7 +365,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPermissionScreen() {
         webView?.visibility = View.GONE
-        startupImage.visibility = View.GONE
         permissionLayout.visibility = View.VISIBLE
     }
 

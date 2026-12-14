@@ -3,6 +3,9 @@ import localFont from 'next/font/local'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './globals.css'
 import AppProviders from '@/components/AppProviders'
+import startupNight from '@/assets/startup-night.webp'
+import startupTablet from '@/assets/startup-tablet.webp'
+import startupWide from '@/assets/startup-wide.webp'
 import { isFirebaseEmulatorSuiteConfigured } from '@/platform/firebase/firebaseEmulatorConfig'
 
 const startupFont = localFont({
@@ -24,6 +27,7 @@ export const metadata: Metadata = {
     telephone: false,
   },
   other: {
+    // 기존 APK(v2.0.12 등)는 이 표식이 있어야 웹 로딩 중에 네이티브 화면을 내리지 않습니다.
     'household-native-startup': 'content-ready-v1',
   },
 }
@@ -51,6 +55,10 @@ export default function RootLayout({
   return (
     <html lang="ko" className={startupFont.variable}>
       <head>
+        {/* CSS가 도착하기 전에 현재 화면에 필요한 겨울 배경 한 장만 요청합니다. */}
+        <link rel="preload" as="image" href={startupNight.src} media="(aspect-ratio < 2/3)" />
+        <link rel="preload" as="image" href={startupTablet.src} media="(orientation: portrait) and (min-aspect-ratio: 2/3)" />
+        <link rel="preload" as="image" href={startupWide.src} media="(orientation: landscape)" />
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-pajamas-apple-touch.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
         {iphoneScreens.map(([width, height, scale]) => (

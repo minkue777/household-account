@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="startup_title_height">44dp</dimen>
-    <dimen name="startup_title_text_size">34sp</dimen>
-    <dimen name="startup_title_margin_top">22dp</dimen>
-    <dimen name="startup_subtitle_text_size">14sp</dimen>
-    <dimen name="startup_subtitle_height">21dp</dimen>
-    <dimen name="startup_subtitle_margin_top">8dp</dimen>
-</resources>

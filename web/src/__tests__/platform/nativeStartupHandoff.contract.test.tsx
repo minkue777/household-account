@@ -31,7 +31,7 @@ jest.mock('next/dynamic', () => (
   return mockLoginReady ? <main>로그인</main> : <Loading />;
 });
 
-describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', () => {
+describe('공통 웹 시작 화면과 기존 Android 앱의 시작 화면 인계', () => {
   let postMessage: jest.Mock;
 
   beforeEach(() => {
@@ -160,7 +160,7 @@ describe('Native 시작 화면에서 준비된 실제 Web 화면으로 전환', 
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
 
-  it.each([undefined, false])('지원 flag=%s인 PWA·구버전 APK는 한 번만 시작 화면을 표시하고 Native에 보내지 않는다', flag => {
+  it.each([undefined, false])('네이티브 로딩이 없는 Android(flag=%s)는 브리지가 있어도 웹 시작 화면만 한 번 표시한다', flag => {
     window.__HOUSEHOLD_NATIVE_STARTUP__ = flag;
     const view = render(<StartupHandoff><AppLoadingScreen /></StartupHandoff>);
     nextFrame();

@@ -219,6 +219,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
     try {
       await page.goto('/', { waitUntil: 'commit' });
       await expect.poll(() => heldChunks).toBeGreaterThan(0);
+      // v2.0.12 등은 첫 문서에서 이 표식을 보고 실제 콘텐츠까지 로딩 화면을 유지한다.
+      await expect(page.locator('meta[name="household-native-startup"]')).toHaveAttribute('content', 'content-ready-v1');
       await expect(page.getByRole('status').getByRole('heading', { name: '모두의 가계부', exact: true })).toBeVisible();
       await expect(page.getByRole('status').locator('img')).toBeVisible();
       await expect(page.locator('.calendar-glass')).toHaveCount(0);
@@ -499,9 +501,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
             const subtitleStyle = getComputedStyle(root.querySelector('p')!);
             const dots = root.querySelector('.startup-dots')!.getBoundingClientRect();
             const village = root.querySelector('.startup-village')!;
+            const backgrounds = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="image"][media]'))
+              .filter(link => link.href.includes('/startup-') && matchMedia(link.media).matches)
+              .map(link => link.href);
             return { x: box.x, width: box.width, height: box.height,
               titleGap: title.top - box.bottom, titleColor: titleStyle.color, subtitleColor: subtitleStyle.color,
-              background: getComputedStyle(root).backgroundImage,
+              background: getComputedStyle(root).backgroundImage, backgrounds,
               lights: getComputedStyle(village, '::before').backgroundImage,
               glints: getComputedStyle(village, '::after').backgroundImage,
               padding: parseFloat(getComputedStyle(root).paddingLeft),
@@ -527,6 +532,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
           const scene = size.width > size.height ? '-wide' : size.name === 'tablet' ? '-tablet' : '';
           expect(layout.lights).toContain(`startup-lights${scene}.`);
           expect(layout.glints).toContain(`startup-glints${scene}.`);
+          expect(layout.backgrounds).toHaveLength(1);
+          expect(layout.background).toContain(layout.backgrounds[0]);
           expect(layout.background).toContain(size.width > size.height ? 'startup-wide'
             : size.name === 'tablet' ? 'startup-tablet' : 'startup-night');
           expect(layout.titleColor).toBe('rgb(255, 250, 240)');

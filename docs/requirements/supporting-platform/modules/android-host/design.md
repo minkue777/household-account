@@ -1,6 +1,6 @@
 # Android Host·WebView·QuickEdit 모듈 상세 설계
 
-AND-003의 OS 시작 창과 Native 배경은 하나의 색 리소스를 사용합니다. API 31 전용 테마에서 시스템 시작 아이콘을 투명하게 지정하며, 로고와 글씨는 기존 Native 레이어가 함께 표시합니다. 별도 Activity·타이머 없이 [시작 배경 설계와 검증](../../../../operations/android-launch-background-2026-10-15.md)을 따릅니다.
+AND-003의 시스템 시작 창과 WebView는 같은 색 리소스를 사용합니다. API 31 이상에서는 [시스템 시작 아이콘을 투명하게 지정](../../../../operations/android-launch-background-2026-10-15.md)하고, 그림과 글씨는 웹에서만 표시합니다.
 
 AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../../operations/android-startup-diagnostics-2026-10-04.md)를 따릅니다. Native Activity clock의 두 준비 mark와 Web navigation clock의 기존 진단을 각각의 범위로 검증하며 서로 차감하지 않습니다. 기존 bridge·방문 명령·total 로그를 확장하고 최신 자료 표시 조건 및 플랫폼별 조회 경로를 유지합니다.
 
@@ -46,11 +46,11 @@ AND-014의 구간별 계측은 [Android 시작 상세 계측 설계](../../../..
 
 [DEC-004](../../../governance/decisions.md#dec-004)에 따라 Host Gate는 최초 진입과 resume 시 알림 접근·overlay capability를 모두 요구한다. 두 권한이 준비된 뒤 Web Shell을 표시한다. API 33+ 알림 표시 권한은 편의 capability일 뿐 이 gate에 포함하지 않는다. `OpenQuickEdit`은 이 OS capability와 별도로 사용자 QuickEdit 설정을 확인하며, 설정이 꺼져 있으면 `Suppressed(UserDisabled)`를 반환한다.
 
-첫 Web Shell 준비 중에는 [시작 화면 분리 설계](../../../../operations/startup-brand-fit-2026-10-15.md)에 따라 겨울 그림·가구명 공간·부제·점 세 개를 각각 배치한다. [시작 화면 인계 계약](../../../../operations/startup-native-handoff-2026-10-15.md)에 따라 지원되는 새 APK와 Web은 Native 시작 화면을 유지하다가 `startup.content-ready`와 현재 WebView의 `postVisualStateCallback` 뒤 준비된 콘텐츠로 바로 전환한다. 인증 대기·홈 데이터 대기·로그인 코드 로딩 중 Web 시작 화면으로 중간 교체하지 않는다. 로그인·가구 가입·오류 화면도 해제 가능한 콘텐츠다. 허용 origin의 document-start 지원 flag와 Web metadata로 계약을 확인하고, 구 Web이나 미지원 WebView에서는 기존 `onPageFinished` 뒤 visual callback 전환을 유지한다. 인증·전체 홈 데이터 준비와 문서당 3초 최소 표시는 Web 계약이 소유하며 Native에 중복 타이머를 만들지 않는다.
+v2.0.23부터 Android는 첫 WebView와 렌더러 복구 시 생성한 WebView의 배경을 시스템 시작 창과 같은 `startup_background`(`#061944`)로 설정한다. 권한 확인 후 곧바로 웹 문서를 표시하고, PWA와 공통인 `AppLoadingScreen`이 그림·가구명·부제·점을 그린다. 별도 네이티브 시작 뷰나 시작 전용 브리지 명령이 없으므로 문서 오류가 가려지지 않는다. 웹 응답 전에는 단색 배경이 보일 수 있다.
 
-기존 1254px 아이콘 투명 원본의 지갑 그림만 무손실 WebP로 재사용하고, 제목·부제를 이미지에 넣지 않는다. 시작 레이어는 24dp 바깥 여백과 단색 `#F5F2FD` 배경을 유지한다. 중앙 구성은 그림·가구명·부제만 포함하고 7dp 점 세 개는 별도 하단 정렬한다. Native 가용 높이 400dp 미만은 120dp 그림·바닥 24dp, 높이 400dp 이상은 폭 380dp 기준으로 182/198dp 그림·바닥 64dp를 사용한다. Native 제목은 기존 40/44dp 공간의 실제 TextView에 로컬 Jua 글꼴을 적용하고, 끝 글자가 ‘네’이면 그 글자만 보라색으로 표시한다. 부제는 16/17sp 굵은 실제 TextView와 7/8dp 간격을 사용한다. Web은 390px 폭 기준 그림 198px·제목 33px/44px·부제 17px/26px·700 굵기·부제 위 8px를 사용한다. 작은 폭에서는 비례 축소하고 낮은 화면에서는 그림만 120px로 줄인다. Web 점은 같은 바닥 64px 또는 24px에 safe-area 여백을 더한다. 필수 권한 안내와 메인 문서 HTTP·네트워크 오류에서는 시작 레이어를 내려 해당 화면을 가리지 않는다.
+v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-native-handoff-2026-10-15.md)을 위해 웹은 `household-native-startup=content-ready-v1` 메타데이터를 유지한다. 기존 앱이 문서 시작 시 `__HOUSEHOLD_NATIVE_STARTUP__`을 제공하고 브리지가 있는 경우에만 첫 실제 콘텐츠가 준비된 후 `startup.content-ready`를 한 번 보낸다. 기존 앱의 네이티브 그림이 그때까지 웹 로딩을 가린다. 이 계약을 지원하지 않는 과거 WebView에는 기존 문서 완료 동작이 남는다.
 
-v2.0.7의 Native 제목은 기존 `encryptedSessionMirror` snapshot에 추가한 선택적 `householdName`에서 읽는다. `NativeMembershipResolver`는 권위 응답의 `household.id === membership.householdId`를 확인한 경우에만 이름을 전달한다. 이름 없는 구형 snapshot도 그대로 읽고 첫 설치·구형 저장본은 다음 정상 복원으로 이름을 저장한 뒤 재실행부터 표시한다. v2.0.9/code47부터 이름이 없거나 snapshot이 없거나 손상되어 읽을 수 없으면 기존 제목 공간에 앱 이름 `모두의 가계부`를 표시한다. 정상 저장된 가구명이 있으면 이를 우선하고, 로그아웃·가구 전환으로 폐기한 이름은 다시 사용하지 않는다. 새 이름 저장소·조회·Bridge를 만들지 않는다. 이름은 표시 metadata로만 사용하고 인증이나 업무 scope의 근거로 사용하지 않는다. 같은 가구·멤버의 metadata 갱신에서는 generation을 유지하며 다른 scope 전환·로그아웃의 Queue 정리와 mirror 원자 교체·삭제를 보존한다.
+새 APK에서는 네이티브 `SessionMirror`의 `householdName`을 화면에 덧그리지 않는다. 기존 저장 형식은 유지하며 같은 가구·멤버의 이름 갱신은 세션 세대를 바꾸지 않는다. 다른 가구로 전환하거나 로그아웃하면 기존 큐와 세션 정리 규칙을 적용한다.
 
 Web 제목의 표시와 cache·권한 경계는 [LED-001 시작 화면 설계](../../../contexts/household-finance/modules/ledger/design.md#82-조회와-projection)를 따른다. 서버 HTML에는 개인 가구명 대신 앱 이름 `모두의 가계부`를 넣고 제목 → 동기 스크립트 → 그림의 파싱 순서로 기기의 허용된 기존 이름을 그림과 같은 첫 화면부터 표시한다. 사용할 이름이 없거나 관리자 조회·확정 로그아웃·손상·저장소 접근 거부이면 이전 가구명 없이 앱 이름을 표시한다. JS 청크·hydration·인증 응답을 기다리지 않으며 HTML 분할 전송에서도 그림만 선행하지 않아야 한다. 표시용 이름이 인증·원장 조회·최소 표시시간을 변경하지 않는지는 LED-001의 실제 production build·임시 blocking script를 통한 파서 중단·Auth 응답 보류 검사로 확인한다.
 
