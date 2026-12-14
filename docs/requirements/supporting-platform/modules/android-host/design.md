@@ -60,6 +60,8 @@ v2.0.12 등 기존 APK와의 [호환 계약](../../../../operations/startup-nati
 
 Web 제목의 표시와 cache·권한 경계는 [LED-001 시작 화면 설계](../../../contexts/household-finance/modules/ledger/design.md#82-조회와-projection)를 따른다. 서버 HTML에는 개인 가구명 대신 앱 이름 `모두의 가계부`를 넣고 제목 → 동기 스크립트 → 그림의 파싱 순서로 기기의 허용된 기존 이름을 그림과 같은 첫 화면부터 표시한다. 사용할 이름이 없거나 관리자 조회·확정 로그아웃·손상·저장소 접근 거부이면 이전 가구명 없이 앱 이름을 표시한다. JS 청크·hydration·인증 응답을 기다리지 않으며 HTML 분할 전송에서도 그림만 선행하지 않아야 한다. 표시용 이름이 인증·원장 조회·최소 표시시간을 변경하지 않는지는 LED-001의 실제 production build·임시 blocking script를 통한 파서 중단·Auth 응답 보류 검사로 확인한다.
 
+AND-015의 업데이트는 Android 앱이 빌드 시 지정한 공개 저장소에서만 조회합니다. 새 APK를 다운로드해 크기와 SHA-256, 패키지명과 서명 일치, 공개 버전명과 설치본보다 높은 버전 코드를 확인합니다. 여기까지 실패하면 메인 화면을 막지 않습니다. 검증이 끝나면 설치가 완료될 때까지 메인 화면에서 업데이트를 미룰 수 없습니다. 설치를 허용한 기기에서 앱을 새로 열고 아직 입력하지 않았다면 자동 설치를 시도합니다. 사용 중에는 설치 버튼을 표시합니다. 권한 거절이나 설치 취소·실패 시 같은 창에서 다시 시도할 수 있습니다.
+
 ### 3.2 JavaScript Bridge v1
 
 Bridge는 임의의 다수 메서드 대신 하나의 versioned message 계약으로 수렴시킨다.
@@ -386,6 +388,7 @@ Activity는 화면 event를 Input Port에 전달하고 상태를 render만 한�
 | AND-011 | U, I, 보안 E2E | KeystoreSessionMirrorStore·SessionTransitionPort·PreferencePort | actor 변경, Queue purge 실패, purge 뒤 process 중단, 이름 변경, legacy preference 반복 이관, key export·backup 시도 | 암호화 원자 snapshot, 중단 복구는 fail-closed, 실패 시 이전 actor 유지, stable memberId 설정 1회 이관·유지, key 비복원 | T-SESSION-MIRROR-001 |
 | AND-013 | U, I, 보안 E2E | FCM component gate·FID detach/registration controller | component·preference·remote remove·unregister 실패/timeout, 로그아웃·process 재시작·같은/다른 멤버 재로그인 | component 차단·알림 취소 선행, 나머지 정리 독립 시도와 로그아웃 완료, 세션 없는 시작 차단, stale unregister 뒤 등록, 현재 확인 binding만 표시 | T-ANDROID-FCM-LOGOUT-001, T-PUSH-010 |
 | AND-014 | U, UI, 성능 E2E | Activity launch monotonic clock·trusted Bridge·Web first-home-complete mark·clientStartup log | 신규 Activity, 같은 Activity WebView reload, 원장·카테고리·지역화폐·연간 합계의 도착 순서·실패, 구 APK, 2분 경계 | Activity/Navigation 시작부터 최신 홈 데이터 성공 paint까지 플랫폼별 한 번 측정하고 일반 Web·세션 교환·실패 초기화를 제외하며 계측 실패가 화면을 막지 않음 | T-ANDROID-STARTUP-001, T-ADM-004 |
+| AND-015 | U, I, UI | 정식 APK 확인과 설치 | 검증 실패, 첫 설치 동의, 권한 거절, 시스템 설치 취소·실패, 앱 재실행 | 검증된 새 버전만 필수로 설치하며, 안내를 닫아 건너뛸 수 없고 거절·취소·실패 후 재시도할 수 있습니다. | T-ANDROID-UPDATE-001 |
 | QE-001 | U, UI | OpenQuickEdit | 저장 성공/실패, preference, overlay | 조건 충족 때만 open | `T-QE-006` |
 | QE-002 | U, I | Edit Controller | 양수 금액, 빈 memo, server failure | typed payload와 성공 후 반영 | T-QE-002 |
 | QE-003 | U, I, UI | Household Notification Request | 인증 Actor 있음/없음, client requester·시각 위조, creator와 requester 동일·상이, 다른 가구원 0·1·여러 명, 미저장 입력 | requester·시각은 인증 세션·서버 clock에서만 만들고 requester 외 전원 대상, 거짓 성공·미저장 form 반영 없음 | T-QE-002 |

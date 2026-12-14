@@ -201,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        updater?.dismiss()
         super.onDestroy()
         webView?.let { releaseWebView(it) }
     }

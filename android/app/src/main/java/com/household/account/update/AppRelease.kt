@@ -41,7 +41,7 @@ internal data class AppRelease(val version: String, val url: String, val size: L
     }
 }
 
-internal fun AppRelease.copyVerified(input: InputStream, output: OutputStream) {
+internal fun AppRelease.copyVerified(input: InputStream, output: OutputStream? = null) {
     val hash = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var count = 0L
@@ -51,7 +51,7 @@ internal fun AppRelease.copyVerified(input: InputStream, output: OutputStream) {
         count += n
         check(count <= size)
         hash.update(buffer, 0, n)
-        output.write(buffer, 0, n)
+        output?.write(buffer, 0, n)
     }
     check(count == size && hash.digest().joinToString("") { "%02x".format(it) } == sha256)
 }

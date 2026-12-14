@@ -75,7 +75,12 @@ internal fun Context.clearOldApks(latest: AppRelease?) {
 @Suppress("DEPRECATION")
 internal fun AppRelease.prepareApk(context: Context) {
     val apk = apkFile(context)
-    if (!apk.isFile) {
+    // 이전 실행이 남긴 파일도 설치를 필수로 안내하기 전에 검증합니다.
+    val verified = apk.isFile && runCatching {
+        apk.inputStream().use { copyVerified(it) }
+    }.isSuccess
+    if (!verified) {
+        if (apk.exists()) check(apk.delete())
         val temp = File.createTempFile("download-", ".part", context.updateDirectory.apply { mkdirs() })
         try {
             download(url) { input -> temp.outputStream().use { copyVerified(input, it) } }

@@ -84,6 +84,14 @@ class AppReleaseTest {
     }
 
     @Test
+    fun `캐시된 설치 파일도 크기가 같은 변조나 잘린 파일을 거른다`() {
+        release.copyVerified("abc".byteInputStream())
+        for (text in listOf("ab", "abd", "abcd")) {
+            assertThrows(IllegalStateException::class.java) { release.copyVerified(text.byteInputStream()) }
+        }
+    }
+
+    @Test
     fun `다운로드한 바이트의 길이와 해시가 모두 맞아야 성공한다`() {
         val bytes = "abc".toByteArray()
         val output = ByteArrayOutputStream()

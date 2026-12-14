@@ -6,15 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
-import android.widget.Toast
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
 
 internal suspend fun AppRelease.install(
     context: Context,
     canCommit: () -> Boolean
 ) = withContext(Dispatchers.IO) {
+    // 권한 설정 중 캐시가 정리됐거나 이전 시도에서 손상됐다면 다시 받습니다.
+    if (!apkFile(context).isFile) prepareApk(context)
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
         setAppPackageName(context.packageName)
@@ -50,6 +52,10 @@ internal suspend fun AppRelease.install(
 
 // 외부 앱에서 직접 실행할 수 없으며 PackageInstaller의 명시적 결과만 받습니다.
 class InstallResultReceiver : BroadcastReceiver() {
+    companion object {
+        internal val failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val version = intent.getStringExtra("version") ?: return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
@@ -60,11 +66,8 @@ class InstallResultReceiver : BroadcastReceiver() {
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess) return
             }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                context.deferUpdate(version)
-                return
-            }
         }
-        Toast.makeText(context, "업데이트하지 못했습니다. 다음에 다시 시도합니다.", Toast.LENGTH_SHORT).show()
+        // 시스템 창에서 취소해도 검증한 APK와 현재 업데이트 창은 유지합니다.
+        failures.tryEmit(version)
     }
 }

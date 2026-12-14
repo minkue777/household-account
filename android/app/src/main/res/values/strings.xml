@@ -3,4 +3,15 @@
     <string name="app_name">모두의 가계부</string>
     <string name="startup_loading">가계부 로딩 중</string>
     <string name="startup_subtitle">가계부 · 자산관리</string>
+    <string name="update_heading">업데이트가\n필요해요</string>
+    <string name="update_current">현재 버전</string>
+    <string name="update_latest">최신 버전</string>
+    <string name="update_permission_hint">설정에서 ‘이 출처 허용’을 켜고 돌아오세요.\n다음부터는 앱을 열면 자동으로 설치돼요.</string>
+    <string name="update_permission">설치 허용하기</string>
+    <string name="update_ready_hint">새 버전을 설치하면 가계부를 계속 쓸 수 있어요.\n다음부터는 앱을 열면 자동으로 설치돼요.</string>
+    <string name="update_now">지금 업데이트</string>
+    <string name="update_installing_hint">설치 확인 창이 뜨면 업데이트를 눌러 주세요.\n설치가 끝나면 앱이 닫힐 수 있어요.</string>
+    <string name="update_installing">업데이트 중…</string>
+    <string name="update_retry_hint">설치가 완료되지 않았어요.\n다시 시도해 주세요.</string>
+    <string name="update_retry">다시 시도</string>
 </resources>
