@@ -176,6 +176,20 @@ export async function executeHouseholdCommand<T = Record<string, unknown>>(
   return result.result.value;
 }
 
+/** 실제 Android와 같은 세션 발급 함수를 로컬 에뮬레이터에서 호출합니다. */
+export async function issueEmulatorWebViewSession(request: APIRequestContext, idToken: string) {
+  if (E2E_PROJECT_ID !== 'demo-household-account-e2e') throw new Error('LOCAL_DEMO_REQUIRED');
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const appCheck = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ sub: '1:123456789:android:e2e', aud: [E2E_PROJECT_ID], exp: Math.floor(Date.now() / 1000) + 3600 })}.e2e`;
+  const issuance = await request.post(`http://127.0.0.1:5001/${E2E_PROJECT_ID}/asia-northeast3/createWebViewSessionToken`, {
+    headers: { authorization: `Bearer ${idToken}`, 'X-Firebase-AppCheck': appCheck }, data: { data: {} },
+  });
+  expect(issuance.ok()).toBe(true);
+  const wire = (await issuance.json()).result;
+  expect(wire.contractVersion).toBe('webview-session-token.v1');
+  return wire;
+}
+
 export async function createHouseholdThroughUi(
   page: Page,
   householdName = 'E2E 가계부',

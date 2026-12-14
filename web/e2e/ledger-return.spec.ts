@@ -99,6 +99,10 @@ test('[LED-001] 지출·수입·설정·통계 내부 이동에는 앱 시작 �
     await header.getByRole('link', { name: '홈으로 돌아가기' }).click();
     await expect(header.getByRole('link', { name: '자산으로 이동' })).toBeVisible();
   }
+  await header.getByRole('link', { name: '설정', exact: true }).click();
+  await expect(header.getByRole('heading', { name: '설정', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
   expect((await finish()).startupPaths).toEqual([]);
 });
 

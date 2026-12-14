@@ -1,30 +1,39 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from './adminHouseholdViewSelection';
 
-export const PWA_PAGE_EXIT_KEY = 'household.pwa.page-exit';
+// 이전 버전의 iPhone 문서에서 새 문서로 넘어올 때도 읽을 수 있도록 키는 유지합니다.
+export const APP_PAGE_EXIT_KEY = 'household.pwa.page-exit';
 
-export function rememberPwaPageExit() {
+export function rememberAppPageExit() {
   try {
-    window.sessionStorage.setItem(PWA_PAGE_EXIT_KEY, String(Date.now()));
+    window.sessionStorage.setItem(APP_PAGE_EXIT_KEY, String(Date.now()));
   } catch {
     // 저장소를 사용할 수 없는 경우에도 화면 이동은 계속합니다.
   }
 }
 
-/** 표시만 구분합니다. 관리자 권한과 조회 범위는 기존 인증 경로가 검증합니다. */
+/** 첫 HTML에도 그대로 삽입합니다. 표시만 결정하며 인증과 조회 권한에는 사용하지 않습니다. */
 export function readStartupDisplayMode(
   adminKey = ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY,
-  exitKey = PWA_PAGE_EXIT_KEY
+  exitKey = APP_PAGE_EXIT_KEY
 ): 'admin' | 'brand' | 'continuation' {
   try {
     const path = window.location.pathname;
     if (path === '/admin' || path.startsWith('/admin/') || window.sessionStorage.getItem(adminKey) !== null) {
       return 'admin';
     }
-    if ((navigator as Navigator & { standalone?: boolean }).standalone && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
+    const android = typeof window.HouseholdNativeBridge?.postMessage === 'function';
+    // 앱이 첫 문서에만 넣는 신호가 있으면 네이티브 시작 그림을 그대로 이어갑니다.
+    if (android && (typeof window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ === 'number' ||
+      window.__HOUSEHOLD_NATIVE_STARTUP__ === true)) return 'brand';
+    const iphone = (navigator as Navigator & { standalone?: boolean }).standalone && /iPad|iPhone|iPod/.test(navigator.userAgent);
+    if (android || iphone) {
       // 배포 교체·화면 요청 실패 시 Next가 같은 창에서 문서 전체를 다시 엽니다.
       const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
-      if (document.referrer.startsWith(location.origin + '/') || navigation?.type === 'reload' ||
-          navigation?.type === 'back_forward') return 'continuation';
+      // Android에서 직접 새로고침한 경우는 기존의 시작·오류 복구 절차를 유지합니다.
+      if (navigation?.type === 'reload') return android ? 'brand' : 'continuation';
+      if (navigation?.type === 'back_forward' || document.referrer.startsWith(location.origin + '/')) {
+        return 'continuation';
+      }
 
       // 알림이 기존 창을 직접 이동시키면 referrer가 없을 수 있습니다.
       // pagehide는 탐색 시작 직후에도 발생하므로 양방향 차이를 문서 기준으로 고정합니다.

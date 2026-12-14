@@ -24,6 +24,38 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
   }
 
+  it('Android 설정에서 뒤로가기로 문서를 다시 받으면 첫 HTML과 React가 모두 내부 이동으로 판단한다', () => {
+    const navigation = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+    let type = 'back_forward';
+    Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: () => [{ type }] });
+    try {
+      const expectMode = (mode: 'brand' | 'continuation' | 'admin') => {
+        paintFirstFrame();
+        expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', mode);
+        expect(readStartupDisplayMode()).toBe(mode);
+      };
+      expectMode('brand');
+      window.HouseholdNativeBridge = { postMessage: jest.fn(), onmessage: null };
+      expectMode('continuation');
+      type = 'reload';
+      expectMode('brand');
+      type = 'back_forward';
+      window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = 0;
+      expectMode('brand');
+      delete window.__HOUSEHOLD_STARTUP_ELAPSED_MS__;
+      window.__HOUSEHOLD_NATIVE_STARTUP__ = true;
+      expectMode('brand');
+      window.history.replaceState({}, '', '/admin');
+      expectMode('admin');
+    } finally {
+      delete window.HouseholdNativeBridge;
+      delete window.__HOUSEHOLD_NATIVE_STARTUP__;
+      delete window.__HOUSEHOLD_STARTUP_ELAPSED_MS__;
+      if (navigation) Object.defineProperty(performance, 'getEntriesByType', navigation);
+      else Reflect.deleteProperty(performance, 'getEntriesByType');
+    }
+  });
+
   it.each(['다솜바다네', '아침햇살네', '함께 쓰는 가계부', '<img src=x onerror=alert(1)>네'])('저장된 %s를 HTML 해석 없이 실제 문자로 먼저 표시한다', name => {
     remember(name);
     expect(readStartupHouseholdName()).toBe(name);

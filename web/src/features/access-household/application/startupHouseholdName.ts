@@ -1,6 +1,6 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from './adminHouseholdViewSelection';
 import { SIGNED_IN_MEMBERSHIP_STORAGE_KEY } from './signedInMembershipCache';
-import { PWA_PAGE_EXIT_KEY, readStartupDisplayMode } from './startupDisplayMode';
+import { APP_PAGE_EXIT_KEY, readStartupDisplayMode } from './startupDisplayMode';
 
 /**
  * 표시용 이름만 읽습니다. 인증 scope를 복원하지 않습니다.
@@ -52,5 +52,5 @@ function paintStartupHouseholdName(readName: () => string): void {
 }
 
 // 사용자 값은 HTML에 포함하지 않습니다. 기기의 기존 cache를 읽고 textContent로만 넣습니다.
-export const STARTUP_DISPLAY_SCRIPT = `(${prepareStartupScreen.toString()})(()=>(${readStartupDisplayMode.toString()})(${JSON.stringify(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY)},${JSON.stringify(PWA_PAGE_EXIT_KEY)}))`;
+export const STARTUP_DISPLAY_SCRIPT = `(${prepareStartupScreen.toString()})(()=>(${readStartupDisplayMode.toString()})(${JSON.stringify(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY)},${JSON.stringify(APP_PAGE_EXIT_KEY)}))`;
 export const STARTUP_HOUSEHOLD_NAME_SCRIPT = `(${paintStartupHouseholdName.toString()})(()=>(${readStartupHouseholdName.toString()})(${JSON.stringify(SIGNED_IN_MEMBERSHIP_STORAGE_KEY)},${JSON.stringify(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY)}))`;

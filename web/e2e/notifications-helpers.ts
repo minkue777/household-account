@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { callEmulatorFunction, createEmulatorAccount, E2E_PROJECT_ID, executeHouseholdCommand, firestoreFields, writeFirestoreFixture } from './emulator';
+import { callEmulatorFunction, createEmulatorAccount, E2E_PROJECT_ID, executeHouseholdCommand, firestoreFields, issueEmulatorWebViewSession, writeFirestoreFixture } from './emulator';
 import { openExpenseEdit } from './finance-helpers';
 import { paymentCommand, ledgerRecords, records, type PaymentActor } from './payment-helpers';
 
@@ -11,15 +11,7 @@ export const endpointId = (fid: string) => createHash('sha256').update(fid).dige
 /** Mint Native membership claims through the deployed callable, then let Auth Emulator
  * exchange its real custom token. No claims are inserted directly into an ID token. */
 export async function nativeCaptureActor(request: APIRequestContext, actor: PaymentActor): Promise<PaymentActor> {
-  if (E2E_PROJECT_ID !== 'demo-household-account-e2e') throw new Error('LOCAL_DEMO_REQUIRED');
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const appCheck = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ sub: '1:123456789:android:e2e', aud: [E2E_PROJECT_ID], exp: Math.floor(Date.now() / 1000) + 3600 })}.e2e`;
-  const issuance = await request.post(`http://127.0.0.1:5001/${E2E_PROJECT_ID}/asia-northeast3/createWebViewSessionToken`, {
-    headers: { authorization: `Bearer ${actor.idToken}`, 'X-Firebase-AppCheck': appCheck }, data: { data: {} },
-  });
-  expect(issuance.ok()).toBe(true);
-  const wire = (await issuance.json()).result;
-  expect(wire.contractVersion).toBe('webview-session-token.v1');
+  const wire = await issueEmulatorWebViewSession(request, actor.idToken);
   const exchange = await request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-api-key', {
     data: { token: wire.nativeCustomToken, returnSecureToken: true },
   });

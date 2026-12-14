@@ -34,9 +34,10 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
   });
   afterEach(() => jest.useRealTimers());
 
-  it('아이폰 앱에서 같은 창으로 돌아오면 인증은 기다리고 3초 대기는 반복하지 않는다', () => {
-    const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
-    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+  it.each(['iPhone', 'Android'])('%s 앱에서 같은 창으로 돌아오면 인증은 기다리고 3초 대기는 반복하지 않는다', platform => {
+    const agent = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(platform);
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: platform === 'iPhone' });
+    if (platform === 'Android') window.HouseholdNativeBridge = { postMessage: jest.fn(), onmessage: null };
     const navigation = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
     const origin = Object.getOwnPropertyDescriptor(performance, 'timeOrigin');
     Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: () => [{ type: 'navigate' }] });
@@ -65,6 +66,7 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
       expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', 'brand');
     } finally {
       agent.mockRestore();
+      delete window.HouseholdNativeBridge;
       Reflect.deleteProperty(navigator, 'standalone');
       if (navigation) Object.defineProperty(performance, 'getEntriesByType', navigation);
       else Reflect.deleteProperty(performance, 'getEntriesByType');

@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
-import { readStartupDisplayMode, rememberPwaPageExit } from '@/features/access-household/application/startupDisplayMode';
+import { readStartupDisplayMode, rememberAppPageExit } from '@/features/access-household/application/startupDisplayMode';
 import { Platform } from '@/lib/utils/platform';
 import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
 
@@ -26,9 +26,9 @@ export function StartupDisplayProvider({ children }: { children: React.ReactNode
   const skipMinimum = mode === 'admin' || mode === 'continuation';
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!Platform.isIOSPWA()) return;
-    window.addEventListener('pagehide', rememberPwaPageExit);
-    return () => window.removeEventListener('pagehide', rememberPwaPageExit);
+    if (!isAndroidHostAvailable() && !Platform.isIOSPWA()) return;
+    window.addEventListener('pagehide', rememberAppPageExit);
+    return () => window.removeEventListener('pagehide', rememberAppPageExit);
   }, []);
   useEffect(() => {
     if (skipMinimum) return;

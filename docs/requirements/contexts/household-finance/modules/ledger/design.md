@@ -437,7 +437,7 @@ Event payload는 projection 조정에 필요한 최소 금액·날짜·category 
 
 첫 홈은 상단 밤하늘 그림 아래에 같은 높이와 색의 그라데이션을 깐다. 그림을 늦게 받거나 받지 못해도 흰 제목 뒤가 밝아지지 않으며, 그림 수신 때문에 홈 표시를 늦추지 않는다.
 
-iPhone 홈 화면 앱은 첫 HTML과 React가 같은 기준으로 내부 이동을 판별한다. 같은 출처에서 넘어온 문서와 새로고침·기록 이동은 시작 그림과 점, 최소 대기를 생략한다. 알림으로 기존 창을 이동해 출처가 없을 때는 같은 창에 저장한 직전 `pagehide`와 새 문서 탐색 시작 시각의 차이가 10초 미만인 경우에만 이어서 연다. 화면 읽기 안내는 유지하고 1.2초 이상 기다리면 상태 문구를 표시한다. 이 판정으로 인증이나 조회 범위를 복원하지 않는다.
+Android WebView와 iPhone 홈 화면 앱은 첫 HTML과 React가 같은 기준으로 내부 이동을 판별한다. 같은 출처의 화면 이동과 뒤로가기·앞으로가기는 시작 그림과 점, 최소 대기를 생략한다. Android에서 앱이 첫 실행 신호를 보냈거나 직접 새로고침한 경우에는 기존 시작 화면을 유지한다. iPhone 홈 화면 앱은 새로고침에도 최소 대기를 생략한다. 알림으로 기존 창을 이동해 출처가 없을 때는 같은 창에 저장한 직전 `pagehide`와 새 문서 탐색 시작 시각의 차이가 10초 미만인 경우에만 이어서 연다. 화면 읽기 안내는 유지하고 1.2초 이상 기다리면 상태 문구를 표시한다. 이 판정으로 인증이나 조회 범위를 복원하지 않는다.
 
 - 브라우저 Web·PWA·Android WebView의 월·연 원장 목록은 Ledger가 소유한 같은 공개 Firestore Read Contract를 실시간 구독합니다. 검증된 SessionScope의 `householdId`와 시작일·종료일을 `householdId + date` 복합 index에 전달하고, 거래 유형과 lifecycle 가시성은 같은 Read Adapter가 적용합니다.
 - 월 원장의 물리 구독과 낙관적 Projection scope는 app shell이 소유한 `{sessionGeneration, householdId, year, month}` 하나입니다. 이 원본은 지출과 수입을 함께 보관하고 각 화면은 `transactionType`으로 메모리 파생합니다. 같은 월에서 지출과 수입을 전환하거나 홈·자산·통계·설정 등 내부 route를 이동할 때 listener를 해제하거나 원본을 비우거나 서버 snapshot을 다시 기다리지 않습니다. 연도·월·가구·SessionScope가 바뀌거나 로그아웃할 때 기존 구독을 종료합니다. `permission-denied`로 listener가 종료되면 원본은 유지하고 Session 권위 해석이 같은 scope를 반환할 때 read epoch로 다시 열며, first visit·다른 scope가 확정될 때만 원본과 Projection을 폐기합니다.

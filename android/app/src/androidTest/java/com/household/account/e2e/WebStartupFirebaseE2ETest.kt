@@ -173,6 +173,30 @@ class WebStartupFirebaseE2ETest {
                 }
                 assertWebViewIsUncovered()
                 if (preparing) {
+                    // 배포 교체처럼 설정이 별도 문서로 열린 경우에도 실제 Activity의 뒤로가기를 검증합니다.
+                    active.onActivity {
+                        WebViewCompat.addDocumentStartJavaScript(webView, """
+                            if (window.top === window) {
+                              window.showedReturnBrand = false;
+                              requestAnimationFrame(function observe() {
+                                if (document.querySelector('[data-startup-mode="brand"]')) window.showedReturnBrand = true;
+                                if (!document.querySelector('header h1')) requestAnimationFrame(observe);
+                              });
+                            }
+                        """.trimIndent(), setOf(origin))
+                        webView.loadUrl("$origin/settings")
+                    }
+                    eventually("Settings must open in the same WebView") {
+                        evaluate("""location.pathname === '/settings' && !!document.querySelector('header a[href="/"]')""") == true
+                    }
+                    active.onActivity { it.onBackPressed() }
+                    eventually("Back must reveal the authenticated home without a loading overlay") {
+                        evaluate("""location.pathname === '/' && !!document.querySelector('.calendar-glass[aria-busy="false"]') &&
+                            document.body.innerText.includes('25,789') && !document.querySelector('[data-startup-screen]')""") == true
+                    }
+                    assertTrue("Back must restore the first document or skip the startup artwork",
+                        evaluate("window.nativeE2e.documentId === ${JSONObject.quote(first.getString("documentId"))} || window.showedReturnBrand === false") == true)
+                    assertWebViewIsUncovered()
                     File(context.filesDir, "native-startup-cold-e2e-result.json").writeText(first.toString())
                     active.close()
                     scenario = null
