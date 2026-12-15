@@ -55,9 +55,71 @@ describe('iPhone 결제 자동 등록 설정', () => {
     issuedAt: '2026-12-13T01:00:00Z',
   };
   const connection = `my-family-project|${raw}`;
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const safari = (version: string) => `${iphone} Version/${version} Mobile/15E148 Safari/604.1`;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(safari('27.0'));
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['Safari 26', safari('26.6'), /소프트웨어 업데이트/],
+    ['iOS 17', safari('17.5').replace('18_7', '17_5'), /소프트웨어 업데이트/],
+    ['버전 미확인', `${iphone} Mobile/15E148`, /Safari/],
+    ['브라우저 버전만 표시되는 Chrome', `${iphone} CriOS/150.0 Mobile/15E148 Safari/604.1`, /Safari/],
+  ] as const)('[IOS-013] %s에서는 새 키 발급과 설치를 진행하지 않는다', async (_, ua, hint) => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
+    mockStatus.mockResolvedValue({ kind: 'notFound' });
+    renderSettings();
+    await waitFor(() => expect(screen.queryByText(/상태를 확인하고/)).not.toBeInTheDocument());
+    expect(screen.getByText(hint)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /발급|복사/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(mockIssue).not.toHaveBeenCalled();
+  });
+
+  it('[IOS-013] Safari 버전이 없는 구형 홈 화면 앱에서는 키를 발급하지 않는다', async () => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`${iphone} Mobile/15E148`);
+    const css = Object.getOwnPropertyDescriptor(window, 'CSS');
+    Object.defineProperty(window, 'CSS', { configurable: true, value: { supports: () => false } });
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    try {
+      mockStatus.mockResolvedValue({ kind: 'notFound' });
+      renderSettings();
+      await waitFor(() => expect(screen.queryByText(/상태를 확인하고/)).not.toBeInTheDocument());
+      expect(screen.getByText(/소프트웨어 업데이트/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: '키 발급 및 설치' })).not.toBeInTheDocument();
+      expect(mockIssue).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, 'standalone');
+      if (css) Object.defineProperty(window, 'CSS', css);
+      else Reflect.deleteProperty(window, 'CSS');
+    }
+  });
+
+  it('[IOS-013][IOS-016] 구버전에서 기존 연결 상태만 표시하고 재발급과 단축어 실행은 제공하지 않는다', async () => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(safari('26.0'));
+    mockStatus.mockResolvedValue({ kind: 'found', credential: {
+      credentialId: issued.credentialId, status: 'active', cardNotificationStatus: 'recorded',
+      cardNotificationAt: '2026-12-15T02:10:00Z',
+    } });
+    renderSettings();
+    expect(await screen.findByText(/마지막 수신/)).toBeVisible();
+    expect(screen.getByText(/카드 앱 알림 처리 확인/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '재발급' })).not.toBeInTheDocument();
+    expect(screen.queryByText('카드사 앱 알림 연결')).not.toBeInTheDocument();
+    expect(mockReissue).not.toHaveBeenCalled();
+    expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
+  it.each(['27_0', '28_1'])('[IOS-013] OS 버전 %s을 제공하는 아이폰에서는 발급할 수 있다', async version => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(iphone.replace('18_7', version));
+    mockStatus.mockResolvedValue({ kind: 'notFound' });
+    renderSettings();
+    expect(await screen.findByRole('button', { name: '키 발급 및 설치' })).toBeEnabled();
   });
 
   it('[IOS-013] 공용 단축어 하나만 제공하고 발급 직후 재발급 없이 같은 연결 정보를 다시 복사한다', async () => {

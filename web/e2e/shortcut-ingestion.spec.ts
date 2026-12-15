@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, devices, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import { callEmulatorFunction, createHouseholdThroughUi, resetTestAccount, E2E_PROJECT_ID } from './emulator';
-import { issueShortcut, ledgerRecords, paymentCommand, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
+import { iphoneSafari27, issueShortcut, ledgerRecords, paymentCommand, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
@@ -158,7 +158,7 @@ test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 �
 });
 
 test.describe('iPhone 설정', () => {
-test.use({ userAgent: devices['iPhone 13'].userAgent });
+test.use({ userAgent: iphoneSafari27 });
 test('[IOS-013] 최초 발급한 키는 설정에 다시 노출하지 않고 재발급하면 이전 키를 즉시 거절한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor);

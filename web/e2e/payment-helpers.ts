@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { executeHouseholdCommand, readExpenseDocuments, readFirestoreCollection, type EmulatorAccount, type FirestoreValue, type FirestoreDocument, E2E_PROJECT_ID } from './emulator';
 
+// Playwright의 iPhone 13 프리셋은 OS 15와 최신 Safari 버전을 섞어 표기한다.
+export const iphoneWebKit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+export const iphoneSafari27 = `${iphoneWebKit} Version/27.0 Mobile/15E148 Safari/604.1`;
+
 export interface PaymentActor extends EmulatorAccount { householdId: string; memberId: string }
 export function decodeDocument(document: FirestoreDocument): Record<string, any> {
   const decode = (value: FirestoreValue): any => {

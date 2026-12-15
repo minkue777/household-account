@@ -1,11 +1,38 @@
-import { devices, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { commitFixture, createHouseholdThroughUi, resetTestAccount } from './emulator';
-import { issueShortcut, submitShortcut } from './payment-helpers';
+import { iphoneSafari27, iphoneWebKit, issueShortcut, submitShortcut } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
+test.describe('iPhone 구버전', () => {
+  test.use({ userAgent: `${iphoneWebKit} Version/26.5 Mobile/15E148 Safari/604.1` });
+
+  test('[IOS-013] iOS 26에서는 기존 키를 교체하거나 단축어 연결을 진행할 수 없다', async ({ page, request }) => {
+    const actor = await createHouseholdThroughUi(page);
+    await issueShortcut(request, actor);
+    await page.goto('/settings');
+    await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
+    await expect(page.getByText(/소프트웨어 업데이트/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /키 발급 및 설치|^재발급$/ })).toHaveCount(0);
+    await expect(page.getByText('카드사 앱 알림 연결')).toHaveCount(0);
+  });
+});
+
+test.describe('iPhone 홈 화면 앱', () => {
+  test.use({ userAgent: `${iphoneWebKit} Mobile/15E148` });
+
+  test('[IOS-013] Safari 버전이 없는 iOS 27 홈 화면 앱에서도 연결을 진행할 수 있다', async ({ page, request }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    const actor = await createHouseholdThroughUi(page);
+    await issueShortcut(request, actor);
+    await page.goto('/settings');
+    await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
+    await expect(page.getByRole('link', { name: '지출 없이 연결 확인' })).toBeVisible();
+  });
+});
+
 test.describe('iPhone 자동 등록', () => {
-  test.use({ userAgent: devices['iPhone 13'].userAgent });
+  test.use({ userAgent: iphoneSafari27 });
 
   test('[IOS-016][IOS-017] 기존 키로 연결 안내를 열고 새 카드사 알림의 미지원 상태와 수신 시각을 확인한다', async ({ page, request }) => {
     const actor = await createHouseholdThroughUi(page);
