@@ -91,9 +91,10 @@ export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummary
     >
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1 text-[15px] font-semibold leading-5 text-[#192635]">
-            <span className="line-clamp-2 [overflow-wrap:anywhere]">{isCrypto ? holding.coinName : holding.stockName}</span>
-            <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          {/* 화살표 자리는 미리 비워 두고 마지막 글자와 같은 줄에 표시합니다. */}
+          <span className="block pr-4 text-balance text-[15px] font-semibold leading-5 text-[#192635] [overflow-wrap:anywhere]">
+            {isCrypto ? holding.coinName : holding.stockName}
+            <ChevronRight aria-hidden className="ml-0.5 -mr-4 inline-block h-3.5 w-3.5 align-[-2px] text-slate-400" />
           </span>
           {isCrypto && <span className="mt-0.5 block text-xs text-slate-500">{holding.marketCode}</span>}
           <span className="mt-1 block break-keep text-[13px] leading-[19px] text-slate-600 [overflow-wrap:anywhere]">
