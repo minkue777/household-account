@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { commitFixture, createHouseholdThroughUi, resetTestAccount } from './emulator';
-import { iphoneSafari27, iphoneWebKit, issueShortcut, submitShortcut } from './payment-helpers';
+import { iphoneSafari27, iphoneWebKit, issueShortcut, paymentCommand, submitShortcut } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
@@ -75,6 +75,43 @@ test.describe('iPhone 자동 등록', () => {
     await expect(header).toContainText('제목과 본문');
     await expect(page.getByText(/알림 화면의 개인정보를 가려/)).toBeVisible();
     await expect(page.getByText('새카드1234', { exact: false })).toHaveCount(0);
+  });
+});
+
+test.describe('정기 지출 터치', () => {
+  test.use({ hasTouch: true });
+
+  test('[REC-001] 자동 등록을 끄고 다시 켜도 누른 배경이 남지 않고 다른 항목은 유지된다', async ({ page, request }) => {
+    const actor = await createHouseholdThroughUi(page);
+    for (const plan of [
+      { merchant: '통신비', amount: 69400, dayOfMonth: 11 },
+      { merchant: '가족 보험료', amount: 125000, dayOfMonth: 25 },
+    ]) {
+      await paymentCommand(request, actor, 'recurring.create-plan.v1', { plan: { ...plan, category: 'fixed' } });
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/settings');
+    const section = page.getByRole('button', { name: /^정기 지출\s*2개$/ });
+    const sectionBackground = await section.evaluate(button => getComputedStyle(button).backgroundColor);
+    await section.tap();
+    const toggle = page.getByRole('switch', { name: '통신비 정기 지출 자동 등록' });
+    const other = page.getByRole('switch', { name: '가족 보험료 정기 지출 자동 등록' });
+    await expect(toggle).toBeChecked();
+    const background = await toggle.evaluate(button => getComputedStyle(button).backgroundColor);
+    await toggle.tap();
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByText('비활성', { exact: true })).toBeVisible();
+    await expect(other).toBeChecked();
+    await expect(section).toHaveCSS('background-color', sectionBackground);
+    await expect(toggle).toHaveCSS('background-color', background);
+    await page.screenshot({ path: test.info().outputPath('recurring-off.png'), animations: 'disabled' });
+    await toggle.tap();
+    await expect(toggle).toBeChecked();
+    await expect(page.getByText('비활성', { exact: true })).toHaveCount(0);
+    await expect(toggle).toHaveCSS('background-color', background);
+    await section.tap();
+    await expect(toggle).toHaveCount(0);
+    await expect(section).toHaveCSS('background-color', sectionBackground);
   });
 });
 

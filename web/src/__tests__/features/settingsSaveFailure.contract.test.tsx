@@ -93,6 +93,23 @@ test('[REC-001] 새 정기 지출은 올바른 금액과 결제일만 저장하�
   expect(trigger).toHaveFocus();
 });
 
+test('[REC-001] 정기 지출을 끄는 중에는 중복 요청을 막고 저장 실패 시에는 켜진 상태로 재시도할 수 있다', async () => {
+  let reject!: (error: Error) => void;
+  mockRecurringUpdate.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  render(<RecurringExpenseSettings />);
+  fireEvent.click(screen.getByRole('button', { name: /정기 지출/ }));
+  const toggle = screen.getByRole('switch', { name: '보험료 정기 지출 자동 등록' });
+  fireEvent.click(toggle);
+  expect(toggle).toBeDisabled();
+  fireEvent.click(toggle);
+  expect(mockRecurringUpdate).toHaveBeenCalledTimes(1);
+  expect(mockRecurringUpdate).toHaveBeenCalledWith('plan', { isActive: false }, 3);
+  await act(async () => reject(new Error('연결 실패')));
+  expect(screen.getByRole('alert')).toHaveTextContent('연결 실패');
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeEnabled();
+});
+
 test('정기 계획 수정 실패 후 같은 version·초안을 재전송한다', async () => {
   mockRecurringUpdate.mockRejectedValueOnce(new Error('VERSION_MISMATCH')).mockResolvedValue(undefined);
   render(<RecurringExpenseSettings />);

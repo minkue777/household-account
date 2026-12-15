@@ -16,7 +16,7 @@ import {
   deleteRecurringExpense,
 } from '@/lib/recurringExpenseService';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { Check, Circle, Clock, Edit2, Plus, Trash2 } from 'lucide-react';
+import { Clock, Edit2, Plus, Trash2 } from 'lucide-react';
 
 export default function RecurringExpenseSettings() {
   const { householdKey, remoteReadEpoch = 0 } = useHousehold();
@@ -116,6 +116,7 @@ export default function RecurringExpenseSettings() {
         title="정기 지출"
         summary={recurringLoading ? '로딩중...' : recurringReadError ? '조회 실패' : `${recurringExpenses.length}개`}
         expanded={isRecurringOpen}
+        highlightExpanded={false}
         onClick={() => setIsRecurringOpen(!isRecurringOpen)}
       />
 
@@ -142,66 +143,57 @@ export default function RecurringExpenseSettings() {
             ) : (
               <div className="divide-y divide-slate-100">
                 {recurringExpenses.map((expense) => (
-                  <div key={expense.id} className="p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <ExpenseCategoryBadge category={expense.category} />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-slate-800 flex items-center gap-2">
-                            <span className="truncate">{expense.merchant}</span>
-                            {!expense.isActive && (
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-slate-200 text-slate-500 flex-shrink-0">
-                                비활성
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-sm text-slate-500">
-                            매월 {expense.dayOfMonth}일 · {expense.amount.toLocaleString()}원
-                          </div>
-                          {expense.memo && (
-                            <div className="text-sm text-slate-400 truncate">
-                              {expense.memo}
-                            </div>
-                          )}
-                        </div>
+                  <div key={expense.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 py-3 pl-3 pr-1.5 sm:gap-x-3 sm:pl-4 sm:pr-2">
+                    <div className="flex flex-col items-center gap-0.5">
+                      <ExpenseCategoryBadge category={expense.category} />
+                      {!expense.isActive && <span className="text-xs font-medium text-slate-500">비활성</span>}
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`truncate text-[15px] font-semibold ${expense.isActive ? 'text-slate-800' : 'text-slate-500'}`}>
+                        {expense.merchant}
                       </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {/* 활성화/비활성화 토글 */}
-                        <button
-                          onClick={async () => {
-                            await mutation.run(() => updateRecurringExpense(expense.id, { isActive: !expense.isActive }, expense.aggregateVersion ?? 1));
-                          }}
-                          className={`p-2 rounded-lg transition-colors ${
-                            expense.isActive
-                              ? 'text-emerald-700 hover:bg-emerald-50'
-                              : 'text-slate-400 hover:bg-slate-100'
-                          }`}
-                          title={expense.isActive ? '비활성화' : '활성화'}
-                        >
-                          {expense.isActive ? (
-                            <Check className="h-5 w-5" />
-                          ) : (
-                            <Circle className="h-5 w-5" />
-                          )}
-                        </button>
-                        <button
-                          onClick={event => openEditor(event.currentTarget, expense)}
-                          className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                          aria-label={`${expense.merchant} 정기 지출 수정`}
-                          title="수정"
-                        >
-                          <Edit2 className="h-5 w-5" />
-                        </button>
-                        <button
-                          onClick={() => { mutation.clearError(); setPendingDeleteRecurring(expense); }}
-                          className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                          aria-label={`${expense.merchant} 정기 지출 삭제`}
-                          title="삭제"
-                        >
-                          <Trash2 className="h-5 w-5" />
-                        </button>
+                      <div className="mt-0.5 break-keep text-[13px] leading-5 tabular-nums text-slate-500 [overflow-wrap:anywhere]">
+                        매월 {expense.dayOfMonth}일 · {expense.amount.toLocaleString()}원
                       </div>
                     </div>
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={expense.isActive}
+                        aria-label={`${expense.merchant} 정기 지출 자동 등록`}
+                        title={expense.isActive ? '비활성화' : '활성화'}
+                        onClick={() => void mutation.run(() => updateRecurringExpense(
+                          expense.id, { isActive: !expense.isActive }, expense.aggregateVersion ?? 1,
+                        ))}
+                        className="grid h-11 w-12 place-items-center rounded-lg focus-visible:outline-offset-[-2px]"
+                      >
+                        <span aria-hidden className={`flex h-6 w-10 items-center rounded-full px-[3px] ${expense.isActive ? 'bg-[#254967]' : 'bg-slate-300'}`}>
+                          <span className={`h-[18px] w-[18px] rounded-full bg-white shadow-sm motion-safe:transition-transform ${expense.isActive ? 'translate-x-4' : ''}`} />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={event => openEditor(event.currentTarget, expense)}
+                        className="grid h-11 w-10 place-items-center rounded-lg text-slate-500 active:text-slate-900 [@media(hover:hover)]:hover:text-slate-900"
+                        aria-label={`${expense.merchant} 정기 지출 수정`}
+                        title="수정"
+                      >
+                        <Edit2 aria-hidden size={17} strokeWidth={1.8} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { mutation.clearError(); setPendingDeleteRecurring(expense); }}
+                        className="grid h-11 w-10 place-items-center rounded-lg text-slate-500 active:text-red-600 [@media(hover:hover)]:hover:text-red-600"
+                        aria-label={`${expense.merchant} 정기 지출 삭제`}
+                        title="삭제"
+                      >
+                        <Trash2 aria-hidden size={17} strokeWidth={1.8} />
+                      </button>
+                    </div>
+                    {expense.memo && (
+                      <div className="col-span-2 col-start-2 mt-0.5 truncate pr-2 text-[13px] text-slate-500">{expense.memo}</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -210,7 +202,7 @@ export default function RecurringExpenseSettings() {
             <button
               type="button"
               onClick={event => openEditor(event.currentTarget, 'new')}
-              className="flex w-full items-center justify-center gap-2 border-t border-slate-100 p-4 font-semibold text-emerald-800 hover:bg-emerald-50"
+              className="flex w-full items-center justify-center gap-2 border-t border-slate-100 p-4 font-semibold text-emerald-800 active:bg-slate-50 [@media(hover:hover)]:hover:text-emerald-950"
             >
               <Plus aria-hidden size={19} />
               새 정기 지출 추가
