@@ -1,6 +1,6 @@
 # 모두의 가계부 설치
 
-[개인 Firebase 설치](#설치-시작) · [아이폰 단축어](README.md#아이폰-단축어-연결) · [Android 앱](#android-앱-설치와-갱신) · [재배포](#내-프로젝트-설정) · [앱 사용법](README.md)
+[개인 Firebase 설치](#설치-시작) · [Vercel 자동 배포](#vercel-자동-배포) · [아이폰 단축어](README.md#아이폰-단축어-연결) · [Android 앱](#android-앱-설치와-갱신) · [재배포](#내-프로젝트-설정) · [앱 사용법](README.md)
 
 **이미 가계부 주소가 있으면** [카드 결제 자동 등록](#카드-결제-자동-등록)부터 진행하세요. 새 Firebase 프로젝트는 필요 없습니다.
 
@@ -59,6 +59,24 @@ npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
   <img src="docs/guide/welcome.png" width="310" alt="첫 로그인 후 새 가계부 만들기와 초대 코드 입력하기 선택 화면">
   <img src="docs/guide/create.png" width="310" alt="가계부 이름과 내 이름을 입력하고 가계부 만들기를 누르는 화면">
 </p>
+
+## Vercel 자동 배포
+
+**선택 사항입니다.** [개인 Firebase 설치](#개인-firebase에-설치) 후 개인 포크의 웹 변경을 자동 배포할 때 사용합니다. 기본 주소 `PROJECT_ID.web.app`과 Vercel 주소는 같은 Firebase에 연결됩니다.
+
+설치한 저장소 루트에서 아래 명령으로 `config/project.local.json`의 공개 웹 설정만 한 줄로 추출합니다. 설정 파일 전체나 서비스 계정 키는 올리지 않습니다.
+
+```sh
+node -e "const {web,vapidPublicKey}=require('./web/scripts/project-config.cjs').webProject({}); console.log(JSON.stringify({projectId:web.projectId,web,vapidPublicKey}))"
+```
+
+1. [Vercel 새 프로젝트](https://vercel.com/new)에서 GitHub를 연결하고 **본인 포크**를 선택해 **Import**합니다.
+2. [빌드 설정](https://vercel.com/docs/builds/configure-a-build)에서 **Root Directory**를 `web`, **Framework Preset**을 `Next.js`, **Build Command**를 `npm run build`로 지정합니다.
+3. [Environment Variables](https://vercel.com/docs/environment-variables)에 `HOUSEHOLD_WEB_CONFIG`를 추가합니다. 값에 출력된 JSON 한 줄을 붙여넣고 **Production**에 적용한 뒤 **Deploy**를 누릅니다. 이 변수는 로컬 설치 터미널에 설정하지 않습니다.
+4. Firebase 콘솔의 **Authentication → 설정 → 승인된 도메인**에 고정 운영 도메인(예시 `my-ledger.vercel.app`)을 추가합니다. 기존 `web.app` 주소와 `authDomain`은 유지합니다.
+5. Vercel 운영 주소에서 같은 Google 계정으로 로그인해 기존 가계부가 열리는지 확인합니다. [Settings → Environments → Production](https://vercel.com/docs/git#production-branch)에서 배포 브랜치가 `main`인지 확인합니다.
+
+이후 `main`에 웹 변경을 푸시하면 **Vercel 주소만 자동 갱신**됩니다. 문서만 바뀌면 빌드를 건너뛸 수 있습니다. 환경변수를 바꾸면 **Redeploy**로 반영합니다. 기존 Android 앱이 쓰는 Firebase Hosting과 서버·보안 규칙·색인은 [별도로 재배포](#내-프로젝트-설정)합니다.
 
 ## 카드 결제 자동 등록
 
