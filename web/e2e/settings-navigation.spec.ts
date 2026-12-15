@@ -7,21 +7,22 @@ test.beforeEach(resetTestAccount);
 test.describe('iPhone 구버전', () => {
   test.use({ userAgent: `${iphoneWebKit} Version/26.5 Mobile/15E148 Safari/604.1` });
 
-  test('[IOS-013] iOS 26에서는 기존 키를 교체하거나 단축어 연결을 진행할 수 없다', async ({ page, request }) => {
+  test('[IOS-013] iOS 26에서도 안내와 재발급 버튼을 표시하고 연결 확인을 제공한다', async ({ page, request }) => {
     const actor = await createHouseholdThroughUi(page);
     await issueShortcut(request, actor);
     await page.goto('/settings');
     await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
-    await expect(page.getByText(/소프트웨어 업데이트/)).toBeVisible();
-    await expect(page.getByRole('button', { name: /키 발급 및 설치|^재발급$/ })).toHaveCount(0);
-    await expect(page.getByText('카드사 앱 알림 연결')).toHaveCount(0);
+    await expect(page.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
+    await expect(page.getByRole('button', { name: '재발급', exact: true })).toBeVisible();
+    await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
+    await expect(page.getByRole('link', { name: '지출 없이 연결 확인' })).toBeVisible();
   });
 });
 
 test.describe('iPhone 홈 화면 앱', () => {
   test.use({ userAgent: `${iphoneWebKit} Mobile/15E148` });
 
-  test('[IOS-013] Safari 버전이 없는 iOS 27 홈 화면 앱에서도 연결을 진행할 수 있다', async ({ page, request }) => {
+  test('[IOS-013] 버전을 알 수 없는 홈 화면 앱에서도 연결을 진행할 수 있다', async ({ page, request }) => {
     await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
     const actor = await createHouseholdThroughUi(page);
     await issueShortcut(request, actor);
@@ -57,7 +58,7 @@ test.describe('iPhone 자동 등록', () => {
     await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
     await expect(page.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
     await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);
-    await expect(page.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+    await expect(page.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
     await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
     await expect(page.getByText('직접 만들기', { exact: false })).toHaveCount(0);
     await expect(page.locator('code')).toHaveCount(0);

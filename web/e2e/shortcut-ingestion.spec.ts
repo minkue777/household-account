@@ -167,7 +167,7 @@ test('[IOS-013] 최초 발급한 키는 설정에 다시 노출하지 않고 재
   const issue = page.getByRole('button', { name: '키 발급 및 설치', exact: true });
   const reissue = page.getByRole('button', { name: '재발급', exact: true });
   await expect(issue).toBeDisabled();
-  await expect(page.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+  await expect(page.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
   await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
   await expect(page.getByText(/실제 Firebase 프로젝트에서만/)).toHaveCount(0);
 

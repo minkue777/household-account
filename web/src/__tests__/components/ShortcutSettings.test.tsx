@@ -60,47 +60,11 @@ describe('iPhone 결제 자동 등록 설정', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(safari('27.0'));
   });
 
   afterEach(() => jest.restoreAllMocks());
 
-  it.each([
-    ['Safari 26', safari('26.6'), /소프트웨어 업데이트/],
-    ['iOS 17', safari('17.5').replace('18_7', '17_5'), /소프트웨어 업데이트/],
-    ['버전 미확인', `${iphone} Mobile/15E148`, /Safari/],
-    ['브라우저 버전만 표시되는 Chrome', `${iphone} CriOS/150.0 Mobile/15E148 Safari/604.1`, /Safari/],
-  ] as const)('[IOS-013] %s에서는 새 키 발급과 설치를 진행하지 않는다', async (_, ua, hint) => {
-    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
-    mockStatus.mockResolvedValue({ kind: 'notFound' });
-    renderSettings();
-    await waitFor(() => expect(screen.queryByText(/상태를 확인하고/)).not.toBeInTheDocument());
-    expect(screen.getByText(hint)).toBeVisible();
-    expect(screen.queryByRole('button', { name: /발급|복사/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(mockIssue).not.toHaveBeenCalled();
-  });
-
-  it('[IOS-013] Safari 버전이 없는 구형 홈 화면 앱에서는 키를 발급하지 않는다', async () => {
-    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`${iphone} Mobile/15E148`);
-    const css = Object.getOwnPropertyDescriptor(window, 'CSS');
-    Object.defineProperty(window, 'CSS', { configurable: true, value: { supports: () => false } });
-    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
-    try {
-      mockStatus.mockResolvedValue({ kind: 'notFound' });
-      renderSettings();
-      await waitFor(() => expect(screen.queryByText(/상태를 확인하고/)).not.toBeInTheDocument());
-      expect(screen.getByText(/소프트웨어 업데이트/)).toBeVisible();
-      expect(screen.queryByRole('button', { name: '키 발급 및 설치' })).not.toBeInTheDocument();
-      expect(mockIssue).not.toHaveBeenCalled();
-    } finally {
-      Reflect.deleteProperty(navigator, 'standalone');
-      if (css) Object.defineProperty(window, 'CSS', css);
-      else Reflect.deleteProperty(window, 'CSS');
-    }
-  });
-
-  it('[IOS-013][IOS-016] 구버전에서 기존 연결 상태만 표시하고 재발급과 단축어 실행은 제공하지 않는다', async () => {
+  it('[IOS-013][IOS-016] 구버전에서도 기존 연결 상태와 재발급·연결 확인을 제공한다', async () => {
     jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(safari('26.0'));
     mockStatus.mockResolvedValue({ kind: 'found', credential: {
       credentialId: issued.credentialId, status: 'active', cardNotificationStatus: 'recorded',
@@ -109,20 +73,21 @@ describe('iPhone 결제 자동 등록 설정', () => {
     renderSettings();
     expect(await screen.findByText(/마지막 수신/)).toBeVisible();
     expect(screen.getByText(/카드 앱 알림 처리 확인/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: '재발급' })).not.toBeInTheDocument();
-    expect(screen.queryByText('카드사 앱 알림 연결')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '재발급' })).toBeEnabled();
+    expect(await openNotificationGuide()).toBeVisible();
     expect(mockReissue).not.toHaveBeenCalled();
     expect(mockRevoke).not.toHaveBeenCalled();
   });
 
-  it.each(['27_0', '28_1'])('[IOS-013] OS 버전 %s을 제공하는 아이폰에서는 발급할 수 있다', async version => {
-    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(iphone.replace('18_7', version));
-    mockStatus.mockResolvedValue({ kind: 'notFound' });
-    renderSettings();
-    expect(await screen.findByRole('button', { name: '키 발급 및 설치' })).toBeEnabled();
-  });
-
-  it('[IOS-013] 공용 단축어 하나만 제공하고 발급 직후 재발급 없이 같은 연결 정보를 다시 복사한다', async () => {
+  it.each([
+    ['iOS 17', safari('17.5').replace('18_7', '17_5')],
+    ['Safari 26', safari('26.6')],
+    ['버전 미확인', `${iphone} Mobile/15E148`],
+    ['Chrome', `${iphone} CriOS/150.0 Mobile/15E148 Safari/604.1`],
+    ['Safari 27', safari('27.0')],
+    ['iOS 28', iphone.replace('18_7', '28_1')],
+  ])('[IOS-013] %s에서도 안내만 표시하고 발급·설치와 재복사를 허용한다', async (_, ua) => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
     mockStatus.mockResolvedValue({ kind: 'notFound' });
     mockIssue.mockResolvedValue(issued);
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -131,7 +96,11 @@ describe('iPhone 결제 자동 등록 설정', () => {
     try {
       renderSettings();
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-      fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
+      const install = await screen.findByRole('button', { name: '키 발급 및 설치' });
+      expect(screen.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
+      expect(screen.queryByText(/소프트웨어 업데이트|Safari에서 다시/)).not.toBeInTheDocument();
+      expect(install).toBeEnabled();
+      fireEvent.click(install);
       expect(await screen.findByText('연결 정보를 복사했어요.')).toBeVisible();
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer');
@@ -274,7 +243,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(screen.queryByRole('button', { name: '재발급' })).not.toBeInTheDocument();
     expect(screen.queryByText(/설치 질문|서버와 개인 키|연결 확인 대기/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /연결 확인/ })).not.toBeInTheDocument();
-    expect(screen.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+    expect(screen.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
     expect(screen.queryByText(/기존 단축어|공용 단축어|붙여 넣어|기존 키로/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

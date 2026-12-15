@@ -11,27 +11,7 @@ import sharedShortcut from '@/features/payment-capture/application/sharedShortcu
 import type { ShortcutCredentialIssueResult } from '@/platform/functions-api';
 import { firebaseRuntimeProjectId } from '@/platform/firebase/firebaseEmulatorConfig';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { Platform } from '@/lib/utils/platform';
 import ShortcutAutomationGuide from './ShortcutAutomationGuide';
-
-function shortcutSetupSupport() {
-  if (!Platform.isIOS()) return 'unknown';
-  const ua = navigator.userAgent;
-  const os = ua.match(/\bCPU (?:iPhone )?OS (\d+)(?:[_.](\d+))?/);
-  if (!os) return 'unknown';
-  const major = Number(os[1]);
-  if (major >= 27) return 'supported';
-
-  // iOS 26부터 WebKit은 OS 버전을 18_6 또는 18_7로 고정한다.
-  if (major !== 18 || !['6', '7'].includes(os[2])) return 'update';
-  const safari = ua.match(/\bVersion\/(\d+)\b.*\bSafari\//);
-  if (safari) return Number(safari[1]) >= 27 ? 'supported' : 'update';
-
-  // 홈 화면 앱에는 Safari 버전이 없을 수 있어 WebKit 27에서 추가된 기능을 확인한다.
-  if (!Platform.isIOSPWA() || typeof window.CSS?.supports !== 'function') return 'unknown';
-  return CSS.supports('appearance', 'base-select') && CSS.supports('overflow-anchor', 'auto')
-    ? 'supported' : 'update';
-}
 
 type CredentialStatus = Awaited<ReturnType<typeof shortcutCredentials.status>>;
 type IssuedCredential = Extract<ShortcutCredentialIssueResult, { kind: 'issued' }>;
@@ -78,8 +58,6 @@ async function copyIssuedKey(request: Promise<ShortcutCredentialIssueResult>): P
 
 export default function ShortcutSettings() {
   const { showConfirm } = useAppDialog();
-  const support = shortcutSetupSupport();
-  const canSetUp = support === 'supported';
   const invalidProject = !isShortcutProject(firebaseRuntimeProjectId);
   const [status, setStatus] = useState<CredentialStatus | null>(null);
   const [installation, setInstallation] = useState<{ value: string; copied: boolean } | null>(null);
@@ -244,9 +222,9 @@ export default function ShortcutSettings() {
         <KeyRound aria-hidden className="h-5 w-5 shrink-0 text-[#126047]" strokeWidth={1.8} />
         <div className="min-w-0 flex-1">
           <h2 className="break-keep text-[15px] font-semibold text-slate-800">iPhone 결제 자동 등록</h2>
-          <p className="text-[13px] text-slate-500">iOS 27부터 지원합니다.</p>
+          <p className="break-keep text-balance text-[13px] text-slate-500">iOS 27 이상인지 확인해 주세요.</p>
         </div>
-        {!loading && canSetUp && (
+        {!loading && (
           <button
             type="button"
             disabled={working || invalidProject}
@@ -262,13 +240,6 @@ export default function ShortcutSettings() {
                 ? '재발급'
                 : '키 발급 및 설치'}
           </button>
-        )}
-        {!canSetUp && (
-          <p className="w-full break-keep pl-8 text-[13px] text-slate-600">
-            {support === 'update'
-              ? '설정 → 일반 → 소프트웨어 업데이트에서 iOS를 업데이트하세요.'
-              : 'iOS 버전을 확인할 수 없어요. Safari에서 다시 열어 주세요.'}
-          </p>
         )}
         {active && (
           <div className="w-full break-keep pl-8 text-[13px] text-slate-600">
@@ -290,7 +261,7 @@ export default function ShortcutSettings() {
         <p className="mt-3 text-sm text-slate-400">상태를 확인하고 있습니다…</p>
       )}
 
-      {canSetUp && installation && (
+      {installation && (
         <div className="mt-3 rounded-xl border border-emerald-900/15 bg-[#f2f7f5] p-3">
           <p aria-live="polite" className="break-keep text-sm font-medium text-slate-700">
             {installation.copied ? '연결 정보를 복사했어요.' : '복사하지 못했어요. ‘연결 정보 복사’를 눌러 주세요.'}
@@ -322,7 +293,7 @@ export default function ShortcutSettings() {
           문의 시 알림 화면의 개인정보를 가려 주세요.
         </p>
       )}
-      {canSetUp && active && (
+      {active && (
         <ShortcutAutomationGuide onCheck={() => {
           checking.current = { id: active.credentialId, lastUsedAt: active.lastUsedAt };
           setCheck('단축어 실행 후 가계부로 돌아오세요.');
