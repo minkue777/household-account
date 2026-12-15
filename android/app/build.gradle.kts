@@ -140,8 +140,8 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 81
-        versionName = "2.1.1"
+        versionCode = 82
+        versionName = "2.1.2"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
         buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())

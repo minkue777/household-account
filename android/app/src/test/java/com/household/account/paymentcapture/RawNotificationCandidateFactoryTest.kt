@@ -112,7 +112,7 @@ class RawNotificationCandidateFactoryTest {
                 textLines = third.lines()
             )
         ).single()
-        val textLinesCandidate = RawNotificationCandidateFactory.create(
+        val amountOnlyCandidate = RawNotificationCandidateFactory.create(
             RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
             snapshot(
                 text = "삼성8481승인",
@@ -125,6 +125,11 @@ class RawNotificationCandidateFactoryTest {
         assertTrue(textCandidate.bigText.isEmpty())
         assertEquals(first, bigTextCandidate.bigText)
         assertTrue(bigTextCandidate.text.isEmpty())
+        assertEquals("삼성8481승인 198,000원", amountOnlyCandidate.bigText)
+        val textLinesCandidate = RawNotificationCandidateFactory.create(
+            RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
+            snapshot(text = "알림", bigText = "내용 보기", textLines = listOf("도시가스요금 청구서", "48,210원"))
+        ).single()
         assertEquals(listOf("도시가스요금 청구서", "48,210원"), textLinesCandidate.textLines)
     }
 

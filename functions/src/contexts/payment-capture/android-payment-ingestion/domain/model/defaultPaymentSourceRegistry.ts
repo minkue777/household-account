@@ -75,6 +75,7 @@ export const ANDROID_PAYMENT_SOURCE_REGISTRY: readonly AndroidPaymentSourceRegis
       "1.2.0",
     ),
     entry("com.lcacApp", "lotte-card", "lotte-card-parser", "1.0.0"),
+    entry("com.hanaskcard.paycla", "hana-card", "hana-card-parser", "1.0.0"),
     entry(
       "com.mobiletoong.gpay",
       "gyeonggi-local-currency",

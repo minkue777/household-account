@@ -37,7 +37,8 @@ Functions Raw Inbound + Payment Intake
 ### 2.1 Android Edge 책임
 
 - Android 알림 필드에서 결정적인 `AndroidRawNotification.v1`을 만듭니다.
-- 등록 package만 허용하고 문자 앱에는 금융 marker admission을, 카카오톡에는 현재 메시지별 엄격한 카드 승인·취소 또는 도시가스 고지서 admission을 적용해 일반 대화 원문 전송을 차단합니다.
+- 등록된 금융 앱은 제목·본문 중 하나라도 있으면 원문을 전송합니다. 토스 걸음 수 알림은 서버에서 제외합니다. 미등록 앱과 인증번호·비밀번호·보안 코드·OTP 등 민감한 문구가 있는 알림은 전송하지 않습니다.
+- 문자와 카카오톡은 본문에 `1,200원`이나 `1200 원`처럼 정수 금액 뒤에 공백이 없거나 한 칸인 원화 표기가 있어야 합니다. 제목은 금액 판단에 쓰지 않습니다. 광고·개인 대화도 이 조건을 충족하면 전송되므로 서버가 거래와 진단 저장 대상을 구분합니다.
 - 카카오톡 `MessagingStyle`은 현재 메시지를 각각 독립 raw 후보로 분리하고 과거 메시지는 제외합니다. 이 분리는 채팅 transport 경계만 다루며 거래 필드를 해석하지 않습니다.
 - admission은 거래 필드를 해석하거나 parser를 선택하지 않습니다.
 - 프로세스 수명 30초 중복 cache를 소유하되 이를 영속 거래 중복으로 사용하지 않습니다.
@@ -140,7 +141,7 @@ interface CaptureEnvelopeV1 {
 
 | 이름·종류 | 호출자 | 입력 | 결과 | 권한 | 일관성·멱등성 |
 |---|---|---|---|---|---|
-| `AdmitRawNotification` Android Policy | Notification Listener Adapter | package·title·fullText 또는 분리된 현재 메시지 | forward 또는 ignore | OS listener capability | package allowlist와 다목적 앱 최소화만 수행; 카카오톡 일반·과거 대화 차단, 거래 해석 금지 |
+| `AdmitRawNotification` Android Policy | Notification Listener Adapter | package·title·fullText 또는 분리된 현재 메시지 | forward 또는 ignore | OS listener capability | 등록 앱·민감정보·문자와 카카오톡 본문의 원화 금액 확인, 과거 메시지 제외, 거래 해석 금지 |
 | `SubmitRawNotification` Android Use Case | Notification Listener Adapter | `AndroidRawNotification.v1` | terminal·partial-retryable·transport failure | Android authenticated session | 암호화 write-ahead journal commit 뒤 즉시 호출; 정상 경로는 Worker 미예약; observation ID 고정 |
 | `QueueRawNotification` Android Command | direct submission coordinator | `AndroidRawNotification.v1`과 terminal branch marker | `Queued(queueEntryId)`·`AlreadyQueued`·local failure | Android authenticated session | 모든 원격 호출 전 journal commit; 실패·partial만 entry 유지; `observationId` 유일 |
 | `SubmitQueuedObservation` Android Use Case | WorkManager | queue entry | confirmed·duplicate·rejected·needs-review·retryable | 유효 API credential | 최초 key를 모든 retry에서 재사용; Queue가 비었으면 Worker를 예약하지 않음 |
@@ -214,7 +215,9 @@ Functions의 `SourceSelector`는 서버 `PaymentSourceRegistry`에서 package를
 
 연도 없는 월·일·시·분은 parser별 휴리스틱으로 결정하지 않고 DEC-029의 `PaymentOccurrenceYearPolicyV1`을 사용합니다. Policy는 위에서 확정한 서울 기준 수신 시각을 입력받고 수신 연도의 후보가 수신 시각보다 미래면 전년으로 내립니다. 윤년처럼 후보가 유효하지 않으면 유효하면서 미래가 아닌 가장 가까운 과거 연도까지 탐색합니다. 같은 날짜의 미래 시각에도 허용 오차를 두지 않으며 불가능한 날짜·시각은 `INVALID_DATE` 또는 `INVALID_TIME`입니다. Kotlin과 TypeScript 구현은 `T-PARSE-003` JSON fixture로 계약을 공유합니다.
 
-SMS Adapter는 후보마다 KB → NH → NaverPay → Toss → KakaoPay → DigitalOnnuri → Paybooc → Samsung → Lotte → Gyeonggi → Daejeon 순으로 첫 성공을 선택하고, 모두 실패하면 `SmsCardMessageParser`를 마지막에 실행합니다. Sejong과 CityGas는 이 내부 순서에 포함하지 않습니다. 실행 순서는 실제 `smsBillProviderParser` 배열 한 곳에서 관리하며 `T-SMS-ORDER-001`은 실제 parser 호출 순서·겹치는 문자·중단을 검사합니다. 전용 앱은 package가 지역을 확정합니다. 공용 SMS는 발신명, 본문 첫 줄의 서비스명 또는 지갑 이름이 붙은 총 보유 잔액 줄에서 지역을 판별합니다. 금액 앞뒤의 입금·출금·이체 표기가 있는 은행 문자의 거래 상대와 계좌 잔액은 지역화폐 잔액 갱신 대상에서 제외합니다. 여민전·세종지역화폐는 SMS 지역 후보에서 제외하고, 대전사랑카드/온통대전/대전지역화폐는 대전으로, 나머지 `지역화폐` 서비스명은 기존 경기 시군별 명칭으로 처리합니다. `희망화성지역화폐_특례시기념` 같은 기존 지역 명칭도 보존합니다. 지역명이 없는 일반 결제·잔액이나 여민전을 경기지역화폐로 추정하지 않습니다.
+하나Pay(`com.hanaskcard.paycla`)는 `hana-card-parser` v1.0.0을 사용합니다. 문자·카카오톡에서 하나카드 괄호형 번호 헤더가 보이면 일반 SMS 후보 순회 전에 같은 [전용 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 한 건 전체를 검증합니다. 카드번호와 명의자, 일시불 금액, 거래 일시, 상태, 가맹점의 다섯 행이 필요합니다. 네 번째 행의 `누적 …원`은 승인 표시로만 쓰며 거래액은 두 번째 행에서 읽습니다. 형식이 맞지 않으면 앞 행을 잘라 재시도하지 않습니다.
+
+그 외 SMS는 전체 본문, 첫 행 제거, 첫 두 행 제거 순으로 시도합니다. 후보마다 KB → NH → NaverPay → Toss → KakaoPay → DigitalOnnuri → Paybooc → Samsung → Lotte → Gyeonggi → Daejeon 순으로 첫 성공을 선택하고, 모두 실패하면 `SmsCardMessageParser`를 마지막에 실행합니다. Sejong과 CityGas는 이 내부 순서에 포함하지 않습니다. 실행 순서는 실제 `smsBillProviderParser` 배열 한 곳에서 관리하며 `T-SMS-ORDER-001`은 실제 parser 호출 순서·겹치는 문자·중단을 검사합니다. 전용 앱은 package가 지역을 확정합니다. 공용 SMS는 발신명, 본문 첫 줄의 서비스명 또는 지갑 이름이 붙은 총 보유 잔액 줄에서 지역을 판별합니다. 금액 앞뒤의 입금·출금·이체 표기가 있는 은행 문자의 거래 상대와 계좌 잔액은 지역화폐 잔액 갱신 대상에서 제외합니다. 여민전·세종지역화폐는 SMS 지역 후보에서 제외하고, 대전사랑카드/온통대전/대전지역화폐는 대전으로, 나머지 `지역화폐` 서비스명은 기존 경기 시군별 명칭으로 처리합니다. `희망화성지역화폐_특례시기념` 같은 기존 지역 명칭도 보존합니다. 지역명이 없는 일반 결제·잔액이나 여민전을 경기지역화폐로 추정하지 않습니다.
 
 KB 매출취소는 기존 승인·취소 형식 앞에서 완전한 `[KB국민카드] 번호 명의자님 가맹점 이용일 이용건 취소일 전체취소(-금액원)` 본문을 확인합니다. 전체취소가 명시된 이 형식에서만 음수 표시를 양의 정수 원금으로 해석하고 0·상한 초과·잘못된 부호/구분자는 제외합니다. 이용일과 취소일은 기존 연도 정책으로 검증하되 observation에는 취소일을 사용합니다. 본문에 시각이 없으므로 서울 수신 시각을 결합하고 `timeSource`를 기록합니다. 가맹점의 `(구)-` 등 표기를 보존하며 별칭 변환·부분 일치·카드/금액만으로 연결하지 않습니다. `T-PARSE-002`는 실제 raw 제출의 취소 observation과 Emulator에서 가맹점 불일치 시 `NotFound`·원장 보존, 완전 일치 시 분리 lineage 취소·재전송을 검사합니다.
 
@@ -268,7 +271,7 @@ CityGas parser의 최소 성공 조건은 도시가스 청구 문구와 총액�
 
 ### 5.1 알림 parse·Queue
 
-1. Android Notification Adapter가 등록 package인지 확인하고 빈 알림을 제외합니다. 문자 앱은 금융 marker admission을 적용합니다. 카카오톡은 `MessagingStyle`의 현재 메시지를 각각 후보로 분리하고 과거 메시지는 제외한 뒤, 각 후보에 엄격한 카드 승인·취소 또는 도시가스 고지서 marker admission을 적용하여 일반 대화를 차단합니다.
+1. Android는 등록된 앱의 알림에서 빈 입력과 민감정보를 제외합니다. 문자와 카카오톡은 현재 메시지 본문별로 원화 금액이 있는지 확인합니다. 거래 판정은 서버에서 수행합니다.
 2. Android가 동일 package·후보 본문의 30초 cache를 메시지별로 claim하고 후보마다 observation ID를 생성합니다. 한 OS 알림에서 현재 메시지 세 개가 수용되면 서로 독립된 raw observation 세 개가 됩니다.
 3. 후보의 제목, `text`, `bigText`, `textLines`, 게시 시각을 계약 한도 내에서 `AndroidRawNotification.v1`으로 복사합니다. 총 65,536자를 넘으면 parser가 먼저 소비하는 제목·text lines·bigText·text 순으로 보존하며, 기기에서는 승인·취소·금액·가맹점·카드·잔액을 파싱하지 않습니다.
 4. Android가 raw DTO를 암호화 write-ahead journal에 원자 저장한 뒤 callable을 즉시 호출합니다. journal commit 실패는 서버 submit을 시작하지 않습니다. Functions callable은 매 요청의 Firebase Auth·App Check와 strict raw schema를 검증하고, 서버 Source Registry의 package로 parser를 선택합니다.
@@ -405,7 +408,7 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 
 ### 9.2 개인정보와 진단
 
-[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
+[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. 광고·단순 금액 대화·걸음 수 알림은 제외하고, 결제 후보로 확인된 원문에서 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
 
 관측 항목은 observation ID hash, command/correlation ID, source type, parser ID/version, queue age·attempt, 거래·잔액 branch별 receipt stage, fingerprint version, lineage 존재 여부, typed result code, downstream latency입니다. `created`, `duplicate`, `ignored`, `rejected`, `needs-review`, `retryable`, balance-only와 branch 부분 실패를 별도 metric으로 집계합니다.
 
@@ -463,8 +466,8 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [ING-003](requirements.md#51-수집출처-선택중복-처리) | Application | parse 분기 | 승인·취소·실패·거래 없음 | 승인/취소 Port만 호출, 실패 시 Canonical 변경 없음 | `T-PARSE-001`, `T-PARSE-002` |
 | [ING-004](requirements.md#51-수집출처-선택중복-처리) | Domain Unit | recent cache | 29,999·30,000·30,001ms, process restart, 카카오 알림 `A → A+B` 갱신 | 앞 둘 중복, 마지막·재시작 후 재처리, A는 후보 중복·B는 새 후보 수용 | `T-ING-002` |
 | [ING-005](requirements.md#51-수집출처-선택중복-처리) | Adapter Integration, Security | DiagnosticSink | 인증 누락, 지연 중 계정 전환, 등록·미등록 출처, 민감정보, 파싱 성공·무결과, 쓰기 실패, 비관리자, 장기 경과 | 허용된 파서 무결과만 저장, 업무 결과 불변, 비관리자 접근 거부, TTL 없음, 별도 Secret 비수집 | `T-DIAG-001` |
-| [ING-006](requirements.md#51-수집출처-선택중복-처리) | Android Admission + Server Parser Unit | 다목적 앱 전송 gate·SMS 후보·KakaoTalk 현재 메시지 분리 | 일반 대화, Google·Samsung·MMS, 0·1·2행 제거, 카카오 현재 승인 3개·과거 메시지·도시가스 고지서 | 일반·과거 대화 미전송, 카카오 현재 메시지별 독립 후보, 카드·고지서 후보만 자기 server parser 실행 | `T-PARSE-001`, `T-PARSE-002` |
-| [ING-007](requirements.md#51-수집출처-선택중복-처리) | Parser Unit | 실제 SMS parser | 여러 parser와 청구가 동시에 맞는 후보, 세종 후보 | 명시 순서의 첫 성공 하나, 청구는 마지막, 세종 미포함 | `T-SMS-ORDER-001` |
+| [ING-006](requirements.md#51-수집출처-선택중복-처리) | Android Admission + Server Parser Unit | 다목적 앱 전송 gate·SMS 후보·KakaoTalk 현재 메시지 분리 | 제목·본문의 원화 금액, 일반 대화·광고·민감정보, 카카오 현재·과거 메시지 | 제목만 금액·본문 금액 누락·과거 메시지·민감정보 미전송, 현재 메시지별 독립 전송, 광고·단순 금액 대화는 거래 제외 | `T-PARSE-001`, `T-PARSE-002` |
+| [ING-007](requirements.md#51-수집출처-선택중복-처리) | Parser Unit | 실제 SMS parser | 하나카드 형식, 여러 parser와 청구가 동시에 맞는 후보, 세종 후보 | 하나카드는 전용 검사만, 나머지는 명시 순서의 첫 성공 하나, 청구는 마지막, 세종 미포함 | `T-SMS-ORDER-001` |
 | [ING-008](requirements.md#51-수집출처-선택중복-처리) | Android Integration, Security, Clock | write-ahead journal·direct delivery·WorkManager·contract router | online terminal, 원격 호출 중 process 종료, transport failure·재시작, 71:59:59·72:00:00, partial retry, follow-up enqueue 실패, parser 무결과 terminal, legacy entry, logout·키 무효화 | 원격 호출 전 ciphertext journal, terminal은 QuickEdit FIFO durable enqueue 뒤 journal 제거·Worker 없음, 실패는 같은 observation 재시도, QuickEdit 중복 없음, terminal·만료·session 전환 삭제, legacy 유실 없음 | `T-QUEUE-001`, `T-ING-BAL-001` |
 | [ING-009](requirements.md#51-수집출처-선택중복-처리) | Application, Context Contract | 독립 branch coordinator·receipt | balance-only, 카드 거부+잔액, 거래 성공+잔액 실패, 거래 실패+잔액 성공 | 결과·stage·key 독립, 성공 branch rollback·재호출 없음 | `T-ING-BAL-001` |
 | [PARSE-KB-001](requirements.md#52-지원-입력-형식) | Parser Golden | KB parser | 승인·취소·요약형·게시시각 없음, 줄바꿈 없는 inline `MM/DD HH:mm` 본문과 후행 `누적`, `KB국민체크(1164)` 문자 분리형과 `가맹점 사용` | 명의자 무시, inline 가맹점 추출·후행 누적 제거, 사용 접미사 제거, 금액·일시·국민 token 추출 | `T-PARSE-001`, `T-PARSE-002` |
@@ -475,6 +478,7 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [PARSE-ONNURI-001](requirements.md#52-지원-입력-형식) | Parser Golden | Onnuri parser | 상품권 결제·시각 없음 | 승인과 시각 fallback | `T-PARSE-001` |
 | [PARSE-PAYBOOC-001](requirements.md#52-지원-입력-형식) | Parser Golden | Paybooc parser | 인라인·분리·취소·0원·빈 merchant | 유효 양수 승인/취소와 카드 정규화 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-SAMSUNG-001](requirements.md#52-지원-입력-형식) | Parser Golden | Samsung parser·KakaoTalk composite parser | 승인·취소·MM/DD HH:mm·번호, 보낸이/카카오 수신 시각 접두사, 후행 누적 | 카드 본문 금액·시각·가맹점·번호 사용, 카카오 접두사·누적액 제외 | `T-PARSE-001`, `T-PARSE-002` |
+| [PARSE-HANA-001](requirements.md#52-지원-입력-형식) | 계약, E2E | 하나Pay·문자·카카오톡·iPhone 단축어 | 누적·승인·취소, 마스킹, 본인 미등록, 중복 수신 | 일시불 거래액과 본문 일시 사용, 미등록 거부, 같은 거래 한 건, 성공 원문 미저장 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-LOTTE-001](requirements.md#52-지원-입력-형식) | Parser Golden | Lotte parser | 승인·취소·일시불·할부, 가맹점 우선 문자·`롯데5*5*`·쉼표 없는 일시불 날짜 | 메타데이터·가맹점·카드·취소 구분, 누적액 제외 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-GYEONGGI-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 경기 parser | 지출+잔액, 잔액만 | local_currency 승인과 독립 balance result | `T-PARSE-001` |
 | [PARSE-DAEJEON-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 대전 parser | 상세·fallback·잔액 | 카드·가맹점·잔액 evidence | `T-PARSE-001` |

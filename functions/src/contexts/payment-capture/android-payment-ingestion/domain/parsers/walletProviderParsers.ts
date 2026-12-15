@@ -59,6 +59,7 @@ function parseNaver(context: ProviderParserContext): AndroidProviderParseResult 
 }
 
 function parseToss(context: ProviderParserContext): AndroidProviderParseResult {
+  if (/^\d[\d,]*\s*걸음$/u.test(context.title)) return ignoredParseFailure();
   const normalized = bodyLines(context.body).join("\n").trim();
   const yen = /(?:^|\n)(\d{1,3}(?:,\d{3})+|\d+) JPY (결제(?:\s*취소)?)(?:\n|$)/u.exec(normalized);
   if (yen !== null) {

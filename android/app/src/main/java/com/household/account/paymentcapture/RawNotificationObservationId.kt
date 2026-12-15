@@ -36,11 +36,8 @@ object RawNotificationObservationId {
     }
 
     private fun canonicalize(candidate: RawNotificationCandidate): KakaoRawProjection {
-        val kind = checkNotNull(
-            RawNotificationForwardingPolicy.classifyKakaoFinancialCandidate(
-                candidate.bodyText
-            )
-        ) { "Kakao candidate must pass financial admission before projection" }
+        check(RawNotificationForwardingPolicy.shouldForward(RegisteredNotificationSource.KAKAO_TALK_FINANCIAL, candidate))
+        val kind = RawNotificationForwardingPolicy.kakaoCandidateKind(candidate.bodyText)
         val originalPostedAtMillis = candidate.postedAtMillis.coerceAtLeast(0L)
         val postedAtMillis = if (
             kind == KakaoFinancialCandidateKind.CARD &&

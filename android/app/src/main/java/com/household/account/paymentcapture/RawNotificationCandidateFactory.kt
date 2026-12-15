@@ -87,8 +87,7 @@ object RawNotificationCandidateFactory {
             tier.any { candidate ->
                 RawNotificationForwardingPolicy.shouldForward(
                     RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
-                    title = "",
-                    candidateText = candidate.bodyText
+                    candidate
                 )
             }
         } ?: emptyList()

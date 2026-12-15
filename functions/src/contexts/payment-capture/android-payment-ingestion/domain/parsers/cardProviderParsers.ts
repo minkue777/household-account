@@ -4,6 +4,13 @@ import { parseNh } from "./cards/nhPay";
 import { parsePaybooc } from "./cards/paybooc";
 import { parseSamsung } from "./cards/samsungCard";
 import { parseLotte } from "./cards/lotteCard";
+import { parseHana } from "./cards/hanaCard";
+
+export const hanaCardProviderParser: ProviderParserDefinition = {
+  parserId: "hana-card-parser",
+  supportedPackages: ["com.hanaskcard.paycla"],
+  parse: parseHana,
+};
 
 export const kbCardProviderParser: ProviderParserDefinition = {
   parserId: "kb-card-parser",

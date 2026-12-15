@@ -191,6 +191,8 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["viva.republica.toss", "12,345 걸음", "걸음 달성", "EXCLUDED"],
     ["viva.republica.toss", "1,250 JPY 결제", "토스뱅크 체크카드 | 가승인", "EXCLUDED"],
     ["com.kakao.talk", "친구", "일반 대화", "EXCLUDED"],
+    ["com.kakao.talk", "친구", "12,000원 보내줘", "EXCLUDED"],
+    ["com.android.mms", "친구", "12,000원 보내줘", "EXCLUDED"],
     ["com.kakao.talk", "도시가스", "요금 청구 안내", "EXCLUDED"],
     ["com.android.mms", "친구", "일반 문자", "EXCLUDED"],
     ["com.kbcard.cxh.appcard", "", "", "EXCLUDED"],
@@ -210,6 +212,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["com.kbcard.cxh.appcard", "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정"],
     ["viva.republica.toss", "1,250 JPY 결제\n토스뱅크 체크카드 | TEST STORE"],
     ["com.kakao.talk", "삼성8481승인 김*윤\n78,120원 일시불\n08/08 13:33 테스트매장"],
+    ["com.kakao.talk", "하나(4*7*) 김*준님\n일시불 12,340원\n08/08 09:37\n누적 89,000원\n예시 백화점"],
     ["com.kakao.talk", "도시가스요금 청구서\n납부하실 총 금액은 48,210원\n납부마감일은 2026년 8월 15일"],
     ["gov.gyeonggi.ggcard", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원"],
   ])("파싱에 성공한 %s 원문은 전송 장애가 있어도 저장하지 않는다", async (packageName, text) => {
@@ -229,6 +232,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["com.kbcard.cxh.appcard", "승인", "12,000원", "PARSE_FAILED"],
     ["com.android.mms", "새 카드", "승인 12,000원", "NOT_COMPLETED_PAYMENT"],
     ["com.kakao.talk", "도시가스", "도시가스 청구 12,000원", "PARSE_FAILED"],
+    ["com.kakao.talk", "대화방", "하나(4*7*) 김*준님\n일시불 12,340원\n08/08 09:37\n누적 89,000원", "PARSE_FAILED"],
   ])("파서가 해석하지 못한 %s 알림은 서버의 실패 사유와 원문을 남긴다", async (packageName, title, text, code) => {
     const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({

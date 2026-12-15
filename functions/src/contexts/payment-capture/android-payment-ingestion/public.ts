@@ -4,6 +4,7 @@ import { createAndroidProviderParserApplication } from "./application/androidPro
 import type { AndroidProviderParserInputPort } from "./application/ports/in/androidProviderParserInputPort";
 import { resolvePaymentOccurrenceYear } from "../intake/public";
 import {
+  hanaCardProviderParser,
   kbCardProviderParser,
   lotteCardProviderParser,
   nhPayProviderParser,
@@ -12,6 +13,7 @@ import {
 
 // 패키지나 발신 앱을 가정하지 않고 카드사 본문만 해석합니다.
 export const cardNotificationParsers = {
+  hana: hanaCardProviderParser.parse,
   kb: kbCardProviderParser.parse,
   samsung: samsungCardProviderParser.parse,
   nh: nhPayProviderParser.parse,
@@ -19,6 +21,7 @@ export const cardNotificationParsers = {
 } as const;
 
 export { bodyLines as cardNotificationLines } from "./domain/parsers/providerParsingSupport";
+export { hasHanaCardHeader } from "./domain/parsers/cards/hanaCard";
 export { kakaoMessageBlocks } from "./domain/parsers/kakaoTalkFinancialMessageProviderParser";
 export { containsSensitiveNotificationContent } from "./domain/policies/containsSensitiveNotificationContent";
 

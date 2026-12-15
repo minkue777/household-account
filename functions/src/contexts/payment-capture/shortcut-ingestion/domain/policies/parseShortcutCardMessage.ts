@@ -1,3 +1,5 @@
+import { hasHanaCardHeader } from "../../../android-payment-ingestion/public";
+import { parseCardBody } from "./shortcutNotification";
 import type {
   ParseShortcutCardMessageInput,
   ShortcutCardMessageParseResult,
@@ -407,6 +409,9 @@ export function parseShortcutCardMessage(input: {
     return { kind: "Rejected", code: "UNSUPPORTED_MESSAGE" };
   }
 
+  if (hasHanaCardHeader(lines[0])) {
+    return parseCardBody(lines.join("\n"), input.command.receivedAt, input.resolveOccurrenceYear);
+  }
   const recognizedLayout = parseRecognizedLayout(
     lines,
     input.command.receivedAt,

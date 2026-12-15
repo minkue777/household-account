@@ -20,6 +20,8 @@ class PaymentSourceRegistryTest {
             PaymentSourceRegistry.resolve("com.kakao.talk")
         )
         assertNull(PaymentSourceRegistry.resolve("com.unknown.card"))
+        assertEquals(RegisteredNotificationSource.HANA, PaymentSourceRegistry.resolve("com.hanaskcard.paycla"))
+        assertNull(PaymentSourceRegistry.resolve("com.hanaskcard.paycla.other"))
     }
 
     @Test

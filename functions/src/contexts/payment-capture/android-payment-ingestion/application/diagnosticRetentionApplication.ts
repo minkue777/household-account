@@ -63,13 +63,15 @@ class DefaultDiagnosticRetentionApplication
     if (envelope.kind === "Ignored") {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: envelope.code, businessOutcome };
     }
-    // Android가 전송 대상에서 제외하는 걸음 수·일반 대화는 직접 호출해도 보존하지 않는다.
+    // 금융 앱의 걸음 수 알림과 문자·카톡의 일반 대화는 진단에 보존하지 않는다.
     const { parseText, selectedBody } = envelope.envelope;
+    const lumpSum = /(?:^|\s)하나(?:카드)?\([0-9*xX＊]{4}\)\s/u.test(selectedBody) &&
+      /일시불\s+[\d,]+원/u.test(selectedBody);
     if (
       (source.sourceType === "toss-bank" && /^\d[\d,]*\s*걸음$/u.test(raw.title.trim())) ||
-      (source.sourceType === "kakao-talk-financial-message" &&
+      (source.sourceType === "kakao-talk-financial-message" && !lumpSum &&
         (!/\d\s*원/u.test(selectedBody) || !/승인|취소|도시가스(?:\s*요금)?\s*청구/u.test(selectedBody))) ||
-      (source.sourceType === "sms-card-message" &&
+      (source.sourceType === "sms-card-message" && !lumpSum &&
         (!/\d\s*원/u.test(parseText) || !/승인|취소|결제|사용|납부|잔액|캐시백/u.test(parseText)))
     ) {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: "NOT_PAYMENT_CANDIDATE", businessOutcome };
@@ -78,7 +80,7 @@ class DefaultDiagnosticRetentionApplication
     if (parsed.kind === "Parsed" || (source.supportsCityGasBill && parseCityGasNotification(raw))) {
       return { kind: "Skipped", reason: "PARSED", businessOutcome };
     }
-    if (parsed.code === "PREAUTHORIZATION") {
+    if (parsed.code === "PREAUTHORIZATION" || parsed.code === "PROMOTION") {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: parsed.code, businessOutcome };
     }
 

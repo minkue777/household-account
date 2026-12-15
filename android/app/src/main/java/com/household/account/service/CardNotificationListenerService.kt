@@ -103,13 +103,7 @@ class CardNotificationListenerService : NotificationListenerService() {
 
             val recentKeys = mutableMapOf<String, String>()
             val deliveries = candidates.mapNotNull { candidate ->
-                if (
-                    !RawNotificationForwardingPolicy.shouldForward(
-                        source,
-                        candidate.title,
-                        forwardingCandidateText(source, candidate)
-                    )
-                ) return@mapNotNull null
+                if (!RawNotificationForwardingPolicy.shouldForward(source, candidate)) return@mapNotNull null
 
                 val envelope = createRawEnvelope(packageName, source, candidate)
                 recentKeys[envelope.observationId] = if (source == RegisteredNotificationSource.KAKAO_TALK_FINANCIAL) {
@@ -154,15 +148,6 @@ class CardNotificationListenerService : NotificationListenerService() {
         } catch (_: Exception) {
             trace?.update("알림 해석 오류")
         }
-    }
-
-    private fun forwardingCandidateText(
-        source: RegisteredNotificationSource,
-        candidate: RawNotificationCandidate
-    ): String = if (source == RegisteredNotificationSource.KAKAO_TALK_FINANCIAL) {
-        candidate.bodyText
-    } else {
-        candidate.fullText
     }
 
     private fun createRawEnvelope(

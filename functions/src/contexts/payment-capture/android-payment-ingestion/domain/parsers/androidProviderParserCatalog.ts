@@ -1,4 +1,5 @@
 import {
+  hanaCardProviderParser,
   kbCardProviderParser,
   lotteCardProviderParser,
   nhPayProviderParser,
@@ -30,6 +31,7 @@ const PROVIDER_PARSERS: readonly ProviderParserDefinition[] = [
   payboocProviderParser,
   samsungCardProviderParser,
   lotteCardProviderParser,
+  hanaCardProviderParser,
   gyeonggiLocalCurrencyProviderParser,
   daejeonLocalCurrencyProviderParser,
   sejongLocalCurrencyProviderParser,

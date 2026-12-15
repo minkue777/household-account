@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { callEmulatorFunction, createHouseholdThroughUi, resetTestAccount, E2E_PROJECT_ID } from './emulator';
-import { iphoneSafari27, issueShortcut, ledgerRecords, paymentCommand, rawNotification, records, registerCard, shortcutMessage, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
+import { iphoneSafari27, issueShortcut, ledgerRecords, paymentCommand, rawNotification, records, registerCard, shortcutMessage, submitRaw, submitShortcut, samsungMessage, type PaymentActor } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
@@ -160,6 +160,44 @@ test('[IOS-016] 카카오톡으로 전달된 삼성카드 본문은 등록 카�
   expect(await ledgerRecords(request)).toHaveLength(0);
   expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toMatch(/테스트 대화방|\[Web발신\]|누적1,332,233원/);
+});
+
+test('[PARSE-HANA-001][IOS-003][IOS-016][ING-SAVE-004] 하나카드 누적형과 승인형은 앱·문자·카톡을 통틀어 본인 일시불 한 건만 등록한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '하나', '4278');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const { postedAt } = rawNotification().notification;
+  const date = postedAt.slice(0, 10);
+  const text = `하나(4*7*) 김*준님\n일시불 12,340원\n${date.slice(5).replace('-', '/')} 00:00\n누적 89,000원\n예시 백화점`;
+  const approved = text.replace('누적 89,000원', '승인');
+  const android = (packageName: string, title: string, text: string) => submitRaw(request, actor, {
+    contractVersion: 'android-raw-notification.v1', observationId: randomUUID(), packageName,
+    notification: { postedAt, title, text },
+  });
+  const iphone = (message: string) => submitShortcut(request, rawCredential, message);
+  const unmatched = text.replace('4*7*', '4*8*');
+  expect(await iphone('[Web발신]\n' + unmatched)).toMatchObject({
+    status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } },
+  });
+  expect((await android('com.hanaskcard.paycla', '하나Pay', unmatched)).transactionResult).toEqual({
+    kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR',
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+
+  const first = await android('com.hanaskcard.paycla', '하나Pay', text);
+  expect(first.transactionResult.kind).toBe('created');
+  const id = first.transactionResult.transactionId;
+  const duplicate = { kind: 'duplicate', existingTransactionId: id };
+  expect((await android('com.kakao.talk', '테스트 대화방', approved)).transactionResult).toMatchObject(duplicate);
+  expect((await android('com.android.mms', '문자', '[Web발신]\n' + text)).transactionResult).toMatchObject(duplicate);
+  for (const message of ['[Web발신]\n' + text, '[카드알림]\n하나Pay\n' + approved, '[카드알림]\n테스트 대화방\n' + text]) {
+    expect(await iphone(message)).toMatchObject({ status: 200, body: { transaction: duplicate } });
+  }
+  expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
+    id, creatorMemberId: actor.memberId, cardDisplay: '하나(4278)', merchant: '예시 백화점',
+    amountInWon: 12340, accountingDate: date, localTime: '00:00',
+  })]);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
 });
 
 test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 연결 확인에 204로 응답하고 잘못된 요청은 거래 생성 없이 거부한다', async ({ page, request }) => {

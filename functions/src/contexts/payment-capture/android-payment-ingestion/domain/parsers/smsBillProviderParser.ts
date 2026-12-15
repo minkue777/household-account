@@ -8,12 +8,14 @@ import {
   type ProviderParserDefinition,
 } from "./providerParsingSupport";
 import {
+  hanaCardProviderParser,
   kbCardProviderParser,
   lotteCardProviderParser,
   nhPayProviderParser,
   payboocProviderParser,
   samsungCardProviderParser,
 } from "./cardProviderParsers";
+import { hasHanaCardHeader } from "./cards/hanaCard";
 import {
   daejeonLocalCurrencyProviderParser,
   gyeonggiLocalCurrencyProviderParser,
@@ -28,6 +30,7 @@ import {
 const NH_SENDER_PATTERN = /^\[NH농협카드\]$/u;
 const NH_BILLING_PATTERN = /(\d{2})월분\s+(.+?)\s+([\d,]+)원/u;
 const NH_COMPLETION_PATTERN = /카드\s*정상\(승인\)납부\s*완료\.?/u;
+const PROMOTION = /(?:^|[\s\[(])광고(?:$|[\s\]):：])|신청\s*마감|이벤트\s*(?:안내|응모)|쿠폰\s*(?:받기|도착|안내)|혜택\s*(?:안내|받기)/u;
 
 const SMS_PAYMENT_PARSERS: readonly ProviderParserDefinition[] = [
   kbCardProviderParser,
@@ -105,8 +108,13 @@ function smsLocalCurrencyParser(context: ProviderParserContext): ProviderParserD
 }
 
 function parseSms(context: ProviderParserContext): AndroidProviderParseResult {
+  // 금액만 있어도 전송되는 문자·카카오톡에서 광고의 결제 예시를 등록하지 않습니다.
+  if (PROMOTION.test(context.body)) return ignoredParseFailure("PROMOTION");
+  // 하나카드의 다섯 행은 한 묶음입니다. 앞 행을 잘라 다른 거래로 재시도하지 않습니다.
+  const candidates = smsCandidates(context.body);
+  if (candidates.some(hasHanaCardHeader)) return hanaCardProviderParser.parse(context);
   const localCurrencyParser = smsLocalCurrencyParser(context);
-  for (const candidate of smsCandidates(context.body)) {
+  for (const candidate of candidates) {
     const candidateContext = { ...context, body: candidate };
     for (const parser of SMS_PAYMENT_PARSERS) {
       if ((parser === gyeonggiLocalCurrencyProviderParser || parser === daejeonLocalCurrencyProviderParser)
