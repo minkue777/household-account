@@ -59,19 +59,16 @@ async function copyIssuedKey(request: Promise<ShortcutCredentialIssueResult>): P
 export default function ShortcutSettings() {
   const { showConfirm } = useAppDialog();
   const invalidProject = !isShortcutProject(firebaseRuntimeProjectId);
-  const [showValue, setShowValue] = useState(false);
   const [status, setStatus] = useState<CredentialStatus | null>(null);
-  const [oneTimeCredential, setOneTimeCredential] = useState<IssuedCredential | null>(null);
+  const [installation, setInstallation] = useState<{ value: string; copied: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [operation, setOperation] = useState<'issue' | 'copy' | null>(null);
   const working = operation !== null;
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [check, setCheck] = useState('');
   const checking = useRef<{ id: string; lastUsedAt?: string } | null>(null);
   const active = status?.kind === 'found' && status.credential.status === 'active'
     ? status.credential : null;
-  const value = oneTimeCredential && installationValue(oneTimeCredential);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -112,8 +109,7 @@ export default function ShortcutSettings() {
           checking.current = null;
         }
         if (current?.credentialId !== active?.credentialId || current?.lastUsedAt) {
-          setShowValue(false);
-          setOneTimeCredential(null);
+          setInstallation(null);
         }
         setStatus(next);
       } catch {
@@ -122,7 +118,6 @@ export default function ShortcutSettings() {
     }
     function onReturn() {
       if (document.visibilityState === 'visible') void verify(true);
-      else setShowValue(false);
     }
     document.addEventListener('visibilitychange', onReturn);
     return () => {
@@ -132,12 +127,10 @@ export default function ShortcutSettings() {
     };
   }, [active, working]);
 
-  const revealIssuedCredential = async (result: IssuedCredential, copying: Promise<boolean>) => {
+  const prepareInstallation = async (result: IssuedCredential, copying: Promise<boolean>) => {
     checking.current = null;
     setCheck('');
-    setOneTimeCredential(result);
-    setCopied(false);
-    setShowValue(false);
+    setInstallation(null);
     setStatus({
       kind: 'found',
       credential: {
@@ -148,10 +141,14 @@ export default function ShortcutSettings() {
         issuedAt: result.issuedAt,
       },
     });
-    if (await copying) {
-      setCopied(true);
-      window.open(sharedShortcut.installUrl, '_blank', 'noopener,noreferrer');
+    const value = installationValue(result);
+    if (!value) {
+      setError('연결 정보 형식이 올바르지 않아 복사하지 않았습니다. 가계부 관리자에게 문의하세요.');
+      return;
     }
+    const copied = await copying;
+    setInstallation({ value, copied });
+    if (copied) window.open(sharedShortcut.installUrl, '_blank', 'noopener,noreferrer');
   };
 
   const issue = async () => {
@@ -162,10 +159,10 @@ export default function ShortcutSettings() {
       const copying = copyIssuedKey(request);
       const result = await request;
       if (result.kind === 'issued') {
-        await revealIssuedCredential(result, copying);
+        await prepareInstallation(result, copying);
       } else {
         await refresh();
-        setError('이미 발급된 키는 다시 볼 수 없습니다. 필요하면 재발급해 주세요.');
+        setError('이미 발급된 키는 다시 복사할 수 없습니다. 필요하면 재발급해 주세요.');
       }
     } catch (caught) {
       setError(messageOf(caught));
@@ -192,11 +189,11 @@ export default function ShortcutSettings() {
       );
       const copying = copyIssuedKey(request);
       const result = await request;
-      if (result.kind === 'issued') await revealIssuedCredential(result, copying);
+      if (result.kind === 'issued') await prepareInstallation(result, copying);
       else {
-        setOneTimeCredential(null);
+        setInstallation(null);
         await refresh();
-        setError('다른 요청에서 이미 재발급되었습니다. 새 키는 다시 볼 수 없습니다.');
+        setError('다른 요청에서 이미 재발급되었습니다. 새 키는 다시 복사할 수 없습니다.');
       }
     } catch (caught) {
       setError(messageOf(caught));
@@ -206,16 +203,14 @@ export default function ShortcutSettings() {
   };
 
   const copyCredential = async () => {
-    if (!value) return;
+    if (!installation) return;
     setOperation('copy');
     setError(null);
     try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setShowValue(false);
+      await navigator.clipboard.writeText(installation.value);
+      setInstallation({ ...installation, copied: true });
     } catch {
-      setCopied(false);
-      setError('‘직접 보기’를 누르고 연결 정보 전체를 복사해 주세요.');
+      setInstallation({ ...installation, copied: false });
     } finally {
       setOperation(null);
     }
@@ -266,38 +261,25 @@ export default function ShortcutSettings() {
         <p className="mt-3 text-sm text-slate-400">상태를 확인하고 있습니다…</p>
       )}
 
-      {oneTimeCredential && !value && (
-        <p role="alert" className="mt-3 text-sm text-red-600">연결 정보 형식이 올바르지 않아 복사하지 않았습니다. 가계부 관리자에게 문의하세요.</p>
-      )}
-      {value && (
+      {installation && (
         <div className="mt-3 rounded-xl border border-emerald-900/15 bg-[#f2f7f5] p-3">
-          <p className="break-keep text-sm font-medium text-slate-700">
-            {copied ? '연결 정보를 복사했어요.' : '연결 정보를 복사해 주세요.'}
-            {' '}지금만 볼 수 있어요. 공유하지 마세요.
+          <p aria-live="polite" className="break-keep text-sm font-medium text-slate-700">
+            {installation.copied ? '연결 정보를 복사했어요.' : '복사하지 못했어요. ‘연결 정보 복사’를 눌러 주세요.'}
           </p>
-          {showValue && (
-            <code className="mt-2 block select-all break-all rounded-lg bg-white p-2 text-xs text-slate-700">
-              {value}
-            </code>
-          )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={working}
               onClick={() => void copyCredential()}
-              className="winter-dialog-primary inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-white"
+              className="winter-dialog-primary inline-flex min-h-10 flex-auto items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-white disabled:bg-slate-400"
             >
               <Copy aria-hidden className="h-4 w-4" /> {operation === 'copy' ? '복사 중...' : '연결 정보 복사'}
-            </button>
-            <button type="button" className="min-h-10 px-2 text-sm font-medium text-[#126047]"
-              onClick={() => setShowValue(!showValue)} aria-expanded={showValue}>
-              {showValue ? '숨기기' : '직접 보기'}
             </button>
             <a
               href={sharedShortcut.installUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-10 flex-auto items-center justify-center gap-1.5 rounded-lg border border-emerald-900/20 bg-white px-3 text-sm font-medium text-[#126047]"
+              className="inline-flex min-h-10 flex-auto items-center justify-center gap-1.5 rounded-lg border border-emerald-900/20 bg-white px-2 text-sm font-medium text-[#126047]"
             >
               <ExternalLink aria-hidden className="h-4 w-4" /> 설치 화면 열기
             </a>

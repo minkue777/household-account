@@ -14,7 +14,17 @@ test.describe('iPhone 자동 등록', () => {
     await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
     await expect(page.getByText(/설치 질문에 복사한|재발급하면 이전 키/)).toHaveCount(0);
     await expect(page.getByText('서버 전송')).toHaveCount(0);
-    await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
+    const guide = page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' });
+    const arrow = page.getByRole('img', { name: /파란 화살표 위치/ });
+    const toggle = page.getByRole('img', { name: /자동화 스위치/ });
+    await expect(arrow).toHaveCount(0);
+    await guide.click();
+    for (const illustration of [arrow, toggle]) {
+      await illustration.scrollIntoViewIfNeeded();
+      await expect(illustration).toBeVisible();
+      await expect.poll(() => illustration.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
+    await expect(page.getByText(/메시지 조건에서도 자동화를 켜세요/)).toBeVisible();
     const check = page.getByRole('link', { name: '지출 없이 연결 확인' });
     await expect(check).toHaveAttribute('href', `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
     await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
@@ -24,6 +34,9 @@ test.describe('iPhone 자동 등록', () => {
     await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
     await expect(page.getByText('직접 만들기', { exact: false })).toHaveCount(0);
     await expect(page.locator('code')).toHaveCount(0);
+    await guide.click();
+    await expect(toggle).toHaveCount(0);
+    await expect(check).toBeHidden();
 
     const sample = '[카드알림]\n새카드\n새카드1234 승인 6,500원 10/12 10:22 가맹점';
     const result = await submitShortcut(request, credential.rawCredential, sample);

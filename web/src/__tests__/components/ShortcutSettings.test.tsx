@@ -70,11 +70,11 @@ describe('iPhone 결제 자동 등록 설정', () => {
       renderSettings();
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-      await screen.findByText(/연결 정보를 복사했어요/);
+      expect(await screen.findByText('연결 정보를 복사했어요.')).toBeVisible();
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer');
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
-      expect(screen.getByText(/지금만 볼 수 있어요. 공유하지 마세요/)).toBeVisible();
+      expect(screen.queryByText(/지금만 볼 수 있어요|공유하지 마세요|직접 보기/)).not.toBeInTheDocument();
       expect(screen.queryByText('서버 전송')).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(raw);
       const link = await openNotificationGuide();
@@ -123,7 +123,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     }
   });
 
-  it('[IOS-013] 공용 복사 거절 시 직접 볼 수 있고 인증 확인 후에는 원문을 지운다', async () => {
+  it('[IOS-013] 복사 거절 시 원문을 표시하지 않고 재시도를 지원하며 인증 확인 후 복사 권한을 없앤다', async () => {
     mockStatus.mockResolvedValueOnce({ kind: 'notFound' }).mockResolvedValue({
       kind: 'found', credential: { credentialId: issued.credentialId, status: 'active', lastUsedAt: '2026-12-13T01:01:00Z' },
     });
@@ -135,15 +135,24 @@ describe('iPhone 결제 자동 등록 설정', () => {
       renderSettings();
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-      const reveal = await screen.findByRole('button', { name: '직접 보기' });
+      const copy = await screen.findByRole('button', { name: '연결 정보 복사' });
+      expect(screen.getByText(/복사하지 못했어요/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: '직접 보기' })).not.toBeInTheDocument();
       expect(open).not.toHaveBeenCalled();
       expect(document.body.innerHTML).not.toContain(raw);
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
-      fireEvent.click(reveal);
-      expect(screen.getByText(connection)).toBeVisible();
+      await act(async () => { fireEvent.click(copy); });
+      expect(writeText.mock.calls).toEqual([[connection], [connection]]);
+      expect(screen.getByText(/복사하지 못했어요/)).toBeVisible();
+      expect(document.body.innerHTML).not.toContain(raw);
+      expect(copy).toBeEnabled();
+      expect(mockIssue).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
       startConnectionCheck(await openNotificationGuide());
       fireEvent(document, new Event('visibilitychange'));
       await screen.findByText('서버 인증을 확인했어요.');
+      expect(screen.queryByRole('button', { name: '연결 정보 복사' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/복사하지 못했어요/)).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(raw);
     } finally {
       open.mockRestore();
@@ -242,8 +251,8 @@ describe('iPhone 결제 자동 등록 설정', () => {
       renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
       const link = await openNotificationGuide();
-      fireEvent.click(screen.getByRole('button', { name: '직접 보기' }));
-      expect(screen.getByText(connection)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '연결 정보 복사' })).toBeEnabled();
+      expect(document.body.innerHTML).not.toContain(raw);
       expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
         'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
       );
@@ -255,11 +264,13 @@ describe('iPhone 결제 자동 등록 설정', () => {
       visibility.mockReturnValueOnce('hidden');
       fireEvent(document, new Event('visibilitychange'));
       expect(mockStatus).toHaveBeenCalledTimes(1);
+      expect(document.body.innerHTML).not.toContain(raw);
       fireEvent(document, new Event('visibilitychange'));
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/서버 인증을 확인/));
       const header = screen.getByTestId('shortcut-settings-header');
       expect(header).toHaveTextContent(/카드 앱 알림 대기/);
       expect(screen.queryByText(connection)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '연결 정보 복사' })).not.toBeInTheDocument();
       fireEvent(document, new Event('visibilitychange'));
       await waitFor(() => expect(header).toHaveTextContent(/카드 앱 알림 처리 확인/));
       expect(mockStatus).toHaveBeenCalledTimes(3);
@@ -296,8 +307,8 @@ describe('iPhone 결제 자동 등록 설정', () => {
     try {
       const view = renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-      fireEvent.click(await screen.findByRole('button', { name: '직접 보기' }));
-      expect(await screen.findByText(connection)).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '연결 정보 복사' })).toBeEnabled();
+      expect(document.body.innerHTML).not.toContain(raw);
       expect(writeText).toHaveBeenCalledWith(connection);
       await waitFor(() => expect(open).toHaveBeenCalledWith(sharedUrl, '_blank', 'noopener,noreferrer'));
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
@@ -307,6 +318,8 @@ describe('iPhone 결제 자동 등록 설정', () => {
       renderSettings();
       await screen.findByRole('button', { name: '재발급' });
       expect(screen.queryByText(connection)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '연결 정보 복사' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: '설치 화면 열기' })).not.toBeInTheDocument();
       expect(mockRevoke).not.toHaveBeenCalled();
     } finally {
       open.mockRestore();
@@ -356,8 +369,11 @@ describe('iPhone 결제 자동 등록 설정', () => {
     try {
       renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
+      expect(await screen.findByText(/복사하지 못했어요/)).toBeVisible();
       fireEvent.click(await screen.findByRole('button', { name: '연결 정보 복사' }));
-      await screen.findByText(/연결 정보를 복사했어요/);
+      await screen.findByText('연결 정보를 복사했어요.');
+      expect(screen.queryByText(/복사하지 못했어요|직접 보기/)).not.toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain(raw);
       expect(writeText).toHaveBeenLastCalledWith(connection);
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
       expect(open).not.toHaveBeenCalled();
@@ -380,7 +396,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(screen.queryByRole('button', { name: '직접 보기' })).not.toBeInTheDocument();
   });
 
-  it('[IOS-013] 최초 발급 후 재발급하면 이전 연결 정보가 사라지고 새 키만 복사하고 표시한다', async () => {
+  it('[IOS-013] 재발급 후에는 새 키만 다시 복사하며 두 키 모두 화면에 노출하지 않는다', async () => {
     const newRaw = raw.replace(issued.credentialId, '9cb48367-ba4b-4c47-986a-3333a0451300');
     mockStatus.mockResolvedValue({ kind: 'notFound' });
     mockIssue.mockResolvedValue(issued);
@@ -391,16 +407,20 @@ describe('iPhone 결제 자동 등록 설정', () => {
     try {
       renderSettings();
       fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-      fireEvent.click(await screen.findByRole('button', { name: '직접 보기' }));
-      expect(screen.getByText(connection)).toBeVisible();
+      await screen.findByText('연결 정보를 복사했어요.');
+      expect(document.body.innerHTML).not.toContain(raw);
       await respondToReissue('재발급');
       await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
       expect(mockReissue).toHaveBeenCalledWith(issued.credentialId, 1);
       expect(writeText.mock.calls).toEqual([[connection], [`my-family-project|${newRaw}`]]);
       expect(document.body.innerHTML).not.toContain(raw);
       expect(document.body.innerHTML).not.toContain(newRaw);
-      fireEvent.click(screen.getByRole('button', { name: '직접 보기' }));
-      expect(screen.getByText(`my-family-project|${newRaw}`)).toBeVisible();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '연결 정보 복사' })); });
+      expect(writeText).toHaveBeenCalledTimes(3);
+      expect(writeText).toHaveBeenLastCalledWith(`my-family-project|${newRaw}`);
+      expect(screen.queryByRole('button', { name: '직접 보기' })).not.toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain(raw);
+      expect(document.body.innerHTML).not.toContain(newRaw);
       expect(screen.getByRole('link', { name: '설치 화면 열기' })).toHaveAttribute('href', sharedUrl);
     } finally {
       open.mockRestore();
@@ -414,7 +434,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     mockIssue.mockResolvedValue({ kind: 'alreadyIssued', credentialId: 'existing', credentialVersion: 2 });
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: '키 발급 및 설치' }));
-    await screen.findByText('이미 발급된 키는 다시 볼 수 없습니다. 필요하면 재발급해 주세요.');
+    await screen.findByText('이미 발급된 키는 다시 복사할 수 없습니다. 필요하면 재발급해 주세요.');
     expect(screen.queryByRole('link', { name: '설치 화면 열기' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '재발급' })).toBeInTheDocument();
     expect(mockStatus).toHaveBeenCalledTimes(2);

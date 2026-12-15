@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import sharedShortcut from '@/features/payment-capture/application/sharedShortcut.json';
 
@@ -16,7 +17,23 @@ export default function ShortcutAutomationGuide({ onCheck }: { onCheck: () => vo
       </summary>
       {open && (
         <div className="break-keep px-3 pb-3">
-          <a href={checkUrl} onClick={onCheck} className="inline-flex min-h-10 items-center gap-1 font-semibold text-[#126047]">
+          <p>단축어 앱에서 <strong>{sharedShortcut.name}</strong>의 <strong>···</strong> 버튼을 눌러 편집 화면을 여세요.</p>
+          <ol className="mt-3 space-y-3 text-sm">
+            <li>
+              <p><strong className="mr-1 text-[#126047]">1.</strong> ‘앱에서 알림을 수신할 때’ 옆 <strong>파란 화살표</strong>를 누르세요.</p>
+              <Image unoptimized src="/guide/shortcut-expand.svg" width={320} height={118}
+                className="mx-auto mt-1.5 h-auto w-full max-w-[340px] rounded-xl"
+                alt="앱 알림 조건 끝에 있는 파란 화살표 위치" />
+            </li>
+            <li>
+              <p><strong className="mr-1 text-[#126047]">2.</strong> <strong>자동화</strong>를 초록색으로 켜세요. ‘알리기’는 꺼 두셔도 됩니다.</p>
+              <Image unoptimized src="/guide/shortcut-enable.svg" width={320} height={136}
+                className="mx-auto mt-1.5 h-auto w-full max-w-[340px] rounded-xl"
+                alt="자동화 스위치는 초록색으로 켜고 아래 알리기는 꺼 둔 예시" />
+            </li>
+          </ol>
+          <p className="mt-2">문자도 등록하려면 아래 메시지 조건에서도 자동화를 켜세요.</p>
+          <a href={checkUrl} onClick={onCheck} className="my-3 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-emerald-900/15 bg-white text-sm font-semibold text-[#126047]">
             지출 없이 연결 확인 <ArrowUpRight aria-hidden size={15} />
           </a>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-emerald-900/10 pt-2">
