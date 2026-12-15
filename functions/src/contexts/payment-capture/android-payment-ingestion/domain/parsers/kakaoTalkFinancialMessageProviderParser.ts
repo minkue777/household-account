@@ -11,7 +11,7 @@ const KAKAO_TALK_PACKAGE = "com.kakao.talk";
 const KAKAO_EXPORT_PREFIX =
   /^\[[^\]\r\n]{1,80}\]\s+\[(오전|오후)\s+(1[0-2]|0?[1-9]):[0-5]\d\]\s*/gmu;
 
-function kakaoMessageBlocks(value: string): readonly string[] {
+export function kakaoMessageBlocks(value: string): readonly string[] {
   const matches = [...value.matchAll(KAKAO_EXPORT_PREFIX)];
   if (matches.length === 0) {
     const normalized = bodyLines(value).join("\n");

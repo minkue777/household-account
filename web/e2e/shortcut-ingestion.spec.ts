@@ -132,6 +132,36 @@ test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복
   })]);
 });
 
+test('[IOS-016] 카카오톡으로 전달된 삼성카드 본문은 등록 카드의 거래만 만들고 문자·재전송과 중복되지 않는다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '삼성', '1234');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const send = (message: string) => submitShortcut(request, rawCredential, message);
+  const sms = samsungMessage(12340).replace('00:01', '00:00');
+  const kakao = '[카드알림]\n테스트 대화방 💛\n' + sms;
+  expect(await send(kakao.replace('1234', '9876'))).toMatchObject({
+    status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } },
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  const created = await send(kakao);
+  expect(created).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
+  const id = created.body.transaction.transactionId;
+  for (const message of [kakao, sms]) {
+    expect(await send(message)).toMatchObject({
+      status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: id } },
+    });
+  }
+  expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
+    id, creatorMemberId: actor.memberId, cardDisplay: '삼성(1234)', merchant: '테스트 주유소', amountInWon: 12340,
+  })]);
+  expect(await send(kakao.replace('승인', '승인취소'))).toMatchObject({
+    status: 200, body: { transaction: { kind: 'cancelled', transactionIds: [id] } },
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toMatch(/테스트 대화방|\[Web발신\]|누적1,332,233원/);
+});
+
 test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 연결 확인에 204로 응답하고 잘못된 요청은 거래 생성 없이 거부한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const credential = await issueShortcut(request, actor);

@@ -1,6 +1,7 @@
 import {
   cardNotificationLines,
   cardNotificationParsers,
+  kakaoMessageBlocks,
 } from "../../../android-payment-ingestion/public";
 import type {
   ParseShortcutCardMessageInput,
@@ -16,6 +17,7 @@ const TITLE =
   /^(?:\[Web발신\]|카드이용|(?:KB\s*Pay|KB국민카드|NH\s*Pay|NH카드|삼성카드|롯데카드)(?:\s*(?:승인취소|승인|취소|결제|이용)\s*(?:안내|알림)?)?)$/iu;
 const CARD =
   /(?:^|\s)(KB국민(?:카드)?(?:신용|체크)?|NH카드|삼성|롯데(?:카드)?) *(?:\([0-9*xX]{4}\)|[0-9*xX]{4}) *(승인취소|승인|취소)?(?=\s|$)/gu;
+const SAMSUNG_HEADER = /^삼성[0-9*xX]{4}/u;
 
 function visibleText(message: string): string {
   return message.replace(/[\u200B-\u200D\u2060\u2066-\u2069\uFEFF]/gu, "").trimStart();
@@ -23,6 +25,29 @@ function visibleText(message: string): string {
 
 export function isShortcutNotification(message: string): boolean {
   return visibleText(message).startsWith(MARKER);
+}
+
+function notificationBody(message: string): string {
+  const normalized = visibleText(message)
+    .replace(/＊/gu, "*")
+    .replace(/승인 +취소/gu, "승인취소")
+    .replace(/(?:^|\s)(?:총누적|누적|총\s*사용|잔액)(?:금액)?\s*[\d,]+원\s*$/u, "");
+  if (NON_PAYMENT.test(normalized)) return "";
+
+  // 단축어는 앱 ID 없이 표지·제목·본문을 보냅니다. 빈 제목도 한 줄로 보존합니다.
+  const [marker, title = "", ...lines] = normalized.split(/\r\n|[\n\r\u2028\u2029]/u).map(line => line.trim());
+  if (marker !== MARKER) return "";
+  const blocks = kakaoMessageBlocks(lines.join("\n"));
+  if (blocks.length > 1) return "";
+  const body = blocks[0]?.replace(/^\[Web발신\]\s+/u, "") ?? "";
+  if (SAMSUNG_HEADER.test(body)) {
+    if (!TITLE.test(title) && (title.match(CARD) || /승인|취소|\d원|\d\/\d|\d:\d/u.test(title))) return "";
+    return body;
+  }
+  // 대화방 이름에 들어 있는 삼성카드 번호로 잘린 본문을 완성하지 않습니다.
+  if (SAMSUNG_HEADER.test(title)) return "";
+  const content = cardNotificationLines([title, ...lines].join("\n"));
+  return (TITLE.test(content[0]) ? content.slice(1) : content).join("\n");
 }
 
 function selectParser(body: string) {
@@ -46,21 +71,12 @@ export function parseShortcutNotification(input: {
   readonly command: ParseShortcutCardMessageInput;
   readonly resolveOccurrenceYear: ShortcutOccurrenceYearResolver;
 }): ShortcutCardMessageParseResult {
-  const [marker, ...lines] = cardNotificationLines(
-    visibleText(input.command.message).replace(/＊/gu, "*"),
-  );
-  if (marker !== MARKER || lines.length === 0) return UNSUPPORTED;
-  if (TITLE.test(lines[0])) lines.shift();
-  const body = lines.join("\n")
-    .replace(/승인 +취소/gu, "승인취소")
-    .replace(/(?:^|\s)(?:총누적|누적|총\s*사용|잔액)(?:금액)?\s*[\d,]+원\s*$/u, "")
-    .trim();
+  const body = notificationBody(input.command.message);
 
   // 단축어에는 게시 시각이 없습니다. 수신 시각이나 묶음 중 첫 거래로 대체하지 않습니다.
   const amount = /(?:^|\s)(-?[\d,]+)원(?=\s|승인|취소|$)/u.exec(body);
   const occurrence = /(?:^|\s)\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}(?=\s|$)/u.exec(body);
   if (
-    NON_PAYMENT.test(body) ||
     body.match(/승인취소|승인|취소/gu)?.length !== 1 ||
     body.match(/\d원/gu)?.length !== 1 ||
     body.match(/\d\/\d/gu)?.length !== 1 ||

@@ -23,6 +23,7 @@ function parse(message: string, receivedAt = "2026-08-31T13:30:00+09:00") {
 }
 
 const kb = "KB국민카드1234 승인\n12,300원 일시불\n07/19 10:15\n가맹점가";
+const samsung = "삼성1234승인 김*원\n12,340원 일시불\n08/08 13:33 예시매장\n누적55,000원";
 
 describe("[IOS-016] 단축어의 카드사 알림", () => {
   it.each([
@@ -30,6 +31,8 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
     "kb-inline-approval-coupang-eats", "nh-approval", "nh-cancellation",
     "samsung-approval", "samsung-cancellation", "samsung-carriage-return-lines",
     "samsung-negative-cancellation", "samsung-negative-approval-cancellation",
+    "kakao-talk-current-text-priority", "kakao-talk-samsung-approval-cancellation",
+    "kakao-talk-samsung-negative-cancellation",
     "lotte-installment-approval", "lotte-cancellation",
   ])("%s 알림 제목과 본문에서 카드사와 동일한 거래 정보를 얻는다", (caseId) => {
     const fixture = cases.find((entry) => entry.caseId === caseId);
@@ -39,7 +42,8 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
     const { raw } = fixture;
     const { payment } = fixture.expected;
     const message = [
-      "[카드알림]", raw.title, raw.textLines?.join("\n") ?? raw.bigText ?? raw.text,
+      "[카드알림]", raw.title, caseId.startsWith("kakao-talk-")
+        ? raw.text : raw.textLines?.join("\n") ?? raw.bigText ?? raw.text,
     ].join("\n");
     expect(parse(message, raw.postedAt)).toEqual({
       kind: "Parsed",
@@ -52,6 +56,46 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
         companyLabel: payment.cardCompany,
         maskedToken: payment.maskedCardToken?.replace(/\*/gu, "x"),
       },
+    });
+  });
+
+  it.each([
+    ["테스트 대화방 💛", "[Web발신]\r\n"],
+    ["카카오톡", ""],
+    ["삼성카드 승인안내", "[Web발신]\n"],
+    ["", ""],
+    ["대화방", "[발신자] [오후 1:35] [Web발신]\n"],
+  ])("삼성카드 본문만으로 승인 한 건을 해석한다 (%#)", (title, prefix) => {
+    expect(parse(`[카드알림]\r\n${title}\r\n${prefix}${samsung}`)).toEqual({
+      kind: "Parsed",
+      observationType: "approval",
+      amountInWon: 12340,
+      occurredLocalDate: "2026-08-08",
+      occurredLocalTime: "13:33",
+      merchant: "예시매장",
+      cardEvidence: { companyLabel: "삼성", maskedToken: "1234" },
+    });
+  });
+
+  it.each([
+    "카카오톡\n12,340원 보내줘",
+    samsung, // 제목에만 카드번호와 승인이 있고 본문은 금액으로 시작합니다.
+    "대화방\n[Web발신]\n" + samsung.split("\n").slice(0, 2).join("\n"),
+    "대화방\n" + samsung.replace("12,340원 일시불\n", ""),
+    "대화방\n" + samsung.replace("승인", "승인 거절"),
+    "대화방\n" + samsung.replace("승인", "부분취소"),
+    "대화방\n" + samsung.replace("08/08", "[발신자] [오후 1:36] 08/08"),
+    "대화방\n" + samsung + "\n" + samsung,
+    "대화방\n" + kb,
+    "(광고)\n" + samsung,
+    "대화방\n[(광고)] [오후 1:35] " + samsung,
+    "대화방\n[인증번호 123456] [오후 1:35] " + samsung,
+    "인증번호 123456\n" + samsung,
+    "삼성9876승인\n" + samsung,
+    "삼성9876\n" + samsung,
+  ])("대화 제목과 다른 메시지에서 결제 근거를 가져오지 않는다 (%#)", (value) => {
+    expect(parse("[카드알림]\n" + value)).toEqual({
+      kind: "Rejected", code: "UNSUPPORTED_MESSAGE",
     });
   });
 
@@ -116,6 +160,7 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
   });
 
   it("알림 표지가 독립된 첫 줄인 경우에만 앱 전용 형식을 처리한다", () => {
+    expect(parse("[카드알림]\nKB국민카드0027승인 김*원님 2,600원 일시불 08/01 13:00 예시매장").kind).toBe("Parsed");
     expect(parse(kb).kind).toBe("Rejected");
     expect(parse("[카드알림]" + kb).kind).toBe("Rejected");
     expect(parse("\n\u200b[카드알림]\r\n" + kb).kind).toBe("Parsed");
