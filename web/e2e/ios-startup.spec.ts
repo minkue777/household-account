@@ -403,6 +403,13 @@ test.describe('첫 홈 별도 서버 조회', () => {
       let releaseParser!: () => void;
       const parserHeld = new Promise<void>(resolve => { releaseParser = resolve; });
       let heldParserResponses = 0;
+      // 저장된 세션은 외부 팝업 SDK가 오프라인이어도 복원되어야 합니다.
+      // 실제 SDK와 인증 iframe을 통한 로그인은 google-popup.spec.ts에서 확인합니다.
+      let popupSdkOffline = false;
+      await restarted.route(/^https:\/\/apis\.google\.com\/js\/api\.js\?onload=__iframefcb/, async route => {
+        await route.abort('internetdisconnected');
+        popupSdkOffline = true;
+      });
       const hydrationErrors: string[] = [];
       restarted.on('pageerror', error => hydrationErrors.push(error.message));
       restarted.on('console', message => {
@@ -626,6 +633,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const marks = await restarted.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark')
           .filter(entry => entry.name.startsWith('household-account:startup:')).map(entry => [entry.name, entry.startTime])));
         expect(marks['household-account:startup:ledger:first-paint']).toBeGreaterThanOrEqual(marks['household-account:startup:local-currency:ready']);
+        expect(popupSdkOffline, '팝업 SDK 요청이 실패한 상태에서 첫 홈을 복원해야 합니다.').toBe(true);
         expect(hydrationErrors).toEqual([]);
         await testInfo.attach('home-initial-complete-display', { contentType: 'application/json',
           body: Buffer.from(JSON.stringify({ heldParserResponses, heldChunks, firstTitleFrames, hydrationErrors, heldAuthResponses, beforeAuthMarks, heldBalanceResponses, marks, frames, artworkLayouts }, null, 2)) });
