@@ -2,7 +2,7 @@
 
 [개인 Firebase 설치](#설치-시작) · [Vercel 자동 배포](#vercel-자동-배포) · [아이폰 단축어](README.md#아이폰-단축어-연결) · [Android 앱](#android-앱-설치와-갱신) · [재배포](#내-프로젝트-설정) · [앱 사용법](README.md)
 
-**이미 가계부 주소가 있으면** [카드 결제 자동 등록](#카드-결제-자동-등록)부터 진행하세요. 새 Firebase 프로젝트는 필요 없습니다.
+**이미 가계부 주소가 있으면** [사용 설명서의 카드 등록](README.md#카드-등록)부터 진행하세요. 새 Firebase 프로젝트는 필요 없습니다.
 
 ## 설치 시작
 
@@ -78,18 +78,7 @@ node -e "const {web,vapidPublicKey}=require('./web/scripts/project-config.cjs').
 
 이후 `main`에 웹 변경을 푸시하면 **Vercel 주소만 자동 갱신**됩니다. 문서만 바뀌면 빌드를 건너뛸 수 있습니다. 환경변수를 바꾸면 **Redeploy**로 반영합니다. 기존 Android 앱이 쓰는 Firebase Hosting과 서버·보안 규칙·색인은 [별도로 재배포](#내-프로젝트-설정)합니다.
 
-## 카드 결제 자동 등록
-
-결제할 사람의 계정으로 로그인한 뒤 [첫 화면](README.md#첫-화면)의 **설정 → 카드 등록**에서 카드사와 끝 4자리를 저장합니다. 카드사 앱의 결제 알림도 켭니다.
-
-<p align="center">
-  <img src="docs/guide/menu.png" width="305" alt="첫 화면 오른쪽 위의 설정 버튼 위치">
-  <img src="docs/guide/card.png" width="305" alt="국민카드를 선택하고 끝 4자리 1234를 입력한 예시">
-</p>
-
-아이폰은 [단축어 등록과 연결 확인](README.md#아이폰-단축어-연결)을 참고하세요.
-
-### Android 앱 설치와 갱신
+## Android 앱 설치와 갱신
 
 1. 웹 설치 후 출력된 패키지명으로 Firebase에 Android 앱을 등록합니다. 서명 키의 SHA-1·SHA-256, Google 로그인과 [App Check](https://firebase.google.com/docs/app-check/android/play-integrity-provider?hl=ko)를 설정합니다.
 2. Firebase에서 받은 파일을 `config/google-services.json`에 저장하고 아래 명령을 실행합니다.
@@ -113,11 +102,9 @@ npm --prefix tools/independent run android -- PROJECT_ID
 
 </details>
 
-### 알림이 등록되지 않을 때
+## 미지원 결제 알림 처리
 
-- 본인 카드와 알림 권한을 확인합니다.
-- 미지원 형식은 개인정보를 가린 알림 화면을 바탕으로 파서를 수정합니다. 가맹점·금액·시각을 테스트하고 [재배포](#내-프로젝트-설정)합니다.
-- **새 결제**가 지출에 한 번만 등록되는지 확인합니다. 과거 알림은 소급 등록되지 않습니다.
+[카드 등록과 알림 권한](README.md#자동-등록이-안-될-때)을 확인한 뒤 미지원 형식이면 개인정보를 가린 알림 예시로 파서를 수정합니다. 가맹점·금액·시각을 테스트하고 [재배포](#내-프로젝트-설정)합니다. 새 결제가 지출에 한 번만 등록되는지 확인합니다.
 
 ## 내 프로젝트 설정
 
