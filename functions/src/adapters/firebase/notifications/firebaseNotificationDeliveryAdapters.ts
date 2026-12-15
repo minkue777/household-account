@@ -439,11 +439,11 @@ export class FirebaseFidDeliveryProvider
         deliveryId: input.deliveryId,
         endpointId: input.endpointId,
       };
+      const { preview } = input;
       await this.messaging.send({
         fid: input.fid,
-        notification: input.preview ? {
-          title: Array.from(input.preview.merchant).slice(0, 60).join(""),
-          body: `${input.preview.amountInWon.toLocaleString("ko-KR")}원이 결제되었습니다.`,
+        notification: preview ? {
+          title: `${Array.from(preview.merchant).slice(0, 60).join("")} ${preview.amountInWon.toLocaleString("ko-KR")}원 결제`,
         } : {
           title: "가계부 알림",
           body: "새 지출 내역을 확인해 주세요.",

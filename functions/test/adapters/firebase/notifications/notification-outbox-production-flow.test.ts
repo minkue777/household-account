@@ -111,7 +111,7 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     await subject.dispatcher.consume(recorded);
     expect(subject.send).toHaveBeenCalledTimes(shouldSend ? 1 : 0);
     if (shouldSend) expect(subject.send).toHaveBeenCalledWith(expect.objectContaining({
-      notification: { title: "가게", body: "12,000원이 결제되었습니다." },
+      notification: { title: "가게 12,000원 결제" },
       fid: "fid", data: expect.objectContaining({ clickTarget: "expense-edit", expenseId: saved.transactionId }),
     }));
   });
@@ -269,14 +269,27 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     await subject.dispatcher.consume(event(type));
     expect(subject.send).toHaveBeenCalledTimes(1);
     const message = subject.send.mock.calls[0][0] as { notification: unknown };
+    expect(message.notification).toStrictEqual({ title: "동네 카페 4,700원 결제" });
     expect(message).toMatchObject({
-      fid: "fid", notification: { title: "동네 카페", body: "4,700원이 결제되었습니다." },
+      fid: "fid",
       data: { expenseId: "transaction", payloadVersion: "notification-payload.v1" },
       webpush: { fcmOptions: { link: "/?edit=transaction" } },
     });
     const delivery = subject.memory.documentsInCollection("notificationDeliveries")[0].value;
     expect(delivery).toMatchObject({ status: "delivered", providerAttemptCount: 1, householdId: "house" });
     expect(JSON.stringify({ ...message, notification: undefined, delivery })).not.toMatch(/동네|4,?700|개인 메모|원본 상호/);
+  });
+
+  it("[PUSH-004] 긴 가맹점명만 제한하고 금액은 제목에 온전히 표시한다", async () => {
+    const subject = setup();
+    subject.memory.seed("households/house/ledgerTransactions/transaction", {
+      householdId: "house", lifecycleState: "active", transactionType: "expense",
+      merchant: "가".repeat(59) + "🍰점", amountInWon: 1234567,
+    });
+    await subject.dispatcher.consume(event());
+    expect(subject.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      notification: { title: "가".repeat(59) + "🍰 1,234,567원 결제" },
+    }));
   });
 
   it.each([

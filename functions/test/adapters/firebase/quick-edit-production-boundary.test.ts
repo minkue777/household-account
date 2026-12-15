@@ -75,7 +75,7 @@ describe("QuickEdit versioned wire → production Ledger and Notifications adapt
     await dispatcher.consume(input);
     expect(send).toHaveBeenCalledTimes(3);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      fid: "other-b", notification: { title: "원본", body: "10,000원이 결제되었습니다." },
+      fid: "other-b", notification: { title: "원본 10,000원 결제" },
       data: expect.objectContaining({ clickTarget: "expense-edit", expenseId: "expense" }),
     }));
     expect(send).toHaveBeenCalledWith(expect.objectContaining({

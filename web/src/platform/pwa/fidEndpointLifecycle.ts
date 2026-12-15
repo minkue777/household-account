@@ -144,8 +144,9 @@ function attachLifecycleListeners(messaging: Messaging, scope: ClientSessionScop
     void ensurePwaServiceWorker().then(registration => {
       // The registration lookup can finish after logout or actor replacement.
       if (!current() || activeBinding !== binding) return;
-      return registration.showNotification(payload.notification?.title || '가계부 알림', {
-        body: payload.notification?.body || '새 지출 내역을 확인해 주세요.',
+      const { title, body } = payload.notification ?? {};
+      return registration.showNotification(title || '가계부 알림', {
+        body: body || (title ? '' : '새 지출 내역을 확인해 주세요.'),
         icon: '/icons/icon-192x192.png', badge: '/icons/icon-72x72.png', data,
       });
     }).catch(() => {});

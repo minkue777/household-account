@@ -231,35 +231,28 @@ describe('iPhone PWA FID endpoint 등록 계약', () => {
     expect(localStorage.getItem('pwa-fid-root-binding.v1')).toBeNull();
   });
 
-  it('[T-PUSH-004][PUSH-006] PWA가 열린 상태에서도 안전한 지출 payload를 시스템 알림으로 표시한다', async () => {
-    mockRegisterEndpoint.mockResolvedValueOnce({ registrationVersion: 13 });
+  it.each([
+    { kind: '제목만 있는 결제', notification: { title: '동네 카페 4,700원 결제' }, title: '동네 카페 4,700원 결제', body: '' },
+    { kind: '기존 결제', notification: { title: '동네 카페', body: '4,700원이 결제되었습니다.' }, title: '동네 카페', body: '4,700원이 결제되었습니다.' },
+    { kind: '기본 문구', notification: { title: '가계부 알림', body: '새 지출 내역을 확인해 주세요.' }, title: '가계부 알림', body: '새 지출 내역을 확인해 주세요.' },
+    { kind: '데이터 전용', notification: undefined, title: '가계부 알림', body: '새 지출 내역을 확인해 주세요.' },
+  ])('[T-PUSH-004][PUSH-006] 열린 PWA에서도 $kind 알림과 지출 수정 대상을 유지한다', async ({ notification, title, body }) => {
     await activatePwaFidEndpoint();
-
+    const data = {
+      payloadVersion: 'notification-payload.v1',
+      type: 'household-notification-requested',
+      clickTarget: 'expense-edit',
+      expenseId: 'expense_A-1.2',
+    };
     expect(mockForegroundHandler).toEqual(expect.any(Function));
-    mockForegroundHandler!({
-      notification: {
-        title: '가계부 알림',
-        body: '새 지출 내역을 확인해 주세요.',
-      },
-      data: {
-        payloadVersion: 'notification-payload.v1',
-        type: 'household-notification-requested',
-        clickTarget: 'expense-edit',
-        expenseId: 'expense_A-1.2',
-      },
-    });
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    mockForegroundHandler!({ notification, data });
 
-    expect(mockShowNotification).toHaveBeenCalledWith('가계부 알림', {
-      body: '새 지출 내역을 확인해 주세요.',
+    await waitFor(() => expect(mockShowNotification).toHaveBeenCalledTimes(1));
+    expect(mockShowNotification).toHaveBeenCalledWith(title, {
+      body,
       icon: '/icons/icon-192x192.png',
       badge: '/icons/icon-72x72.png',
-      data: {
-        payloadVersion: 'notification-payload.v1',
-        type: 'household-notification-requested',
-        clickTarget: 'expense-edit',
-        expenseId: 'expense_A-1.2',
-      },
+      data,
     });
   });
 
