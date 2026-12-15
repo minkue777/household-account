@@ -63,10 +63,24 @@ async function main() {
     if (!existsSync(services)) {
       throw Error('Firebase에 com.household.account.p' + saved.number + ' 앱을 등록하고 설정 파일을 저장하세요. ' + configured);
     }
+    mkdirSync(directory, { recursive: true });
     const site = join(mkdtempSync(join(directory, 'mobile-')), 'site');
     prepare(site, source.files);
     configure(source, site, { ...saved, android: json(services) });
-    console.log('Android Studio에서 이 폴더를 여세요.', join(site, 'android'));
+    const android = join(site, 'android');
+    const output = join(android, 'app/build/outputs/apk/release');
+    console.log('Gradle 빌드 폴더', android);
+    // 원본의 서명 설정과 사용자 전역 Gradle 설정의 업데이트 저장소를 상속하지 않습니다.
+    const args = [':app:assembleRelease', '-PhouseholdUpdateRepository='];
+    if (process.platform === 'win32') {
+      exec(android, 'cmd.exe', ['/d', '/c', 'gradlew.bat', ...args]);
+    } else {
+      exec(android, 'sh', ['./gradlew', ...args]);
+    }
+    const apk = join(output, 'app-release-unsigned.apk');
+    if (!existsSync(apk)) throw Error('Gradle 빌드 결과에서 서명 전 APK를 찾을 수 없습니다.');
+    console.log('서명 전 APK', apk);
+    console.log('아래 폴더에서 SETUP.md의 APK 서명과 설치 절차를 진행하세요.', output);
     return;
   }
 

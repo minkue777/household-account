@@ -266,6 +266,12 @@ test('복제한 소스에서 새 작업 폴더를 직접 구성하고 원본과 
     'web/scripts/productionSecurityPolicy.cjs', 'android/app/build.gradle.kts', 'android/gradle.properties']) {
     assert.equal(readSite(file), read(file));
   }
+  for (const file of ['gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties']) {
+    const path = join(site, 'android', file);
+    assert.deepEqual(readFileSync(path), files.get('android/' + file).data, file);
+  }
+  assert.ok(!existsSync(join(site, 'android/keystore.properties')));
+  assert.ok(!existsSync(join(site, 'android/local.properties')));
   assert.ok(!existsSync(join(site, 'config/google-services.json')));
   assert.ok(!existsSync(join(site, 'android/app/google-services.json')));
   const wrong = { ...web, appId: '1:' + number + ':web:98765' };

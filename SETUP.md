@@ -80,14 +80,53 @@ node -e "const {web,vapidPublicKey}=require('./web/scripts/project-config.cjs').
 
 ## Android 앱 설치와 갱신
 
-1. 웹 설치 후 출력된 패키지명으로 Firebase에 Android 앱을 등록합니다. 서명 키의 SHA-1·SHA-256, Google 로그인과 [App Check](https://firebase.google.com/docs/app-check/android/play-integrity-provider?hl=ko)를 설정합니다.
-2. Firebase에서 받은 파일을 `config/google-services.json`에 저장하고 아래 명령을 실행합니다.
+개인 Firebase 웹 설치를 마친 뒤 터미널에서 진행합니다. Android Studio와 별도 Gradle 설치는 필요 없습니다. 저장소의 [Gradle Wrapper](android/gradle/wrapper/gradle-wrapper.properties)가 Gradle 8.13을 내려받습니다. 아래 명령은 Windows PowerShell과 macOS·Linux 셸에서 사용할 수 있습니다.
+
+### 1. JDK와 Android SDK 준비
+
+1. [JDK 17 또는 21](https://adoptium.net/temurin/releases/)을 설치하고 `JAVA_HOME`을 JDK 폴더로 지정합니다.
+2. [Android SDK 다운로드](https://developer.android.com/studio#command-line-tools-only)에서 **Command line tools only**를 받습니다. `ANDROID_HOME`을 SDK 폴더로 지정하고 그 아래 `cmdline-tools/latest/bin`에 `sdkmanager`가 오도록 [압축을 풉니다](https://developer.android.com/tools/sdkmanager). Windows에서는 `sdkmanager.bat`입니다.
+3. `PATH`에 JDK의 `bin`과 SDK의 `cmdline-tools/latest/bin`, `platform-tools`, `build-tools/35.0.0`을 추가합니다. 새 터미널에서 다음 명령을 실행하고 소유자가 라이선스를 검토합니다.
+
+```sh
+java -version
+sdkmanager --licenses
+sdkmanager "platform-tools" "platforms;android-34" "build-tools;35.0.0"
+```
+
+### 2. 서명 키와 Firebase 연결
+
+**처음 설치할 때만** 첫 명령으로 서명 키를 만듭니다. 기존 앱을 갱신할 때는 기존 키와 별칭을 사용합니다. `PROJECT_ID`는 웹 설치에 쓴 프로젝트 ID입니다. 소유자가 터미널에 직접 비밀번호를 입력하고 키 파일과 비밀번호를 따로 백업합니다.
+
+```sh
+keytool -genkeypair -keystore "$HOME/.household-account/PROJECT_ID/household.p12" -storetype PKCS12 -alias household -keyalg RSA -keysize 2048 -validity 10000
+keytool -list -v -keystore "$HOME/.household-account/PROJECT_ID/household.p12" -alias household
+```
+
+1. Firebase **프로젝트 설정 → 일반 → 앱 추가 → Android**에서 웹 설치가 출력한 패키지명(`config/project.local.json`의 `androidPackageName`)을 등록합니다. 위 인증서의 **SHA-1과 SHA-256**을 추가합니다.
+2. [Google 로그인](https://firebase.google.com/docs/auth/android/google-signin?hl=ko)을 확인하고 새로 받은 `google-services.json`을 저장소의 `config/google-services.json`에 둡니다.
+3. Google Play Console의 **앱 무결성 → Play Integrity API**에서 같은 Firebase 프로젝트를 연결합니다. Firebase **App Check**에 서명 키의 SHA-256을 등록합니다. 직접 설치하는 APK는 [Google Play 외부 배포 설정](https://firebase.google.com/docs/app-check/android/play-integrity-provider?hl=ko)에 따라 앱 인식과 라이선스는 필수로 두지 않고 기기 무결성을 요구합니다.
+
+### 3. Gradle 빌드
+
+저장소 루트에서 실행합니다. 설치 도구가 Firebase 설정을 대조하고 현재 커밋을 새 폴더에 복사한 뒤 `:app:assembleRelease`를 실행합니다.
 
 ```sh
 npm --prefix tools/independent run android -- PROJECT_ID
 ```
 
-출력된 폴더를 Android Studio에서 열어 본인 키로 APK에 서명합니다. 설치 후 **알림 접근 권한 설정 → 다른 앱 위에 표시 권한 설정 → 권한 확인**을 진행합니다.
+### 4. APK 서명과 설치
+
+출력된 **APK 폴더**로 이동해 [서명과 검증](https://developer.android.com/tools/apksigner)을 진행합니다. `app-release-unsigned.apk`는 서명 전 파일입니다.
+
+```sh
+apksigner sign --ks "$HOME/.household-account/PROJECT_ID/household.p12" --ks-key-alias household --out app-release.apk app-release-unsigned.apk
+apksigner verify --verbose --print-certs app-release.apk
+```
+
+검증이 성공하고 인증서 SHA-256이 2단계와 일치하면 `app-release.apk`를 휴대폰에 옮겨 설치합니다. [USB 디버깅](https://developer.android.com/tools/adb?hl=ko)을 허용한 기기는 `adb install -r app-release.apk`로 설치할 수 있습니다.
+
+Google 로그인 후 **알림 접근 권한 설정 → 다른 앱 위에 표시 권한 설정 → 권한 확인**을 진행하고 [카드 등록](README.md#카드-등록)을 마칩니다.
 
 <p align="center">
   <img src="docs/guide/android-permissions.png" width="260" alt="Android에서 결제 알림 감지와 빠른 편집에 필요한 두 권한을 설정하는 화면">
@@ -97,7 +136,8 @@ npm --prefix tools/independent run android -- PROJECT_ID
 <summary>Android 앱 갱신과 자동 업데이트</summary>
 
 - 기존 패키지명과 서명 키를 유지하고 `versionCode`와 `versionName`을 올립니다.
-- 자동 업데이트를 사용하려면 포크의 `android/`에서 빌드합니다. `android/local.properties`에 본인의 공개 저장소를 `householdUpdateRepository=OWNER/REPO`로 지정합니다.
+- 기본 설치본은 자동 업데이트를 사용하지 않습니다. 사용하려면 본인 포크의 `android/local.properties`에 `householdUpdateRepository=OWNER/REPO`로 본인의 공개 저장소를 지정합니다.
+- 자동 업데이트용 빌드는 3단계 대신 포크의 `android/`에서 Windows는 `.\gradlew.bat :app:assembleRelease`, macOS·Linux는 `sh ./gradlew :app:assembleRelease`를 실행합니다. `app/build/outputs/apk/release/`에서 4단계를 진행합니다. Gradle이 이미 서명한 `app-release.apk`는 검증부터 진행합니다.
 - 테스트 APK는 **GitHub Release 초안**으로만 전달합니다. 앱이 `releases/latest`를 확인해 업데이트를 강제하므로, Android 배포를 명시적으로 요청받은 경우에만 검증한 초안을 최신 버전으로 공개합니다. 태그는 `vX.Y.Z`, 파일명은 `household-account-vX.Y.Z.apk`입니다.
 
 </details>
