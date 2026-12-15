@@ -55,15 +55,6 @@
     url('/winter/tree.svg') right 21px bottom 2px / 45px auto no-repeat;
 }
 
-.winter-expense-heading[data-edit="true"] {
-  --bear-width: clamp(68px, 50vw - 90px, 104px);
-  padding-right: calc(var(--bear-width) + 46px);
-}
-
-.winter-expense-heading[data-edit="true"]::before {
-  background: url('/winter/receipt-bear.webp') right 42px bottom 3px / var(--bear-width) auto no-repeat;
-}
-
 .winter-expense-editor { --entry-accent: #ba1b31; --label-width: 86px; }
 .winter-expense-editor[data-income="true"] { --entry-accent: #096147; }
 .winter-expense-editor .expense-row {

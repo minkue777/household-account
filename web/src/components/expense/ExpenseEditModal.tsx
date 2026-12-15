@@ -510,7 +510,13 @@ export default function ExpenseEditModal({
     <>
       <ExpenseDialog
         title={isIncome ? '수입 수정' : '지출 수정'}
-        detail={[expense.date, expense.time, displayCardLabel].filter(Boolean).join(' · ')}
+        detail={
+          <>
+            {expense.date}
+            {expense.time && ` · ${expense.time}`}
+            {displayCardLabel && <> · <span className="inline-block max-w-full">{displayCardLabel}</span></>}
+          </>
+        }
         onClose={onClose}
         isSubmitting={isSubmitting}
       >

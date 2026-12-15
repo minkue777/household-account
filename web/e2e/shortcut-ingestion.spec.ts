@@ -71,9 +71,14 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
   expect(await ledgerRecords(request)).toHaveLength(1);
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toContain(message.replaceAll('\n', '\\n'));
   expect(first.headers['cache-control']).toContain('no-store');
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(`/expenses/${encodeURIComponent(saved[0].id)}/edit`);
   const editor = page.getByRole('dialog', { name: '지출 수정', exact: true });
-  await expect(editor.getByText(/· 국민\(1234\)$/)).toBeVisible();
+  const detail = editor.getByText(/· 국민\(1234\)$/);
+  await expect(detail).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await detail.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight)),
+    '모바일 지출 수정창에 결제 일시와 카드번호가 한 줄로 보여야 합니다.').toBe(true);
 });
 
 test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복을 처리하고 민감정보가 없는 파싱 실패만 진단에 남긴다', async ({ page, request }) => {

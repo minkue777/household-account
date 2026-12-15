@@ -4,7 +4,7 @@ import ModalOverlay from '@/components/common/ModalOverlay';
 
 interface ExpenseDialogProps {
   title: '지출 추가' | '지출 수정' | '지출 내역 분리' | '수입 추가' | '수입 수정';
-  detail: string;
+  detail: ReactNode;
   onClose: () => void;
   isSubmitting: boolean;
   children: ReactNode;
@@ -25,10 +25,7 @@ export default function ExpenseDialog({ title, detail, onClose, isSubmitting, ch
         className="winter-expense-editor my-auto w-full min-w-0 max-w-md overflow-x-hidden rounded-[21px] bg-white p-6 shadow-xl"
       >
         <fieldset disabled={isSubmitting} className="min-w-0">
-          <div
-            className={isIncome ? 'winter-dialog-header -mx-6 -mt-6 mb-1 flex items-center gap-3 py-4 pl-6 pr-2' : 'winter-expense-heading'}
-            data-edit={title === '지출 수정'}
-          >
+          <div className={isIncome ? 'winter-dialog-header -mx-6 -mt-6 mb-1 flex items-center gap-3 py-4 pl-6 pr-2' : 'winter-expense-heading'}>
             <div className="min-w-0">
               <h3 className="text-[21px] font-[710] tracking-[-.035em]">{title}</h3>
               <p className="mt-1 text-[12.5px] leading-[18px] text-white/95 [overflow-wrap:anywhere]">{detail}</p>
