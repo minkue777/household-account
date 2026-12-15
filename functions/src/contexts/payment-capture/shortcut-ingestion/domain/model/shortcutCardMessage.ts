@@ -1,8 +1,16 @@
+import type { AndroidProviderParseResult } from "../../../android-payment-ingestion/public";
+
+type ParsedNotification = Extract<AndroidProviderParseResult, { kind: "Parsed" }>;
+type ShortcutBalance = NonNullable<ParsedNotification["balance"]>;
+
 export type ShortcutCardMessageParseResult =
   | {
       readonly kind: "Parsed";
       readonly observationType: "approval" | "cancellation";
       readonly amountInWon: number;
+      readonly approvalAmountInWon?: number;
+      readonly localCurrencyType?: ShortcutBalance["localCurrencyType"];
+      readonly balance?: ShortcutBalance;
       readonly occurredLocalDate: string;
       readonly occurredLocalTime: string;
       readonly merchant: string;
@@ -10,6 +18,11 @@ export type ShortcutCardMessageParseResult =
         readonly companyLabel: string;
         readonly maskedToken?: string;
       };
+    }
+  | { readonly kind: "BalanceOnly"; readonly balance: ShortcutBalance }
+  | {
+      readonly kind: "ForeignPayment";
+      readonly foreignCurrencyPayment: NonNullable<ParsedNotification["foreignCurrencyPayment"]>;
     }
   | {
       readonly kind: "Rejected";

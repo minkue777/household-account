@@ -1,37 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { readContractJson } from "../../../support/contract-json";
-import { createShortcutCardMessageParserDriver } from "../../../support/shortcut-card-message-parser-driver";
-
-type ShortcutParseResult =
-  | {
-      kind: "Parsed";
-      observationType: "approval" | "cancellation";
-      amountInWon: number;
-      occurredLocalDate: string;
-      occurredLocalTime: string;
-      merchant: string;
-      cardEvidence: { companyLabel: string; maskedToken?: string };
-    }
-  | {
-      kind: "Rejected";
-      code:
-        | "CARD_COMPANY_REQUIRED"
-        | "UNSUPPORTED_CARD_COMPANY"
-        | "AMOUNT_NOT_POSITIVE"
-        | "AMOUNT_NOT_FINITE"
-        | "AMOUNT_OUT_OF_RANGE"
-        | "INVALID_DATE"
-        | "INVALID_TIME"
-        | "UNSUPPORTED_MESSAGE";
-    };
+import {
+  createShortcutCardMessageParserDriver,
+  type ShortcutCardMessageParserInputPort,
+  type ShortcutCardMessageParseResult,
+} from "../../../support/shortcut-card-message-parser-driver";
 
 interface ShortcutParserGoldenCase {
   caseId: string;
   requirementIds: readonly string[];
   receivedAt: string;
   message: string;
-  expected: ShortcutParseResult;
+  expected: ShortcutCardMessageParseResult;
 }
 
 interface ShortcutParserGoldenFixtureV1 {
@@ -40,15 +21,7 @@ interface ShortcutParserGoldenFixtureV1 {
   cases: readonly ShortcutParserGoldenCase[];
 }
 
-export interface ShortcutCardMessageParserGoldenSubject {
-  parse(input: {
-    message: string;
-    receivedAt: string;
-    zoneId: "Asia/Seoul";
-  }): ShortcutParseResult;
-}
-
-export function createSubject(): ShortcutCardMessageParserGoldenSubject {
+export function createSubject(): ShortcutCardMessageParserInputPort {
   return createShortcutCardMessageParserDriver();
 }
 

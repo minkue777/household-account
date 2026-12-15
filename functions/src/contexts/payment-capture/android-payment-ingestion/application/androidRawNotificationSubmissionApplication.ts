@@ -1,4 +1,5 @@
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
+import { KAKAO_TALK_FINANCIAL_SOURCE } from "../domain/policies/kakaoTalkPaymentKindPolicy";
 import type { AndroidProviderParseResult } from "../domain/model/androidProviderParser";
 import type { ForeignPayment } from "../../../household-finance/ledger/public";
 import type { PaymentExchangeRatePort } from "./ports/out/paymentExchangeRatePort";
@@ -64,25 +65,26 @@ function branchId(observationId: string, branch: "payment" | "balance"): string 
   return `branch.${observationId.replace(/^observation\./u, "")}.${branch}`;
 }
 
-function currencyType(
-  value: string | undefined,
-): "gyeonggi" | "daejeon" | "sejong" | undefined {
-  return value === "gyeonggi" || value === "daejeon" || value === "sejong"
-    ? value
-    : undefined;
+export async function convertYenPayment(
+  foreign: { readonly currency: "JPY"; readonly amount: number; readonly occurredLocalDate: string },
+  exchangeRates: PaymentExchangeRatePort | undefined,
+): Promise<{ amountInWon: number; foreignPayment: ForeignPayment } | undefined> {
+  const rate = await exchangeRates?.getYenRate(foreign.occurredLocalDate).catch(() => undefined);
+  if (rate === undefined || rate.rateDate > foreign.occurredLocalDate) return undefined;
+  const amountInWon = Math.round(foreign.amount * rate.rateInWon);
+  if (!Number.isSafeInteger(amountInWon) || amountInWon <= 0 || amountInWon > 2_147_483_647) return undefined;
+  return { amountInWon, foreignPayment: { currency: foreign.currency, amount: foreign.amount, ...rate } };
 }
 
 function acceptsCurrency(
   source: AndroidPaymentSourceRegistryEntry,
   value: string | undefined,
-): boolean {
+): value is AndroidPaymentSourceRegistryEntry["localCurrencyType"] {
   if (value === undefined) return true;
-  const currency = currencyType(value);
-  if (currency === undefined) return false;
-  // SMS는 고정 순서의 공급자 parser가 검증한 경기·대전 결과를 전달합니다.
-  return source.parserId === "sms-card-message-parser"
-    ? currency === "gyeonggi" || currency === "daejeon"
-    : currency === source.localCurrencyType;
+  // 문자와 카톡은 서버가 원문을 파싱한 경우에만 여러 지역의 잔액을 전달합니다.
+  return source.parserId === "sms-card-message-parser" || source.parserId === KAKAO_TALK_FINANCIAL_SOURCE.parserId
+    ? value === "gyeonggi" || value === "daejeon" || value === "sejong"
+    : value === source.localCurrencyType;
 }
 
 function cityGasPayment(
@@ -126,11 +128,12 @@ function parsedEnvelope(
   // 다목적 Kakao source도 등록된 전용 parser 하나만 실행합니다. 그 parser가
   // 완전한 카드 블록을 찾지 못한 경우에만 같은 source의 도시가스 정책을 봅니다.
   if (result.kind === "Parsed") {
-    const parsedCurrency = currencyType(result.payment?.localCurrencyType);
-    const balanceCurrency = currencyType(result.balance?.localCurrencyType);
+    const parsedCurrency = result.payment?.localCurrencyType;
+    const balanceCurrency = result.balance?.localCurrencyType;
     if (
-      !acceptsCurrency(source, result.payment?.localCurrencyType) ||
-      !acceptsCurrency(source, result.balance?.localCurrencyType)
+      !acceptsCurrency(source, parsedCurrency) ||
+      !acceptsCurrency(source, balanceCurrency) ||
+      (result.payment !== undefined && result.balance !== undefined && parsedCurrency !== balanceCurrency)
     ) {
       return undefined;
     }
@@ -256,16 +259,14 @@ class DefaultAndroidRawNotificationSubmissionApplication
     let foreignPayment: ForeignPayment | undefined;
     if (result.kind === "Parsed" && result.foreignCurrencyPayment !== undefined) {
       const foreign = result.foreignCurrencyPayment;
-      const rate = await this.dependencies.exchangeRates?.getYenRate(foreign.occurredLocalDate).catch(() => undefined);
-      const amountInWon = rate === undefined ? NaN : Math.round(foreign.amount * rate.rateInWon);
-      if (rate === undefined || !Number.isSafeInteger(amountInWon) || amountInWon <= 0 || amountInWon > 2_147_483_647 ||
-          rate.rateDate > foreign.occurredLocalDate) {
+      const converted = await convertYenPayment(foreign, this.dependencies.exchangeRates);
+      if (converted === undefined) {
         return { kind: "success", value: { observationId: command.input.observationId,
           completion: "partial-retryable", transactionResult: { kind: "retryableFailure", code: "EXCHANGE_RATE_UNAVAILABLE" } } };
       }
-      foreignPayment = { currency: foreign.currency, amount: foreign.amount, ...rate };
+      foreignPayment = converted.foreignPayment;
       const { currency: _currency, amount: _amount, ...payment } = foreign;
-      result = { kind: "Parsed", payment: { ...payment, amountInWon } };
+      result = { kind: "Parsed", payment: { ...payment, amountInWon: converted.amountInWon } };
     }
     const parsed = parsedEnvelope(
       command.input,

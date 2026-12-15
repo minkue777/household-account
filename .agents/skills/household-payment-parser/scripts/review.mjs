@@ -44,7 +44,7 @@ async function replay(row) {
     if (typeof message !== 'string' || !message.trim() || !validTime(row.requestedAt)) return incomplete;
     if (containsSensitiveNotificationContent([row.fullText, message].join('\n'))) return excluded;
     const result = shortcut.parse({ message, receivedAt: row.requestedAt, zoneId: 'Asia/Seoul' });
-    if (result.kind === 'Parsed') return { status: 'parsed', source: 'ios-shortcut' };
+    if (result.kind !== 'Rejected') return { status: 'parsed', source: 'ios-shortcut' };
     return { status: 'review', source: 'ios-shortcut', code: result.code, message: shape(message) };
   }
   const source = resolveActivePaymentSource(row.packageName);

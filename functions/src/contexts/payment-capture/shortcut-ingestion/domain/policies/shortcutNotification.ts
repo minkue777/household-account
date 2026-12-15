@@ -1,136 +1,114 @@
 import {
-  cardNotificationLines,
-  cardNotificationParsers,
+  containsSensitiveNotificationContent,
   hasHanaCardHeader,
   kakaoMessageBlocks,
+  parsePaymentMessage,
+  type PaymentOccurrenceYearResolver,
 } from "../../../android-payment-ingestion/public";
 import type {
   ParseShortcutCardMessageInput,
   ShortcutCardMessageParseResult,
 } from "../model/shortcutCardMessage";
-import type { ShortcutOccurrenceYearResolver } from "./parseShortcutCardMessage";
 
 const MARKER = "[카드알림]";
 const UNSUPPORTED = { kind: "Rejected", code: "UNSUPPORTED_MESSAGE" } as const;
 const NON_PAYMENT =
-  /인\s*증|OTP|비밀\s*번호|로그인|본인\s*확인|일회용|광\s*고|이벤트|혜택|거절|거부|실패|예정|미승인|부분취소|명세서|청구서|누적|총\s*사용|잔액/iu;
+  /광\s*고|이벤트|혜택|거절|거부|실패|예정|미승인|부분\s*취소|명세서|청구서/iu;
 const TITLE =
   /^(?:\[Web발신\]|카드이용|(?:KB\s*Pay|KB국민카드|NH\s*Pay|NH카드|삼성카드|롯데카드|하나카드|하나Pay)(?:\s*(?:승인취소|승인|취소|결제|이용)\s*(?:안내|알림)?)?)$/iu;
-const CARD =
-  /(?:^|\s)(KB국민(?:카드)?(?:신용|체크)?|NH카드|삼성|롯데(?:카드)?) *(?:\([0-9*xX]{4}\)|[0-9*xX]{4}) *(승인취소|승인|취소)?(?=\s|$)/gu;
-const SAMSUNG_HEADER = /^삼성[0-9*xX]{4}/u;
-
-function visibleText(message: string): string {
-  return message.replace(/[\u200B-\u200D\u2060\u2066-\u2069\uFEFF]/gu, "").trimStart();
-}
+const CARD = /(?:^|\s)(KB국민(?:카드)?(?:신용|체크)?|NH(?:농협)?카드|삼성|롯데(?:카드)?|신한|국민|현대|하나|우리|BC|NH) *(?:\([0-9*xX]{4}\)|[0-9*xX]{4}) *(승인취소|승인|취소)?(?=\s|$)/gu;
+const TRANSACTION_TITLE = /^(?:KB국민|NH카드|(?:결제\s*(?:완료|취소)?|사용 완료|승인)\s*[\d,]+원$|[\d,]+(?:원| JPY) 결제(?: 완료| 취소)?$|네이버페이$|결제가 완료되었어요$|결제되었어요$|(?:[가-힣]+지역화폐(?:_\S+)?|여민전|온통대전|대전사랑카드)$)/u;
 
 export function isShortcutNotification(message: string): boolean {
-  return visibleText(message).startsWith(MARKER);
+  return message.replace(/\p{Cf}/gu, "").trimStart().startsWith(MARKER);
 }
 
-function notificationBody(message: string): string {
-  const normalized = visibleText(message)
-    .replace(/＊/gu, "*")
-    .replace(/승인 +취소/gu, "승인취소");
-  // 단축어는 앱 ID 없이 표지·제목·본문을 보냅니다. 빈 제목도 한 줄로 보존합니다.
-  const [marker, title = "", ...lines] = normalized.split(/\r\n|[\n\r\u2028\u2029]/u).map(line => line.trim());
-  if (marker !== MARKER) return "";
-  const detail = lines.join("\n");
-  const blocks = kakaoMessageBlocks(detail);
+// 단축어에는 앱 식별자가 없습니다. 대화방 이름에서 빠진 카드번호나 가맹점을 채우지 않습니다.
+function notificationBody(lines: string[]): string {
+  const [marker, title = "", ...detail] = lines;
+  if (marker !== MARKER || /^\d[\d,]*\s*걸음$/u.test(title)) return "";
+  const blocks = kakaoMessageBlocks(detail.join("\n"));
   if (blocks.length > 1) return "";
   const body = blocks[0]?.replace(/^\[Web발신\]\s+/u, "") ?? "";
-  // 하나카드의 네 번째 행은 누적액일 수 있습니다. 금액·행 수는 전용 파서에서 검증합니다.
-  const hana = hasHanaCardHeader(body);
-  const trailingTotal = /(?:^|\s)(?:총누적|누적|총\s*사용|잔액)(?:금액)?\s*[\d,]+원\s*$/u;
-  if (NON_PAYMENT.test(hana ? normalized.replace(/누적\s*[\d,]+원/u, "") : normalized.replace(trailingTotal, ""))) return "";
-  if (hana && title.includes("취소") && !body.includes("취소")) return "";
-  if (hasHanaCardHeader(title)) return "";
-  if (hana || SAMSUNG_HEADER.test(body)) {
-    if (!TITLE.test(title) && (title.match(CARD) || /승인|취소|\d원|\d\/\d|\d:\d/u.test(title))) return "";
-    return hana ? body : body.replace(trailingTotal, "").trim();
-  }
-  // 대화방 이름에 들어 있는 삼성카드 번호로 잘린 본문을 완성하지 않습니다.
-  if (SAMSUNG_HEADER.test(title)) return "";
-  const content = cardNotificationLines([title, ...lines].join("\n"));
-  return (TITLE.test(content[0]) ? content.slice(1) : content).join("\n").replace(trailingTotal, "").trim();
+  if (TITLE.test(title) || !title) return title.includes("취소") && !body.includes("취소") ? "" : body;
+  if (hasHanaCardHeader(title) || /^삼성[0-9*xX]{4}/u.test(title)) return "";
+  if (!body && /^(?:온통대전|대전사랑카드|대전지역화폐)\s+/u.test(title)) return title;
+  if (TRANSACTION_TITLE.test(title)) return [title, body].join("\n").trim();
+  if (title.match(CARD) || /승인|취소|\d원|\d\/\d|\d:\d/u.test(title) || /^KB국민/u.test(body)) return "";
+  return body;
 }
 
-function selectParser(body: string) {
-  if (hasHanaCardHeader(body)) return cardNotificationParsers.hana;
-  // 단축어에는 게시 시각이 없습니다. 수신 시각이나 묶음 중 첫 거래로 대체하지 않습니다.
-  const amount = /(?:^|\s)(-?[\d,]+)원(?=\s|승인|취소|$)/u.exec(body);
-  const occurrence = /(?:^|\s)\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}(?=\s|$)/u.exec(body);
-  if (
-    body.match(/승인취소|승인|취소/gu)?.length !== 1 ||
-    body.match(/\d원/gu)?.length !== 1 ||
-    body.match(/\d\/\d/gu)?.length !== 1 ||
-    body.match(/\d:\d/gu)?.length !== 1 ||
-    !amount || !occurrence || amount.index >= occurrence.index
-  ) return undefined;
-
-  const cards = [...body.matchAll(CARD)];
-  if (cards.length !== 1) return undefined;
+function hasSingleCardPayment(body: string): boolean {
+  if (hasHanaCardHeader(body)) return true;
+  const receipt = body.replace(/(?:^|\s)(?:총누적|누적|총\s*사용|잔액)(?:금액)?\s*[\d,]+원\s*$/u, "");
+  if (/누적|총\s*사용|잔액/u.test(receipt)) return false;
+  const amount = /(?:^|\s)(-?[\d,]+)원(?=\s|승인|취소|$)/u.exec(receipt);
+  const occurrence = /(?:^|\s)\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}(?=\s|$)/u.exec(receipt);
+  const cards = [...receipt.matchAll(CARD)];
+  if (!amount || !occurrence || amount.index >= occurrence.index || cards.length !== 1 ||
+      receipt.match(/승인취소|승인|취소/gu)?.length !== 1 || receipt.match(/\d원/gu)?.length !== 1 ||
+      receipt.match(/\d\/\d/gu)?.length !== 1 || receipt.match(/\d:\d/gu)?.length !== 1) return false;
   const [, issuer, action] = cards[0];
-  if (amount[1].startsWith("-") && issuer !== "삼성") return undefined;
-  // 롯데는 카드 헤더가 없고, 가맹점 다음 행에 금액과 동작을 함께 표시합니다.
-  if (issuer.startsWith("롯데")) {
-    return /^.+\n[\d,]+원 *(?:승인|취소)\n/u.test(body)
-      ? cardNotificationParsers.lotte
-      : undefined;
-  }
-  if (cards[0].index !== 0 || !action) return undefined;
-  if (issuer.startsWith("KB국민")) return cardNotificationParsers.kb;
-  if (issuer === "삼성") return cardNotificationParsers.samsung;
-  if (issuer === "NH카드") return cardNotificationParsers.nh;
-  return undefined;
+  if (amount[1].startsWith("-") && issuer !== "삼성") return false;
+  return cards[0].index === 0 && !!action ||
+    (issuer.startsWith("롯데") && /^.+\n[\d,]+원 *(?:승인|취소)\n/u.test(receipt));
 }
 
-export function parseShortcutNotification(input: {
+function rejected(code: string, body: string, notification: boolean): ShortcutCardMessageParseResult {
+  if (code === "INVALID_DATE" || code === "INVALID_TIME") return { kind: "Rejected", code };
+  if (!notification) {
+    if (code === "AMOUNT_NOT_POSITIVE" || code === "AMOUNT_NOT_FINITE" || code === "AMOUNT_OUT_OF_RANGE") {
+      return { kind: "Rejected", code };
+    }
+    const issuer = /^([^\s\d*xX-]*?)[\d*xX-]+승인/u.exec(body)?.[1];
+    if (issuer === "") return { kind: "Rejected", code: "CARD_COMPANY_REQUIRED" };
+    if (issuer && !/^(?:삼성|신한|국민|현대|롯데|하나|우리|BC|NH(?:농협)?(?:카드)?)$/u.test(issuer)) {
+      return { kind: "Rejected", code: "UNSUPPORTED_CARD_COMPANY" };
+    }
+  }
+  return UNSUPPORTED;
+}
+
+export function parseShortcutCardMessage(input: {
   readonly command: ParseShortcutCardMessageInput;
-  readonly resolveOccurrenceYear: ShortcutOccurrenceYearResolver;
+  readonly resolveOccurrenceYear: PaymentOccurrenceYearResolver;
 }): ShortcutCardMessageParseResult {
-  const body = notificationBody(input.command.message);
-  return parseCardBody(body, input.command.receivedAt, input.resolveOccurrenceYear);
-}
-
-export function parseCardBody(
-  body: string, clockNow: string, resolveOccurrenceYear: ShortcutOccurrenceYearResolver,
-): ShortcutCardMessageParseResult {
-  const parse = selectParser(body);
-  if (parse === undefined) return UNSUPPORTED;
-  const result = parse({
-    title: "",
-    body,
-    clockNow,
-    resolveOccurrenceYear,
+  const message = input.command.message.replace(/\p{Cf}/gu, "").replace(/＊/gu, "*")
+    .replace(/승인 +취소/gu, "승인취소").trim();
+  if (NON_PAYMENT.test(message) || containsSensitiveNotificationContent(message)) return UNSUPPORTED;
+  const lines = message.split(/\r\n|[\n\r\u2028\u2029]/u).map(line => line.trim());
+  const notification = isShortcutNotification(message);
+  const body = notification ? notificationBody(lines) : lines.join("\n").replace(/^\[Web발신\]\s+/u, "");
+  if (!body || (!notification && /^KB국민(?:카드)?\d/u.test(body))) return UNSUPPORTED;
+  const result = parsePaymentMessage({
+    title: "", body, clockNow: input.command.receivedAt, resolveOccurrenceYear: input.resolveOccurrenceYear,
   });
-  if (result.kind !== "Parsed") {
-    return result.code === "INVALID_DATE" || result.code === "INVALID_TIME"
-      ? { kind: "Rejected", code: result.code }
-      : UNSUPPORTED;
+  if (result.kind !== "Parsed") return rejected(result.code, body, notification);
+  if (result.foreignCurrencyPayment) return { kind: "ForeignPayment", foreignCurrencyPayment: result.foreignCurrencyPayment };
+  const { payment, balance } = result;
+  if (!payment) return balance ? { kind: "BalanceOnly", balance } : UNSUPPORTED;
+  if (payment.amountInWon <= 0 || (notification && payment.amountInWon > 2_147_483_647) || /^알\s*수\s*없음$/u.test(payment.merchant) ||
+      (payment.type === "cancellation") !== body.includes("취소")) return UNSUPPORTED;
+
+  // 카드사 앱은 게시 시각으로 보완할 수 없으므로 본문에서 한 건의 거래를 확정해야 합니다.
+  if (notification && !payment.localCurrencyType && !/^(?:토스|네이버페이|카카오페이|온누리상품권)$/u.test(payment.cardCompany)
+      && !/^\[NH농협카드\]/u.test(body) &&
+      (payment.timeSource || !payment.maskedCardToken || !/\d/u.test(payment.maskedCardToken) || !hasSingleCardPayment(body))) {
+    return UNSUPPORTED;
   }
-
-  const payment = result.payment;
-  if (
-    !payment ||
-    payment.timeSource !== undefined ||
-    !payment.maskedCardToken ||
-    !/\d/u.test(payment.maskedCardToken) ||
-    payment.amountInWon <= 0 ||
-    payment.merchant === "알수없음" ||
-    (payment.type === "cancellation") !== body.includes("취소")
-  ) return UNSUPPORTED;
-
   return {
     kind: "Parsed",
     observationType: payment.type,
     amountInWon: payment.amountInWon,
+    ...(payment.approvalAmountInWon === undefined ? {} : { approvalAmountInWon: payment.approvalAmountInWon }),
+    ...(payment.localCurrencyType ? { localCurrencyType: payment.localCurrencyType } : {}),
+    ...(balance ? { balance } : {}),
     occurredLocalDate: payment.occurredLocalDate,
     occurredLocalTime: payment.occurredLocalTime,
     merchant: payment.merchant,
     cardEvidence: {
       companyLabel: payment.cardCompany,
-      maskedToken: payment.maskedCardToken.replace(/[X*]/gu, "x"),
+      ...(payment.maskedCardToken ? { maskedToken: payment.maskedCardToken.replace(/[X*]/gu, "x") } : {}),
     },
   };
 }

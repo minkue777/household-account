@@ -5,7 +5,7 @@ import {
   type ProviderParserContext,
   type ProviderParserDefinition,
 } from "./providerParsingSupport";
-import { smsBillProviderParser } from "./smsBillProviderParser";
+import { parsePaymentMessage } from "./paymentMessageParser";
 
 const KAKAO_TALK_PACKAGE = "com.kakao.talk";
 const KAKAO_EXPORT_PREFIX =
@@ -60,14 +60,12 @@ function parseKakaoCardMessage(
   for (const candidate of distinctCandidates(context)) {
     const blocks = kakaoMessageBlocks(candidate);
     for (let index = blocks.length - 1; index >= 0; index -= 1) {
-      const result = smsBillProviderParser.parse({
+      const result = parsePaymentMessage({
         ...context,
         title: "",
         body: blocks[index],
       });
-      if (result.kind === "Parsed" && result.payment !== undefined) {
-        return { kind: "Parsed", payment: result.payment };
-      }
+      if (result.kind === "Parsed") return result;
     }
   }
   return ignoredParseFailure();

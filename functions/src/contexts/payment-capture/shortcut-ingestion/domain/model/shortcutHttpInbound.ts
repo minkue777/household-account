@@ -34,6 +34,7 @@ export type ShortcutHttpProcessingErrorCode =
 
 export type ShortcutHttpRequestProcessingResult =
   | { readonly kind: "connection-checked" }
+  | { readonly kind: "balance-recorded" }
   | {
       readonly kind: "success";
       readonly commandId: string;
@@ -72,6 +73,7 @@ export type ShortcutHttpRequestProcessingResult =
     };
 
 export type ShortcutHttpPaymentIntakeResult =
+  | { readonly kind: "balance-recorded" }
   | { readonly kind: "created"; readonly transactionId: string }
   | { readonly kind: "duplicate"; readonly existingTransactionId: string }
   | { readonly kind: "cancelled"; readonly transactionIds: readonly string[] }
@@ -80,5 +82,5 @@ export type ShortcutHttpPaymentIntakeResult =
       readonly captureLineageIds: readonly string[];
     }
   | { readonly kind: "cancellation-not-found" }
-  | { readonly kind: "rejected"; readonly code: "CARD_NOT_REGISTERED_FOR_ACTOR" | "IDEMPOTENCY_PAYLOAD_MISMATCH" | "AUTH_REQUIRED" | "HOUSEHOLD_FORBIDDEN" }
+  | { readonly kind: "rejected"; readonly code: "CARD_NOT_REGISTERED_FOR_ACTOR" | "IDEMPOTENCY_PAYLOAD_MISMATCH" | "AUTH_REQUIRED" | "HOUSEHOLD_FORBIDDEN" | "UNSUPPORTED_MESSAGE" }
   | { readonly kind: "retryable-failure" };

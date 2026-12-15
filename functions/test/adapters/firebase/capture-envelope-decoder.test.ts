@@ -243,6 +243,30 @@ describe("Firebase Capture envelope inbound adapter", () => {
     },
   );
 
+  it.each([
+    ["com.android.mms", "sms-card-message", "sms-card-message-parser", "1.3.0"],
+    ["com.kakao.talk", "kakao-talk-financial-message", "kakao-talk-financial-message-parser", "1.1.0"],
+  ])("%s 외부 입력에 임의로 붙인 지역화폐 잔액을 신뢰하지 않는다", (packageName, sourceType, parserId, parserVersion) => {
+    const input = validEnvelope();
+    Object.assign(input.sourceEvidence as object, { packageName, sourceType });
+    input.parser = { parserId, parserVersion };
+    expect(validateAndroidCaptureSource(decodeCaptureEnvelope(input)).kind).toBe("allowed");
+    input.balanceObservation = {
+      branchId: "balance-1", currencyType: "gyeonggi", balanceInWon: 10_000, observedAt: input.observedAt,
+    };
+    expect(validateAndroidCaptureSource(decodeCaptureEnvelope(input))).toEqual({
+      kind: "rejected", code: "LOCAL_CURRENCY_TYPE_MISMATCH",
+    });
+  });
+
+  it("단축어 원문을 처리하지 않은 외부 요청에서 지역화폐 잔액을 받지 않는다", () => {
+    const input = validShortcutCancellationEnvelope();
+    input.balanceObservation = {
+      branchId: "balance-1", currencyType: "gyeonggi", balanceInWon: 10_000, observedAt: input.observedAt,
+    };
+    expect(() => decodeCaptureEnvelope(input)).toThrowError(expect.objectContaining({ code: "IOS_SHORTCUT_SHAPE_INVALID" }));
+  });
+
   it("구버전 카카오 도시가스 alias는 balance가 섞인 envelope를 허용하지 않는다", () => {
     const queued = legacyKakaoBillEnvelope();
     queued.balanceObservation = {

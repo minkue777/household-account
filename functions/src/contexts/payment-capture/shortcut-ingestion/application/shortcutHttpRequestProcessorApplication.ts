@@ -35,6 +35,7 @@ function processingError(
 }
 
 function notificationStatus(result: ShortcutHttpRequestProcessingResult): CardNotificationStatus {
+  if (result.kind === "balance-recorded") return "recorded";
   if (result.kind === "error") {
     if (result.code === "CARD_NOT_REGISTERED_FOR_ACTOR") return "unregistered";
     return result.retryable ? "review" : "unsupported";
@@ -157,6 +158,7 @@ export function createShortcutHttpRequestProcessorApplication(
           parsed,
         });
         let result: ShortcutHttpRequestProcessingResult;
+        if (intake.kind === "balance-recorded") return await finish(intake);
         if (intake.kind === "retryable-failure") {
           result = processingError(
             "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE",

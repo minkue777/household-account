@@ -1,0 +1,130 @@
+import type { AndroidProviderParseResult } from "../model/androidProviderParser";
+import {
+  amountInWon,
+  bodyLines,
+  ignoredParseFailure,
+  paymentAtReceivedTime,
+  type ProviderParserContext,
+  type ProviderParserDefinition,
+} from "./providerParsingSupport";
+import {
+  hanaCardProviderParser,
+  kbCardProviderParser,
+  lotteCardProviderParser,
+  nhPayProviderParser,
+  payboocProviderParser,
+  samsungCardProviderParser,
+} from "./cardProviderParsers";
+import { completedLocalMessage, localCurrencyProvider } from "./localCurrencyMessage";
+import { containsSensitiveNotificationContent } from "../policies/containsSensitiveNotificationContent";
+import { parseStandardCardMessage } from "./cards/standardCardMessage";
+import { hasHanaCardHeader } from "./cards/hanaCard";
+import {
+  daejeonLocalCurrencyProviderParser,
+  gyeonggiLocalCurrencyProviderParser,
+  sejongLocalCurrencyProviderParser,
+} from "./localCurrencyProviderParsers";
+import {
+  digitalOnnuriProviderParser,
+  kakaoPayProviderParser,
+  naverPayProviderParser,
+  tossBankProviderParser,
+} from "./walletProviderParsers";
+
+const NH_SENDER_PATTERN = /^\[NH농협카드\]$/u;
+const NH_BILLING_PATTERN = /(\d{2})월분\s+(.+?)\s+([\d,]+)원/u;
+const NH_COMPLETION_PATTERN = /카드\s*정상\(승인\)납부\s*완료\.?/u;
+const PROMOTION = /(?:^|[\s\[(])광고(?:$|[\s\]):：])|신청\s*마감|이벤트\s*(?:안내|응모)|쿠폰\s*(?:받기|도착|안내)|혜택\s*(?:안내|받기)/u;
+
+export const PAYMENT_PROVIDERS: readonly ProviderParserDefinition[] = [
+  kbCardProviderParser,
+  nhPayProviderParser,
+  naverPayProviderParser,
+  tossBankProviderParser,
+  kakaoPayProviderParser,
+  digitalOnnuriProviderParser,
+  payboocProviderParser,
+  samsungCardProviderParser,
+  lotteCardProviderParser,
+  hanaCardProviderParser,
+  gyeonggiLocalCurrencyProviderParser,
+  daejeonLocalCurrencyProviderParser,
+  sejongLocalCurrencyProviderParser,
+];
+
+function parseNhBill(
+  context: ProviderParserContext,
+): AndroidProviderParseResult {
+  const lines = bodyLines(context.body);
+  if (
+    !lines.some((line) => NH_SENDER_PATTERN.test(line)) ||
+    !lines.some((line) => NH_COMPLETION_PATTERN.test(line))
+  ) {
+    return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+  }
+  const amountIndex = lines.findIndex((line) => NH_BILLING_PATTERN.test(line));
+  if (amountIndex < 0) return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+  const match = NH_BILLING_PATTERN.exec(lines[amountIndex]);
+  if (match === null) return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+  const amount = amountInWon(match[3]);
+  if (amount === undefined) return ignoredParseFailure("INVALID_AMOUNT");
+  const billingLabel = `${match[1]}월분 ${match[2].trim()}`;
+  const merchant = billingLabel.includes("관리비")
+    ? billingLabel
+    : [
+        ...lines
+          .slice(0, amountIndex)
+          .filter((line) => line !== "[Web발신]" && !NH_SENDER_PATTERN.test(line)),
+        billingLabel,
+      ].join(" ").trim() || billingLabel;
+  return paymentAtReceivedTime({
+    context,
+    payment: {
+      type: "approval",
+      amountInWon: amount,
+      merchant,
+      cardCompany: "농협",
+    },
+  });
+}
+
+export function parsePaymentMessage(context: ProviderParserContext): AndroidProviderParseResult {
+  const body = context.body.replace(/\p{Cf}/gu, "").replace(/＊/gu, "*").replace(/승인 +취소/gu, "승인취소");
+  if (PROMOTION.test(body)) return ignoredParseFailure("PROMOTION");
+  if (containsSensitiveNotificationContent(body) || /거절|거부|실패|미승인|부분\s*취소/u.test(body) ||
+      (body.match(/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}/gu)?.length ?? 0) > 1) {
+    return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+  }
+  const lines = bodyLines(body);
+  const candidates = lines.slice(0, 3).map((_, index) => lines.slice(index).join("\n"));
+  // 하나카드 다섯 행은 앞 행을 잘라 다른 거래로 재시도하지 않습니다.
+  if (candidates.some(hasHanaCardHeader)) return hanaCardProviderParser.parse({ ...context, body });
+  const local = localCurrencyProvider({ ...context, body });
+  for (const candidate of candidates) {
+    const input = { ...context, body: candidate };
+    for (const parser of PAYMENT_PROVIDERS) {
+      const currency = parser === gyeonggiLocalCurrencyProviderParser || parser === daejeonLocalCurrencyProviderParser
+        || parser === sejongLocalCurrencyProviderParser;
+      if (parser === hanaCardProviderParser || (currency && parser !== local)) continue;
+      const result = parser.parse(input);
+      if (result.kind !== "Parsed") {
+        if (result.code === "INVALID_DATE" || result.code === "INVALID_TIME") return result;
+        continue;
+      }
+      if (currency && !completedLocalMessage({ ...context, body }, result)) return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+      if (parser === digitalOnnuriProviderParser && !/^(?:\[디지털온누리상품권\]|결제되었어요\s+\S+님,)/u.test(candidate)) continue;
+      if (parser === tossBankProviderParser && !/토스뱅크|^토스\n/u.test(candidate)) continue;
+      return result;
+    }
+    const standard = parseStandardCardMessage(input);
+    if (standard) {
+      if (standard.kind === "Parsed" && context.notification && (standard.payment?.amountInWon ?? 0) > 2_147_483_647) {
+        return ignoredParseFailure("AMOUNT_OUT_OF_RANGE");
+      }
+      return standard;
+    }
+    const bill = parseNhBill(input);
+    if (bill.kind === "Parsed") return bill;
+  }
+  return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+}

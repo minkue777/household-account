@@ -63,12 +63,26 @@ describe("실제 SMS parser 순서", () => {
     expect(parse("결제 완료 8,000원\n가맹점너\n잔액 32,000원")).toEqual({ kind: "Ignored", code: "NOT_COMPLETED_PAYMENT" });
   });
 
-  it("[T-SMS-ORDER-001][ING-007] 여민전 형식은 전용 parser만 지원하며 SMS 내부에는 추가하지 않는다", () => {
+  it("[T-SMS-ORDER-001][ING-007] 여민전 앱과 발신 근거가 있는 문자의 지출·잔액은 동일하다", () => {
     const text = "결제 완료 8,000원\n가맹점너\n여민전 총 보유 잔액 32,000원";
-    expect(createAndroidProviderParser().parse({
+    const app = createAndroidProviderParser().parse({
       source: { packageName: "gov.sejong.yeominpay", parserId: "sejong-local-currency-parser" },
       notification: { text, postedAt: clockNow }, clockNow,
-    })).toMatchObject({ kind: "Parsed", balance: { amountInWon: 32000 } });
+    });
+    expect(app).toMatchObject({
+      kind: "Parsed",
+      payment: { merchant: "가맹점너", cardCompany: "세종지역화폐", amountInWon: 8000, localCurrencyType: "sejong" },
+      balance: { amountInWon: 32000, localCurrencyType: "sejong" },
+    });
+    expect(parse(text)).toEqual(app);
+  });
+
+  it.each([
+    "결제 완료 8,000원\n가맹점너\n총 보유 잔액 32,000원",
+    "경기지역화폐\n결제 완료 8,000원\n가맹점너\n여민전 총 보유 잔액 32,000원",
+    "온통대전\n결제 완료 8,000원\n가맹점너\n여민전 총 보유 잔액 32,000원",
+    "여민전\n결제 완료 8,000원\n가맹점너\n희망화성지역화폐 총 보유 잔액 32,000원",
+  ])("[T-SMS-ORDER-001][ING-007] 지역화폐 표시가 없거나 서로 다르면 문자에서 지출과 잔액을 추정하지 않는다 (%s)", text => {
     expect(parse(text)).toEqual({ kind: "Ignored", code: "NOT_COMPLETED_PAYMENT" });
   });
 

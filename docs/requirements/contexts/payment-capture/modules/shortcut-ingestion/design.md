@@ -16,12 +16,12 @@ HTTP request
   → Shortcut transport/schema/credential
   → 정규화한 message가 [가계부 연결 확인]이면 인증·한도 검증 후 HTTP 204로 종료
   → [카드알림] 접두가 있으면 앱 알림 파서, 그 외에는 문자 파서
-  → CaptureEnvelope.v1(payment approval | cancellation)
+  → CaptureEnvelope.v1(승인·취소, 지역화폐 잔액 또는 둘 다)
   → Payment Intake 공개 Port
-  → transaction result + notification result를 분리한 HTTP response
+  → 거래와 알림 결과를 분리한 HTTP 응답. 잔액만 처리하면 HTTP 204
 ```
 
-Shortcut은 문자 전용 파서를 유지하고 앱 알림은 Android 수집 모듈의 공개 카드사별 본문 파서를 재사용합니다. 승인·취소는 두 채널 모두 `CaptureEnvelope.v1`으로 공통 Payment Intake에 전달합니다. Shortcut은 결제 정보만 전달하며 Android 패키지명이나 게시 시각을 만들어 넣지 않습니다.
+단축어가 전달한 문자와 앱 알림은 Android와 같은 본문 파서로 승인·취소와 지역화폐 잔액을 구별합니다. `CaptureEnvelope.v1`에 원문에서 확인된 거래와 잔액을 담아 공통 Payment Intake에 전달합니다. Android 패키지명이나 게시 시각을 만들어 넣지 않습니다.
 
 ## 2. 모듈 경계와 책임
 
@@ -141,11 +141,11 @@ HTTP response는 원문 message, 전체 token, 내부 parser stack을 포함하�
 | `IssueShortcutCredential` Command | Web 설정 | 현재 SessionScope | 최초 `Issued(원문, credentialId, credentialVersion, 설치 URL)` 또는 재전송 `AlreadyIssued(credentialId, credentialVersion)` | Google 인증+활성 Membership의 자기 member | 활성 자격이 있으면 `AlreadyIssued`, 없으면 새 hash·원문 없는 receipt를 한 transaction으로 처리; 같은 key 재전송은 receipt 메타데이터만 재생 |
 | `GetShortcutCredentialStatus` Query | Web 설정 | 현재 SessionScope | credentialId, credentialVersion, masked status, issuedAt, lastUsedAt, 선택적 cardNotificationAt·cardNotificationStatus | 같은 자기 member | 원문 반환 없음 |
 | `RevokeShortcutCredential` Command | Web 설정 | credentialId, expectedVersion | `Revoked`·`AlreadyRevoked`·`NotFound` | 같은 자기 member | compare-and-set, 원문 불필요 |
-| `ProcessShortcutRequestV1` Application | HTTP Adapter | 정규화된 message, 인증 정보, 요청 시각·멱등 키 | `ShortcutProcessResult` | scoped credential와 같은 가구 | 연결 확인은 204로 종료하고 결제 요청은 같은 키의 완료 결과 재생 |
-| `ParseShortcutMessage` Domain Service | Application | 정규화된 message, `Clock`, `ZoneId` | approval·cancellation evidence 또는 `ParseFailure(code)` | 내부 | 순수 결정 함수 |
+| `ProcessShortcutRequestV1` Application | HTTP Adapter | 정규화된 message, 인증 정보, 요청 시각·멱등 키 | `ShortcutProcessResult` | scoped credential와 같은 가구 | 연결 확인은 204로 종료하고 결제·잔액 요청은 같은 키의 완료 결과 재생 |
+| `ParseShortcutMessage` Domain Service | Application | 정규화된 message, `Clock`, `ZoneId` | 승인·취소, 외화 결제, 지역화폐 잔액 또는 거부 사유 | 내부 | 순수 결정 함수 |
 | `VerifyActorOwnedCard` Policy | Payment Intake | `ActorContext.actingMemberId`, card evidence | `Eligible`·`Ineligible`과 선택 canonical card evidence | 내부 | 타 멤버 카드는 조회하지 않으며 여러 본인 카드 일치도 거래를 거부하지 않음 |
 
-HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 반환합니다. 연결 확인 성공(`connection-checked`)은 응답 본문이 없습니다.
+HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 반환합니다. 연결 확인 성공과 지역화폐 잔액만 처리한 경우에는 본문 없이 HTTP 204를 반환합니다. 잔액만 처리하면 지출이나 편집 알림을 만들지 않고 같은 요청에 204를 재생합니다. 이미 더 최신 잔액이 있으면 그 값을 유지합니다.
 
 ### 3.3 정규화 규칙
 
@@ -167,7 +167,9 @@ HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 
 **앱 알림 (`IOS-016`)**
 
 - `message`가 `[카드알림]`으로 시작하면 [알림 파서](../../../../../../functions/src/contexts/payment-capture/shortcut-ingestion/domain/policies/shortcutNotification.ts)를 사용합니다. 표지 한 줄 뒤에 제목과 본문을 줄바꿈으로 이어 붙입니다. 표지가 잘못 붙은 경우에도 문자 파서로 다시 시도하지 않습니다.
-- 현재 서버가 지원하는 KB국민·삼성·NH·롯데·하나 형식에서 카드사와 숫자가 하나 이상 보이는 끝 네 자리, 승인·취소 구분, 원 단위 금액, 결제 일시, 가맹점이 확인되는 한 건만 처리합니다. 앱 이름으로 카드사를 결정하거나 수신 시각으로 거래 시각을 채우지 않습니다. 연도는 문자와 같은 서울 기준 정책을 적용합니다.
+- 앱·문자·카카오톡은 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts)에서 해석합니다. 카드사 앱은 끝 네 자리의 숫자 근거, 승인·취소, 금액, 일시, 가맹점이 한 건으로 확인되어야 합니다. 단축어의 앱 이름을 카드사 증거로 사용하지 않습니다.
+- 경기지역화폐는 서비스명 또는 지갑명이 붙은 총 보유 잔액으로 확인합니다. 제목의 `결제 완료 N원` 또는 `결제 취소 N원`과 본문의 가맹점을 함께 읽습니다. 대전사랑카드와 여민전도 지원합니다. 결제와 잔액은 독립 처리하고 은행 입출금·이체는 제외합니다.
+- 거래 시각이 없는 지역화폐·간편결제 형식에는 최초 접수 시각을 사용합니다. 다른 기기에서도 같은 가구·분·금액·정규화 가맹점으로 관측하면 중복으로 처리합니다. 토스 엔화 결제는 Android와 같은 환산 및 원금 보존 규칙을 따릅니다.
 - 공용 단축어의 앱 알림에는 앱 식별자가 없습니다. 삼성·하나카드 거래는 제목이 비어 있어도 제목 줄을 따로 분리하고, Android와 같은 카카오톡 메시지 구분 규칙으로 본문 한 건을 확인합니다. 대화방 이름, 대화 시각과 `[Web발신]`은 거래 근거로 쓰지 않습니다. 등록 카드의 실제 승인·취소와 같은 형식으로 전달한 메시지도 처리될 수 있습니다.
 - 하나카드 앱 알림과 문자는 [같은 서버 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 처리합니다. 괄호형 번호와 명의자, 일시불 금액, `MM/DD HH:mm`, 상태, 가맹점 다섯 행을 검증합니다. 네 번째 행의 `누적 …원`과 `승인`은 승인, `취소`와 `승인취소`는 취소입니다. 거래액은 일시불 행에서만 읽습니다.
 - 인증번호·광고·거절·결제예정·여러 거래가 섞인 알림, 시각이 빠진 요약과 누적액만 있는 알림은 거부합니다. 삼성의 음수 취소는 양수 원금으로 처리합니다.
@@ -175,7 +177,7 @@ HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 
 
 **문자 (`IOS-003`)**
 
-- 비어 있지 않은 첫 줄이 문자 전송 표지 `[Web발신]`이면 결제 본문에 포함하지 않습니다. 그 외 임의의 선두 줄은 조용히 건너뛰지 않습니다.
+- 비어 있지 않은 첫 줄이 문자 전송 표지 `[Web발신]`이면 결제 본문에 포함하지 않습니다. 발신자 표기를 제외한 뒤에도 완전한 거래가 확인되어야 합니다.
 - `([0-9,]+)원` 금액과 선택 일시불·할부·체크 표기를 읽고 양의 안전 정수 원 단위로 검증합니다. 삼성 취소 헤더의 표준 layout에 한해 금액 숫자 앞 단일 `-`를 제거해 같은 양수 검증에 전달합니다. 음수 승인은 취소나 양수 승인으로 바꾸지 않으며 0·-0·범위 초과·잘못된 부호는 거절합니다.
 - parser는 카드 헤더의 동작 표지를 먼저 읽어 `approval`과 `cancellation`을 명시적으로 구분하며, 취소를 음수 승인이나 신규 지출로 바꾸지 않습니다.
 - 입력 행은 CRLF·LF·CR과 iOS의 U+2028·U+2029를 같은 줄 경계로 정규화하고 BOM·zero-width 표시 문자를 제거합니다. 기본 형식은 `M/D HH:mm merchant`를 읽으며 실제 달력 날짜, `00..23` 시, `00..59` 분과 비어 있지 않은 merchant를 검증합니다. NH 카드 문자 형식은 `NH카드{마스킹번호}승인`과 `NH카드{마스킹번호}승인취소` 뒤의 선택적인 명의자 한 행과 금액 행, `M/D HH:mm`·가맹점 분리 행을 허용합니다. `승인취소`는 cancellation으로 분류하고 누적액이 아니라 취소 금액·발생 일시·가맹점·농협 카드 token을 evidence로 보존합니다. 롯데는 가맹점 우선·`금액 승인`·`명의자 롯데5*5*`·쉼표 없는 일시불 날짜 형식뿐 아니라 `[롯데카드]`·`명의자 07월 이용`·`교통카드 3건 3,200원 승인` 월 합계를 별도 layout으로 정규화합니다. 월 합계는 이용 월 마지막 날과 수신 시각으로 기록하고 가맹점에 건수를 남깁니다. KB는 `KB국민체크(1164)`·명의자·일시·금액·`가맹점 사용` 형식을 별도 layout으로 정규화합니다. 후행 누적액은 거래 금액이나 가맹점으로 사용하지 않으며 명의자 행은 Actor·creator 근거가 아닙니다. 바우처 이용·잔액 안내는 승인·취소로 해석하지 않습니다.
@@ -216,11 +218,11 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 4. credential의 활성 상태·폐기·버전·권한과 현재 가구·Membership을 확인하고 인증된 사용자와 가구로 `ActorContext`를 만듭니다.
 5. credential별 호출 한도와 비용 quota를 적용하고 초과하면 429로 종료합니다.
 6. 정규화한 `message`가 `[가계부 연결 확인]`과 일치하면 결제 receipt, 파싱, Intake, 원문 진단 없이 HTTP 204를 반환합니다. 설정은 단축어에서 돌아온 뒤 같은 키의 `lastUsedAt` 변화를 확인합니다. 이 값은 인증 시각이며 카드 앱 알림 처리 여부는 `cardNotificationStatus`로 구분합니다.
-7. parser가 `observationType=approval|cancellation`, 금액·날짜·시간·merchant·card evidence를 만듭니다. 파서가 거부하면 IOS-014에 따라 진단 저장을 시도합니다. 원문은 Domain DTO·receipt·Event·일반 로그·HTTP 응답에 넣지 않습니다.
+7. 파서는 승인·취소 정보와 지역화폐 잔액을 구분합니다. 토스 엔화 결제는 Android와 같은 환산 규칙으로 결제일 이전 또는 당일의 환율을 적용합니다. 최초 등록한 원화 금액과 엔화 원금, 적용 환율을 보존합니다. 파서가 거부하면 IOS-014에 따라 진단 저장을 시도합니다. 원문은 Domain DTO·receipt·Event·일반 로그·HTTP 응답에 넣지 않습니다.
 8. Shortcut Adapter는 body 값으로 owner를 결정하지 않고 카드와 비교하거나 최종 owner를 선택하지 않습니다. 호환 진단이 필요하면 Facade가 비식별 parity metric만 남기고 alias 원문을 Application에 전달하지 않습니다.
-9. observation ID, `originChannel=ios-shortcut`, `sourceEvidence.kind=ios-shortcut-credential`과 credentialId의 비가역 hash, parser ID/version, 승인·취소 종류가 보존된 `paymentObservation`을 넣어 Android 설계에 정의된 공통 `CaptureEnvelope.v1`으로 변환합니다. packageName·registryVersion을 꾸며내지 않으며 생성자 후보는 payload가 아니라 command의 `ActorContext`입니다.
+9. 공통 `CaptureEnvelope.v1`에 observation ID, `originChannel=ios-shortcut`, `sourceEvidence.kind=ios-shortcut-credential`과 credentialId의 비가역 hash, parser ID/version을 넣습니다. 승인·취소는 `paymentObservation`, 검증한 지역화폐 잔액은 `balanceObservation`에 담습니다. 잔액 관측 시각은 서버 최초 수신 시각으로 고정합니다.
 10. 같은 command envelope로 `SubmitCaptureEnvelopeV1`을 한 번 호출합니다. Payment Intake는 `ActorContext.actingMemberId` 범위로 Configuration의 `ResolveCard`를 호출하며 Shortcut Adapter는 Configuration/Ledger를 따로 호출하지 않습니다.
-11. 본인 등록 카드가 하나도 일치하지 않으면 거래·알림을 만들지 않습니다. 하나 이상 일치하면 `creatorMemberId=ActorContext.actingMemberId`로 고정합니다. 본인 카드 여러 건 일치는 승인 생성이나 취소 제출의 거부 사유가 아닙니다.
+11. 본인 등록 카드가 하나도 일치하지 않으면 거래·알림을 만들지 않습니다. 하나 이상 일치하면 `creatorMemberId=ActorContext.actingMemberId`로 고정합니다. 본인 카드 여러 건 일치는 승인 생성이나 취소 제출의 거부 사유가 아닙니다. 검증한 잔액은 카드 미등록이나 거래 처리 실패와 독립적으로 반영합니다. 일시 장애가 있으면 HTTP 503을 반환하고 재전송 시 완료하지 못한 부분만 다시 처리합니다.
 12. approval observation은 기존 생성·DEC-003 중복 경로에서 `Created`와 `Duplicate`를 분리합니다.
 13. cancellation observation은 `CaptureTransactionGateway`가 공통 `CaptureLedgerPersistencePort.cancel`에 위임합니다. 이 Port 뒤에서 DEC-012 완전 일치와 후보 유일성, DEC-031 `NotFound`, DEC-041 lineage 전체 원자 취소를 적용하며 Shortcut Adapter는 원장 조회·삭제 또는 후속 실승인 금액을 근거로 한 가승인 추정 취소를 하지 않습니다.
 14. 신규 승인 거래 알림은 Ledger Outbox Event가 Notifications로 전달하며 creator 본인의 활성 iPhone endpoint만 대상으로 편집 링크를 만듭니다. HTTP response는 `queued`와 실제 `delivered`를 구분합니다.
@@ -247,7 +249,7 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 | 달력상 불가능한 월·일 | `INVALID_DATE` | 422 |
 | 본인 소유 등록 카드 불일치 | `CARD_NOT_REGISTERED_FOR_ACTOR` | 422 |
 | 같은 idempotency key의 다른 payload | `IDEMPOTENCY_PAYLOAD_MISMATCH` | 409 |
-| 일시 저장·provider 장애 | 제공 Port의 retryable code | 503 + 선택 Retry-After |
+| 거래·잔액 저장 또는 환율 조회 일시 장애 | `PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE` | 503, 재시도 가능 |
 
 ### 5.2.1 앱 알림·문자 파싱 실패 원문 진단
 
@@ -308,7 +310,7 @@ Shortcut 모듈 자체에는 Canonical 영속 Aggregate가 없습니다. 요청�
 
 - 같은 idempotency key·payload hash는 저장된 typed 결과와 같은 downstream key를 재생합니다.
 - Credential 발급 receipt는 `Issued`의 credentialId·credentialVersion·결과 code만 저장합니다. 같은 발급 key 재전송은 `AlreadyIssued`로 매핑하고 원문을 재생하거나 새 자격을 만들지 않습니다. 사용자가 새 key로 재발급할 때만 새 hash 저장과 기존 활성 credential 폐기를 한 transaction으로 수행합니다.
-- 앱 알림의 HTTP receipt를 마칠 때 같은 트랜잭션에서 활성 키의 최신 수신 시각(`cardNotificationAt`)과 `cardNotificationStatus`를 갱신합니다. 생성·중복·취소는 `recorded`, 본인 카드 불일치는 `unregistered`, 미지원 형식은 `unsupported`, 취소 대상 확인이나 재시도가 필요하면 `review`입니다. 이전 요청의 늦은 완료와 문자·연결 확인은 최신 알림 상태를 덮어쓰지 않습니다.
+- 앱 알림의 HTTP receipt를 마칠 때 같은 트랜잭션에서 활성 키의 최신 수신 시각(`cardNotificationAt`)과 `cardNotificationStatus`를 갱신합니다. 생성·중복·취소와 잔액 단독 처리는 `recorded`, 본인 카드 불일치는 `unregistered`, 미지원 형식은 `unsupported`, 취소 대상 확인이나 재시도가 필요하면 `review`입니다. 이전 요청의 늦은 완료와 문자·연결 확인은 최신 알림 상태를 덮어쓰지 않습니다.
 - `notification_debug_logs`의 파싱 실패 진단 문서는 업무 transaction·멱등 receipt와 분리합니다. 자동 TTL은 없고 DEC-002·047의 기능 제거 시 Writer·Rules·index·데이터를 함께 제거합니다.
 - 같은 key의 다른 payload는 parse 이후라도 Ledger와 Notifications를 호출하지 않습니다.
 - 같은 DEC-003 tuple의 Android·Shortcut 동시 요청은 Ledger fingerprint claim 경합으로 거래 한 건이 됩니다.

@@ -3,7 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 
-import type { CaptureSubmissionInputPort } from "../../../contexts/payment-capture/android-payment-ingestion/public";
+import {
+  convertYenPayment,
+  type CaptureSubmissionCommand,
+  type CaptureSubmissionInputPort,
+} from "../../../contexts/payment-capture/android-payment-ingestion/public";
+import type { PaymentExchangeRatePort } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/out/paymentExchangeRatePort";
 import type { ShortcutCredentialLifecycleInputPort } from "../../../contexts/payment-capture/shortcut-ingestion/application/ports/in/shortcutCredentialLifecycleInputPort";
 import type {
   ShortcutHttpCredentialAuthorizationPort,
@@ -314,9 +319,35 @@ export class FirebaseShortcutHttpReceiptAdapter
 export class FirebaseShortcutCaptureIntakeAdapter
   implements ShortcutHttpPaymentIntakePort
 {
-  constructor(private readonly submissions: CaptureSubmissionInputPort) {}
+  constructor(
+    private readonly submissions: CaptureSubmissionInputPort,
+    private readonly exchangeRates?: PaymentExchangeRatePort,
+  ) {}
 
   async submit(input: Parameters<ShortcutHttpPaymentIntakePort["submit"]>[0]) {
+    const { parsed } = input;
+    const balance = "balance" in parsed ? parsed.balance : undefined;
+    let payment = parsed.kind === "Parsed" ? parsed : undefined;
+    let foreignPayment: CaptureSubmissionCommand["foreignPayment"];
+    if (parsed.kind === "ForeignPayment") {
+      const foreign = parsed.foreignCurrencyPayment;
+      const converted = await convertYenPayment(foreign, this.exchangeRates);
+      if (converted === undefined) return { kind: "retryable-failure" as const };
+      foreignPayment = converted.foreignPayment;
+      payment = {
+        kind: "Parsed",
+        observationType: foreign.type,
+        amountInWon: converted.amountInWon,
+        occurredLocalDate: foreign.occurredLocalDate,
+        occurredLocalTime: foreign.occurredLocalTime,
+        merchant: foreign.merchant,
+        cardEvidence: {
+          companyLabel: foreign.cardCompany,
+          ...(foreign.maskedCardToken === undefined ? {} : { maskedToken: foreign.maskedCardToken }),
+        },
+      };
+    }
+    const rawPayloadHash = `sha256:${input.payloadHash}`;
     const outcome = await this.submissions.submit({
       actor: {
         principalId: input.actor.principalUid,
@@ -325,6 +356,11 @@ export class FirebaseShortcutCaptureIntakeAdapter
         capabilities: ["paymentCapture:submit"],
       },
       rootIdempotencyKey: input.commandId,
+      // 환율이 달라져도 최초 등록 금액을 유지하도록 원문으로 재전송을 판별합니다.
+      ...(foreignPayment === undefined ? {} : { foreignPayment, verifiedRawPayloadHash: rawPayloadHash }),
+      ...(payment?.observationType === "approval" && payment.approvalAmountInWon !== undefined
+        ? { approvalAmountInWon: payment.approvalAmountInWon }
+        : {}),
       envelope: {
         contractVersion: "capture-envelope.v1",
         observationId: input.commandId,
@@ -339,22 +375,40 @@ export class FirebaseShortcutCaptureIntakeAdapter
           parserId: "shortcut-card-message-parser",
           parserVersion: "1.4.0",
         },
-        rawPayloadHash: `sha256:${input.payloadHash}`,
-        paymentObservation: {
-          branchId: `${input.commandId}:payment`,
-          observationType: input.parsed.observationType,
-          amountInWon: input.parsed.amountInWon,
-          occurredLocalDate: input.parsed.occurredLocalDate,
-          occurredLocalTime: input.parsed.occurredLocalTime,
-          zoneId: "Asia/Seoul",
-          merchantEvidence: { rawCandidate: input.parsed.merchant },
-          cardEvidence: input.parsed.cardEvidence,
-        },
+        rawPayloadHash,
+        ...(payment === undefined ? {} : {
+          paymentObservation: {
+            branchId: `${input.commandId}:payment`,
+            observationType: payment.observationType,
+            amountInWon: payment.amountInWon,
+            occurredLocalDate: payment.occurredLocalDate,
+            occurredLocalTime: payment.occurredLocalTime,
+            zoneId: "Asia/Seoul",
+            merchantEvidence: { rawCandidate: payment.merchant },
+            cardEvidence: payment.cardEvidence,
+            ...(payment.localCurrencyType === undefined ? {} : { localCurrencyType: payment.localCurrencyType }),
+          },
+        }),
+        ...(balance === undefined ? {} : {
+          balanceObservation: {
+            branchId: `${input.commandId}:balance`,
+            currencyType: balance.localCurrencyType,
+            balanceInWon: balance.amountInWon,
+            observedAt: input.requestedAt,
+          },
+        }),
       },
     });
     if (outcome.kind === "conflict") return { kind: "rejected" as const, code: "IDEMPOTENCY_PAYLOAD_MISMATCH" as const };
     if (outcome.kind === "Unauthenticated") return { kind: "rejected" as const, code: "AUTH_REQUIRED" as const };
     if (outcome.kind === "Forbidden") return { kind: "rejected" as const, code: "HOUSEHOLD_FORBIDDEN" as const };
+    // 한쪽만 저장된 경우 HTTP 완료로 고정하지 않아야 다음 전송에서 실패한 쪽만 재시도합니다.
+    if (outcome.value.completion === "partial-retryable") return { kind: "retryable-failure" as const };
+    if (payment === undefined) {
+      if (outcome.value.balanceResult?.kind === "recorded") return { kind: "balance-recorded" as const };
+      if (outcome.value.balanceResult?.kind === "rejected") return { kind: "rejected" as const, code: "UNSUPPORTED_MESSAGE" as const };
+      return { kind: "retryable-failure" as const };
+    }
     const transaction = outcome.value.transactionResult;
     if (transaction?.kind === "created") {
       return { kind: "created" as const, transactionId: transaction.transactionId };

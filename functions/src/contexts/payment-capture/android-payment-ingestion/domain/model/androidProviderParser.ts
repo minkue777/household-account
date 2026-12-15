@@ -22,7 +22,7 @@ export interface ParsedPaymentGolden {
   readonly cardCompany: string;
   readonly maskedCardToken?: string;
   readonly installmentMonths?: number;
-  readonly localCurrencyType?: string;
+  readonly localCurrencyType?: "gyeonggi" | "daejeon" | "sejong";
   readonly timeSource?: "postedAt" | "clock";
 }
 
@@ -36,7 +36,7 @@ export type AndroidProviderParseResult =
       };
       readonly balance?: {
         readonly amountInWon: number;
-        readonly localCurrencyType: string;
+        readonly localCurrencyType: "gyeonggi" | "daejeon" | "sejong";
       };
     }
   | {

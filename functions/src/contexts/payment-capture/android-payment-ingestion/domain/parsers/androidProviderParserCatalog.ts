@@ -1,40 +1,10 @@
-import {
-  hanaCardProviderParser,
-  kbCardProviderParser,
-  lotteCardProviderParser,
-  nhPayProviderParser,
-  payboocProviderParser,
-  samsungCardProviderParser,
-} from "./cardProviderParsers";
-import {
-  daejeonLocalCurrencyProviderParser,
-  gyeonggiLocalCurrencyProviderParser,
-  sejongLocalCurrencyProviderParser,
-} from "./localCurrencyProviderParsers";
 import type { ProviderParserDefinition } from "./providerParsingSupport";
+import { PAYMENT_PROVIDERS } from "./paymentMessageParser";
 import { kakaoTalkFinancialMessageProviderParser } from "./kakaoTalkFinancialMessageProviderParser";
 import { smsBillProviderParser } from "./smsBillProviderParser";
-import {
-  digitalOnnuriProviderParser,
-  kakaoPayProviderParser,
-  naverPayProviderParser,
-  tossBankProviderParser,
-} from "./walletProviderParsers";
 
 const PROVIDER_PARSERS: readonly ProviderParserDefinition[] = [
-  kbCardProviderParser,
-  nhPayProviderParser,
-  naverPayProviderParser,
-  tossBankProviderParser,
-  kakaoPayProviderParser,
-  digitalOnnuriProviderParser,
-  payboocProviderParser,
-  samsungCardProviderParser,
-  lotteCardProviderParser,
-  hanaCardProviderParser,
-  gyeonggiLocalCurrencyProviderParser,
-  daejeonLocalCurrencyProviderParser,
-  sejongLocalCurrencyProviderParser,
+  ...PAYMENT_PROVIDERS,
   kakaoTalkFinancialMessageProviderParser,
   smsBillProviderParser,
 ];

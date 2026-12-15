@@ -200,6 +200,91 @@ test('[PARSE-HANA-001][IOS-003][IOS-016][ING-SAVE-004] 하나카드 누적형과
   expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
 });
 
+test('[PARSE-GYEONGGI-001][IOS-016][ING-SAVE-005][CAN-003][BAL-003] 경기지역화폐 승인 한 건을 두 기기의 앱·문자·카톡이 공유하고 취소 후 재전송도 잔액을 되돌리지 않는다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '경기지역화폐');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const balances = () => records(request, `households/${actor.householdId}/localCurrencyBalances`);
+  const title = '결제 완료 3,500원';
+  const wallet = '희망화성지역화폐 총 보유 잔액 96,500원';
+  const text = `테스트약국\n${wallet}`;
+  const approval = `[카드알림]\n${title}\n${text}`;
+  const approvalKey = randomUUID();
+  const sentMinute = Math.floor(Date.now() / 60_000);
+  const created = await submitShortcut(request, rawCredential, approval, approvalKey);
+  const responseMinute = Math.floor(Date.now() / 60_000);
+  expect(created).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
+  const id = created.body.transaction.transactionId;
+  const saved = await ledgerRecords(request);
+  expect(saved).toEqual([expect.objectContaining({
+    id, creatorMemberId: actor.memberId, cardDisplay: '경기지역화폐', localCurrencyType: 'gyeonggi',
+    merchant: '테스트약국', amountInWon: 3500, originChannel: 'ios-shortcut',
+  })]);
+  expect(await balances()).toEqual([expect.objectContaining({ balanceInWon: 96500 })]);
+
+  // 시각이 없는 첫 앱 알림의 서울 수신 분을 다른 경로에도 고정해 분 경계를 넘겨도 같은 거래로 보낸다.
+  const { accountingDate, localTime } = saved[0];
+  const postedAt = `${accountingDate}T${localTime}:00+09:00`;
+  expect(Date.parse(postedAt) / 60_000).toBeGreaterThanOrEqual(sentMinute);
+  expect(Date.parse(postedAt) / 60_000).toBeLessThanOrEqual(responseMinute);
+  const body = `${title}\n테스트약국\n${accountingDate.slice(5).replace('-', '/')} ${localTime}\n${wallet}`;
+  const duplicate = { kind: 'duplicate', existingTransactionId: id };
+  for (const message of [`[Web발신]\n${body}`, `[카드알림]\n테스트 대화방\n${body}`]) {
+    expect(await submitShortcut(request, rawCredential, message)).toMatchObject({ status: 200, body: { transaction: duplicate } });
+  }
+  for (const [packageName, notification] of [
+    ['gov.gyeonggi.ggcard', { title, text }],
+    ['com.android.mms', { title: '문자', text: `[Web발신]\n${body}` }],
+    ['com.kakao.talk', { title: '테스트 대화방', text: body }],
+  ] as const) {
+    const result = await submitRaw(request, actor, {
+      contractVersion: 'android-raw-notification.v1', observationId: randomUUID(), packageName,
+      notification: { ...notification, postedAt },
+    });
+    expect(result).toMatchObject({ transactionResult: duplicate, balanceResult: { kind: 'recorded' } });
+  }
+  expect(await ledgerRecords(request)).toEqual(saved);
+  const cancellation = '[카드알림]\n결제 취소 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 100,000원';
+  const cancelKey = randomUUID();
+  const cancelled = await submitShortcut(request, rawCredential, cancellation, cancelKey);
+  expect(cancelled).toMatchObject({ status: 200, body: { transaction: { kind: 'cancelled', transactionIds: [id] } } });
+  const latest = await balances();
+  expect(latest).toEqual([expect.objectContaining({ balanceInWon: 100000 })]);
+  expect((await submitShortcut(request, rawCredential, cancellation, cancelKey)).body.transaction).toEqual(cancelled.body.transaction);
+  expect((await submitShortcut(request, rawCredential, approval, approvalKey)).body.transaction).toEqual(created.body.transaction);
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  expect(await balances()).toEqual(latest);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+});
+
+test('[PARSE-GYEONGGI-001][IOS-016][ING-009][BAL-005] 단축어는 미등록 카드의 지출을 거절하고 지갑 잔액만 갱신하며 은행 출금은 무시한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  const { rawCredential } = await issueShortcut(request, actor);
+  const balances = () => records(request, `households/${actor.householdId}/localCurrencyBalances`);
+  const unregistered = '[카드알림]\n결제 완료 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 96,500원';
+  expect(await submitShortcut(request, rawCredential, unregistered)).toMatchObject({
+    status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } },
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  expect(await balances()).toEqual([expect.objectContaining({ balanceInWon: 96500 })]);
+  const balanceOnly = await request.post(shortcutUrl, {
+    headers: { authorization: `Bearer ${rawCredential}`, 'idempotency-key': randomUUID() },
+    data: { contractVersion: 'shortcut-payment.v1', message: '[카드알림]\n경기지역화폐\n희망화성지역화폐 총 보유 잔액 88,000원' },
+  });
+  expect(balanceOnly.status()).toBe(204);
+  expect(await balanceOnly.text()).toBe('');
+  const latest = await balances();
+  expect(latest).toEqual([expect.objectContaining({ balanceInWon: 88000 })]);
+  await registerCard(request, actor, '경기지역화폐');
+  for (const prefix of ['[Web발신]', '[카드알림]\n테스트은행']) {
+    expect(await submitShortcut(request, rawCredential, `${prefix}\n경기지역화폐\n30,000원 출금\n잔액 812,340원`)).toMatchObject({
+      status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE' } },
+    });
+  }
+  expect(await balances()).toEqual(latest);
+  expect(await ledgerRecords(request)).toHaveLength(0);
+});
+
 test('[IOS-001][IOS-010][IOS-012][IOS-017][SYS-007] Shortcut HTTP는 인증된 연결 확인에 204로 응답하고 잘못된 요청은 거래 생성 없이 거부한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const credential = await issueShortcut(request, actor);

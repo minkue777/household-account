@@ -1,5 +1,6 @@
 import * as functions from "firebase-functions/v1";
 
+import { PaymentExchangeRateReader } from "../adapters/http/paymentExchangeRateReader";
 import {
   FirebaseShortcutCaptureIntakeAdapter,
   FirebaseShortcutHttpCredentialAuthorizationAdapter,
@@ -86,6 +87,7 @@ const inbound = createShortcutHttpInboundHandler({
     parser: createShortcutCardMessageParser(),
     intake: new FirebaseShortcutCaptureIntakeAdapter(
       createFirebaseCaptureSubmissionPort(),
+      new PaymentExchangeRateReader(),
     ),
     receipts: new FirebaseShortcutHttpReceiptAdapter(db),
     hashes: new Sha256ShortcutHttpHashAdapter(),

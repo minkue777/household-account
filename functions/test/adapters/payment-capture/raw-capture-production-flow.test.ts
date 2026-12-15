@@ -5,6 +5,8 @@ import { createCaptureSubmissionApplication } from "../../../src/contexts/paymen
 import { createCaptureBranchSubmissionApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
 import { createCaptureTransactionGatewayApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import { FirebaseCaptureLedgerPersistence } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
+import { FirebaseShortcutCaptureIntakeAdapter, Sha256ShortcutHttpHashAdapter } from "../../../src/adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure";
+import { createShortcutCardMessageParser } from "../../../src/contexts/payment-capture/shortcut-ingestion/public";
 import { FirebaseCaptureConfigurationQuery } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
 import type { CaptureConfigurationQueryResult } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureConfigurationQueryPort";
 import { FirebaseCaptureSubmissionReceiptStore, Sha256CapturePayloadFingerprint } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureSubmissionReceiptStore";
@@ -25,6 +27,7 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
         { cardId: "t", ownerMemberId: "member", companyLabel: "토스", lifecycleState: "active" as const },
         { cardId: "g", ownerMemberId: "member", companyLabel: "경기지역화폐", lifecycleState: "active" as const },
         { cardId: "d", ownerMemberId: "member", companyLabel: "대전사랑카드", lastFour: "1357", lifecycleState: "active" as const },
+        { cardId: "s", ownerMemberId: "member", companyLabel: "세종지역화폐", lifecycleState: "active" as const },
       ], merchantRules: [{ ruleId: "bill", keyword: "도시가스", matchType: "contains" as const, priority: 1, active: true, mapping: { memo: "", categoryId: "fixed" } }], activeCategoryIds: new Set(["etc", "fixed"]), defaultCategoryId: "etc",
     } })) };
   const gateway = createCaptureTransactionGatewayApplication({
@@ -36,7 +39,17 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
   });
   const parser = createAndroidProviderParser();
   const raw = createAndroidRawNotificationSubmissionApplication({ parser, submissions, exchangeRates, payloads: new Sha256AndroidRawNotificationHasher(), clock: { now: () => "2026-09-06T00:00:00.000Z" } });
-  return { memory, balance, configuration, parser, submit: (notification: AndroidRawNotificationInput["notification"], packageName = "com.samsung.android.messaging", observationId = "observation.flow") => raw.submit({ actor, input: { contractVersion: "android-raw-notification.v1", observationId, packageName, notification } }) };
+  const shortcutParser = createShortcutCardMessageParser();
+  const intake = new FirebaseShortcutCaptureIntakeAdapter(submissions, exchangeRates);
+  const shortcut = (message: string, requestedAt: string, commandId: string, actingMemberId = actor.actingMemberId) => {
+    const parsed = shortcutParser.parse({ message, receivedAt: requestedAt, zoneId: "Asia/Seoul" });
+    if (parsed.kind === "Rejected") throw new Error(parsed.code);
+    return intake.submit({
+      commandId, credentialId: "test-credential", payloadHash: new Sha256ShortcutHttpHashAdapter().hash(message), requestedAt, parsed,
+      actor: { principalUid: actor.principalId, householdId: actor.householdId, actingMemberId, capabilities: ["paymentCapture:submit"] },
+    });
+  };
+  return { memory, balance, configuration, parser, shortcut, submit: (notification: AndroidRawNotificationInput["notification"], packageName = "com.samsung.android.messaging", observationId = "observation.flow") => raw.submit({ actor, input: { contractVersion: "android-raw-notification.v1", observationId, packageName, notification } }) };
 }
 
 describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () => {
@@ -50,8 +63,10 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
     "[테스트은행]\n받는 분 경기지역화폐\n이체 30,000원\n잔액812,340원",
   ])("[ING-007][T-ING-BAL-001] 은행 입출금 문자의 거래 상대가 지역화폐여도 잔액과 지출을 쓰지 않는다 (%s)", async text => {
     const subject = setup();
-    const result = await subject.submit({ title: "테스트은행", text: "[Web발신]\n" + text, postedAt: "2026-09-06T09:10:00+09:00" });
-    expect(result).toEqual({ kind: "success", value: { observationId: "observation.flow", completion: "terminal" } });
+    for (const packageName of ["com.samsung.android.messaging", "com.kakao.talk"]) {
+      const result = await subject.submit({ title: "테스트은행", text: "[Web발신]\n" + text, postedAt: "2026-09-06T09:10:00+09:00" }, packageName);
+      expect(result).toEqual({ kind: "success", value: { observationId: "observation.flow", completion: "terminal" } });
+    }
     expect(subject.balance).not.toHaveBeenCalled();
     expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(0);
   });
@@ -79,6 +94,27 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
     expect(cancelled).toMatchObject({value:{transactionResult:{kind:'cancelled'}}});
     expect(subject.memory.documentsInCollection('households/house/ledgerTransactions')).toHaveLength(0);
     expect(await subject.submit(yen(16_248,true), 'viva.republica.toss', 'observation.yen.cancel')).toEqual(cancelled);
+  });
+
+  it("[PARSE-TOSS-001][IOS-006] 단축어는 미래 환율을 거절하고 앱과 같은 엔화 원금으로 중복과 취소를 판정한다", async () => {
+    const getYenRate = vi.fn<PaymentExchangeRatePort["getYenRate"]>()
+      .mockResolvedValueOnce({ rateInWon: 9, rateDate: "2026-10-31", provider: "frankfurter-ecb" })
+      .mockResolvedValueOnce({ rateInWon: 8.5, rateDate: "2026-10-30", provider: "frankfurter-ecb" })
+      .mockResolvedValue({ rateInWon: 9, rateDate: "2026-10-30", provider: "frankfurter-ecb" });
+    const subject = setup({ getYenRate });
+    const shortcut = (id: string, notification = yen()) =>
+      subject.shortcut(`[카드알림]\n${notification.title}\n${notification.text}`, notification.postedAt, id);
+    expect(await shortcut("ios.yen")).toEqual({ kind: "retryable-failure" });
+    const ledger = () => subject.memory.documentsInCollection("households/house/ledgerTransactions");
+    expect(ledger()).toHaveLength(0);
+    const created = await shortcut("ios.yen");
+    expect(created).toMatchObject({ kind: "created" });
+    expect(await shortcut("ios.yen")).toEqual(created);
+    expect(await subject.submit(yen(), "viva.republica.toss")).toMatchObject({ value: { transactionResult: { kind: "duplicate" } } });
+    expect(ledger()).toHaveLength(1);
+    expect(ledger()[0].value).toMatchObject({ amountInWon: 138_108, foreignPayment: { currency: "JPY", amount: 16_248, rateInWon: 8.5 } });
+    expect(await shortcut("ios.yen.cancel", yen(16_248, true))).toMatchObject({ kind: "cancelled" });
+    expect(ledger()).toHaveLength(0);
   });
 
   it('[PARSE-TOSS-001] 환율 장애 시 원화로 오등록하거나 terminal 처리하지 않고 같은 원문을 재시도한다', async () => {
@@ -165,6 +201,45 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
   });
 
   const fixture = readContractJson<{ cases: { caseId: string; raw: AndroidRawNotificationInput["notification"] }[] }>("fixtures/payment-capture/android-provider-parser-golden.v1.json");
+  it.each([
+    ["gyeonggi", "결제 완료 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 96,500원", 3500, 96500],
+    ["daejeon", "온통대전 체크카드(1357) 승인 6,000원 07/19 18:30 테스트서점 잔액 44,000원", 6000, 44000],
+    ["sejong", "결제 완료 8,000원\n테스트식당\n여민전 총 보유 잔액 32,000원", 8000, 32000],
+  ] as const)("[ING-009][T-ING-BAL-001] %s 문자와 카톡에서 거래를 한 번만 만들고 잔액은 알림별로 한 번씩 반영한다", async (currency, text, amount, balance) => {
+    const subject = setup();
+    const notification = { postedAt: "2026-07-19T18:30:20+09:00", title: "알림", text };
+    const sms = await subject.submit(notification, "com.android.mms", "observation.sms");
+    expect(sms).toMatchObject({ kind: "success", value: { transactionResult: { kind: "created" }, balanceResult: { kind: "recorded" } } });
+    const kakao = await subject.submit(notification, "com.kakao.talk", "observation.kakao");
+    expect(kakao).toMatchObject({ kind: "success", value: { transactionResult: { kind: "duplicate" }, balanceResult: { kind: "recorded" } } });
+    expect(await subject.submit(notification, "com.kakao.talk", "observation.kakao")).toEqual(kakao);
+    const ledger = subject.memory.documentsInCollection("households/house/ledgerTransactions");
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0].value).toMatchObject({ amountInWon: amount, localCurrencyType: currency });
+    expect(subject.balance).toHaveBeenCalledTimes(2);
+    for (const [scope, observation] of subject.balance.mock.calls) {
+      expect(scope).toMatchObject({ householdId: "house" });
+      expect(observation).toMatchObject({ localCurrencyType: currency, balanceInWon: balance });
+    }
+  });
+
+  it("[IOS-006][ING-SAVE-005][BAL-005] 단축어와 앱에서 같은 분의 결제는 중복이며 다른 회원의 카드는 등록에 쓰지 않는다", async () => {
+    const subject = setup();
+    const title = "결제 완료 3,500원";
+    const text = (balance: string) => `테스트약국\n희망화성지역화폐 총 보유 잔액 ${balance}원`;
+    const first = await subject.submit({ title, text: text("96,500"), postedAt: "2026-09-06T12:00:23+09:00" }, "gov.gyeonggi.ggcard");
+    expect(first).toMatchObject({ value: { transactionResult: { kind: "created" } } });
+    const message = (balance: string) => `[카드알림]\n경기지역화폐\n${title}\n${text(balance)}`;
+    expect(await subject.shortcut(message("96,500"), "2026-09-06T12:00:25+09:00", "ios.same")).toMatchObject({ kind: "duplicate" });
+    expect(await subject.shortcut(message("93,000"), "2026-09-06T12:01:25+09:00", "ios.next")).toMatchObject({ kind: "created" });
+    expect(await subject.shortcut(message("89,500"), "2026-09-06T12:02:25+09:00", "ios.other", "other")).toMatchObject({
+      kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR",
+    });
+    expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(2);
+    expect(subject.balance).toHaveBeenLastCalledWith(expect.objectContaining({ householdId: "house" }),
+      expect.objectContaining({ observationId: "ios.other:balance", localCurrencyType: "gyeonggi", balanceInWon: 89500 }));
+  });
+
   it("[ING-008] Ledger commit 응답 유실 뒤 카드 퇴역과 규칙 변경에도 최초 결과와 QuickEdit snapshot을 재생한다", async () => {
     const subject = setup();
     const cardPath = "households/house/registeredCards/g";
