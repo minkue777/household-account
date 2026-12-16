@@ -4,7 +4,7 @@ import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 
 import {
-  convertYenPayment,
+  convertForeignPayment,
   type CaptureSubmissionCommand,
   type CaptureSubmissionInputPort,
 } from "../../../contexts/payment-capture/android-payment-ingestion/public";
@@ -330,7 +330,7 @@ export class FirebaseShortcutCaptureIntakeAdapter
     let foreignPayment: CaptureSubmissionCommand["foreignPayment"];
     if (parsed.kind === "ForeignPayment") {
       const foreign = parsed.foreignCurrencyPayment;
-      const converted = await convertYenPayment(foreign, this.exchangeRates);
+      const converted = await convertForeignPayment(foreign, this.exchangeRates);
       if (converted === undefined) return { kind: "retryable-failure" as const };
       foreignPayment = converted.foreignPayment;
       payment = {

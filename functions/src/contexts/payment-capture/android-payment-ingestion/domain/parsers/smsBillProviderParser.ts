@@ -1,4 +1,4 @@
-import type { ProviderParserDefinition } from "./providerParsingSupport";
+import { ignoredParseFailure, type ProviderParserDefinition } from "./providerParsingSupport";
 import { parsePaymentMessage } from "./paymentMessageParser";
 
 export const smsBillProviderParser: ProviderParserDefinition = {
@@ -8,5 +8,11 @@ export const smsBillProviderParser: ProviderParserDefinition = {
     "com.samsung.android.messaging",
     "com.android.mms",
   ],
-  parse: parsePaymentMessage,
+  parse(context) {
+    const sender = context.title.replace(/[\p{Cf}\s()-]/gu, "");
+    if (/^(?:0|\+82)1[016789]\d{7,8}$/u.test(sender)) {
+      return ignoredParseFailure("PERSONAL_SENDER");
+    }
+    return parsePaymentMessage(context);
+  },
 };

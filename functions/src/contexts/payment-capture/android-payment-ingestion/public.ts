@@ -4,6 +4,7 @@ import { createAndroidProviderParserApplication } from "./application/androidPro
 import type { AndroidProviderParserInputPort } from "./application/ports/in/androidProviderParserInputPort";
 import { resolvePaymentOccurrenceYear } from "../intake/public";
 export { parsePaymentMessage } from "./domain/parsers/paymentMessageParser";
+export { classifyFinancialNotice, type FinancialNotice } from "./domain/parsers/financialNotice";
 export { type PaymentOccurrenceYearResolver } from "./domain/parsers/providerParsingSupport";
 export { hasHanaCardHeader } from "./domain/parsers/cards/hanaCard";
 export { kakaoMessageBlocks } from "./domain/parsers/kakaoTalkFinancialMessageProviderParser";
@@ -82,4 +83,4 @@ export type {
   CaptureSubmittedTransactionResult,
 } from "./application/ports/in/captureSubmissionInputPort";
 
-export { convertYenPayment } from "./application/androidRawNotificationSubmissionApplication";
+export { convertForeignPayment } from "./application/androidRawNotificationSubmissionApplication";

@@ -3,6 +3,8 @@ import type {
   ParseAndroidProviderNotificationInput,
 } from "../domain/model/androidProviderParser";
 import { findAndroidProviderParser } from "../domain/parsers/androidProviderParserCatalog";
+import { BANK_NOTICE_PACKAGES } from "../domain/model/defaultPaymentSourceRegistry";
+import { classifyFinancialNotice } from "../domain/parsers/financialNotice";
 import type { PaymentOccurrenceYearResolver } from "../domain/parsers/providerParsingSupport";
 import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
 import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
@@ -20,10 +22,11 @@ class DefaultAndroidProviderParserApplication
     input: ParseAndroidProviderNotificationInput,
   ): AndroidProviderParseResult {
     const parser = findAndroidProviderParser(input.source.parserId);
-    if (parser === undefined) {
+    if (!parser && input.source.parserId !== "bank-notice-parser") {
       return { kind: "Ignored", code: "UNSUPPORTED_PARSER" };
     }
-    if (!parser.supportedPackages.includes(input.source.packageName)) {
+    const packages = parser?.supportedPackages ?? BANK_NOTICE_PACKAGES;
+    if (!packages.includes(input.source.packageName)) {
       return { kind: "Ignored", code: "UNSUPPORTED_SOURCE" };
     }
 
@@ -37,14 +40,19 @@ class DefaultAndroidProviderParserApplication
     });
     if (envelope.kind === "Ignored") return envelope;
 
-    return parser.parse({
+    const context = {
       title: input.notification.title?.trim() ?? "",
       body: envelope.envelope.parseText,
       notification: input.notification,
       postedAt: input.notification.postedAt,
       clockNow: input.clockNow,
       resolveOccurrenceYear: this.dependencies.resolveOccurrenceYear,
-    });
+    };
+    const payment = parser?.parse(context);
+    if (payment?.kind === "Parsed") return payment;
+    const notice = classifyFinancialNotice(context, input.source.packageName);
+    if (notice) return { kind: "Ignored", code: "FINANCIAL_NOTICE", notice };
+    return payment ?? { kind: "Ignored", code: "UNRECOGNIZED_BANK_NOTICE" };
   }
 }
 

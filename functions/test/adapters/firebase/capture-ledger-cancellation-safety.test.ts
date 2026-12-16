@@ -65,6 +65,45 @@ function subject(memory: InMemoryFirestore) {
 }
 
 describe("Firebase capture cancellation safety", () => {
+  it.each([
+    ["3*2*", "**32", undefined, "notFound"],
+    ["3*2*", "3x2X", undefined, "cancelled"],
+    ["3*2*", "****", undefined, "notFound"],
+    ["3*2*", "3*2*", "32", "notFound"],
+    ["3124", "3124", "3124", "cancelled"],
+  ] as const)("[CAN-003] 등록 카드 ID가 없으면 번호 위치를 보존해 대조한다 (%s → %s, 구형 lastFour %s)",
+    async (approvedToken, cancelledToken, legacyLastFour, expected) => {
+      const memory = new InMemoryFirestore();
+      const persistence = subject(memory);
+      const base = approval("A", 6_300);
+      const approved = { ...base, branch: {
+        ...base.branch, canonicalCardId: undefined, sourceType: "hana-card",
+        parser: { parserId: "hana-card-parser", parserVersion: "1.0.0" },
+        cardEvidence: { companyLabel: "하나", maskedToken: approvedToken },
+      } };
+      const recorded = await persistence.recordApproval(approved);
+      if (recorded.kind !== "recorded") throw new Error("승인 누락");
+      const captures = "households/house-1/captureRecords";
+      const ledger = "households/house-1/ledgerTransactions";
+      if (legacyLastFour !== undefined) {
+        const record = memory.documentsInCollection(captures)[0];
+        const cardEvidence = { companyLabel: "하나", lastFour: legacyLastFour };
+        memory.seed(record.path, { ...record.value, cardEvidence });
+      }
+      const before = memory.documentsInCollection(ledger);
+      const cancellation = cancellationFor(approved, "position");
+      const result = await persistence.cancel({ ...cancellation, branch: {
+        ...cancellation.branch, cardEvidence: { companyLabel: "하나", maskedToken: cancelledToken },
+      } });
+      if (expected === "cancelled") {
+        expect(result).toEqual({ kind: "cancelled", transactionIds: [recorded.transactionId] });
+        expect(memory.documentsInCollection(ledger)).toEqual([]);
+      } else {
+        expect(result).toEqual({ kind: "notFound", resource: "cancellationTarget" });
+        expect(memory.documentsInCollection(ledger)).toEqual(before);
+      }
+    });
+
   it.each(["기존 원화", "캐시백", "엔화"])("[CAN-003] %s 취소는 30일 전 승인까지 원금으로 좁히고 다른 금액과 기간은 읽지 않는다", async (type) => {
     const memory = new InMemoryFirestore();
     const persistence = subject(memory);

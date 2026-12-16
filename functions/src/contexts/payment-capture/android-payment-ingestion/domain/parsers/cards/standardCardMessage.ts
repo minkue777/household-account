@@ -31,7 +31,9 @@ export function parseStandardCardMessage(context: ProviderParserContext): Androi
   }
   const occurred = embeddedOccurrence({ context, month: time[1], day: time[2], hour: time[3], minute: time[4] });
   if (occurred.kind === "failure") return ignoredParseFailure(occurred.code);
-  const maskedCardToken = token.replace(/[＊*X]/gu, "x").replace(/-/gu, "").slice(-4);
+  const digits = token.replace(/[＊*X]/gu, "x").replace(/-/gu, "");
+  if (issuer === "롯데" && token && (digits.length !== 4 || !/\d/u.test(digits))) return ignoredParseFailure();
+  const maskedCardToken = digits.slice(-4);
   return {
     kind: "Parsed",
     payment: {

@@ -8,6 +8,7 @@ export interface AndroidPaymentSourceRegistryEntry
 
 const ACTIVE = "active" as const;
 const VERSION = "source-registry.v1";
+export const BANK_NOTICE_PACKAGES = ["com.kakaobank.channel", "com.kbankwith.smartbank", "com.shinhan.sbanking"];
 
 function entry(
   packageName: string,
@@ -36,6 +37,8 @@ function entry(
 
 export const ANDROID_PAYMENT_SOURCE_REGISTRY: readonly AndroidPaymentSourceRegistryEntry[] =
   Object.freeze([
+    // 은행 앱은 분류 전용입니다. 기기에서 수집할 앱 목록은 변경하지 않습니다.
+    ...BANK_NOTICE_PACKAGES.map(name => entry(name, "bank-notice", "bank-notice-parser", "1.0.0")),
     entry("com.kbcard.cxh.appcard", "kb-card", "kb-card-parser", "2.0.0"),
     entry("com.kbcard.kbkookmincard", "kb-card", "kb-card-parser", "2.0.0"),
     entry("nh.smart.nhallonepay", "nh-card", "nh-pay-parser", "1.0.0"),

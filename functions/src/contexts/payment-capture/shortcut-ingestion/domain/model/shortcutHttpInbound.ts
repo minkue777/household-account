@@ -34,6 +34,7 @@ export type ShortcutHttpProcessingErrorCode =
 
 export type ShortcutHttpRequestProcessingResult =
   | { readonly kind: "connection-checked" }
+  | { readonly kind: "classified" }
   | { readonly kind: "balance-recorded" }
   | {
       readonly kind: "success";

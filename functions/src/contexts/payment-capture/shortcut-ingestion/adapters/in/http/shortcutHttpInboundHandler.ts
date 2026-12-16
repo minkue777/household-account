@@ -235,7 +235,7 @@ export function createShortcutHttpInboundHandler(input: {
           ? {}
           : { idempotencyKey }),
       });
-      if (processed.kind === "connection-checked" || processed.kind === "balance-recorded") {
+      if (processed.kind === "connection-checked" || processed.kind === "balance-recorded" || processed.kind === "classified") {
         return { status: 204, body: null };
       }
       if (processed.kind === "error") {

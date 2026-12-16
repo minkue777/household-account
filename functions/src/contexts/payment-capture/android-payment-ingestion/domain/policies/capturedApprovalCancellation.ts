@@ -21,6 +21,7 @@ interface CapturedApprovalEvidence {
   readonly canonicalCardId?: string;
   readonly companyLabel: string;
   readonly lastFour: string;
+  readonly maskedToken?: string;
 }
 
 /** Firestore 후보 조회와 실제 후보 판정이 같은 서울 날짜 범위를 사용합니다. */
@@ -60,6 +61,10 @@ export function matchesCapturedApprovalCancellation(
   if (evidence === undefined) return approval.companyLabel === "";
   const normalizeCompany = (value: string) => value.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
   if (normalizeCompany(evidence.companyLabel) !== normalizeCompany(approval.companyLabel)) return false;
-  const evidenceDigits = (evidence.maskedToken ?? "").replace(/\D/gu, "").slice(-4);
-  return evidenceDigits === "" || evidenceDigits === approval.lastFour;
+  if (!evidence.maskedToken) return true;
+  const token = evidence.maskedToken.replace(/[xX＊]/gu, "*");
+  if (!/^[\d*]{4}$/u.test(token) || !/\d/u.test(token)) return false;
+  // 구형 lastFour는 마스킹 위치가 사라져 네 자리 숫자가 모두 있어야 대조할 수 있습니다.
+  if (!approval.maskedToken) return /^\d{4}$/u.test(approval.lastFour) && token === approval.lastFour;
+  return token === approval.maskedToken.replace(/[xX＊]/gu, "*");
 }

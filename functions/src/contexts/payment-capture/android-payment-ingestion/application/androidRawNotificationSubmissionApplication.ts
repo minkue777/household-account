@@ -1,7 +1,7 @@
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import { KAKAO_TALK_FINANCIAL_SOURCE } from "../domain/policies/kakaoTalkPaymentKindPolicy";
 import type { AndroidProviderParseResult } from "../domain/model/androidProviderParser";
-import type { ForeignPayment } from "../../../household-finance/ledger/public";
+import { readForeignPayment, type ForeignPayment } from "../../../household-finance/ledger/public";
 import type { PaymentExchangeRatePort } from "./ports/out/paymentExchangeRatePort";
 import {
   ANDROID_PAYMENT_SOURCE_REGISTRY,
@@ -65,15 +65,19 @@ function branchId(observationId: string, branch: "payment" | "balance"): string 
   return `branch.${observationId.replace(/^observation\./u, "")}.${branch}`;
 }
 
-export async function convertYenPayment(
-  foreign: { readonly currency: "JPY"; readonly amount: number; readonly occurredLocalDate: string },
+export async function convertForeignPayment(
+  foreign: Pick<ForeignPayment, "currency" | "amount"> & { readonly occurredLocalDate: string },
   exchangeRates: PaymentExchangeRatePort | undefined,
 ): Promise<{ amountInWon: number; foreignPayment: ForeignPayment } | undefined> {
-  const rate = await exchangeRates?.getYenRate(foreign.occurredLocalDate).catch(() => undefined);
+  const rate = await exchangeRates?.getRateInWon(foreign.currency, foreign.occurredLocalDate).catch(() => undefined);
   if (rate === undefined || rate.rateDate > foreign.occurredLocalDate) return undefined;
-  const amountInWon = Math.round(foreign.amount * rate.rateInWon);
+  const foreignPayment = readForeignPayment({ ...rate, currency: foreign.currency, amount: foreign.amount });
+  if (!foreignPayment) return undefined;
+  const won = foreign.amount * rate.rateInWon;
+  // 0.29달러 × 1,450원이 부동소수점 오차로 420.49999999999994원이 되는 경계를 보정합니다.
+  const amountInWon = Math.round(won + won * Number.EPSILON);
   if (!Number.isSafeInteger(amountInWon) || amountInWon <= 0 || amountInWon > 2_147_483_647) return undefined;
-  return { amountInWon, foreignPayment: { currency: foreign.currency, amount: foreign.amount, ...rate } };
+  return { amountInWon, foreignPayment };
 }
 
 function acceptsCurrency(
@@ -259,7 +263,7 @@ class DefaultAndroidRawNotificationSubmissionApplication
     let foreignPayment: ForeignPayment | undefined;
     if (result.kind === "Parsed" && result.foreignCurrencyPayment !== undefined) {
       const foreign = result.foreignCurrencyPayment;
-      const converted = await convertYenPayment(foreign, this.dependencies.exchangeRates);
+      const converted = await convertForeignPayment(foreign, this.dependencies.exchangeRates);
       if (converted === undefined) {
         return { kind: "success", value: { observationId: command.input.observationId,
           completion: "partial-retryable", transactionResult: { kind: "retryableFailure", code: "EXCHANGE_RATE_UNAVAILABLE" } } };

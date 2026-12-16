@@ -68,9 +68,11 @@ class DefaultDiagnosticRetentionApplication
     const lumpSum = /(?:^|\s)하나(?:카드)?\([0-9*xX＊]{4}\)\s/u.test(selectedBody) &&
       /일시불\s+[\d,]+원/u.test(selectedBody);
     if (
+      (!selectedBody && raw.title.trim() === "null") ||
       (source.sourceType === "toss-bank" && /^\d[\d,]*\s*걸음$/u.test(raw.title.trim())) ||
       (source.sourceType === "kakao-talk-financial-message" && !lumpSum &&
-        (!/\d\s*원/u.test(selectedBody) || !/승인|취소|도시가스(?:\s*요금)?\s*청구/u.test(selectedBody))) ||
+        (!/\d\s*원/u.test(selectedBody) || !/승인|취소|도시가스(?:\s*요금)?\s*청구/u.test(selectedBody) ||
+          !/도시가스|[가-힣A-Za-z]+카드|(?:KB|NH|삼성|하나|현대|롯데|신한|우리|국민|농협|BC)\s*\(?[\d*xX＊]{4}|일시불|할부|누적|지역화폐|페이|결제내역/u.test(parseText))) ||
       (source.sourceType === "sms-card-message" && !lumpSum &&
         (!/\d\s*원/u.test(parseText) || !/승인|취소|결제|사용|납부|잔액|캐시백/u.test(parseText)))
     ) {
@@ -80,7 +82,8 @@ class DefaultDiagnosticRetentionApplication
     if (parsed.kind === "Parsed" || (source.supportsCityGasBill && parseCityGasNotification(raw))) {
       return { kind: "Skipped", reason: "PARSED", businessOutcome };
     }
-    if (parsed.code === "PREAUTHORIZATION" || parsed.code === "PROMOTION") {
+    if (parsed.notice || source.sourceType === "bank-notice" ||
+        ["PERSONAL_SENDER", "PREAUTHORIZATION", "PROMOTION"].includes(parsed.code)) {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: parsed.code, businessOutcome };
     }
 

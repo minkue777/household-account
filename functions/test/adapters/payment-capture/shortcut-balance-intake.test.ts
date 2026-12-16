@@ -118,11 +118,11 @@ describe("[IOS-004][PARSE-TOSS-001] 토스 단축어 결제의 원금과 환산�
   });
 
   it("환율 조회에 실패하거나 미래 환율을 받으면 원금으로 등록하지 않고 재시도를 허용한다", async () => {
-    const getYenRate = vi.fn<PaymentExchangeRatePort["getYenRate"]>()
+    const getRateInWon = vi.fn<PaymentExchangeRatePort["getRateInWon"]>()
       .mockRejectedValueOnce(new Error("일시 장애"))
       .mockResolvedValueOnce({ ...rate, rateDate: "2026-12-16" })
       .mockResolvedValue(rate);
-    const { record, balance, submit } = setup(yen, { getYenRate });
+    const { record, balance, submit } = setup(yen, { getRateInWon });
     const outage = { status: 503, body: { error: { code: "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE", retryable: true } } };
     expect(await submit()).toMatchObject(outage);
     expect(await submit("2026-12-16T01:00:00+09:00")).toMatchObject(outage);
@@ -130,8 +130,8 @@ describe("[IOS-004][PARSE-TOSS-001] 토스 단축어 결제의 원금과 환산�
     const success = await submit("2026-12-16T01:30:00+09:00");
     expect(success).toMatchObject({ status: 200, body: { transaction: { kind: "created" } } });
     expect(await submit()).toEqual(success);
-    expect(getYenRate).toHaveBeenCalledTimes(3);
-    expect(getYenRate).toHaveBeenLastCalledWith("2026-12-15");
+    expect(getRateInWon).toHaveBeenCalledTimes(3);
+    expect(getRateInWon).toHaveBeenLastCalledWith("JPY", "2026-12-15");
     expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0][0].branch).toMatchObject({
       amountInWon: 1119, captureContext: { originChannel: "ios-shortcut", cardEvidence: { companyLabel: "토스" },
@@ -141,9 +141,9 @@ describe("[IOS-004][PARSE-TOSS-001] 토스 단축어 결제의 원금과 환산�
   });
 
   it("HTTP 완료 기록이 사라진 뒤 환율이 바뀌어도 최초 등록 결과를 재생한다", async () => {
-    const getYenRate = vi.fn<PaymentExchangeRatePort["getYenRate"]>().mockResolvedValueOnce(rate)
+    const getRateInWon = vi.fn<PaymentExchangeRatePort["getRateInWon"]>().mockResolvedValueOnce(rate)
       .mockResolvedValue({ ...rate, rateInWon: 9.9 });
-    const { record, memory, submit } = setup(yen, { getYenRate });
+    const { record, memory, submit } = setup(yen, { getRateInWon });
     const success = await submit();
     expect(success.status).toBe(200);
     memory.remove(memory.documentsInCollection("shortcutHttpReceipts")[0].path);

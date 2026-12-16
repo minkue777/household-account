@@ -1,3 +1,5 @@
+import type { FinancialNotice } from "../parsers/financialNotice";
+
 export interface AndroidRawNotification {
   readonly postedAt?: string;
   readonly title?: string;
@@ -23,7 +25,7 @@ export interface ParsedPaymentGolden {
   readonly maskedCardToken?: string;
   readonly installmentMonths?: number;
   readonly localCurrencyType?: "gyeonggi" | "daejeon" | "sejong";
-  readonly timeSource?: "postedAt" | "clock";
+  readonly timeSource?: "postedAt" | "clock" | "dateOnly";
 }
 
 export type AndroidProviderParseResult =
@@ -31,7 +33,7 @@ export type AndroidProviderParseResult =
       readonly kind: "Parsed";
       readonly payment?: ParsedPaymentGolden;
       readonly foreignCurrencyPayment?: Omit<ParsedPaymentGolden, "amountInWon" | "approvalAmountInWon"> & {
-        readonly currency: "JPY";
+        readonly currency: "JPY" | "USD";
         readonly amount: number;
       };
       readonly balance?: {
@@ -42,6 +44,7 @@ export type AndroidProviderParseResult =
   | {
       readonly kind: "Ignored" | "Rejected";
       readonly code: string;
+      readonly notice?: FinancialNotice;
     };
 
 export interface ParseAndroidProviderNotificationInput {

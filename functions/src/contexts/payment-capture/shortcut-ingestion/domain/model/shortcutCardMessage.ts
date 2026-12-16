@@ -1,9 +1,10 @@
-import type { AndroidProviderParseResult } from "../../../android-payment-ingestion/public";
+import type { AndroidProviderParseResult, FinancialNotice } from "../../../android-payment-ingestion/public";
 
 type ParsedNotification = Extract<AndroidProviderParseResult, { kind: "Parsed" }>;
 type ShortcutBalance = NonNullable<ParsedNotification["balance"]>;
 
 export type ShortcutCardMessageParseResult =
+  | { readonly kind: "Classified"; readonly notice: FinancialNotice }
   | {
       readonly kind: "Parsed";
       readonly observationType: "approval" | "cancellation";

@@ -82,6 +82,7 @@ interface CancellationCandidate {
   readonly merchant: string;
   readonly companyLabel: string;
   readonly lastFour: string;
+  readonly maskedToken?: string;
   readonly canonicalCardId?: string;
 }
 
@@ -121,6 +122,7 @@ function candidate(
     merchant: typeof data.originalMerchant === "string" ? data.originalMerchant : data.merchant,
     companyLabel: typeof card.companyLabel === "string" ? card.companyLabel : "",
     lastFour: typeof card.lastFour === "string" ? card.lastFour : "",
+    maskedToken: typeof card.maskedToken === "string" ? card.maskedToken : undefined,
     ...(typeof data.canonicalCardId === "string"
       ? { canonicalCardId: data.canonicalCardId }
       : {}),

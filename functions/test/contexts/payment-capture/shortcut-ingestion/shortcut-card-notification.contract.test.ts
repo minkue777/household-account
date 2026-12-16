@@ -26,6 +26,41 @@ const kb = "KB국민카드1234 승인\n12,300원 일시불\n07/19 10:15\n가맹�
 const samsung = "삼성1234승인 김*원\n12,340원 일시불\n08/08 13:33 예시매장\n누적55,000원";
 
 describe("[IOS-016] 단축어의 카드사 알림", () => {
+  const kbSms = "KB국민카드6341승인\n김*은님\n7,200원 일시불\n12/31 23:59\n겨울 서점\n누적98,000원";
+
+  it("[PARSE-KB-001] 명의자가 별도 행인 연말 문자를 알림이나 문자로 받아도 같은 승인이다", () => {
+    for (const prefix of ["[Web발신]\n", "[카드알림]\n국민카드\n[Web발신]\n"]) {
+      expect(parse(prefix + kbSms, "2026-01-01T00:00:30+09:00")).toEqual({
+        kind: "Parsed", observationType: "approval", amountInWon: 7200,
+        merchant: "겨울 서점", occurredLocalDate: "2025-12-31", occurredLocalTime: "23:59",
+        cardEvidence: { companyLabel: "국민", maskedToken: "6341" },
+      });
+    }
+  });
+
+  it.each([
+    kbSms.replace("김*은님", "지출 예정"), kbSms.replace("6341", "****"),
+    kbSms.replace("7,200", "7,20"), kbSms.replace("겨울 서점", "누적7,200원"),
+    kbSms.replace("겨울 서점", "가맹…"), kbSms.replace("승인", "가승인"),
+    kbSms + "\n다른 결제", kbSms + "\n" + kbSms,
+  ])("국민카드 문자의 단일 승인 근거가 흐리면 등록하지 않는다 (%#)", (body) => {
+    expect(parse("[Web발신]\n" + body).kind).toBe("Rejected");
+  });
+
+  it.each([
+    ["법인", "13,100원 승인", 13100],
+    ["", "KRW 16,007 해외승인", 16007],
+  ] as const)("[PARSE-LOTTE-001] 롯데%s의 %s 원금과 카드 근거를 지킨다", (issuer, charge, amount) => {
+    const text = "모의 서점\n" + charge + "\n김*은 롯데" + issuer + "6*4*\n일시불 08/29 09:01\n누적787,900원";
+    const sms = parse("[Web발신]\n" + text);
+    expect(sms).toMatchObject({
+      kind: "Parsed", observationType: "approval", amountInWon: amount,
+      merchant: "모의 서점", cardEvidence: { companyLabel: "롯데", maskedToken: "6x4x" },
+    });
+    expect(parse("[카드알림]\n롯데카드\n" + text)).toEqual(sms);
+    expect(parse("[카드알림]\n대화방\n" + text + "\n" + text).kind).toBe("Rejected");
+  });
+
   it.each([
     "kb-approval", "kb-cancellation", "kb-inline-approval-mega-mgc",
     "kb-inline-approval-coupang-eats", "nh-approval", "nh-cancellation",

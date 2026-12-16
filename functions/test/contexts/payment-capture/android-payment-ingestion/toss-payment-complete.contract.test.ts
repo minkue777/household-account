@@ -33,9 +33,19 @@ describe("토스 결제 완료 알림", () => {
     { title, text: "국민카드 ・ 토스쇼핑" },
     { title, text: "토스페이머니 ・ 토스쇼핑" },
     { title: "쿠폰 알림", text: "(광고) 11,512원 결제 완료하면 혜택\n토스뱅크 ・ 토스쇼핑" },
-    { title: "800원 출금", text: "내 토스뱅크 통장 → 9월교통카드이용" },
   ])("[T-PARSE-002][PARSE-TOSS-001] 승인 근거 없는 알림은 무시한다: %j", notification => {
     expect(parse(notification)).toEqual({ kind: "Ignored", code: "PARSE_FAILED" });
+  });
+
+  it("[T-PARSE-002][PARSE-TOSS-001] 후불 교통카드 출금은 은행 거래로만 분류하고 카드 승인을 만들지 않는다", () => {
+    expect(parse({ title: "800원 출금", text: "내 토스뱅크 통장 → 9월교통카드이용" })).toEqual({
+      kind: "Ignored", code: "FINANCIAL_NOTICE",
+      notice: { kind: "bank", movement: {
+        bank: "토스뱅크", accountLabel: "토스뱅크 내 토스뱅크 통장", direction: "out",
+        merchant: "9월교통카드이용", amountInWon: 800, type: "expense",
+        occurredLocalDate: "2026-09-07", occurredLocalTime: "15:55",
+      } },
+    });
   });
 
   it("[T-PARSE-002][PARSE-TOSS-001] 가승인과 금액 범위 검증을 유지한다", () => {

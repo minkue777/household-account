@@ -162,6 +162,102 @@ test('[IOS-016] 카카오톡으로 전달된 삼성카드 본문은 등록 카�
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toMatch(/테스트 대화방|\[Web발신\]|누적1,332,233원/);
 });
 
+test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE-004] 카드 문자 변형은 Android와 단축어 사이에서 중복되지 않고 취소완료는 원거래만 취소한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  const { rawCredential } = await issueShortcut(request, actor);
+  const { postedAt } = rawNotification().notification;
+  const date = postedAt.slice(0, 10);
+  const day = date.slice(5).replace('-', '/');
+  const iphone = (body: string) => submitShortcut(request, rawCredential, '[Web발신]\n' + body);
+  const android = (text: string) => submitRaw(request, actor, {
+    contractVersion: 'android-raw-notification.v1', observationId: randomUUID(),
+    packageName: 'com.samsung.android.messaging', notification: { postedAt, title: '카드내역', text: '[Web발신]\n' + text },
+  });
+  const corp = `가상 문구점\n21,500원 승인\n김*은 롯데법인7812\n일시불 ${day} 00:00\n누적192,000원`;
+  const samples = [
+    ['롯데', '가상 문구점', 21500, corp],
+    ['롯데', 'TEST.SHOP', 13407, `TEST.SHOP\nKRW 13,407 해외승인\n김*은 롯데7*1*\n일시불 ${day} 00:00\n누적205,407원`],
+    ['현대', '가상 마트', 8600, `현대 MY BUSINESS 승인\n김*은\n8,600원 일시불\n${day} 00:00\n가상 마트\n누적91,300원`],
+    ['하나', '가상 서점', 7300, `하나7*1*승인 김*은 7,300원 일시불 ${day} 00:00 가상 서점 누적92,400원`],
+    ['국민', '가상 병원', 5200, `KB국민카드7812승인\n김*은님\n5,200원 일시불\n${day} 00:00\n가상 병원\n누적31,000원`],
+    ['신한', '예시 문구', 6100, `신한카드(7812)승인 김*은 6,100원(일시불)${day} 00:00 예시 문구 누적107,200원`],
+    ['롯데', '예시 통신 자동이체', 18300, `예시 통신 자동이체\n18,300원(1건) 승인\n김*은 롯데7*1*\n${day}`],
+  ] as const;
+  expect(await iphone(samples[2][3])).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
+  for (const issuer of new Set(samples.map(([issuer]) => issuer))) await registerCard(request, actor, issuer, '7812');
+  expect((await android(corp.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
+  const ids = [];
+  for (const [, merchant, amountInWon, body] of samples) {
+    const { transactionResult } = await android(body);
+    expect(transactionResult).toMatchObject({ kind: 'created', quickEditSnapshot: { merchant, amountInWon, accountingDate: date } });
+    ids.push(transactionResult.transactionId);
+    expect(await iphone(body)).toMatchObject({
+      status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: transactionResult.transactionId } },
+    });
+  }
+  expect(await ledgerRecords(request)).toHaveLength(samples.length);
+  const cancellation = `가상 문구점\n21,500원 취소완료\n김*은 롯데7*1*\n${day}`;
+  expect(await iphone(cancellation)).toMatchObject({ status: 200, body: { transaction: { kind: 'cancelled', transactionIds: [ids[0]] } } });
+  expect((await ledgerRecords(request)).map(row => row.id).sort()).toEqual(ids.slice(1).sort());
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toMatch(/김\*은|\[Web발신\]|누적192,000원/);
+});
+
+test('[PARSE-HANA-001][CAN-003][ING-SAVE-004] 하나Pay의 할인취소액은 지출이 아니며 제목의 전액 취소만 원거래를 제거한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '하나', '3419');
+  const { postedAt } = rawNotification().notification;
+  const day = postedAt.slice(5, 10).replace('-', '.');
+  const send = (title: string, text: string) => submitRaw(request, actor, {
+    contractVersion: 'android-raw-notification.v1', observationId: randomUUID(),
+    packageName: 'com.hanaskcard.paycla', notification: { postedAt, title, text },
+  });
+  const card = `신용(일시불,3*1*) / ${day} 00:00`;
+  const created = await send('(결제) 18,200원', `예시 마트 / ${card} / 누적이용금액 479,200원`);
+  expect(created.transactionResult).toMatchObject({ kind: 'created', quickEditSnapshot: { merchant: '예시 마트', amountInWon: 18200 } });
+  const body = `할인취소 -1,300원 / ${card} / 예시 마트`;
+  expect((await send('(결제취소) 18,200원', body)).transactionResult).toBeUndefined();
+  expect(await ledgerRecords(request)).toHaveLength(1);
+  expect((await send('(결제취소) -18,200원', body)).transactionResult).toMatchObject({
+    kind: 'cancelled', transactionIds: [created.transactionResult.transactionId],
+  });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+});
+
+test('[PARSE-COMMON-001][IOS-016][ING-SAVE-004] 입출금·납부 예정·발급사 없는 월렛 알림은 등록 카드가 있어도 원장과 진단에 남기지 않는다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  const { rawCredential } = await issueShortcut(request, actor);
+  for (const company of ['삼성', '롯데', '국민']) await registerCard(request, actor, company, '7213');
+  const { postedAt } = rawNotification().notification;
+  const day = postedAt.slice(5, 10).replace('-', '/');
+  const bank = `[Web발신]\n[KB]${day} 00:00\n987654**321\n테스트마트\n출금\n17,300\n잔액240,000`;
+  const due = '[Web발신]\n[롯데카드]12/28출금예정77,400원';
+  for (const [packageName, title, text] of [
+    ['com.samsung.android.messaging', '1588-0000', bank],
+    ['com.samsung.android.messaging', '롯데카드', due],
+    ['com.kakaobank.channel', '출금 7,600원', '보통통장(7213) → 테스트마트'],
+    ['com.samsung.android.spay', '₩8,500 결제 완료', '테스트마트'],
+  ]) {
+    expect(await submitRaw(request, actor, { contractVersion: 'android-raw-notification.v1',
+      observationId: randomUUID(), packageName, notification: { postedAt, title, text },
+    })).toEqual({ completion: 'terminal', observationId: expect.any(String) });
+  }
+  for (const message of [bank, '[카드알림]\n롯데카드\n' + due]) {
+    const key = randomUUID();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await request.post(shortcutUrl, {
+        headers: { authorization: `Bearer ${rawCredential}`, 'idempotency-key': key },
+        data: { contractVersion: 'shortcut-payment.v1', message },
+      });
+      expect(response.status()).toBe(204);
+      expect(await response.text()).toBe('');
+    }
+  }
+  expect(await ledgerRecords(request)).toEqual([]);
+  expect(await records(request, 'notification_debug_logs')).toEqual([]);
+  expect((await records(request, 'outboxEvents')).filter(event => event.eventType === 'TransactionRecorded')).toEqual([]);
+});
+
 test('[PARSE-HANA-001][IOS-003][IOS-016][ING-SAVE-004] 하나카드 누적형과 승인형은 앱·문자·카톡을 통틀어 본인 일시불 한 건만 등록한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '하나', '4278');

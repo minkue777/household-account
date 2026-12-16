@@ -41,7 +41,7 @@ interface ParsedPaymentGolden {
   maskedCardToken?: string;
   installmentMonths?: number;
   localCurrencyType?: string;
-  timeSource?: "postedAt" | "clock";
+  timeSource?: "postedAt" | "clock" | "dateOnly";
 }
 
 type AndroidProviderParseResult =
