@@ -215,7 +215,7 @@ Functions의 `SourceSelector`는 서버 `PaymentSourceRegistry`에서 package를
 
 연도 없는 월·일·시·분은 parser별 휴리스틱으로 결정하지 않고 DEC-029의 `PaymentOccurrenceYearPolicyV1`을 사용합니다. Policy는 위에서 확정한 서울 기준 수신 시각을 입력받고 수신 연도의 후보가 수신 시각보다 미래면 전년으로 내립니다. 윤년처럼 후보가 유효하지 않으면 유효하면서 미래가 아닌 가장 가까운 과거 연도까지 탐색합니다. 같은 날짜의 미래 시각에도 허용 오차를 두지 않으며 불가능한 날짜·시각은 `INVALID_DATE` 또는 `INVALID_TIME`입니다. Kotlin과 TypeScript 구현은 `T-PARSE-003` JSON fixture로 계약을 공유합니다.
 
-하나Pay(`com.hanaskcard.paycla`)는 `hana-card-parser` v1.0.0을 사용합니다. 문자·카카오톡에서 하나카드 괄호형 번호 헤더가 보이면 일반 SMS 후보 순회 전에 같은 [전용 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 한 건 전체를 검증합니다. 카드번호와 명의자, 일시불 금액, 거래 일시, 상태, 가맹점의 다섯 행이 필요합니다. 네 번째 행의 `누적 …원`은 승인 표시로만 쓰며 거래액은 두 번째 행에서 읽습니다. 형식이 맞지 않으면 앞 행을 잘라 재시도하지 않습니다.
+Android는 등록된 출처를 확인한 뒤 단축어와 같은 [결제 판정 함수](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentNotification.ts)를 호출합니다. 하나Pay(`com.hanaskcard.paycla`)는 `hana-card-parser` v1.0.0을 사용합니다. 앱 패키지가 없는 경로도 결제 제목과 네 항목으로 구성된 하나Pay 본문을 함께 검증합니다. 문자·카카오톡에서 하나카드 괄호형 번호 헤더가 보이면 일반 SMS 후보 순회 전에 같은 [전용 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 한 건 전체를 검증합니다. 카드번호와 명의자, 일시불 금액, 거래 일시, 상태, 가맹점의 다섯 행이 필요합니다. 네 번째 행의 `누적 …원`은 거래액에서 제외합니다. 두 번째 행이 `일시불취소`이면 누적액이 있어도 해당 취소 원금을 사용합니다. 형식이 맞지 않으면 앞 행을 잘라 재시도하지 않습니다.
 
 문자, 카카오톡 메시지, iPhone 단축어는 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts)의 공급자 목록을 사용합니다. Android 전용 앱은 같은 목록에서 등록된 패키지에 대응하는 파서만 호출합니다. 일반 카드 문자와 NH 납부 확인은 개별 공급자 검사 뒤에 실행합니다. 도시가스 고지서의 카드 없는 등록은 Android 카카오톡의 출처와 고지서 형식이 확인된 경우에만 허용합니다.
 

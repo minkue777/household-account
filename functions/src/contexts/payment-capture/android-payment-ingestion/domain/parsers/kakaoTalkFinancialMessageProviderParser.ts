@@ -11,7 +11,7 @@ const KAKAO_TALK_PACKAGE = "com.kakao.talk";
 const KAKAO_EXPORT_PREFIX =
   /^\[[^\]\r\n]{1,80}\]\s+\[(오전|오후)\s+(1[0-2]|0?[1-9]):[0-5]\d\]\s*/gmu;
 
-export function kakaoMessageBlocks(value: string): readonly string[] {
+function kakaoMessageBlocks(value: string): readonly string[] {
   const matches = [...value.matchAll(KAKAO_EXPORT_PREFIX)];
   if (matches.length === 0) {
     const normalized = bodyLines(value).join("\n");
@@ -54,19 +54,27 @@ function distinctCandidates(context: ProviderParserContext): readonly string[] {
   return candidates;
 }
 
-function parseKakaoCardMessage(
-  context: ProviderParserContext,
-): AndroidProviderParseResult {
+function parseBlocks(context: ProviderParserContext, blocks: readonly string[]): AndroidProviderParseResult {
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const result = parsePaymentMessage({ ...context, title: "", body: blocks[index] });
+    if (result.kind === "Parsed") return result;
+  }
+  return ignoredParseFailure();
+}
+
+// 발신자 표시가 포함된 전달문에도 동일한 대화 경계를 적용합니다.
+export function parseKakaoExport(context: ProviderParserContext): AndroidProviderParseResult | undefined {
+  const { title, body } = context;
+  const detail = title && body.startsWith(title + "\n") ? body.slice(title.length + 1) : body;
+  const blocks = kakaoMessageBlocks(detail);
+  if (blocks.length === 1 && blocks[0] === detail) return undefined;
+  return parseBlocks(context, blocks);
+}
+
+function parseKakaoCardMessage(context: ProviderParserContext): AndroidProviderParseResult {
   for (const candidate of distinctCandidates(context)) {
-    const blocks = kakaoMessageBlocks(candidate);
-    for (let index = blocks.length - 1; index >= 0; index -= 1) {
-      const result = parsePaymentMessage({
-        ...context,
-        title: "",
-        body: blocks[index],
-      });
-      if (result.kind === "Parsed") return result;
-    }
+    const result = parseBlocks(context, kakaoMessageBlocks(candidate));
+    if (result.kind === "Parsed") return result;
   }
   return ignoredParseFailure();
 }

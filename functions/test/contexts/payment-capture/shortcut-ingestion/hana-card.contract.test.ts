@@ -3,8 +3,9 @@ import { createProviderParserGoldenDriver } from "../../../support/provider-pars
 import { createShortcutCardMessageParserDriver } from "../../../support/shortcut-card-message-parser-driver";
 import { resolveActivePaymentSource } from "../../../../src/contexts/payment-capture/android-payment-ingestion/domain/model/defaultPaymentSourceRegistry";
 
-const receivedAt = "2026-09-15T10:00:00+09:00";
+const receivedAt = "2026-10-07T10:00:00+09:00";
 const sample = "하나(4*7*) 김*준님\n일시불 12,340원\n09/15 09:37\n누적 89,000원\n예시 백화점";
+const cancelled = "하나(1*3*) 김*나님\n일시불취소 70,000원\n10/06 11:01\n누적 238,000원\n하나백화점";
 const android = (packageName: string, text: string, title = "알림") => {
   const source = resolveActivePaymentSource(packageName);
   if (!source) throw new Error("등록되지 않은 출처");
@@ -17,6 +18,23 @@ const iphone = (message: string) => createShortcutCardMessageParserDriver().pars
 });
 
 describe("[PARSE-HANA-001][IOS-003][IOS-016] 하나카드 일시불", () => {
+  it("누적액이 있어도 일시불취소의 원금 70,000원만 취소한다", () => {
+    const fields = {
+      amountInWon: 70000, merchant: "하나백화점", occurredLocalDate: "2026-10-06", occurredLocalTime: "11:01",
+    };
+    for (const prefix of ["", "[Web발신]\n", "[카드알림]\n하나카드\n"]) {
+      expect(iphone(prefix + cancelled)).toEqual({
+        kind: "Parsed", observationType: "cancellation", ...fields,
+        cardEvidence: { companyLabel: "하나", maskedToken: "1x3x" },
+      });
+    }
+    for (const app of ["com.android.mms", "com.hanaskcard.paycla", "com.kakao.talk"]) {
+      expect(android(app, cancelled)).toEqual({
+        kind: "Parsed", payment: { ...fields, type: "cancellation", cardCompany: "하나", maskedCardToken: "1*3*" },
+      });
+    }
+  });
+
   it.each([
     ["누적 89,000원", "approval"], ["승인", "approval"],
     ["취소", "cancellation"], ["승인취소", "cancellation"],
@@ -50,6 +68,9 @@ describe("[PARSE-HANA-001][IOS-003][IOS-016] 하나카드 일시불", () => {
   });
 
   it.each([
+    cancelled.replace("일시불취소", "일시불취소 요청"), cancelled.replace("일시불취소", "일시불 부분취소"),
+    cancelled.replace("누적 238,000원", "승인"), cancelled.replace("누적 238,000원", "누적 238,00원"),
+    cancelled.replace("70,000원", "-70,000원"), cancelled + "\n" + sample,
     sample.replace("4*7*", "****"), sample.replace("4*7*", "12345"),
     sample.replace("김*준님", "님"), sample.replace("김*준님", "***님"),
     sample.replace("김*준님", "김님"), sample.replace("김*준님", "김*준"),

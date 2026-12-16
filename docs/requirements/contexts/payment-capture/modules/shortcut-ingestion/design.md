@@ -15,7 +15,7 @@
 HTTP request
   → Shortcut transport/schema/credential
   → 정규화한 message가 [가계부 연결 확인]이면 인증·한도 검증 후 HTTP 204로 종료
-  → [카드알림] 접두가 있으면 앱 알림 파서, 그 외에는 문자 파서
+  → [카드알림] 표지와 제목 분리 → Android와 공통인 결제·안내 판정
   → CaptureEnvelope.v1(승인·취소, 지역화폐 잔액 또는 둘 다)
   → Payment Intake 공개 Port
   → 거래와 알림 결과를 분리한 HTTP 응답. 잔액만 처리하면 HTTP 204
@@ -166,13 +166,13 @@ HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 
 
 **앱 알림 (`IOS-016`)**
 
-- `message`가 `[카드알림]`으로 시작하면 [알림 파서](../../../../../../functions/src/contexts/payment-capture/shortcut-ingestion/domain/policies/shortcutNotification.ts)를 사용합니다. 표지 한 줄 뒤에 제목과 본문을 줄바꿈으로 이어 붙입니다. 표지가 잘못 붙은 경우에도 문자 파서로 다시 시도하지 않습니다.
-- 앱·문자·카카오톡은 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts)에서 해석합니다. 카드사 앱은 끝 네 자리의 숫자 근거, 승인·취소, 금액, 일시, 가맹점이 한 건으로 확인되어야 합니다. 단축어의 앱 이름을 카드사 증거로 사용하지 않습니다.
+- [단축어 입력 처리](../../../../../../functions/src/contexts/payment-capture/shortcut-ingestion/domain/policies/shortcutNotification.ts)는 첫 줄의 `[카드알림]` 표지를 제거하고 제목과 전체 원문, 최초 접수 시각을 전달합니다. 표지가 잘못 붙으면 거부합니다.
+- 앱·문자·카카오톡은 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentNotification.ts)에서 해석합니다. 단축어는 카드번호·시각·제목 형식을 다시 검사하지 않습니다. 공통 판정 결과를 승인·취소, 외화, 잔액, 금융 안내 또는 거부 응답으로 변환합니다.
 - 경기지역화폐는 서비스명 또는 지갑명이 붙은 총 보유 잔액으로 확인합니다. 제목의 `결제 완료 N원` 또는 `결제 취소 N원`과 본문의 가맹점을 함께 읽습니다. 대전사랑카드와 여민전도 지원합니다. 결제와 잔액은 독립 처리하고 은행 입출금·이체는 제외합니다.
 - 거래 시각이 없는 지역화폐·간편결제 형식에는 최초 접수 시각을 사용합니다. 다른 기기에서도 같은 가구·분·금액·정규화 가맹점으로 관측하면 중복으로 처리합니다. 토스 엔화 결제는 Android와 같은 환산 및 원금 보존 규칙을 따릅니다.
 - 공용 단축어의 앱 알림에는 앱 식별자가 없습니다. 삼성·하나카드 거래는 제목이 비어 있어도 제목 줄을 따로 분리하고, Android와 같은 카카오톡 메시지 구분 규칙으로 본문 한 건을 확인합니다. 대화방 이름, 대화 시각과 `[Web발신]`은 거래 근거로 쓰지 않습니다. 등록 카드의 실제 승인·취소와 같은 형식으로 전달한 메시지도 처리될 수 있습니다.
-- 하나카드 앱 알림과 문자는 [같은 서버 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 처리합니다. 괄호형 번호와 명의자, 일시불 금액, `MM/DD HH:mm`, 상태, 가맹점 다섯 행을 검증합니다. 네 번째 행의 `누적 …원`과 `승인`은 승인, `취소`와 `승인취소`는 취소입니다. 거래액은 일시불 행에서만 읽습니다.
-- 인증번호·광고·거절·결제예정·여러 거래가 섞인 알림, 시각이 빠진 요약과 누적액만 있는 알림은 거부합니다. 삼성의 음수 취소는 양수 원금으로 처리합니다.
+- 하나카드 앱 알림과 문자는 [같은 서버 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/cards/hanaCard.ts)로 처리합니다. 괄호형 번호와 명의자, 일시불 금액, `MM/DD HH:mm`, 상태, 가맹점 다섯 행을 검증합니다. 거래액과 취소 여부는 [공통 하나카드 규칙](../android-payment-ingestion/requirements.md#추가-카드-알림-판정)을 따릅니다.
+- 인증번호·광고·거절·누적액만 있는 알림과 한 건으로 확정할 수 없는 거래는 등록하지 않습니다. 일반 결제예정은 안내로 분류하며 국민카드 후불교통 이용 합계는 기존 공통 규칙을 따릅니다. 삼성의 음수 취소는 양수 원금으로 처리합니다.
 - 미지원 형식은 `UNSUPPORTED_MESSAGE`(422)로 거부하고 설정에서 `unsupported` 상태와 지출 내역 확인 방법을 안내합니다. 진단 원문은 파서 개선에만 사용하며 새 파서를 추가해도 이전 알림을 소급 처리하지 않습니다. 기존 필터를 통과하는 새 형식은 서버 파서를 추가하면 이후 요청부터 같은 키와 v1 계약으로 처리할 수 있습니다.
 
 **문자 (`IOS-003`)**
@@ -325,7 +325,7 @@ Shortcut 모듈 자체에는 Canonical 영속 Aggregate가 없습니다. 요청�
 - `CaptureDuplicateObserved.v1`의 유일 producer는 Payment Capture Intake입니다. Notifications는 이를 새 거래 Event로 해석하지 않고 duplicate template intent로 변환하며, 같은 receipt 재시도는 같은 Event·delivery key로 한 번만 전송됩니다.
 - HTTP 응답은 알림 delivery를 기다리느라 거래 성공을 실패로 바꾸지 않습니다. `GetDeliveryStatus`가 필요한 경우 `deliveryId`를 반환합니다.
 - Shortcut message 원문은 Event, Outbox, receipt, 알림 payload, 일반 로그에 포함하지 않습니다. 유일한 예외는 IOS-014의 앱 알림·문자 파싱 실패 진단을 위한 관리자 전용 임시 `notification_debug_logs`입니다.
-- 문자 파서는 단축어 전용 사례를, 카드 앱 알림은 Android 공급자별 비식별 사례 중 거래 일시를 확인할 수 있는 사례를 사용합니다.
+- 같은 비식별 거래를 Android와 단축어의 앱 알림·문자·카카오톡으로 전달하여 거래 유형, 금액, 일시, 가맹점, 카드 근거와 중복 처리를 비교합니다.
 
 ## 9. 오류·보안·관측성
 

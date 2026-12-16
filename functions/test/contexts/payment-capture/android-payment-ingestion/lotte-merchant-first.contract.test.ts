@@ -122,6 +122,8 @@ describe("[T-PARSE-001][PARSE-LOTTE-001] 롯데 가맹점 우선 통지", () => 
     } });
     const message = "[Web발신]\n" + text;
     const parsed = shortcut(message);
+    expect(shortcut("[카드알림]\n롯데카드\n" + text)).toEqual(parsed);
+    expect(shortcut("[카드알림]\n테스트 대화방\n" + text)).toEqual(parsed);
     expect(parsed).toMatchObject({ kind: "Parsed", observationType: type,
       merchant, amountInWon: amount, occurredLocalDate: day, occurredLocalTime: "12:00" });
     expect(createShortcutCardMessageParserDriver().parse({

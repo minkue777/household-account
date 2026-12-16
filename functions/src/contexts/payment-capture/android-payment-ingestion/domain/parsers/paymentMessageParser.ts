@@ -16,8 +16,8 @@ import {
 } from "./cardProviderParsers";
 import { completedLocalMessage, localCurrencyProvider } from "./localCurrencyMessage";
 import { containsSensitiveNotificationContent } from "../policies/containsSensitiveNotificationContent";
-import { parseStandardCardMessage } from "./cards/standardCardMessage";
-import { hasHanaCardHeader, parseHana } from "./cards/hanaCard";
+import { parseStandardCardMessage, standardCardHeaderFailure } from "./cards/standardCardMessage";
+import { hasHanaCardHeader, hasHanaPayHeader, parseHana, parseHanaPay } from "./cards/hanaCard";
 import { hasHyundaiCardHeader, parseHyundai } from "./cards/hyundaiCard";
 import { parseLotteMerchantFirstMessage } from "./cards/lotteCard";
 import { parseShinhanAlert } from "./cards/shinhanCard";
@@ -37,7 +37,7 @@ import {
 const NH_SENDER_PATTERN = /^\[NH농협카드\]$/u;
 const NH_BILLING_PATTERN = /(\d{2})월분\s+(.+?)\s+([\d,]+)원/u;
 const NH_COMPLETION_PATTERN = /카드\s*정상\(승인\)납부\s*완료\.?/u;
-const PROMOTION = /(?:^|[\s\[(])광고(?:$|[\s\]):：])|신청\s*마감|이벤트\s*(?:안내|응모)|쿠폰\s*(?:받기|도착|안내)|혜택\s*(?:안내|받기)/u;
+const PROMOTION = /(?:^|[\s\[(])광\s*고(?:$|[\s\]):：])|신청\s*마감|이벤트\s*(?:안내|응모)|쿠폰\s*(?:받기|도착|안내)|혜택\s*(?:안내|받기)/u;
 
 export const PAYMENT_PROVIDERS: readonly ProviderParserDefinition[] = [
   kbCardProviderParser,
@@ -90,18 +90,28 @@ function parseNhBill(
   });
 }
 
+export function isPaymentPromotion(body: string): boolean {
+  return PROMOTION.test(body);
+}
+
 export function parsePaymentMessage(context: ProviderParserContext): AndroidProviderParseResult {
   const body = context.body.replace(/\p{Cf}/gu, "").replace(/＊/gu, "*").replace(/승인 +취소/gu, "승인취소");
   if (PROMOTION.test(body)) return ignoredParseFailure("PROMOTION");
-  if (containsSensitiveNotificationContent(body) || /거절|거부|실패|미승인|부분\s*취소/u.test(body) ||
+  if (/^삼성[\d*xX]/u.test(context.title) || containsSensitiveNotificationContent(body) || /거절|거부|실패|미승인|부분\s*취소/u.test(body) ||
       (body.match(/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}/gu)?.length ?? 0) > 1) {
     return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
   }
   // 엔화 결제와 취소가 묶인 원문을 앞 행부터 잘라 단일 거래로 재시도하지 않습니다.
   if (TOSS_YEN_MARKER.test(body)) return tossBankProviderParser.parse({ ...context, body });
   const lines = bodyLines(body);
-  const candidates = lines.slice(0, 3).map((_, index) => lines.slice(index).join("\n"));
+  // 임의로 앞 행을 자르면 거절 사유나 다른 거래의 금액을 지우고 재시도하게 됩니다.
+  const candidates = [lines.join("\n")];
+  let start = 0;
+  if (context.title && lines[0] === context.title) start++;
+  if (lines[start] === "[Web발신]") start++;
+  if (start && start < lines.length) candidates.push(lines.slice(start).join("\n"));
   // 본문 전체를 검증하는 카드 형식은 앞 행을 잘라 다른 거래로 재시도하지 않습니다.
+  if (candidates.some(hasHanaPayHeader)) return parseHanaPay({ ...context, body });
   if (candidates.some(hasHanaCardHeader)) return parseHana({ ...context, body });
   if (candidates.some(hasHyundaiCardHeader)) return parseHyundai({ ...context, body });
   if (candidates.some(line => /^신한카드\(/u.test(line))) return parseShinhanAlert({ ...context, body });
@@ -109,6 +119,7 @@ export function parsePaymentMessage(context: ProviderParserContext): AndroidProv
   if (lotte) return lotte;
   const local = localCurrencyProvider({ ...context, body });
   for (const candidate of candidates) {
+    if (candidate !== body && /\d\s*원|[0-9*xX]{4}\s*승인/u.test(context.title)) break;
     const input = { ...context, body: candidate };
     for (const parser of PAYMENT_PROVIDERS) {
       const currency = parser === gyeonggiLocalCurrencyProviderParser || parser === daejeonLocalCurrencyProviderParser
@@ -125,14 +136,10 @@ export function parsePaymentMessage(context: ProviderParserContext): AndroidProv
       return result;
     }
     const standard = parseStandardCardMessage(input);
-    if (standard) {
-      if (standard.kind === "Parsed" && context.notification && (standard.payment?.amountInWon ?? 0) > 2_147_483_647) {
-        return ignoredParseFailure("AMOUNT_OUT_OF_RANGE");
-      }
-      return standard;
-    }
+    if (standard) return standard;
     const bill = parseNhBill(input);
     if (bill.kind === "Parsed") return bill;
   }
-  return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+  return ignoredParseFailure(standardCardHeaderFailure(lines.find(line => line !== context.title && line !== "[Web발신]") ?? "")
+    ?? "NOT_COMPLETED_PAYMENT");
 }

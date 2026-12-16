@@ -81,19 +81,22 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
     '모바일 지출 수정창에 결제 일시와 카드번호가 한 줄로 보여야 합니다.').toBe(true);
 });
 
-test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복을 처리하고 민감정보가 없는 파싱 실패만 진단에 남긴다', async ({ page, request }) => {
+test('[IOS-016][IOS-015][PARSE-KB-001][ING-SAVE-004] iOS 카드 승인·취소와 Android 카톡·문자 중복을 처리하고 민감정보가 없는 파싱 실패만 진단에 남긴다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '국민', '1234');
   await registerCard(request, actor, '삼성', '1234');
   const { rawCredential } = await issueShortcut(request, actor);
   const send = (message: string) => submitShortcut(request, rawCredential, message);
   const { title, textLines, postedAt } = rawNotification({ time: '00:00', merchant: '가맹점가' }).notification;
-  const kb = ['[카드알림]', title, ...textLines].join('\n');
+  const kbBody = [title, ...textLines].join('\n');
+  const kb = '[카드알림]\n' + kbBody;
+  const chat = '[카드알림]\n테스트 대화방\n' + kbBody;
   const unauthorized = await request.post(shortcutUrl, { data: { contractVersion: 'shortcut-payment.v1', message: kb } });
   expect(unauthorized.status()).toBe(401);
   for (const [message, code, status] of [
     [`${kb}\n인증번호 954321`, 'UNSUPPORTED_MESSAGE', 'unsupported'],
     [kb.replace('1234', '5678'), 'CARD_NOT_REGISTERED_FOR_ACTOR', 'unregistered'],
+    [chat.replace('1234', '5678'), 'CARD_NOT_REGISTERED_FOR_ACTOR', 'unregistered'],
     ['[카드알림]\nKB국민카드 혜택\n포인트 이벤트 안내', 'UNSUPPORTED_MESSAGE', 'unsupported'],
   ]) {
     expect(await send(message)).toMatchObject({ status: 422, body: { error: { code, retryable: false } } });
@@ -105,6 +108,13 @@ test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복
   expect(approved).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
   expect((await shortcutCredential(request, actor)).cardNotificationStatus).toBe('recorded');
   const kbId = approved.body.transaction.transactionId;
+  const duplicate = { kind: 'duplicate', existingTransactionId: kbId };
+  expect(await send(chat)).toMatchObject({ status: 200, body: { transaction: duplicate } });
+  const android = await submitRaw(request, actor, {
+    contractVersion: 'android-raw-notification.v1', observationId: randomUUID(), packageName: 'com.kakao.talk',
+    notification: { postedAt, title: '테스트 대화방', text: kbBody },
+  });
+  expect(android.transactionResult).toMatchObject(duplicate);
   expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
     id: kbId, creatorMemberId: actor.memberId, cardDisplay: '국민(1234)', merchant: '가맹점가',
     amountInWon: 12300, accountingDate: postedAt.slice(0, 10), localTime: '00:00',
@@ -123,7 +133,7 @@ test('[IOS-016][IOS-015] iOS 27 카드 알림은 승인·취소와 문자 중복
   })]);
   const outbox = await records(request, 'outboxEvents');
   expect(outbox.filter(event => event.eventType === 'TransactionRecorded')).toHaveLength(2);
-  expect(JSON.stringify(outbox)).not.toMatch(/\[카드알림\]|KB국민카드|인증번호 954321|포인트 이벤트 안내|삼성카드 승인안내|누적1,332,233원/);
+  expect(JSON.stringify(outbox)).not.toMatch(/\[카드알림\]|테스트 대화방|KB국민카드|인증번호 954321|포인트 이벤트 안내|삼성카드 승인안내|누적1,332,233원/);
 
   const id = samsung.body.transaction.transactionId;
   expect(await send(sms)).toMatchObject({ status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: id } } });
@@ -194,6 +204,12 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
     expect(await iphone(body)).toMatchObject({
       status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: transactionResult.transactionId } },
     });
+    if (issuer === '현대') {
+      // 카드번호가 없는 본문도 같은 가구원의 유일한 등록 카드로 연결되어야 한다.
+      expect(await submitShortcut(request, rawCredential, '[카드알림]\n테스트 대화방\n' + body)).toMatchObject({
+        status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: transactionResult.transactionId } },
+      });
+    }
     if (issuer === '국민') {
       expect((await android(body, '1588-0000', '')).transactionResult).toMatchObject({
         kind: 'duplicate', existingTransactionId: transactionResult.transactionId,

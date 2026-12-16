@@ -17,6 +17,63 @@ const receipt = "결제 완료 3,500원\n테스트약국\n" + wallet;
 const merchant = "테스트약국";
 
 describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경우", () => {
+  const kb = "KB국민카드3210 승인\n3,500원 일시불\n12/15 17:04\n테스트약국";
+  it.each(["approval", "cancellation"] as const)("국민카드 %s의 카드·금액·거래 시각은 수신 경로와 무관하다", type => {
+    const body = type === "approval" ? kb : kb.replace("승인", "승인취소");
+    const [title, ...lines] = body.split("\n");
+    const app = createAndroidProviderParser().parse({
+      source: { packageName: "com.kbcard.cxh.appcard", parserId: "kb-card-parser" },
+      notification: { title, textLines: lines, postedAt: receivedAt }, clockNow: receivedAt,
+    });
+    const expected = { amountInWon: 3500, merchant, occurredLocalDate: "2026-12-15", occurredLocalTime: "17:04" };
+    expect(app).toEqual({ kind: "Parsed", payment: { ...expected, type, cardCompany: "국민", maskedCardToken: "3210" } });
+    expect(android(body, true)).toEqual(app);
+    expect(android(body, false)).toEqual(app);
+    for (const prefix of ["", "[Web발신] ", "[카드알림]\n", "[카드알림]\n테스트 대화방\n", "[카드알림]\n\n[Web발신]\n"]) {
+      expect(shortcut(prefix + body)).toEqual({
+        kind: "Parsed", ...expected, observationType: type, cardEvidence: { companyLabel: "국민", maskedToken: "3210" },
+      });
+    }
+  });
+
+  it.each(["취소 대상 없음", "분할 원승인"])("상호에 적힌 단어로 국민카드 승인·취소를 바꾸지 않는다 (%s)", name => {
+    const approval = kb.replace(merchant, name);
+    const cancellation = approval.replace("3210 승인", "3210 취소");
+    for (const [body, type] of [[approval, "approval"], [cancellation, "cancellation"]]) {
+      expect(android(body, false)).toMatchObject({ kind: "Parsed", payment: { type, merchant: name } });
+      expect(shortcut("[카드알림]\n" + body)).toMatchObject({ kind: "Parsed", observationType: type, merchant: name });
+    }
+  });
+
+  it.each([
+    kb.replace("3,500", "-3,500"), kb.replace("3,500", "1e3"), kb.replace("3,500", "누적3,500"),
+    kb.replace("3210", "****"), kb.replace("3210", "32109"), kb.replace("승인", "거절"),
+    kb.replace(merchant, "테스트…"), kb + "\n8,000원", kb + "\n" + kb, kb + "\n인증번호 123456",
+    "NH카드1234승인\n누적23,000원\n12/15 17:04\n테스트약국",
+    "삼성1234승인 김*은\n3,500원 일시불\n12/15 17:04 테스트약국\n취소",
+    "삼성1234승인취소 신청\n3,500원 일시불\n12/15 17:04 테스트약국",
+    "삼성1234승인 김*은 취소\n3,500원 일시불\n12/15 17:04 테스트약국",
+    "[KB국민카드] **** 김*원님 테스트약국 12/10 이용건 12/15 전체취소(-3,500원)",
+  ])("잘못된 카드를 추정하거나 금액 일부만 읽어 지출을 만들지 않는다 (%#)", body => {
+    expect(android(body, false).kind).toBe("Ignored");
+    expect(android(body, true).kind).toBe("Ignored");
+    expect(shortcut(body).kind).toBe("Rejected");
+    expect(shortcut("[카드알림]\n대화방\n" + body).kind).toBe("Rejected");
+  });
+
+  it.each(["승인취소 안내", "국민카드 승인거절", "(광고)", "누적1,234원", "신한1234승인"])(
+    "상충하는 제목을 지우고 국민카드 승인 본문만으로 재시도하지 않는다 (%s)", title => {
+    expect(shortcut("[카드알림]\n" + title + "\n" + kb).kind).toBe("Rejected");
+    for (const source of [
+      { packageName: "com.android.mms", parserId: "sms-card-message-parser" },
+      { packageName: "com.kbcard.cxh.appcard", parserId: "kb-card-parser" },
+    ]) {
+      expect(createAndroidProviderParser().parse({
+        source, notification: { title, text: kb, postedAt: receivedAt }, clockNow: receivedAt,
+      }).kind).toBe("Ignored");
+    }
+  });
+
   it.each([
     [receipt, "경기지역화폐", 3500, "gyeonggi", 96500],
     ["여민전\n결제 완료 3,500원\n테스트약국\n여민전 총 보유 잔액 0원", "세종지역화폐", 3500, "sejong", 0],

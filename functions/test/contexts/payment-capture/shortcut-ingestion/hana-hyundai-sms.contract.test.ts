@@ -43,6 +43,8 @@ describe("[ING-007][IOS-003][PARSE-HANA-001] 하나 한 줄 및 현대 상품명
     const sms = "[Web발신]\r\n" + hyundai.replace("MY BUSINESS", product).replace("(주)가상상점", merchant);
     const fields = { amountInWon: 212000, occurredLocalDate: "2026-12-03", occurredLocalTime: "14:25", merchant };
     const parsed = shortcut(sms);
+    expect(shortcut("[카드알림]\n테스트 대화방\n" + sms)).toEqual(parsed);
+    expect(shortcut("[카드알림]\n현대카드\n" + sms)).toEqual(parsed);
     expect(parsed).toEqual({
       kind: "Parsed", observationType: "approval", ...fields, cardEvidence: { companyLabel: "현대" },
     });

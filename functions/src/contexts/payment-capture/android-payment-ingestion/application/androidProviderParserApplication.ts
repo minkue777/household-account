@@ -4,7 +4,7 @@ import type {
 } from "../domain/model/androidProviderParser";
 import { findAndroidProviderParser } from "../domain/parsers/androidProviderParserCatalog";
 import { BANK_NOTICE_PACKAGES } from "../domain/model/defaultPaymentSourceRegistry";
-import { classifyFinancialNotice } from "../domain/parsers/financialNotice";
+import { parsePaymentNotification } from "../domain/parsers/paymentNotification";
 import type { PaymentOccurrenceYearResolver } from "../domain/parsers/providerParsingSupport";
 import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
 import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
@@ -48,11 +48,7 @@ class DefaultAndroidProviderParserApplication
       clockNow: input.clockNow,
       resolveOccurrenceYear: this.dependencies.resolveOccurrenceYear,
     };
-    const payment = parser?.parse(context);
-    if (payment?.kind === "Parsed") return payment;
-    const notice = classifyFinancialNotice(context, input.source.packageName);
-    if (notice) return { kind: "Ignored", code: "FINANCIAL_NOTICE", notice };
-    return payment ?? { kind: "Ignored", code: "UNRECOGNIZED_BANK_NOTICE" };
+    return parsePaymentNotification(context, { parser, packageName: input.source.packageName });
   }
 }
 

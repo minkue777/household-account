@@ -1,4 +1,5 @@
 import type { AndroidProviderParseResult } from "../../model/androidProviderParser";
+import { CARD_SUMMARY, INVALID_CARD_MERCHANT } from "./standardCardMessage";
 import {
   amountInWon,
   bodyLines,
@@ -7,29 +8,40 @@ import {
   type ProviderParserContext,
 } from "../providerParsingSupport";
 
-const SAMSUNG_CARD_PATTERN = /삼성([0-9*xX]{4})\s*(승인\s*취소|승인|취소)/u;
+const SAMSUNG_CARD_PATTERN = /^(?:\[Web발신\]\s*)?삼성([0-9*xX]{4})\s*(승인\s*취소|승인|취소)(?:\s+[가-힣]+\*+[가-힣]*)?$/u;
 const SAMSUNG_AMOUNT_LINE_PATTERN =
-  /^(-?[\d,]+)원(?:\s*(?:일시불|(?:\d{1,2}개월\s*)?할부))?$/u;
-const SAMSUNG_CUMULATIVE_LINE_PATTERN = /^(?:누적|총누적)/u;
+  /^(-?[\d,]+)원(?:\s*(?:일시불|체크|(?:\d{1,2}개월\s*)?할부))?$/u;
 const SAMSUNG_DATE_MERCHANT_PATTERN =
-  /(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})\s+(.+)/u;
+  /^(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})\s+(.+)$/u;
+
+function validTail(lines: readonly string[]): boolean {
+  const tail = CARD_SUMMARY.test(lines[0] ?? "") ? lines.slice(1) : lines;
+  // 문자에 별도 발신자의 관리비 납부 완료 안내까지 붙어 있으면 카드 승인을 우선합니다.
+  return tail.length === 0 || (tail.length === 3 && tail[0] === "[NH농협카드]" &&
+    /^\d{2}월분\s+.+\s+[\d,]+원$/u.test(tail[1]) && /^카드\s*정상\(승인\)납부\s*완료\.?$/u.test(tail[2]));
+}
 
 export function parseSamsung(
   context: ProviderParserContext,
 ): AndroidProviderParseResult {
-  const card = SAMSUNG_CARD_PATTERN.exec(context.body);
-  if (card === null) return ignoredParseFailure();
-  const dateMerchant = SAMSUNG_DATE_MERCHANT_PATTERN.exec(context.body);
-  if (dateMerchant === null) return ignoredParseFailure();
-  let amountMatch: RegExpExecArray | null = null;
-  for (const line of bodyLines(context.body)) {
-    if (SAMSUNG_CUMULATIVE_LINE_PATTERN.test(line)) continue;
-    amountMatch = SAMSUNG_AMOUNT_LINE_PATTERN.exec(line);
-    if (amountMatch !== null) break;
+  const { body, title } = context;
+  if (!body.includes("삼성") || /광\s*고|거절|거부|실패|예정|미승인|부분\s*취소/u.test(body)) {
+    return ignoredParseFailure();
   }
-  if (amountMatch === null) return ignoredParseFailure();
+  const lines = bodyLines(body);
+  const index = lines.findIndex(line => SAMSUNG_CARD_PATTERN.test(line));
+  const card = SAMSUNG_CARD_PATTERN.exec(lines[index] ?? "");
+  if (!card || !/\d/u.test(card[1]) || /삼성[\d*xX]/u.test(title) ||
+      lines.slice(0, index).some(line => /삼성[\d*xX]|\d\s*원|\d\/\d/u.test(line))) {
+    return ignoredParseFailure();
+  }
+  const amountMatch = SAMSUNG_AMOUNT_LINE_PATTERN.exec(lines[index + 1] ?? "");
+  const dateMerchant = SAMSUNG_DATE_MERCHANT_PATTERN.exec(lines[index + 2] ?? "");
+  if (!amountMatch || !dateMerchant || INVALID_CARD_MERCHANT.test(dateMerchant[5]) || !validTail(lines.slice(index + 3))) {
+    return ignoredParseFailure();
+  }
   const cancellation = card[2] !== "승인";
-  if (!cancellation && amountMatch[1].startsWith("-")) {
+  if (!cancellation && (amountMatch[1].startsWith("-") || body.includes("취소"))) {
     return ignoredParseFailure();
   }
   // 카드사의 음수 표기는 취소 헤더가 확인됐을 때만 양의 원금으로 바꿉니다.

@@ -121,7 +121,6 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
     "대화방\n" + samsung.replace("승인", "부분취소"),
     "대화방\n" + samsung.replace("08/08", "[발신자] [오후 1:36] 08/08"),
     "대화방\n" + samsung + "\n" + samsung,
-    "대화방\n" + kb,
     "(광고)\n" + samsung,
     "대화방\n[(광고)] [오후 1:35] " + samsung,
     "대화방\n[인증번호 123456] [오후 1:35] " + samsung,
@@ -152,9 +151,6 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
   it.each([
     "KB Pay\n1234 승인\n12,300원 일시불\n07/19 10:15\n가맹점가",
     "KB국민카드\n1234 승인\n12,300원 일시불\n07/19 10:15\n가맹점가",
-    "KB국민카드9876 승인\n8,800원 07/19\n가맹점나",
-    "KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정",
-    "페이북\n국민행복카드(신용)농협(4321)\n가맹점차 에서 7,900원 사용",
     kb.replace("1234", "****"),
     kb.replace("1234", "12345"),
     kb.replace("1234", ""),
@@ -194,9 +190,23 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
     });
   });
 
-  it("알림 표지가 독립된 첫 줄인 경우에만 앱 전용 형식을 처리한다", () => {
+  it.each([
+    [kb, "국민", "1234", "가맹점가", 12300, "2026-07-19", "10:15"],
+    ["KB국민카드9876 승인\n8,800원 07/19\n가맹점나", "국민", "9876", "가맹점나", 8800, "2026-07-19", "00:00"],
+    ["KB국민카드\n후불교통(신용)\n22건 30,550원\n10/14 결제예정", "국민", null, "후불교통(신용) 22건", 30550, "2026-08-31", "13:30"],
+    ["페이북\n국민행복카드(신용)농협(4321)\n가맹점차 에서 7,900원 사용", "농협", "4321", "가맹점차", 7900, "2026-08-31", "13:30"],
+  ] as const)("문자·앱·대화방에 공통 거래 규칙을 적용한다 (%#)", (body, companyLabel, maskedToken, merchant, amountInWon, occurredLocalDate, occurredLocalTime) => {
+    for (const prefix of ["", "[카드알림]\n", "[카드알림]\n대화방\n", "[Web발신]\n"]) {
+      expect(parse(prefix + body)).toEqual({
+        kind: "Parsed", observationType: "approval", merchant, amountInWon, occurredLocalDate, occurredLocalTime,
+        cardEvidence: maskedToken ? { companyLabel, maskedToken } : { companyLabel },
+      });
+    }
+  });
+
+  it("단축어 표지는 독립된 첫 줄에서만 제거한다", () => {
     expect(parse("[카드알림]\nKB국민카드0027승인 김*원님 2,600원 일시불 08/01 13:00 예시매장").kind).toBe("Parsed");
-    expect(parse(kb).kind).toBe("Rejected");
+    expect(parse(kb)).toEqual(parse("[카드알림]\n대화방\n" + kb));
     expect(parse("[카드알림]" + kb).kind).toBe("Rejected");
     expect(parse("\n\u200b[카드알림]\r\n" + kb).kind).toBe("Parsed");
   });
