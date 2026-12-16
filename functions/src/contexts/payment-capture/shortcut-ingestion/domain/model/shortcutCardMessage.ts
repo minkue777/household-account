@@ -27,6 +27,7 @@ export type ShortcutCardMessageParseResult =
     }
   | {
       readonly kind: "Rejected";
+      readonly unverifiedSender?: true;
       readonly code:
         | "CARD_COMPANY_REQUIRED"
         | "UNSUPPORTED_CARD_COMPANY"

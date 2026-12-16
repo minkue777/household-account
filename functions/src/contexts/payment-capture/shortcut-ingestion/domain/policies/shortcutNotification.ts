@@ -41,7 +41,6 @@ function notificationBody(lines: string[]): string {
   if (marker !== MARKER || /^\d[\d,]*\s*걸음$/u.test(title)) return "";
   const blocks = kakaoMessageBlocks(detail.join("\n"));
   if (blocks.length > 1) return "";
-  if (/^(?:0|\+82)1[016789]\d{7,8}$/u.test(title.replace(/[\s()-]/gu, ""))) return "";
   const body = blocks[0]?.replace(/^\[Web발신\]\s+/u, "") ?? "";
   if (TITLE.test(title) || !title) return title.includes("취소") && !body.includes("취소") ? "" : body;
   if (hasHanaCardHeader(title) || /^삼성[0-9*xX]{4}/u.test(title)) return "";
@@ -95,8 +94,14 @@ export function parseShortcutCardMessage(input: {
   if (containsSensitiveNotificationContent(message)) return UNSUPPORTED;
   const lines = message.split(/\r\n|[\n\r\u2028\u2029]/u).map(line => line.trim());
   const notification = isShortcutNotification(message);
+  const sender = notification ? lines[1] ?? "" : "";
+  // 발신 근거가 부족한 정상 형식은 미지원 파서의 진단 자료로도 사용하지 않습니다.
+  if (/^(?:0|\+82)1[016789]\d{7,8}$/u.test(sender.replace(/[\s()-]/gu, "")) ||
+      (!TITLE.test(sender) && isKbHolderSms((notification ? lines.slice(2) : lines).join("\n")))) {
+    return { ...UNSUPPORTED, unverifiedSender: true };
+  }
   const notice = classifyFinancialNotice({
-    title: notification ? lines[1] ?? "" : "",
+    title: sender,
     body: notification ? lines.slice(1).join("\n") : message,
     clockNow: input.command.receivedAt, resolveOccurrenceYear: input.resolveOccurrenceYear,
   });

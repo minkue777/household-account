@@ -143,6 +143,7 @@ export function createShortcutHttpRequestProcessorApplication(
         // 입출금과 납부 예정은 접수 사실만 남기고 원문·분류 내용은 저장하지 않습니다.
         if (parsed.kind === "Classified") return await finish({ kind: "classified" });
         if (parsed.kind === "Rejected") {
+          if (parsed.unverifiedSender) return await finish(processingError(parsed.code));
           // 진단이 지연되어도 같은 요청에 반환할 거부 결과를 먼저 확정합니다.
           const [result] = await Promise.all([
             finish(processingError(parsed.code)),

@@ -30,7 +30,7 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
 
   it.each(["", "[카드알림]\n대화방\n", "[카드알림]\n010-0000-0000\n[Web발신]\n"])(
     "[PARSE-KB-001] 발신 근거가 빠지거나 개인 번호에서 전달된 국민카드 문자는 거절한다 (%#)", prefix => {
-      expect(parse(prefix + kbSms)).toEqual({ kind: "Rejected", code: "UNSUPPORTED_MESSAGE" });
+      expect(parse(prefix + kbSms)).toEqual({ kind: "Rejected", code: "UNSUPPORTED_MESSAGE", unverifiedSender: true });
     },
   );
 
