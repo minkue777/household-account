@@ -20,7 +20,7 @@ import com.household.account.HouseholdAccountApplication
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import org.json.JSONObject
 
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
 annotation class FirebaseEmulatorE2E
 

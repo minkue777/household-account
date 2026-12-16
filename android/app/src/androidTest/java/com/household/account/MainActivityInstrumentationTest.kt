@@ -14,6 +14,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.util.Base64
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -40,6 +41,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.household.account.e2e.FirebaseEmulatorE2E
+import com.household.account.e2e.FirebaseEmulatorTestRunner
 import com.household.account.service.CardNotificationListenerService
 import com.household.account.paymentcapture.AndroidCaptureDelivery
 import com.household.account.quickedit.QuickEditCommandDelivery
@@ -60,6 +65,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.json.JSONTokener
 import androidx.test.espresso.Espresso.onView
@@ -364,15 +371,35 @@ class MainActivityInstrumentationTest {
         }
     }
 
+    private fun membershipResponse(id: String, name: String?) = mapOf(
+        "kind" to "membership-found",
+        "membership" to mapOf("householdId" to id, "memberId" to "member", "displayName" to "가구원"),
+    ) + if (name == null) emptyMap() else mapOf("household" to mapOf("id" to id, "name" to name))
+
     @Test
+    fun signedOutMembershipResponseCannotRestoreTheStartupTitle() = runBlocking {
+        assertNull(FirebaseAuth.getInstance().currentUser)
+        HouseholdPreferences.clearHouseholdKey(context)
+        val response = membershipResponse("startup-house", "별빛달빛네")
+        assertEquals(
+            NativeMembershipResolution.Failed("SESSION_SCOPE_MISMATCH", false),
+            NativeMembershipResolver.acceptAuthoritative(context, response)
+        )
+        assertNull(AndroidSessionMirrorStore(context).load().snapshot)
+    }
+
+    @Test
+    @FirebaseEmulatorE2E
     fun nativeMembershipChangesNeverOverlayTheWebStartupTitle() = runBlocking {
+        val fixture = JSONObject(String(Base64.decode(checkNotNull(
+            InstrumentationRegistry.getArguments().getString("fixtureBase64")), Base64.DEFAULT), Charsets.UTF_8))
+        check(fixture.getString("projectId") == FirebaseEmulatorTestRunner.PROJECT_ID)
+        check(FirebaseApp.getInstance().options.projectId == FirebaseEmulatorTestRunner.PROJECT_ID)
+        val auth = FirebaseAuth.getInstance()
         grantMandatoryPermissions()
         suspend fun resolve(id: String, name: String?) {
-            val response = mapOf(
-                "kind" to "membership-found",
-                "membership" to mapOf("householdId" to id, "memberId" to "member", "displayName" to "가구원"),
-            ) + if (name == null) emptyMap() else mapOf("household" to mapOf("id" to id, "name" to name))
-            assertTrue(NativeMembershipResolver.acceptAuthoritative(context, response) is NativeMembershipResolution.Ready)
+            val result = NativeMembershipResolver.acceptAuthoritative(context, membershipResponse(id, name))
+            assertTrue("가구 정보 반영 실패: $result", result is NativeMembershipResolution.Ready)
             assertEquals(name?.trim()?.takeIf { it.isNotEmpty() }, AndroidSessionMirrorStore(context).load().snapshot?.householdName)
         }
         val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, """<!doctype html><html><body>
@@ -380,6 +407,9 @@ class MainActivityInstrumentationTest {
             HouseholdNativeBridge.onmessage = event => { window.reply = JSON.parse(event.data).requestId };
             </script></body></html>""".trimIndent())
         try {
+            withTimeout(30_000) {
+                auth.signInWithEmailAndPassword(fixture.getString("email"), fixture.getString("password")).await()
+            }
             resolve("startup-house", "별빛달빛네")
             withObservedWebViewLifecycle(document) { scenario ->
                 waitUntil("웹에서 지정한 최초 제목 표시") {
@@ -412,6 +442,7 @@ class MainActivityInstrumentationTest {
                 assertNull(AndroidSessionMirrorStore(context).load().snapshot)
             }
         } finally {
+            auth.signOut()
             HouseholdPreferences.clearHouseholdKey(context)
         }
     }
