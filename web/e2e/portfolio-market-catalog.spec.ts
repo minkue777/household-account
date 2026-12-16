@@ -12,10 +12,15 @@ async function loadProviderCatalog(): Promise<StockCatalogInstrument[]> {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = fixture.fetch;
   try {
-    const source = new RemoteInstrumentCatalogRunSource({ file: () => ({ exists: async () => [false] }) });
+    // No published manifest yet. Storage reports a missing object through getMetadata().
+    const source = new RemoteInstrumentCatalogRunSource({
+      file: () => ({
+        getMetadata: async () => { throw Object.assign(new Error('not found'), { code: 404 }); },
+      }),
+    });
     const run = await source.load('2026-09-16');
-    expect(run.domesticSource.kind).toBe('success');
-    expect(run.usSource.kind).toBe('success');
+    expect(run.domesticSource.kind, run.domesticSource.code).toBe('success');
+    expect(run.usSource.kind, run.usSource.code).toBe('success');
     return [...run.domesticSource.items, ...run.usSource.items].map((item: StockCatalogInstrument) =>
       item.code === '005930' ? { ...item, aliases: ['삼전'] } : item);
   } finally {
