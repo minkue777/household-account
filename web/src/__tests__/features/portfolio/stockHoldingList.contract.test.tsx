@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import StockHoldingList from '@/components/assets/StockHoldingList';
@@ -101,6 +101,26 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     await user.type(quantity, '11');
     await user.click(screen.getByRole('button', { name: '저장' }));
     expect(mockedUpdateStockHolding.mock.calls.at(-1)?.[2]).toMatchObject({ quantity: 11, avgPrice: 12345.6789 });
+  });
+
+  test.each([
+    { quantity: 1.25, shown: '1.25', edited: '2.35', expected: 2.35 },
+    { quantity: 1e-8, shown: '0.00000001', edited: undefined, expected: 1e-8 },
+  ])('기존 소수 보유량 $shown 주는 목록·편집·저장에서 소수 자릿수를 보존한다', async ({ quantity, shown, edited, expected }) => {
+    const stock = { ...stockHolding(), market: 'US' as const, stockCode: 'MSFT', stockName: '미국 종목', quantity };
+    const renderList = (row: StockHolding) => <StockHoldingList holdings={[row]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />;
+    const { rerender } = render(renderList(stock));
+    const row = screen.getByRole('button', { name: /미국 종목/ });
+    expect(row).toHaveTextContent('수량 ' + shown + '주');
+    fireEvent.click(row);
+    const input = screen.getByLabelText('수량');
+    expect(input).toHaveValue(shown);
+    rerender(renderList({ ...stock, quantity: 2, aggregateVersion: stock.aggregateVersion + 1 }));
+    expect(screen.getByLabelText('수량')).toHaveValue(shown);
+    if (edited) fireEvent.change(input, { target: { value: edited } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
+    expect(mockedUpdateStockHolding.mock.calls[0][2].quantity).toBe(expected);
+    expect(mockedUpdateStockHolding.mock.calls[0][3]).toBe(stock.aggregateVersion);
   });
 
   test('펀드 좌수와 매입 기준가의 소수점을 편집하고 그대로 저장한다', async () => {

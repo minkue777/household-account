@@ -376,6 +376,65 @@ describe('iPhone PWA FID endpoint 등록 계약', () => {
     await activatePwaFidEndpoint();
   });
 
+  it.each(['성공', '실패'])('교체 전 FID의 늦은 등록 응답(%s)이 새 연결이나 해제 버전을 바꾸지 않는다', async outcome => {
+    await activatePwaFidEndpoint();
+    let finishOld!: () => void;
+    mockRegisterEndpoint
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finishOld = () => outcome === '성공' ? resolve({ registrationVersion: 100 }) : reject(new Error('late'));
+      }))
+      .mockResolvedValueOnce({ registrationVersion: 101 });
+    mockRegisteredHandler!('fid-a');
+    mockRegisteredHandler!('fid-b');
+    const expected = { status: 'active', registrationVersion: 101 };
+    await waitFor(() => expect(getPwaFidEndpointRegistrationState()).toEqual(expected));
+    finishOld();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(getPwaFidEndpointRegistrationState()).toEqual(expected);
+    mockUnregisteredHandler!('fid-a');
+    mockUnregisteredHandler!('fid-b');
+    expect(mockSdkRemoveEndpoint).toHaveBeenCalledTimes(1);
+    expect(mockSdkRemoveEndpoint).toHaveBeenCalledWith('household-1', 'fid-b', 101);
+    await waitFor(() => expect(getPwaFidEndpointRegistrationState()).toEqual({ status: 'idle' }));
+    await removePwaFidEndpointForLogout();
+    expect(mockRemoveEndpoint).toHaveBeenCalledWith('household-1', 'fid-a');
+    expect(mockRemoveEndpoint).toHaveBeenCalledWith('household-1', 'fid-b');
+    expect(mockRemoveEndpoint).toHaveBeenCalledWith('household-1', 'fid-current-installation');
+  });
+
+  it('활성화 도중 이전 요청이 실패해도 최신 등록 확인 전에 이전 버전을 활성화하지 않는다', async () => {
+    await activatePwaFidEndpoint();
+    let failOld!: () => void;
+    let finishNew!: () => void;
+    mockRegister.mockImplementationOnce(async () => mockRegisteredHandler!('fid-a'));
+    mockRegisterEndpoint
+      .mockImplementationOnce(() => new Promise((_, reject) => { failOld = () => reject(new Error('late')); }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishNew = () => resolve({ registrationVersion: 101 }); }));
+    const activation = activatePwaFidEndpoint();
+    await waitFor(() => expect(failOld).toBeDefined());
+    mockRegisteredHandler!('fid-current-installation');
+    failOld();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(getPwaFidEndpointRegistrationState().status).toBe('registering');
+    finishNew();
+    await expect(activation).resolves.toBe(true);
+    expect(getPwaFidEndpointRegistrationState()).toEqual({ status: 'active', registrationVersion: 101 });
+  });
+
+  it('늦은 이전 FID의 SDK 해제 완료가 교체된 FID를 대기 상태로 되돌리지 않는다', async () => {
+    await activatePwaFidEndpoint();
+    let finishRemoval!: () => void;
+    mockSdkRemoveEndpoint.mockImplementationOnce(() => new Promise(resolve => { finishRemoval = () => resolve(undefined); }));
+    mockUnregisteredHandler!('fid-current-installation');
+    mockRegisterEndpoint.mockResolvedValueOnce({ registrationVersion: 101 });
+    mockRegisteredHandler!('fid-b');
+    const expected = { status: 'active', registrationVersion: 101 };
+    await waitFor(() => expect(getPwaFidEndpointRegistrationState()).toEqual(expected));
+    finishRemoval();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(getPwaFidEndpointRegistrationState()).toEqual(expected);
+  });
+
   it('로그아웃은 마지막 callback뿐 아니라 미완료 서버 등록을 모두 기다린 뒤 endpoint를 삭제한다', async () => {
     await activatePwaFidEndpoint();
     let finishFirst!: (value: { registrationVersion: number }) => void;

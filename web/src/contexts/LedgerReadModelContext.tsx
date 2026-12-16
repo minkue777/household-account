@@ -292,7 +292,12 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     let unsubscribe: (() => void) | undefined;
     const householdChanged = sourceHouseholdRef.current !== householdKey;
     const readQueryKey = periodCacheKey(householdKey, activePeriod);
-    const preserveCurrentRead = readyQueryRef.current === readQueryKey;
+    const onError = (readError: unknown) => {
+      if (cancelled) return;
+      // 첫 조회 성공 후 같은 월의 실시간 수신만 중단된 경우에도 마지막 내역을 유지합니다.
+      if (readyQueryRef.current !== readQueryKey) setStatus('error');
+      setError(readError);
+    };
     if (householdChanged) {
       setDisplayedHousehold(null);
       periodCacheRef.current.clear();
@@ -301,7 +306,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     sourceHouseholdRef.current = householdKey;
     setSourceHouseholdId(householdKey);
     if (householdChanged) setTransactions([]);
-    if (!preserveCurrentRead) setStatus('loading');
+    if (readyQueryRef.current !== readQueryKey) setStatus('loading');
     setError(null);
 
     void import('@/lib/expenseService')
@@ -318,20 +323,10 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
             setStatus('ready');
             setError(null);
           },
-          {
-            onError: (readError) => {
-              if (cancelled) return;
-              if (!preserveCurrentRead) setStatus('error');
-              setError(readError);
-            },
-          }
+          { onError }
         );
       })
-      .catch((readError) => {
-        if (cancelled) return;
-        if (!preserveCurrentRead) setStatus('error');
-        setError(readError);
-      });
+      .catch(onError);
 
     return () => {
       cancelled = true;

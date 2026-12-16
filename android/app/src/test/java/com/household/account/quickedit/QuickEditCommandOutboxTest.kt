@@ -21,7 +21,8 @@ class QuickEditCommandOutboxTest {
         var entries: List<QuickEditCommandOutboxEntry> = emptyList()
         var unrecoverableLossNotificationPending = false
 
-        override fun load(): List<QuickEditCommandOutboxEntry> = entries
+        var loadCalls = 0
+        override fun load(): List<QuickEditCommandOutboxEntry> { loadCalls++; return entries }
 
         override fun replace(entries: List<QuickEditCommandOutboxEntry>) {
             this.entries = entries
@@ -54,6 +55,24 @@ class QuickEditCommandOutboxTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `복구 판정은 같은 세대의 미전송과 실패 및 저장 손상을 한 번에 확인한다`() = runTest {
+        val store = MemoryStore()
+        val outbox = QuickEditCommandOutbox(store)
+        outbox.enqueue(scope, "transaction-1", envelope("terminal"))
+        store.loadCalls = 0
+        outbox.deliverPending(scope, RecordingClient(ArrayDeque(listOf(HouseholdCommandResult.Rejected("NOT_ALLOWED")))))
+        assertTrue(store.loadCalls <= 2)
+        outbox.enqueue(scope, "transaction-2", envelope("pending", "transaction-2"))
+        store.unrecoverableLossNotificationPending = true
+        store.loadCalls = 0
+        val outcome = outbox.pendingOutcome(scope)
+        assertEquals(1, store.loadCalls)
+        assertEquals(1, outcome.pendingCount)
+        assertEquals(2, outcome.failureNotificationPendingCount)
+        assertEquals("transaction-1", outcome.failuresAwaitingNotification.single().transactionId)
+        assertTrue(outcome.requiresWorkerRetry)
+    }
 
     @Test fun `서버 응답이 없으면 다음 명령보다 먼저 같은 수정 요청을 재전송한다`() = runTest {
         val store = MemoryStore()

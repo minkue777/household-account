@@ -7,7 +7,6 @@ let ledgerMutationRuntimePreload: Promise<void> | undefined;
 export function preloadLedgerMutationRuntime(): Promise<void> {
   ledgerMutationRuntimePreload ??= Promise.all([
     import('@/lib/expenseService'),
-    import('@/lib/merchantRuleService'),
     import('@/lib/partnerNotificationService'),
     import('@/features/ledger/application/ledgerCommands'),
   ]).then(() => undefined).catch((error) => {

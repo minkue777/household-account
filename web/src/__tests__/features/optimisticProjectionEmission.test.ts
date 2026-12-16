@@ -74,3 +74,48 @@ it('still notifies all sources when a fresh publication clears the last confirme
   expect(background).not.toHaveBeenCalled();
   expect(searchResult).not.toHaveBeenCalled();
 });
+
+it('삭제 대기 중인 거래를 조회하면 동시에 추가한 다른 거래를 반환하지 않는다', () => {
+  const projection = createProjection();
+  const monthly = projection.subscribe(jest.fn());
+  monthly.publish([first], 'server');
+  projection.beginCreate(second);
+  const deletion = projection.beginDelete(first.id);
+  expect(projection.current(first.id)).toBeUndefined();
+  expect(projection.current(second.id)).toEqual(second);
+  expect(projection.sourceCurrent(first.id)).toEqual(first);
+  projection.rollback(deletion);
+  expect(projection.current(first.id)).toEqual(first);
+});
+
+it('세션 초기화 이전의 늦은 발행과 해제가 새 구독과 그 캐시에 영향을 주지 않는다', () => {
+  const projection = createProjection();
+  const old = projection.subscribe(jest.fn(), () => true, 'month');
+  projection.reset();
+  const listener = jest.fn();
+  const current = projection.subscribe(listener, () => true, 'month');
+  current.publish([second], 'server');
+  old.publish([first], 'server');
+  old.dispose();
+  expect(listener).toHaveBeenCalledTimes(1);
+  const replay = jest.fn();
+  projection.subscribe(replay, () => true, 'month');
+  expect(replay).toHaveBeenLastCalledWith([second]);
+  current.publish([], 'server');
+  expect(listener).toHaveBeenLastCalledWith([]);
+});
+
+it('같은 거래를 여러 화면에서 읽을 때 최고 버전을 쓰고 외부 배열 변경과 정렬에서 구독을 격리한다', () => {
+  const projection = createProjection();
+  const fresh = { ...first, aggregateVersion: 3, amount: 70 };
+  const source = [second, fresh];
+  const monthly = projection.subscribe(rows => { rows.pop(); }, () => true, 'month');
+  monthly.publish(source, 'server');
+  source.length = 0;
+  projection.subscribe(jest.fn()).publish([first], 'cache');
+  expect(projection.sourceCurrent(first.id)).toEqual(fresh);
+  expect(projection.current(first.id)).toEqual(fresh);
+  const restored = jest.fn();
+  projection.subscribe(restored, () => true, 'month');
+  expect(restored).toHaveBeenCalledWith([fresh, second]);
+});

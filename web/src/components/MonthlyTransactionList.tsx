@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import type { Category, Expense, TransactionType } from '@/types/expense';
 import ExpenseCategoryBadge, { IncomeBadge } from './expense/ExpenseCategoryBadge';
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
+import { orderLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
 import ExpenseTags from './expense/ExpenseTags';
 
 type Month = { month: string; expenses: Expense[]; total: number };
@@ -42,7 +43,7 @@ export default function MonthlyTransactionList({
   const visibleExpenses = useMemo(() => {
     const group = months.find(group => group.month === expandedMonth);
     if (!group) return [];
-    // 검색과 수입 내역은 원장의 날짜·시각 순서를 그대로 사용합니다.
+    // 검색과 수입은 원장 순서로 표시하고, 통계는 날짜 순서만 맞춥니다.
     return searchType ? group.expenses : group.expenses.slice().sort((left, right) => right.date.localeCompare(left.date));
   }, [months, expandedMonth, searchType]);
 
@@ -81,9 +82,10 @@ export function TransactionRows({
   expenses, searchType, onExpenseClick,
 }: Pick<MonthlyTransactionListProps, 'searchType' | 'onExpenseClick'> & { expenses: Expense[] }) {
   const type = searchType ?? 'expense';
+  const rows = useMemo(() => type === 'income' ? orderLedgerTransactions(expenses) : expenses, [expenses, type]);
   return (
     <div className="divide-y divide-slate-100">
-      {expenses.map(expense => {
+      {rows.map(expense => {
         const secondary = getLedgerSecondaryText(expense, type);
         return (
           <button

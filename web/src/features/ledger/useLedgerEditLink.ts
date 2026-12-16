@@ -17,7 +17,7 @@ export function useLedgerEditLink({ expenses, ready, householdKey, transactionTy
   const router = useRouter();
   const [editId, setEditId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const inMemory = expenses.find(expense => expense.id === editId);
+  const inMemory = editId ? expenses.find(expense => expense.id === editId) : undefined;
 
   useEffect(() => {
     const id = searchParams.get('edit');

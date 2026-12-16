@@ -36,9 +36,6 @@ import kotlinx.coroutines.withContext
 object QuickEditCoordinator {
     @Volatile
     private var queueInstance: QuickEditPendingQueue? = null
-    @Volatile
-    private var processRecovered = false
-    private val recoveryMutex = Mutex()
     private val presentationMutex = Mutex()
     private val presentationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal val presentations = QuickEditPresentationRegistry(SystemClock::elapsedRealtime)
@@ -46,7 +43,8 @@ object QuickEditCoordinator {
     private fun queue(context: Context): QuickEditPendingQueue =
         queueInstance ?: synchronized(this) {
             queueInstance ?: QuickEditPendingQueue(
-                AndroidKeystoreQuickEditQueueStore(context.applicationContext)
+                AndroidKeystoreQuickEditQueueStore(context.applicationContext),
+                needsRecovery = presentations::needsRecovery
             ).also { queueInstance = it }
         }
 
@@ -65,10 +63,8 @@ object QuickEditCoordinator {
     ) {
         if (!HouseholdPreferences.isQuickEditOverlayEnabled(context)) return
         if (!Settings.canDrawOverlays(context)) return
-        ensureProcessRecovered(context)
         val scope = currentScope(context)
         if (scope != expectedScope) return
-        releaseInactivePresentation(context, scope)
         val result = queue(context).enqueueAndAcquireIfIdle(
             scope = scope,
             transactionId = followUp.transactionId,
@@ -130,25 +126,10 @@ object QuickEditCoordinator {
         QuickEditCommandDelivery.resumeAfterFailedTransition(scope)
     }
 
-    private suspend fun ensureProcessRecovered(context: Context) = recoveryMutex.withLock {
-        if (processRecovered) return@withLock
-        queue(context).recoverAfterProcessStart()
-        processRecovered = true
-    }
-
-    private suspend fun releaseInactivePresentation(context: Context, scope: CaptureSessionScope) {
-        val activeId = queue(context).snapshot().activeTransactionId ?: return
-        if (presentations.needsRecovery(scope, activeId)) {
-            queue(context).releaseLease(scope, activeId)
-        }
-    }
-
     internal suspend fun recoverPending(context: Context): QuickEditRecovery = presentationMutex.withLock {
-        ensureProcessRecovered(context)
         val scope = currentScope(context)
         if (!scope.isUsable || !HouseholdPreferences.isQuickEditOverlayEnabled(context) ||
             !Settings.canDrawOverlays(context)) return@withLock QuickEditRecovery.IDLE
-        releaseInactivePresentation(context, scope)
         recoverQuickEditHead(queue(context), scope, loadTransaction = { transactionId ->
             CallableLedgerTransactionQueryClient(FirebaseAuthenticatedCallableGateway()).get(scope.householdId, transactionId)
         }, launch = { snapshot, observationId -> launchQuickEdit(context, scope, snapshot, observationId) })

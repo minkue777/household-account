@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import { Asset } from '@/types/asset';
 import { updateAssetOrders } from '@/lib/assetService';
 import AssetCard from './AssetCard';
@@ -10,20 +10,22 @@ import { useLongPressDrag } from '@/platform/interaction/longPressGesture';
 
 interface AssetListProps {
   assets: Asset[];
+  allAssets?: Asset[];
   onAssetClick: (asset: Asset) => void;
   onAddClick: () => void;
 }
 
 export default function AssetList({
   assets,
+  allAssets = assets,
   onAssetClick,
   onAddClick,
 }: AssetListProps) {
   const { showAlert } = useAppDialog();
   // 활성 자산만 필터링, order 순 정렬
-  const activeAssets = assets
+  const activeAssets = useMemo(() => assets
     .filter((a) => a.isActive)
-    .sort((a, b) => a.order - b.order);
+    .sort((a, b) => a.order - b.order), [assets]);
 
   // 드래그 상태
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -45,10 +47,13 @@ export default function AssetList({
     const [movedItem] = newOrder.splice(fromIndex, 1);
     newOrder.splice(toIndex, 0, movedItem);
 
-    // order 값 재계산
-    const updates = newOrder.map((asset, index) => ({
-      id: asset.id,
-      order: index,
+    // 서버는 전체 활성 자산의 버전과 순서를 확인합니다. 다른 명의의 자리는 유지합니다.
+    const reorderedIds = new Map(activeAssets.map((asset, index) => [asset.id, newOrder[index].id]));
+    const ordered = allAssets === assets ? activeAssets
+      : allAssets.filter(asset => asset.isActive).sort((a, b) => a.order - b.order);
+    const updates = ordered.map((asset, order) => ({
+      id: reorderedIds.get(asset.id) ?? asset.id,
+      order,
     }));
 
     reorderInFlightRef.current = true;
@@ -65,7 +70,7 @@ export default function AssetList({
       reorderInFlightRef.current = false;
       setIsReordering(false);
     }
-  }, [activeAssets, showAlert]);
+  }, [activeAssets, allAssets, assets, showAlert]);
 
   const clearDrag = useCallback(() => {
     setDraggedId(null);

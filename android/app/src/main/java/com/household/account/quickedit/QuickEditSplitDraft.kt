@@ -32,6 +32,7 @@ internal class QuickEditSplitDraft(private val base: QuickEditDraft) {
     }
 
     fun validationError(): String? = when {
+        rows.any { it.merchant.isBlank() } -> "모든 분할 항목의 가맹점명을 입력해주세요"
         total != base.amountInWon.toLong() -> "분할 금액의 합이 원래 금액과 일치하지 않습니다"
         rows.any { it.amount <= 0 } -> "모든 분할 항목의 금액은 0보다 커야 합니다"
         else -> null

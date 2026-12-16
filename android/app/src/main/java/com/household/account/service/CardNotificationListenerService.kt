@@ -3,7 +3,6 @@ package com.household.account.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.google.firebase.auth.FirebaseAuth
 import com.household.account.BuildConfig
 import com.household.account.data.DiagnosticSession
 import com.household.account.data.NotificationDebugLogRepository
@@ -21,7 +20,7 @@ import com.household.account.paymentcapture.RawNotificationObservationId
 import com.household.account.paymentcapture.RawNotificationSnapshot
 import com.household.account.paymentcapture.RegisteredNotificationSource
 import com.household.account.paymentcapture.canSkipPaymentDiagnostic
-import com.household.account.util.HouseholdPreferences
+import com.household.account.session.NativeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +69,7 @@ class CardNotificationListenerService : NotificationListenerService() {
                 trace?.update("묶음 알림 요약")
                 return
             }
+            val receivedBy = NativeSession.current(applicationContext)
             val extras = notification.extras
 
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
@@ -100,8 +100,6 @@ class CardNotificationListenerService : NotificationListenerService() {
                 trace?.update("읽을 수 있는 본문 없음")
                 return
             }
-            val receivedBy = runCatching { currentDiagnosticSession() }.getOrNull()
-
             val recentKeys = mutableMapOf<String, String>()
             val deliveries = candidates.mapNotNull { candidate ->
                 if (!RawNotificationForwardingPolicy.shouldForward(source, candidate)) return@mapNotNull null
@@ -125,6 +123,7 @@ class CardNotificationListenerService : NotificationListenerService() {
                 val failures = mutableMapOf<String, CaptureDeliveryFailure>()
                 val outcome = AndroidCaptureDelivery.enqueueBatchAndFlush(
                     applicationContext,
+                    receivedBy,
                     deliveries.map { (_, envelope) -> envelope },
                     recentKeys = recentKeys,
                     onJournaled = { envelope ->
@@ -144,7 +143,7 @@ class CardNotificationListenerService : NotificationListenerService() {
                     if (outcome.canSkipPaymentDiagnostic(candidate, envelope, failure)) {
                         trace?.update("지출 등록 완료")
                     } else {
-                        saveDiagnostic(receivedBy, packageName, candidate, failure, trace)
+                        saveDiagnostic(receivedBy.diagnosticSession(), packageName, candidate, failure, trace)
                     }
                 }
             }
@@ -175,11 +174,8 @@ class CardNotificationListenerService : NotificationListenerService() {
         )
     }
 
-    private fun currentDiagnosticSession(): DiagnosticSession? {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return null
-        val scope = HouseholdPreferences.currentScope(applicationContext)
-        return if (scope.isUsable) DiagnosticSession(uid, scope) else null
-    }
+    private fun NativeSession.diagnosticSession(): DiagnosticSession? =
+        if (uid != null && scope.isUsable) DiagnosticSession(uid, scope) else null
 
     private fun saveDiagnostic(
         receivedBy: DiagnosticSession?,
@@ -195,7 +191,7 @@ class CardNotificationListenerService : NotificationListenerService() {
         serviceScope.launch {
             try {
                 val result = notificationDebugLogRepository.saveIfCurrent(
-                    receivedBy, ::currentDiagnosticSession, packageName, candidate, failure
+                    receivedBy, { NativeSession.current(applicationContext).diagnosticSession() }, packageName, candidate, failure
                 )
                 trace?.update(if (failure == null) result else "전송 실패 ${failure.code} · $result")
             } catch (cancelled: CancellationException) {

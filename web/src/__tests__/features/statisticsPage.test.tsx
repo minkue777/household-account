@@ -102,6 +102,17 @@ it('[T-STAT-005][STAT-004] groups category details by year and month without rea
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it('서울 기준 다음 달에 복귀하면 편집창을 유지하며 최근 1년의 범위를 다시 계산한다', async () => {
+  read.mockResolvedValue([row]);
+  render(<StatsPage />);
+  const editor = await openEditor();
+  expect(read.mock.calls[0].slice(0, 2)).toEqual(['2025-12-01', '2026-11-30']);
+  jest.setSystemTime(new Date('2026-11-30T15:00:01Z'));
+  await act(async () => { fireEvent.focus(window); });
+  expect(read.mock.calls.at(-1)?.slice(0, 2)).toEqual(['2026-01-01', '2026-12-31']);
+  expect(screen.getByRole('dialog', { name: '지출 수정' })).toBe(editor);
+});
+
 it('keeps same-day source order and updates the expanded month and totals when the page resumes', async () => {
   const first = { ...row, amount: 10, merchant: '첫 거래' };
   const second = { ...row, id: 'b', amount: 20, merchant: '둘째 거래' };

@@ -15,17 +15,6 @@ export function getGoldPricePerDon(goldPrice: GoldPriceData) {
   return goldPrice.pricePerDon ?? goldPrice.sellPricePerDon;
 }
 
-function sanitizeGoldQuantityInput(rawValue: string) {
-  const cleaned = rawValue.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-
-  if (firstDot === -1) {
-    return cleaned;
-  }
-
-  return `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
-}
-
 function observedGoldPrice(asset: Asset | null): GoldPriceData | null {
   if (
     asset === null ||
@@ -66,16 +55,13 @@ function extractGoldQuantity(asset: Asset | null) {
 }
 
 export function useGoldHolding({ isOpen, asset }: UseGoldHoldingOptions) {
-  const [quantity, setQuantity] = useState('');
+  const [initialQuantity, setInitialQuantity] = useState(() => extractGoldQuantity(asset));
+  const [quantity, setQuantity] = useState(initialQuantity);
   const [isLoadingPrice, setIsLoadingPrice] = useState(false);
 
   const isGoldAsset = asset?.type === 'gold';
   const isPhysicalGoldAsset = isGoldAsset && !isGoldEtfSubType(asset?.subType);
   const assetId = asset?.id;
-
-  const setQuantityInput = useCallback((rawValue: string) => {
-    setQuantity(sanitizeGoldQuantityInput(rawValue));
-  }, []);
 
   const refreshGoldPrice = useCallback(async () => {
     if (!assetId || !isPhysicalGoldAsset) {
@@ -94,11 +80,9 @@ export function useGoldHolding({ isOpen, asset }: UseGoldHoldingOptions) {
   }, [assetId, isPhysicalGoldAsset]);
 
   useEffect(() => {
-    if (!isOpen || !asset || !isPhysicalGoldAsset) {
-      setQuantity('');
-      return;
-    }
-    setQuantity(extractGoldQuantity(asset));
+    const initial = isOpen && isPhysicalGoldAsset ? extractGoldQuantity(asset) : '';
+    setInitialQuantity(initial);
+    setQuantity(initial);
   }, [asset?.id, isOpen, isPhysicalGoldAsset]);
 
   const goldPrice = useMemo(
@@ -121,7 +105,8 @@ export function useGoldHolding({ isOpen, asset }: UseGoldHoldingOptions) {
 
   return {
     quantity,
-    setQuantityInput,
+    quantityChanged: quantity !== initialQuantity,
+    setQuantityInput: setQuantity,
     goldPrice,
     isLoadingPrice,
     refreshGoldPrice,

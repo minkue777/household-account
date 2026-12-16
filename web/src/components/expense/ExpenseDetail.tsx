@@ -16,6 +16,7 @@ import { useExpenseEditor } from './hooks/useExpenseEditor';
 import ExpenseSplitModal from './ExpenseSplitModal';
 import { useDragAndDrop } from './hooks/useDragAndDrop';
 import { useAppDialog } from '@/contexts/AppDialogContext';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
 
 interface ExpenseDetailProps {
   date: string;
@@ -260,7 +261,9 @@ export default function ExpenseDetail({
           onNotifyPartner={
             transactionType === 'expense'
               ? async () => {
+                  const session = getClientSessionScope();
                   const { notifyPartner } = await import('@/lib/partnerNotificationService');
+                  if (session !== getClientSessionScope()) return;
                   await notifyPartner(editingExpense.id, editingExpense.aggregateVersion);
                 }
               : undefined

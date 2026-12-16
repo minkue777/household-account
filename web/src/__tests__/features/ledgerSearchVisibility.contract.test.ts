@@ -158,6 +158,19 @@ describe('ledger search visibility contract', () => {
     closeExpenseSearchWindow(sourceWindow);
   });
 
+  test('늦게 도착한 원본은 최신 입력만 검색하고 이전 입력은 결과를 만들지 않는다', async () => {
+    const sourceWindow = 'rapid-input';
+    mockedGetDocs.mockResolvedValueOnce({ docs: [ledgerDocument('one')] } as SearchSnapshot);
+    let keyword = 'mer';
+    const first = searchExpenses(keyword, { sourceWindow, isCurrent: () => keyword === 'mer' });
+    keyword = 'merchant';
+    const latest = searchExpenses(keyword, { sourceWindow, isCurrent: () => keyword === 'merchant' });
+    await expect(first).resolves.toEqual([]);
+    await expect(latest).resolves.toEqual([expect.objectContaining({ id: 'one' })]);
+    expect(mockedGetDocs).toHaveBeenCalledTimes(1);
+    closeExpenseSearchWindow(sourceWindow);
+  });
+
   test('search returns every matching row and reuses its complete source across keystrokes', async () => {
     mockedGetDocs.mockResolvedValueOnce({ docs: Array.from({ length: 51 }, (_, index) => ledgerDocument(`row-${index}`)) } as Awaited<ReturnType<typeof getDocsFromServer>>);
     const rows = await searchExpenses('merchant', { transactionType: 'expense', sourceWindow: 'window-1' });

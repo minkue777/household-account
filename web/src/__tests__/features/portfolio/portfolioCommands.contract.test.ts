@@ -167,6 +167,15 @@ describe('portfolio command contract', () => {
     );
   });
 
+  test('코인 평단을 지운 경우 0을 미변경 필드로 생략하지 않는다', async () => {
+    const execute = jest.fn().mockResolvedValue({});
+    mockedGetClient.mockReturnValue({ execute } as never);
+    await portfolioCommands.updatePosition('house-1', 'crypto', 'coin', 'account', { avgPrice: 0 }, 3, 6);
+    expect(execute).toHaveBeenCalledWith('portfolio.update-position.v1',
+      expect.objectContaining({ changes: { avgPrice: 0 }, expectedVersion: 3, expectedAssetVersion: 6 }),
+      { householdId: 'house-1' });
+  });
+
   test('scopes a manual market refresh to the selected asset', async () => {
     const execute = jest.fn().mockResolvedValue({ refreshedCount: 2 });
     mockedGetClient.mockReturnValue({ execute } as never);

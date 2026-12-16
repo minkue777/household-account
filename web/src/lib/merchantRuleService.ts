@@ -12,6 +12,7 @@ import {
   MATCH_TYPE_LABELS,
 } from '@/types/merchant';
 import { requireClientSessionScope } from '@/composition/clientSessionScope';
+import { paymentConfigurationCommands } from '@/features/payment-configuration/application/paymentConfigurationCommands';
 
 export type { MerchantRule, MatchType, MerchantRuleMapping, CreateMerchantRuleInput };
 export { MATCH_TYPE_LABELS };
@@ -32,9 +33,6 @@ export async function addMerchantRuleV2(
     throw new Error('인증된 가구 세션이 필요합니다.');
   }
 
-  const { paymentConfigurationCommands } = await import(
-    '@/features/payment-configuration/application/paymentConfigurationCommands'
-  );
   return paymentConfigurationCommands.createMerchantRule(householdId, input);
 }
 
@@ -46,9 +44,6 @@ export async function updateMerchantRuleV2(
   updates: Partial<Pick<MerchantRule, 'merchantKeyword' | 'matchType' | 'mapping' | 'priority' | 'isActive'>>,
   expectedVersion: number
 ): Promise<void> {
-  const { paymentConfigurationCommands } = await import(
-    '@/features/payment-configuration/application/paymentConfigurationCommands'
-  );
   await paymentConfigurationCommands.updateMerchantRule(requireHouseholdId(), id, updates, expectedVersion);
 }
 
@@ -56,9 +51,6 @@ export async function updateMerchantRuleV2(
  * 규칙 삭제
  */
 export async function deleteMerchantRule(id: string, expectedVersion: number): Promise<void> {
-  const { paymentConfigurationCommands } = await import(
-    '@/features/payment-configuration/application/paymentConfigurationCommands'
-  );
   await paymentConfigurationCommands.deleteMerchantRule(requireHouseholdId(), id, expectedVersion);
 }
 

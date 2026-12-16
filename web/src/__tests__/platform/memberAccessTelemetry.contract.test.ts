@@ -1,6 +1,8 @@
 import type { ClientStartupDiagnostics } from '@/platform/functions-api/clientStartupDiagnosticsContract';
 
-jest.mock('@/composition/clientSessionScope', () => ({ getClientSessionScope: jest.fn(() => ({ accessMode: 'member' })) }));
+jest.mock('@/composition/clientSessionScope', () => ({
+  getClientSessionScope: jest.fn().mockReturnValue({ accessMode: 'member' }),
+}));
 jest.mock('@/platform/android-host/androidHostBridge', () => ({ isAndroidHostAvailable: jest.fn(() => false) }));
 jest.mock('@/platform/performance/clientStartupObservation', () => ({ readCapturedClientStartupObservation: jest.fn() }));
 jest.mock('@/features/access-household/application/householdCommands', () => ({ householdCommands: { recordAppVisit: jest.fn(async () => ({})) } }));
@@ -36,6 +38,16 @@ describe('member access startup diagnostics forwarding', () => {
     jest.mocked(observation.readCapturedClientStartupObservation).mockResolvedValue({ platform: 'android', durationMs: 700, diagnostics: androidDiagnostics });
     await telemetry.recordCurrentAppVisit();
     expect(commands.recordAppVisit).toHaveBeenCalledWith(expect.objectContaining({ clientStartupDurationMs: 700, clientStartupDiagnostics: androidDiagnostics }));
+  });
+
+  it('기동 시간 확인 중 가구가 바뀌면 새 가구로 이전 방문을 보내지 않는다', async () => {
+    const { telemetry, commands, observation } = dependencies();
+    const { getClientSessionScope } = require('@/composition/clientSessionScope');
+    jest.mocked(observation.readCapturedClientStartupObservation).mockResolvedValue(undefined);
+    const visit = telemetry.recordCurrentAppVisit();
+    getClientSessionScope.mockReturnValue({ accessMode: 'member', householdId: 'other' });
+    await visit;
+    expect(commands.recordAppVisit).not.toHaveBeenCalled();
   });
 
   it('실패한 통계는 사용자 오류로 전파하거나 재전송하지 않는다', async () => {

@@ -44,6 +44,8 @@ export default function AdminPage() {
   const [pendingDelete, setPendingDelete] = useState<AdminHouseholdWireView | null>(null);
   const [newHouseholdName, setNewHouseholdName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const copyRequest = useRef(0);
   const [detailHouseholdId, setDetailHouseholdId] = useState<string | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [members, setMembers] = useState<AdminMemberWireView[]>([]);
@@ -79,6 +81,8 @@ export default function AdminPage() {
         setPendingDelete(null);
         setCopiedKey(null);
         setIsCreating(false);
+        setDeleting(false);
+        setNewHouseholdName('');
       }
       setUser(nextUser);
       setAuthLoading(false);
@@ -191,14 +195,15 @@ export default function AdminPage() {
     const name = newHouseholdName.trim();
     if (!name || isCreating) return;
     const session = sessionGeneration.current;
+    const copyAtStart = copyRequest.current;
     setIsCreating(true);
     setErrorMessage(null);
     try {
       const created = await adminHouseholds.create(name);
       if (session !== sessionGeneration.current) return;
-      setNewHouseholdName('');
+      setNewHouseholdName(current => current === newHouseholdName ? '' : current);
       void loadDashboard('changed');
-      await handleCopy(created.householdId);
+      if (copyRequest.current === copyAtStart) await handleCopy(created.householdId);
     } catch {
       if (session !== sessionGeneration.current) return;
       setErrorMessage('가구를 생성하지 못했습니다.');
@@ -209,17 +214,20 @@ export default function AdminPage() {
 
   const handleCopy = async (householdId: string) => {
     const session = sessionGeneration.current;
+    const request = ++copyRequest.current;
+    const current = () => sessionGeneration.current === session && copyRequest.current === request;
+    setCopiedKey(null);
     try {
       const { legacyShareKey } = await adminHouseholds.getLegacyShareKey(householdId);
-      if (session !== sessionGeneration.current) return;
+      if (!current()) return;
       await navigator.clipboard.writeText(legacyShareKey);
-      if (session !== sessionGeneration.current) return;
+      if (!current()) return;
       setCopiedKey(householdId);
       window.setTimeout(() => {
-        if (session === sessionGeneration.current) setCopiedKey(null);
+        if (current()) setCopiedKey(null);
       }, 2_000);
     } catch {
-      if (session !== sessionGeneration.current) return;
+      if (!current()) return;
       setErrorMessage('가구 키를 복사하지 못했습니다.');
     }
   };
@@ -233,7 +241,8 @@ export default function AdminPage() {
   };
 
   const handleDelete = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
     const session = sessionGeneration.current;
     try {
       await adminHouseholds.delete(
@@ -242,10 +251,12 @@ export default function AdminPage() {
       );
       if (session !== sessionGeneration.current) return;
       setPendingDelete(null);
-      await loadDashboard('changed');
+      void loadDashboard('changed');
     } catch {
       if (session !== sessionGeneration.current) return;
       setErrorMessage('가구를 삭제 상태로 전환하지 못했습니다. 최신 상태를 확인해 주세요.');
+    } finally {
+      if (session === sessionGeneration.current) setDeleting(false);
     }
   };
 
@@ -466,7 +477,9 @@ export default function AdminPage() {
                 value={newHouseholdName}
                 onChange={(event) => setNewHouseholdName(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') void handleCreate();
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  void handleCreate();
+                }
                 }}
                 placeholder="가구 이름"
                 className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none placeholder:text-slate-700 focus:border-sky-500"
@@ -508,6 +521,7 @@ export default function AdminPage() {
 
       <ConfirmDialog
         isOpen={pendingDelete !== null}
+        pending={deleting}
         title="가구를 삭제할까요?"
         message="일반 사용자의 접근을 차단하고 데이터는 관리자 복구를 위해 보존합니다."
         confirmLabel="삭제"

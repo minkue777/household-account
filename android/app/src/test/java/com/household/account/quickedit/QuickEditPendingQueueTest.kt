@@ -13,7 +13,8 @@ class QuickEditPendingQueueTest {
     private class MemoryStore : QuickEditQueueStore {
         var state = QuickEditQueueState()
         var replaceCount = 0
-        override fun load(): QuickEditQueueState = state
+        var loadCount = 0
+        override fun load(): QuickEditQueueState { loadCount++; return state }
         override fun replace(state: QuickEditQueueState) {
             replaceCount += 1
             this.state = state
@@ -24,6 +25,20 @@ class QuickEditPendingQueueTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `사라진 창은 선두를 다시 획득하고 열린 창은 한 번만 읽고 그대로 둔다`() = runTest {
+        val store = MemoryStore()
+        var missing = false
+        val queue = QuickEditPendingQueue(store, needsRecovery = { actor, id -> actor == scope && id == "a" && missing })
+        assertEquals("a", queue.enqueueAndAcquireIfIdle(scope, "a").acquiredHead?.transactionId)
+        assertNull(queue.enqueueAndAcquireIfIdle(scope, "b").acquiredHead)
+        missing = true
+        assertEquals("a", queue.enqueueAndAcquireIfIdle(scope, "c").acquiredHead?.transactionId)
+        assertEquals("a", queue.acquireHead(scope)?.transactionId)
+        assertEquals(listOf("a", "b", "c"), store.state.entries.map { it.transactionId })
+        assertEquals(4, store.loadCount)
+        assertEquals(3, store.replaceCount)
+    }
 
     @Test fun `만료된 접근권한과 삭제·수입 거래는 넘기고 다음 지출의 저장된 태그와 원본 알림을 표시한다`() = runTest {
         val queue = QuickEditPendingQueue(MemoryStore())
@@ -155,16 +170,36 @@ class QuickEditPendingQueueTest {
     }
 
     @Test
-    fun `실패 lease 해제는 head를 보존하고 process 복구는 active만 해제한다`() = runTest {
+    fun `프로세스 복구는 사라진 창만 한 번 읽어 복구하고 실패한 선두와 후속 순서를 보존한다`() = runTest {
         val store = MemoryStore()
         val queue = QuickEditPendingQueue(store)
-        queue.enqueue(scope, "transaction-a")
+        queue.enqueue(scope, "transaction-a", snapshot("transaction-a"))
+        queue.enqueue(scope, "transaction-b")
         queue.acquireHead(scope)
 
-        queue.recoverAfterProcessStart()
+        val registry = QuickEditPresentationRegistry({ 0L })
+        val restarted = QuickEditPendingQueue(store, needsRecovery = registry::needsRecovery)
+        val writes = store.replaceCount
+        val reads = store.loadCount
+        assertEquals("transaction-a", restarted.acquireHead(scope)?.snapshot?.transactionId)
+        assertEquals(reads + 1, store.loadCount)
+        assertEquals(writes, store.replaceCount)
+        registry.beginLaunch(scope, "transaction-a")
+        assertNull(restarted.acquireHead(scope))
+        val owner = object : QuickEditPresentationOwner {
+            override val isQuickEditAlive = true
+            override val isQuickEditVisible = true
+        }
+        registry.created(scope, "transaction-a", owner)
+        registry.started(scope, "transaction-a", owner)
+        assertNull(restarted.enqueueAndAcquireIfIdle(scope, "transaction-c").acquiredHead)
 
+        registry.destroyed(scope, "transaction-a", owner, changingConfigurations = false)
+        restarted.releaseLease(scope, "transaction-a")
         assertNull(store.state.activeTransactionId)
-        assertEquals("transaction-a", queue.acquireHead(scope)?.transactionId)
+        assertEquals("transaction-a", restarted.acquireHead(scope)?.transactionId)
+        restarted.complete(scope, "transaction-a")
+        assertEquals("transaction-b", restarted.acquireHead(scope)?.transactionId)
     }
 
     @Test

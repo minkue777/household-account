@@ -240,15 +240,17 @@ export function AuthenticatedPlatformEffects() {
     if (sessionState !== 'ready' || !isSessionVerified || adminHouseholdView !== null) return;
     return scheduleAfterWebFirstHomeCompletePaint(
       () => {
+        const scope = getClientSessionScope();
+        if (!scope || scope.householdId !== householdKey || scope.memberId !== currentMember?.id) return;
         void import('@/platform/usage/memberAccessTelemetry')
-          .then(({ recordCurrentAppVisit }) => recordCurrentAppVisit())
+          .then(({ recordCurrentAppVisit }) => getClientSessionScope() === scope ? recordCurrentAppVisit() : undefined)
           .catch(() => {});
       },
       {
         idleTimeoutMs: VISIT_TELEMETRY_IDLE_TIMEOUT_MS,
       }
     );
-  }, [adminHouseholdView, isSessionVerified, sessionState]);
+  }, [adminHouseholdView, currentMember?.id, householdKey, isSessionVerified, sessionState]);
 
   return null;
 }

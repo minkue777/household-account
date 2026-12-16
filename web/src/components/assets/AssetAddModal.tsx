@@ -1,6 +1,5 @@
 'use client';
 
-import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useEffect, useRef, useState } from 'react';
 import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { createHouseholdCommandId, HouseholdCommandError } from '@/platform/functions-api/householdCommandClient';
@@ -74,10 +73,6 @@ function isGoldRelatedStockName(name: string) {
   return /(골드|금\s*현물|금\s*선물|금은선물)/i.test(name);
 }
 
-function sanitizeNumericInput(rawValue: string) {
-  return rawValue.replace(/[^0-9]/g, '');
-}
-
 function resolveInitialOwnerKey(defaultOwnerKey: string | undefined, ownerOptions: AssetOwnerOption[]) {
   return defaultOwnerKey && ownerOptions.some((option) => option.key === defaultOwnerKey)
     ? defaultOwnerKey
@@ -145,6 +140,9 @@ function AssetAddForm({
   const remainingPositions = isStockLikeAsset ? pendingHoldings : type === 'crypto' ? pendingCryptoHoldings : [];
   const isSavingsInstallment = type === 'savings' && subType === '적금';
   const isLoanAsset = type === 'loan';
+  const interestRate = isLoanAsset ? Number(loanInterestRate) : 0;
+  const canSubmit = !isSubmitting && !!name.trim() && Number.isFinite(interestRate)
+    && (!isPhysicalGold || canSubmitGold);
   const isScheduledLoan =
     isLoanAsset &&
     (loanRepaymentMethod === '원리금균등상환' || loanRepaymentMethod === '원금균등상환');
@@ -259,7 +257,7 @@ function AssetAddForm({
   };
 
   const handleSubmit = async () => {
-    if (!sameSession() || isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)) {
+    if (!sameSession() || !canSubmit) {
       return;
     }
 
@@ -286,7 +284,7 @@ function AssetAddForm({
         recurringContributionDay: isSavingsInstallment
           ? parseInt(recurringContributionDay, 10) || 0
           : 0,
-        loanInterestRate: isLoanAsset ? parseFloat(loanInterestRate) || 0 : 0,
+        loanInterestRate: interestRate,
         loanRepaymentMethod: isLoanAsset ? loanRepaymentMethod || undefined : undefined,
         loanMonthlyPaymentAmount:
           isScheduledLoan ? parseInt(loanMonthlyPaymentAmount, 10) || 0 : 0,
@@ -348,19 +346,9 @@ function AssetAddForm({
     selectedStock,
     selectStock: stockSearch.select,
     quantity,
-    setQuantityInput: (value) =>
-      setQuantity(
-        selectedStock?.instrumentType === 'fund'
-          ? sanitizeDecimalInput(value)
-          : sanitizeNumericInput(value)
-      ),
+    setQuantityInput: setQuantity,
     avgPrice,
-    setAvgPriceInput: (value) =>
-      setAvgPrice(
-        selectedStock?.instrumentType === 'fund'
-          ? sanitizeDecimalInput(value)
-          : sanitizeNumericInput(value)
-      ),
+    setAvgPriceInput: setAvgPrice,
     currentPrice,
     currentPriceInfo,
     isLoadingPrice: stockSearch.loadingQuote,
@@ -375,9 +363,9 @@ function AssetAddForm({
     selectedCoin,
     selectCoin: cryptoSearch.select,
     quantity: coinQuantity,
-    setQuantityInput: (value) => setCoinQuantity(sanitizeDecimalInput(value)),
+    setQuantityInput: setCoinQuantity,
     avgPrice: coinAvgPrice,
-    setAvgPriceInput: (value) => setCoinAvgPrice(sanitizeNumericInput(value)),
+    setAvgPriceInput: setCoinAvgPrice,
     currentPrice: coinCurrentPrice,
     isLoadingPrice: cryptoSearch.loadingQuote,
     isAddingHolding: false,
@@ -461,7 +449,7 @@ function AssetAddForm({
             <>
               <PhysicalGoldFields
                 quantityValue={goldQuantity}
-                onQuantityChange={(value) => setGoldQuantity(sanitizeDecimalInput(value))}
+                onQuantityChange={setGoldQuantity}
                 goldPrice={goldPrice}
                 isLoadingPrice={isLoadingGoldPrice}
                 onRefreshPrice={() => setGoldPriceRequest((request) => request + 1)}
@@ -575,7 +563,7 @@ function AssetAddForm({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={isSubmitting || !name.trim() || (isPhysicalGold && !canSubmitGold)}
+            disabled={!canSubmit}
             className="winter-dialog-primary min-h-11 flex-1 rounded-xl px-4 py-2 font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {isSubmitting ? '추가 중..' : createdAssetId ? (remainingPositions.length ? '남은 항목 저장' : '완료') : '추가'}

@@ -29,7 +29,7 @@ function listen(kind: 'month' | 'range', callback: (items: Expense[]) => void) {
   if (getClientSessionScope()?.householdId !== mockHouseholdId) setClientSessionScope({ householdId: mockHouseholdId, sessionGeneration: 1, principalUid: 'user-1', memberId: 'member-1' });
   const dispose = kind === 'month'
     ? subscribeToMonthlyTransactions(2026, 9, callback)
-    : subscribeToDateRangeExpenses('2026-01-01', '2026-12-31', callback);
+    : subscribeToDateRangeExpenses('2026-01-01', '2026-12-31', callback, { serverFirst: true });
   const args = mockOnSnapshot.mock.calls.at(-1)!;
   return { dispose, next: args[2] as (value: ReturnType<typeof event>) => void };
 }
@@ -61,27 +61,30 @@ it.each(['month', 'range'] as const)('%s: one changed row in 1,000 decodes one d
   expect(actual).toHaveLength(1000);
   expect(new Map(actual.map(row => [row.id, row]))).toEqual(new Map(oldResult.map(row => [row.id, row])));
   expect(actual.find(row => row.id === 'row-499')).toBe(previous.find(row => row.id === 'row-499'));
+  expect(previous.find(row => row.id === 'row-500')?.amount).toBe(100);
+  expect(actual.find(row => row.id === 'row-500')?.amount).toBe(150);
   expect(actual[0].id).toBe('row-999');
   source.dispose();
 });
 
-it('seeds all first server documents after ignored cache events even when docChanges is empty', () => {
+it.each(['month', 'range'] as const)('%s: seeds all first server documents after ignored cache events even when docChanges is empty', kind => {
   const cached = document('cached', { amount: 999 });
   const confirmed = document('confirmed');
   const callback = jest.fn();
-  const source = listen('month', callback);
+  const source = listen(kind, callback);
   source.next(event([cached], [{ type: 'added', doc: cached }], true));
   expect(callback).not.toHaveBeenCalled();
   expect(cached.data).not.toHaveBeenCalled();
   source.next(event([confirmed]));
   expect(callback).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'confirmed', amount: 100 })]);
   expect(confirmed.data).toHaveBeenCalledTimes(1);
+  source.dispose();
 });
 
-it('still publishes metadata-only confirmations without re-decoding documents', () => {
+it.each(['month', 'range'] as const)('%s: still publishes metadata-only confirmations without re-decoding documents', kind => {
   const row = document('row');
   const callback = jest.fn();
-  const source = listen('month', callback);
+  const source = listen(kind, callback);
   source.next(event([row]));
   const previous = callback.mock.calls.at(-1)![0][0];
   callback.mockClear();
@@ -146,4 +149,19 @@ it('rebuilds after a failed event so its changes are recovered even when absent 
   const otherSource = listen('month', other);
   otherSource.next(event([]));
   expect(other).toHaveBeenLastCalledWith([]);
+});
+
+it.each(['month', 'range'] as const)('%s 첫 전체 목록을 받기 전에는 추가 중인 한 건만으로 합계를 발행하지 않는다', kind => {
+  const callback = jest.fn();
+  const source = listen(kind, callback);
+  const draft = document('draft', { transactionType: 'expense' });
+  const pending = ledgerOptimisticProjection.beginCreate(
+    mapDocToExpense(draft as unknown as QueryDocumentSnapshot<DocumentData>), mockHouseholdId
+  );
+  expect(callback).not.toHaveBeenCalled();
+  source.next(event([document('existing')]));
+  expect(callback.mock.calls.at(-1)![0].map((item: Expense) => item.id).sort()).toEqual(['draft', 'existing']);
+  ledgerOptimisticProjection.rollback(pending);
+  expect(callback).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'existing' })]);
+  source.dispose();
 });

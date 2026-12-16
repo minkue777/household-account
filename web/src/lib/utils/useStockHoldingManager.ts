@@ -1,4 +1,3 @@
-import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Asset,
@@ -12,10 +11,6 @@ import {
 import { calculateHoldingValue, getHoldingPriceScale } from '@/lib/assets/holdingValuation';
 import { useInstrumentSearch } from './useInstrumentSearch';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
-
-function sanitizeNumericInput(rawValue: string) {
-  return rawValue.replace(/[^0-9]/g, '');
-}
 
 export type ManualHoldingType = 'manual' | 'cash';
 
@@ -86,26 +81,6 @@ export function useStockHoldingManager({
     resetStockForm();
     resetManualForm();
   }, [assetId, isOpen, isStockAsset, resetManualForm, resetStockForm]);
-
-  const setQuantityInput = useCallback((value: string) => {
-    setQuantity(
-      selectedStock?.instrumentType === 'fund'
-        ? sanitizeDecimalInput(value)
-        : sanitizeNumericInput(value)
-    );
-  }, [selectedStock?.instrumentType]);
-
-  const setAvgPriceInput = useCallback((value: string) => {
-    setAvgPrice(
-      selectedStock?.instrumentType === 'fund'
-        ? sanitizeDecimalInput(value)
-        : sanitizeNumericInput(value)
-    );
-  }, [selectedStock?.instrumentType]);
-
-  const setManualCurrentValueInput = useCallback((value: string) => {
-    setManualCurrentValue(sanitizeNumericInput(value));
-  }, []);
 
   const addHolding = useCallback(async () => {
     if (!assetId || !isStockAsset || !selectedStock || !quantity || isAddingHolding) {
@@ -224,9 +199,9 @@ export function useStockHoldingManager({
     selectedStock,
     selectStock,
     quantity,
-    setQuantityInput,
+    setQuantityInput: setQuantity,
     avgPrice,
-    setAvgPriceInput,
+    setAvgPriceInput: setAvgPrice,
     currentPrice,
     currentPriceInfo,
     isLoadingPrice,
@@ -235,7 +210,7 @@ export function useStockHoldingManager({
     manualName,
     setManualName,
     manualCurrentValue,
-    setManualCurrentValueInput,
+    setManualCurrentValueInput: setManualCurrentValue,
     isAddingManualHolding,
     addManualHolding,
     resetStockForm,

@@ -337,6 +337,22 @@ describe('actual asset statistics page', () => {
     expect(screen.getByRole('button', { name: '6개월' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('다음 달에 복귀하면 정상 계좌 구독은 유지하고 이력 기준 월만 바꾼다', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-30T14:00:00Z') });
+    try {
+      mockScope.isSessionVerified = true;
+      render(<AssetStatsPage />);
+      await screen.findByText('데이터가 없습니다');
+      expect(read.mock.calls[0][0]).toBe('2026-11-30');
+      jest.setSystemTime(new Date('2026-11-30T15:00:01Z'));
+      await act(async () => { fireEvent.focus(window); });
+      expect(read.mock.calls.at(-1)?.[0]).toBe('2026-12-31');
+      expect(subscribeToAssets).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the last completed chart when background verification fails and retries without hiding it', async () => {
     mockScope.isSessionVerified = true;
     read.mockResolvedValueOnce([entry('TOTAL', getTodayLocalDate(), 123456)]);

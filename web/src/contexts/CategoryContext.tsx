@@ -22,6 +22,7 @@ interface CategoryContextType {
   isLoading: boolean;
   serverSnapshotReady: boolean;
   readError: unknown;
+  retryCategoryRead: () => void;
   // 카테고리 조회 헬퍼
   getCategoryLabel: (key: string) => string;
   getCategoryColor: (key: string) => string;
@@ -52,6 +53,7 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [serverSnapshotReady, setServerSnapshotReady] = useState(false);
   const [readError, setReadError] = useState<unknown>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const {
     householdKey,
     isSessionVerified = true,
@@ -116,7 +118,7 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [householdId, isSessionVerified, remoteReadEpoch]);
+  }, [householdId, isSessionVerified, remoteReadEpoch, readAttempt]);
 
   // 카테고리 조회 헬퍼
   const getCategoryLabel = useCallback(
@@ -164,6 +166,11 @@ export function CategoryProvider({ children }: { children: React.ReactNode }) {
     isLoading,
     serverSnapshotReady: isSessionVerified && serverSnapshotReady,
     readError,
+    retryCategoryRead: () => {
+      if (!isSessionVerified || readError == null) return;
+      setReadError(null);
+      setReadAttempt(attempt => attempt + 1);
+    },
     getCategoryLabel,
     getCategoryColor,
     getCategoryBudget,

@@ -32,32 +32,12 @@ interface AssetEditModalProps {
   asset: Asset | null;
 }
 
-function sanitizeGoldQuantity(rawValue: string) {
-  const cleaned = rawValue.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-
-  if (firstDot === -1) {
-    return cleaned;
-  }
-
-  return `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
-}
-
-function extractGoldQuantityFromAsset(asset: Asset) {
-  if (typeof asset.quantity === 'number' && Number.isFinite(asset.quantity) && asset.quantity > 0) {
-    return asset.quantity.toString();
-  }
-
-  const goldQuantityMatch = asset.memo?.match(/(\d+(?:\.\d+)?)\s*돈/);
-  return goldQuantityMatch ? goldQuantityMatch[1] : '';
-}
-
 function extractGoldMemoFromAsset(asset: Asset) {
   if (!asset.memo) {
     return '';
   }
 
-  return /^\s*\d+(?:\.\d+)?\s*돈\s*$/.test(asset.memo) ? '' : asset.memo;
+  return asset.quantity && /^\s*\d+(?:\.\d+)?\s*돈\s*$/.test(asset.memo) ? '' : asset.memo;
 }
 
 function resolveAssetSubType(asset: Asset): string {
@@ -104,12 +84,12 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
       ? extractGoldMemoFromAsset(asset)
       : asset.memo || '';
   });
-  const [goldQuantity, setGoldQuantity] = useState(() =>
-    asset ? extractGoldQuantityFromAsset(asset) : ''
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const goldHolding = useGoldHolding({ isOpen, asset });
+  const isPhysicalGold = type === 'gold' && !isGoldEtfSubType(subType);
+  const invalidGoldQuantity = isPhysicalGold && goldHolding.quantityChanged &&
+    (!Number.isSafeInteger(goldHolding.totalValue) || goldHolding.totalValue <= 0);
 
   useEffect(() => {
     if (!asset) {
@@ -141,7 +121,6 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
         ? extractGoldMemoFromAsset(asset)
         : asset.memo || ''
     );
-    setGoldQuantity(extractGoldQuantityFromAsset(asset));
     setShowDeleteConfirm(false);
     // 같은 자산의 시세·보유 종목 갱신은 최신 version만 전달하며 입력 중인
     // 폼 값은 초기화하지 않습니다. 새 자산을 열 때만 편집 기준을 교체합니다.
@@ -149,25 +128,17 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
   }, [asset?.id]);
 
   useEffect(() => {
-    if (type === 'gold' && !isGoldEtfSubType(subType)) {
-      setGoldQuantity(goldHolding.quantity);
-    }
-  }, [goldHolding.quantity, subType, type]);
-
-  useEffect(() => {
     if (!ASSET_TYPE_CONFIG[type].subTypes.includes(subType)) {
       setSubType(ASSET_TYPE_CONFIG[type].subTypes[0] || '');
     }
   }, [subType, type]);
 
-  useEffect(() => {
-    if (type !== 'gold') {
-      setGoldQuantity('');
-    }
-  }, [type]);
+  const isLoanAsset = type === 'loan';
+  const interestRate = isLoanAsset ? Number(loanInterestRate) : 0;
+  const canSubmit = !isSubmitting && !!name.trim() && !invalidGoldQuantity && Number.isFinite(interestRate);
 
   const handleSubmit = async () => {
-    if (!asset || !name.trim() || isSubmitting) {
+    if (!asset || !canSubmit) {
       return;
     }
 
@@ -180,7 +151,6 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
       const rawLoanPaymentDay = parseInt(loanPaymentDay, 10) || 0;
       const normalizedLoanPaymentDay =
         rawLoanPaymentDay >= 1 && rawLoanPaymentDay <= 31 ? rawLoanPaymentDay : 0;
-      const isLoanAsset = type === 'loan';
       const isScheduledLoan =
         isLoanAsset &&
         (loanRepaymentMethod === '원리금균등상환' || loanRepaymentMethod === '원금균등상환');
@@ -191,30 +161,20 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
         subType: subType || '',
         recurringContributionAmount: isSavingsInstallment ? recurringAmount : 0,
         recurringContributionDay: isSavingsInstallment ? recurringDay : 0,
-        loanInterestRate: isLoanAsset ? parseFloat(loanInterestRate) || 0 : 0,
+        loanInterestRate: interestRate,
         loanRepaymentMethod: isLoanAsset ? loanRepaymentMethod || '' : '',
         loanMonthlyPaymentAmount: isScheduledLoan ? parseInt(loanMonthlyPaymentAmount, 10) || 0 : 0,
         loanPaymentDay: isScheduledLoan ? normalizedLoanPaymentDay : 0,
       };
 
+      updateData.memo = memo.trim();
       if (type === 'stock') {
         updateData.initialInvestment = initialInvestment ? parseInt(initialInvestment, 10) : 0;
-        updateData.memo = memo.trim();
-      } else if (type === 'crypto') {
-        updateData.memo = memo.trim();
-      } else if (type === 'gold' && isGoldEtfSubType(subType)) {
-        updateData.memo = memo.trim();
-      } else {
-        updateData.currentBalance =
-          type === 'gold'
-            ? (goldHolding.totalValue > 0
-                ? goldHolding.totalValue
-                : parseInt(balance, 10) || Math.abs(asset.currentBalance || 0))
-            : parseInt(balance, 10) || 0;
-        updateData.memo = memo.trim();
-        if (type === 'gold') {
-          updateData.quantity = parseFloat(goldQuantity) || 0;
-        }
+      } else if (isPhysicalGold && goldHolding.quantityChanged) {
+        updateData.currentBalance = goldHolding.totalValue;
+        updateData.quantity = Number(goldHolding.quantity);
+      } else if (type !== 'gold' && type !== 'crypto') {
+        updateData.currentBalance = parseInt(balance, 10) || 0;
       }
 
       const editBase = editBaseRef.current ?? asset;
@@ -266,10 +226,8 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
   const isCrypto = type === 'crypto';
   const isGold = type === 'gold';
   const isGoldEtf = isGold && isGoldEtfSubType(subType);
-  const isPhysicalGold = isGold && !isGoldEtf;
   const isHoldingManaged = isStock || isCrypto || isGoldEtf;
   const isSavingsInstallment = type === 'savings' && subType === '적금';
-  const isLoanAsset = type === 'loan';
   const physicalGoldEvaluatedBalance =
     isPhysicalGold && goldHolding.totalValue > 0
       ? goldHolding.totalValue
@@ -320,7 +278,7 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
             {isPhysicalGold && (
               <AssetEntry icon={WalletMinimal} label="평가 금액">
                 <output className="asset-balance col-span-2 text-right tracking-tight text-slate-800 [overflow-wrap:anywhere]">
-                  {physicalGoldEvaluatedBalance.toLocaleString('ko-KR')}<span className="ml-0.5 text-sm font-medium text-slate-600">원</span>
+                  {invalidGoldQuantity ? '—' : physicalGoldEvaluatedBalance.toLocaleString('ko-KR')}<span className="ml-0.5 text-sm font-medium text-slate-600">원</span>
                 </output>
               </AssetEntry>
             )}
@@ -350,18 +308,19 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
 
             {isPhysicalGold && (
               <PhysicalGoldFields
-                quantityValue={goldQuantity}
-                onQuantityChange={(value) => {
-                  const nextValue = sanitizeGoldQuantity(value);
-                  setGoldQuantity(nextValue);
-                  goldHolding.setQuantityInput(nextValue);
-                }}
+                quantityValue={goldHolding.quantity}
+                onQuantityChange={goldHolding.setQuantityInput}
                 goldPrice={goldHolding.goldPrice}
                 isLoadingPrice={goldHolding.isLoadingPrice}
                 onRefreshPrice={() => {
                   void goldHolding.refreshGoldPrice();
                 }}
               />
+            )}
+            {invalidGoldQuantity && (
+              <p role="alert" className="text-sm text-red-600">
+                {goldHolding.goldPrice ? '평가 금액이 1원 이상이 되도록 보유량을 입력해 주세요.' : '시세를 확인한 뒤 보유량을 변경해 주세요.'}
+              </p>
             )}
 
             {isStock && (
@@ -386,7 +345,7 @@ export default function AssetEditModal({ isOpen, onClose, asset }: AssetEditModa
             </button>
             <button
               onClick={handleSubmit}
-              disabled={!name.trim() || isSubmitting}
+              disabled={!canSubmit}
               className="winter-dialog-primary min-h-11 flex-1 rounded-xl px-4 py-2 font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               {isSubmitting ? '저장 중..' : '저장'}

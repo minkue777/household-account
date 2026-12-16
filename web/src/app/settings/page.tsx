@@ -18,9 +18,42 @@ import {
 } from '@/components/settings';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
 
+function LogoutButton() {
+  const { logout, sessionError } = useHousehold();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function handleLogout() {
+    setPending(true);
+    setFailed(false);
+    try {
+      await logout();
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="max-w-[50%]">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={handleLogout}
+        className="-mr-2 ml-auto flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[#546779] hover:bg-slate-100 active:bg-slate-200"
+      >
+        <LogOut aria-hidden size={16} strokeWidth={1.8} />
+        {pending ? '로그아웃 중…' : '로그아웃'}
+      </button>
+      {failed && <p role="alert" className="text-sm text-red-700">{sessionError || '로그아웃하지 못했습니다. 다시 시도해 주세요.'}</p>}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
-  const { currentMember, household, logout } = useHousehold();
+  const { currentMember, household } = useHousehold();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -47,7 +80,7 @@ export default function SettingsPage() {
       <div className="mx-auto max-w-2xl">
         <WinterPageHeader title="설정" />
 
-        <div className="space-y-4">
+        <div key={JSON.stringify([household?.id, currentMember?.id])} className="space-y-4">
           {currentMember && (
             <div className="winter-postcard flex items-center gap-3 rounded-2xl px-4 pb-4 pt-3 shadow-sm">
               <img src="/winter/robin-stamp.svg" alt="" width="54" height="58"
@@ -59,14 +92,7 @@ export default function SettingsPage() {
                   <span className="truncate">{household?.name || '가계부'}</span>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[#546779] hover:bg-slate-100 active:bg-slate-200"
-              >
-                <LogOut aria-hidden size={16} strokeWidth={1.8} />
-                로그아웃
-              </button>
+              <LogoutButton />
             </div>
           )}
 

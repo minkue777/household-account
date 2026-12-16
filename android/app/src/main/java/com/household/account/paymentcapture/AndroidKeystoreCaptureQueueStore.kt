@@ -13,6 +13,8 @@ class AndroidKeystoreCaptureQueueStore(context: Context) : CaptureQueueStore {
         KEY_ALIAS
     )
 
+    override fun hasEntries(): Boolean = encryptedStore.containsValue()
+
     override fun load(): List<QueuedCapture> {
         val plaintext = encryptedStore.read() ?: return emptyList()
         return runCatching { decodeEntries(plaintext) }

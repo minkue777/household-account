@@ -95,6 +95,22 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     mockShowAlert.mockResolvedValue(undefined);
   });
 
+  test('수정 모듈 준비 중 세션이 바뀌면 이전 초안을 새 세션으로 전송하지 않는다', async () => {
+    const scope = { sessionGeneration: 1, principalUid: 'user', memberId: 'member', householdId: mockHouseholdKey };
+    setClientSessionScope(scope);
+    try {
+      await openEditor();
+      fireEvent.change(screen.getByPlaceholderText('메모를 입력하세요'), { target: { value: '기존 가구의 초안' } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '저장' }));
+        setClientSessionScope({ ...scope, sessionGeneration: 2 });
+      });
+      expect(mockUpdateExpense).not.toHaveBeenCalled();
+    } finally {
+      clearClientSessionScope();
+    }
+  });
+
   test('[PWA-008] 수정 거절은 기존 초안을 돌려주고 앱 갱신 안내에 다시 시도 알림을 덧붙이지 않는다', async () => {
     mockUpdateExpense.mockRejectedValueOnce({ code: 'UPDATE_REQUIRED' });
     await openEditor();

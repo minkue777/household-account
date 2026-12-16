@@ -115,22 +115,24 @@ val firebaseEmulatorE2e = providers.gradleProperty("firebaseE2e")
 val firebaseWebEmulatorE2e = providers.gradleProperty("firebaseWebE2e")
     .map(String::toBoolean).getOrElse(false)
 require(!firebaseWebEmulatorE2e || firebaseEmulatorE2e) { "Firebase Web E2E requires the isolated Firebase E2E runner" }
-val webAppUrl = if (firebaseWebEmulatorE2e) {
-    providers.gradleProperty("WEB_APP_URL").get()
-} else {
-    projectSettings["webAppUrl"] as? String ?: error("webAppUrl이 필요합니다.")
+val webAppUrl = projectSettings["webAppUrl"] as? String ?: error("webAppUrl이 필요합니다.")
+fun validateWebAppUrl(url: String, emulator: Boolean = false) {
+    val uri = URI(url)
+    require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+        uri.fragment == null && uri.query == null && uri.rawPath == "/" &&
+        (!emulator || uri.host == "localhost")) {
+        "webAppUrl에는 /로 끝나는 HTTPS 주소를 사용하세요. 웹 에뮬레이터는 localhost만 허용합니다."
+    }
 }
-val webAppUri = URI(webAppUrl)
-if (!firebaseWebEmulatorE2e && packageName == "com.household.account.p$projectNumber") {
+validateWebAppUrl(webAppUrl)
+if (packageName == "com.household.account.p$projectNumber") {
     require(webAppUrl == "https://$firebaseProjectId.web.app/") {
         "개인 설치의 웹 주소와 Firebase 프로젝트가 다릅니다."
     }
 }
-require(webAppUri.scheme == "https" && !webAppUri.host.isNullOrBlank() &&
-    webAppUri.userInfo == null && webAppUri.fragment == null && webAppUri.query == null && webAppUri.rawPath == "/" &&
-    (!firebaseWebEmulatorE2e || webAppUri.host == "localhost")) {
-    "webAppUrl에는 /로 끝나는 HTTPS 주소를 사용하세요. 웹 에뮬레이터는 localhost만 허용합니다."
-}
+val debugWebAppUrl = if (firebaseWebEmulatorE2e) {
+    providers.gradleProperty("WEB_APP_URL").get().also { validateWebAppUrl(it, emulator = true) }
+} else webAppUrl
 
 android {
     namespace = "com.household.account"
@@ -140,15 +142,14 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 83
-        versionName = "2.1.3"
+        versionCode = 84
+        versionName = "2.1.4"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
         buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())
         buildConfigField("int", "MAX_EXPENSE_TAG_LENGTH", (tagLimits["maxTagLength"] as Int).toString())
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("String", "WEB_ENVIRONMENT_VERSION", "\"$webEnvironmentVersion\"")
-        buildConfigField("String", "WEB_APP_URL", "\"$webAppUrl\"")
 
         testInstrumentationRunner = if (firebaseEmulatorE2e) {
             "com.household.account.e2e.FirebaseEmulatorTestRunner"
@@ -195,10 +196,12 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("String", "WEB_APP_URL", JsonOutput.toJson(debugWebAppUrl))
             buildConfigField("String", "UPDATE_REPOSITORY", "\"\"")
             buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", notificationDiagnostics.toString())
         }
         release {
+            buildConfigField("String", "WEB_APP_URL", JsonOutput.toJson(webAppUrl))
             buildConfigField("String", "UPDATE_REPOSITORY", JsonOutput.toJson(updateRepository))
             buildConfigField("boolean", "NOTIFICATION_DIAGNOSTICS", "false")
             isMinifyEnabled = false

@@ -89,4 +89,9 @@ test('코인 편집을 취소하면 원래 수량이 유지되고 평단만 저�
   await user.click(screen.getByRole('button', { name: '저장' }));
   expect(updateCryptoHolding).toHaveBeenCalledWith('coin', 'account',
     { quantity: 0.00000001, avgPrice: 4500 }, 3, holding);
+  await open();
+  await user.clear(screen.getByLabelText('평단 매수가'));
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  expect(updateCryptoHolding).toHaveBeenLastCalledWith('coin', 'account',
+    { quantity: 0.00000001, avgPrice: 0 }, 3, holding);
 });

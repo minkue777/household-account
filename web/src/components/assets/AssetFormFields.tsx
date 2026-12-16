@@ -1,5 +1,6 @@
 'use client';
 
+import { changeNumericDraft } from '@/lib/utils/decimalInput';
 import { getGoldPricePerDon, type GoldPriceData } from '@/lib/utils/useGoldHolding';
 import { calculateExpectedLoanPrincipalPayment } from '@/lib/assets/assetMath';
 import {
@@ -132,7 +133,7 @@ export function SavingsRecurringFields({
           type="text"
           inputMode="numeric"
           value={dayValue}
-          onChange={(e) => onDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+          onChange={(e) => /^\d{0,2}$/.test(e.target.value) && onDayChange(e.target.value)}
           placeholder="예: 25"
         />
       </AssetEntry>
@@ -164,7 +165,8 @@ export function LoanRepaymentFields({
   onPaymentDayChange,
 }: LoanRepaymentFieldsProps) {
   const parsedBalance = parseInt(balanceValue, 10) || 0;
-  const parsedInterestRate = parseFloat(interestRateValue) || 0;
+  const parsedInterestRate = Number(interestRateValue);
+  const invalidRate = !Number.isFinite(parsedInterestRate);
   const parsedMonthlyPayment = parseInt(monthlyPaymentValue, 10) || 0;
   const isScheduledLoan =
     repaymentMethodValue === '원리금균등상환' || repaymentMethodValue === '원금균등상환';
@@ -185,7 +187,8 @@ export function LoanRepaymentFields({
           type="text"
           inputMode="decimal"
           value={interestRateValue}
-          onChange={(e) => onInterestRateChange(e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))}
+          aria-invalid={invalidRate}
+          onChange={(e) => changeNumericDraft(e.target.value, onInterestRateChange, true)}
           placeholder="예: 3.8"
         />
       </AssetEntry>
@@ -221,7 +224,7 @@ export function LoanRepaymentFields({
               type="text"
               inputMode="numeric"
               value={paymentDayValue}
-              onChange={(e) => onPaymentDayChange(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+              onChange={(e) => /^\d{0,2}$/.test(e.target.value) && onPaymentDayChange(e.target.value)}
               placeholder="예: 25"
             />
           </AssetEntry>
@@ -229,7 +232,7 @@ export function LoanRepaymentFields({
           <div className="my-2 rounded-lg bg-slate-50 px-3 py-2">
             <p className="text-xs text-slate-500">예상 월 원금 감소액</p>
             <p className="mt-1 text-sm font-semibold text-red-500">
-              {predictedPrincipalPayment.toLocaleString()}원
+              {invalidRate ? '—' : `${predictedPrincipalPayment.toLocaleString()}원`}
             </p>
             <p className="mt-1 text-[11px] text-slate-400">
               {isPrincipalEqualLoan
@@ -291,7 +294,7 @@ export function PhysicalGoldFields({
           inputMode="decimal"
           aria-label="보유량 (돈)"
           value={quantityValue}
-          onChange={(e) => onQuantityChange(e.target.value)}
+          onChange={(e) => changeNumericDraft(e.target.value, onQuantityChange, true)}
           placeholder="0"
         />
       </AssetEntry>

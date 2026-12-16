@@ -755,7 +755,7 @@ describe('홈 read model 합성 계약', () => {
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-currency-ready', 'true');
   });
 
-  it('같은 범위 재구독 실패 시 기존 원장을 유지하면서 저하 상태를 노출한다', async () => {
+  it.each(['첫 구독', '재구독'])('같은 범위 %s 실패 시 기존 원장을 유지하면서 저하 상태를 노출한다', async mode => {
     const callbacks: Array<(items: unknown[]) => void> = [];
     const errors: Array<(error: unknown) => void> = [];
     subscribeToMonthlyTransactions.mockImplementation(
@@ -793,23 +793,25 @@ describe('홈 read model 합성 계약', () => {
       expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-loading', 'false');
     });
 
-    act(() => {
-      window.dispatchEvent(new Event('household-account:android-resume'));
-    });
-    await waitFor(() => {
-      expect(errors).toHaveLength(2);
-    });
+    if (mode === '재구독') {
+      act(() => {
+        window.dispatchEvent(new Event('household-account:android-resume'));
+      });
+      await waitFor(() => expect(errors).toHaveLength(2));
+    }
+    const index = mode === '재구독' ? 1 : 0;
 
     act(() => {
-      errors[1](new Error('reconnect failed'));
+      errors[index](new Error('listen failed'));
     });
 
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-count', '1');
+    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-ready', 'true');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-loading', 'false');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-error', 'true');
 
     act(() => {
-      callbacks[1]([
+      callbacks[index]([
         {
           id: 'expense-1',
           date: '2026-07-27',

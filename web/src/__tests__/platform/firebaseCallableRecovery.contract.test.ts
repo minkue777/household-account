@@ -47,6 +47,28 @@ describe('Android Firebase callable 인증 복구 계약', () => {
     window.removeEventListener(REMOTE_SESSION_RECOVERED_EVENT, recovered);
   });
 
+  it('동시에 만료된 두 명령은 인증을 한 번만 갱신하고 각 요청을 한 번씩 재전송한다', async () => {
+    const user = { uid: 'uid-1' };
+    mockGetCurrentUser.mockReturnValue(user as never);
+    mockRefreshAndroidWebAuth.mockResolvedValue({ user } as never);
+    const expired = { code: 'functions/unauthenticated' };
+    const operations = ['a', 'b'].map(id => jest.fn().mockRejectedValueOnce(expired).mockResolvedValue(id));
+    await expect(Promise.all(operations.map(operation => withFirebaseCallableRecovery(operation)))).resolves.toEqual(['a', 'b']);
+    expect(mockRefreshAndroidWebAuth).toHaveBeenCalledTimes(1);
+    for (const operation of operations) expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('복구 실패 뒤 다음 요청은 새 인증 시도를 할 수 있다', async () => {
+    const user = { uid: 'uid-1' };
+    mockGetCurrentUser.mockReturnValue(user as never);
+    mockRefreshAndroidWebAuth.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ user } as never);
+    const expired = { code: 'functions/unauthenticated' };
+    const call = jest.fn().mockRejectedValueOnce(expired).mockRejectedValueOnce(expired).mockResolvedValue('ok');
+    await expect(withFirebaseCallableRecovery(call)).rejects.toThrow('offline');
+    await expect(withFirebaseCallableRecovery(call)).resolves.toBe('ok');
+    expect(mockRefreshAndroidWebAuth).toHaveBeenCalledTimes(2);
+  });
+
   it('업무 permission-denied는 인증 문제로 오인해 재시도하지 않는다', async () => {
     const failure = { code: 'functions/permission-denied' };
     const operation = jest.fn().mockRejectedValue(failure);

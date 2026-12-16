@@ -10,6 +10,8 @@ data class QuickEditDraft(
     val tags: List<String>
 )
 
+internal fun parseQuickEditAmount(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it > 0 }
+
 fun buildQuickEditUpdatePatch(
     original: LedgerTransactionSnapshot,
     draft: QuickEditDraft

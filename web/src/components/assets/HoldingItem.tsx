@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { ChevronRight, ChevronUp, RefreshCw, Trash2 } from 'lucide-react';
-import { formatNumericDraft, sanitizeDecimalInput } from '@/lib/utils/decimalInput';
+import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { calculateHoldingProfitLoss, calculateHoldingValue, isFundHolding } from '@/lib/assets/holdingValuation';
 import type { CryptoHolding, StockHolding } from '@/types/asset';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
-import { formatCoinValue, formatSignedWon, formatStockPrice, formatWon, profitColor } from './assetDisplay';
+import { formatCoinValue, formatSignedWon, formatStockPrice, formatWon, profitColor, stockQuantityDraft } from './assetDisplay';
 
 type Holding = CryptoHolding | StockHolding;
 
@@ -43,6 +43,7 @@ interface HoldingEditorCardProps {
   holding: Holding;
   editName?: string;
   editQuantity: string;
+  fractionalQuantity?: boolean;
   editAvgPrice: string;
   isSubmitting: boolean;
   onChangeName?: (value: string) => void;
@@ -80,7 +81,7 @@ export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummary
     ? `수량 ${formatCoinValue(holding.quantity)}`
     : isFund
       ? `좌수 ${holding.quantity.toLocaleString('ko-KR', { maximumFractionDigits: 4 })}좌`
-      : `수량 ${holding.quantity.toLocaleString('ko-KR')}주`;
+      : `수량 ${formatNumericDraft(stockQuantityDraft(holding.quantity))}주`;
 
   return (
     <button
@@ -127,6 +128,7 @@ export function HoldingEditorCard({
   holding,
   editName,
   editQuantity,
+  fractionalQuantity,
   editAvgPrice,
   isSubmitting,
   onChangeName,
@@ -197,14 +199,14 @@ export function HoldingEditorCard({
               >
                 {isFund ? '보유 좌수' : '수량'}
               </label>
-              {isFund || isCrypto ? (
+              {isFund || isCrypto || fractionalQuantity ? (
                 <input
                   id={quantityInputId}
                   type="text"
                   inputMode="decimal"
                   value={formatNumericDraft(editQuantity)}
                   onChange={(event) =>
-                    onChangeQuantity(sanitizeDecimalInput(event.target.value))
+                    changeNumericDraft(event.target.value, onChangeQuantity, true)
                   }
                   className={inputStyle}
                 />
@@ -228,7 +230,7 @@ export function HoldingEditorCard({
                   inputMode="decimal"
                   value={formatNumericDraft(editAvgPrice)}
                   onChange={(event) =>
-                    onChangeAvgPrice(sanitizeDecimalInput(event.target.value))
+                    changeNumericDraft(event.target.value, onChangeAvgPrice, true)
                   }
                   placeholder="0"
                   className={inputStyle}

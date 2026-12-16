@@ -17,59 +17,83 @@ import com.household.account.notifications.canDisplayFidNotification
 import com.household.account.notifications.detachFidForLogout
 import com.household.account.notifications.startFidRegistration
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
+import com.household.account.session.NativeSession
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+
+/** 같은 세대의 중복 등록만 합칩니다. 늦게 끝난 요청은 다른 세대의 상태를 건드리지 않습니다. */
+internal class FidRegistrations {
+    private var registering: NativeSession? = null
+    private var detached: NativeSession? = null
+
+    @Synchronized fun begin(session: NativeSession): Boolean {
+        if (session == detached || session == registering || !session.scope.isUsable || session.uid == null) return false
+        registering = session
+        return true
+    }
+
+    @Synchronized fun finish(session: NativeSession) {
+        if (registering == session) registering = null
+    }
+
+    @Synchronized fun detach(session: NativeSession) { detached = session }
+
+    @Synchronized fun isActive(session: NativeSession, current: NativeSession) =
+        session != detached && session == current && session.scope.isUsable && session.uid != null
+}
 
 /** FCM이 등록 완료한 FID를 현재 인증 Membership에 연결하는 Android endpoint Adapter입니다. */
 object FidEndpointManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val registrationInFlight = AtomicBoolean(false)
+    private val registrations = FidRegistrations()
+    private val registrationMutex = Mutex()
 
     fun registerCurrentInstallation(context: Context) {
-        val session = HouseholdPreferences.snapshot(context) ?: return
-        val householdId = session.householdId
-        val memberId = session.memberId
-        if (householdId.isBlank() || memberId.isBlank()) return
-        if (!registrationInFlight.compareAndSet(false, true)) return
         val appContext = context.applicationContext
+        val session = NativeSession.current(appContext)
+        fun active() = registrations.isActive(session, NativeSession.current(appContext))
         scope.launch {
+            if (!active() || !registrations.begin(session)) return@launch
             try {
-                val before = FidRegistrationStateStore.current(appContext)
-                val staleCleanupRequired =
-                    FidRegistrationStateStore.notificationsSuppressed(appContext) ||
-                        before?.let {
-                            it.householdId != householdId || it.memberId != memberId
-                        } == true
-                val staleFid = before?.fid
-                startFidRegistration(
-                    staleCleanupRequired = staleCleanupRequired,
-                    timeoutMillis = LOGOUT_DETACH_TIMEOUT_MILLIS,
-                    unregisterStaleInstallation = {
-                        FirebaseMessaging.getInstance().unregister().await()
-                        staleFid?.let {
-                            FidRegistrationStateStore.clearIfCurrent(appContext, it)
+                registrationMutex.withLock {
+                    if (!active()) return@withLock
+                    val before = FidRegistrationStateStore.current(appContext)
+                    val staleCleanupRequired =
+                        FidRegistrationStateStore.notificationsSuppressed(appContext) ||
+                            before?.let {
+                                it.householdId != session.scope.householdId || it.memberId != session.scope.memberId
+                            } == true
+                    startFidRegistration(
+                        staleCleanupRequired = staleCleanupRequired,
+                        timeoutMillis = LOGOUT_DETACH_TIMEOUT_MILLIS,
+                        unregisterStaleInstallation = {
+                            FirebaseMessaging.getInstance().unregister().await()
+                            if (active() && before != null) FidRegistrationStateStore.clearIfCurrent(appContext, before)
+                        },
+                        enableLocalDelivery = {
+                            synchronized(registrations) { active() && FcmServiceComponentGate.enableForRegistration(appContext) }
+                        },
+                        registerInstallation = {
+                            // 성공하면 FcmService.onRegistered(fid)가 호출됩니다.
+                            if (active()) FirebaseMessaging.getInstance().register().await()
+                        },
+                        disableAfterFailure = {
+                            if (active()) {
+                                FidRegistrationStateStore.suppressNotifications(appContext)
+                                FcmServiceComponentGate.disableForLogout(appContext)
+                            }
                         }
-                    },
-                    enableLocalDelivery = {
-                        FcmServiceComponentGate.enableForRegistration(appContext)
-                    },
-                    registerInstallation = {
-                        // 성공하면 FcmService.onRegistered(fid)가 호출됩니다.
-                        FirebaseMessaging.getInstance().register().await()
-                    },
-                    disableAfterFailure = {
-                        FidRegistrationStateStore.suppressNotifications(appContext)
-                        FcmServiceComponentGate.disableForLogout(appContext)
-                    }
-                )
+                    )
+                }
             } finally {
-                registrationInFlight.set(false)
+                registrations.finish(session)
             }
         }
     }
@@ -77,14 +101,16 @@ object FidEndpointManager {
     fun onRegistered(context: Context, fid: String) {
         if (fid.isBlank()) return
         val appContext = context.applicationContext
-        FidRegistrationStateStore.observe(appContext, fid)
-        val session = HouseholdPreferences.snapshot(appContext) ?: return
-        val householdId = session.householdId
-        val memberId = session.memberId
-        val sessionGeneration = session.generation
-        if (householdId.isBlank() || memberId.isBlank()) return
+        val session = NativeSession.current(appContext)
+        val householdId = session.scope.householdId
+        val memberId = session.scope.memberId
+        val observed = synchronized(registrations) {
+            if (!registrations.isActive(session, NativeSession.current(appContext))) return
+            FidRegistrationStateStore.observe(appContext, fid)
+        }
 
         scope.launch {
+            if (!registrations.isActive(session, NativeSession.current(appContext))) return@launch
             val result = execute(
                 householdId = householdId,
                 command = HouseholdCommandKind.REGISTER_NOTIFICATION_ENDPOINT,
@@ -98,24 +124,18 @@ object FidEndpointManager {
                     )
                 )
             )
-            if (
-                result is HouseholdCommandResult.Succeeded &&
-                sessionIsStillCurrent(appContext, householdId, memberId, sessionGeneration)
-            ) {
-                result.registrationVersion()?.let { version ->
-                    FidRegistrationStateStore.confirm(
-                        appContext,
-                        fid,
-                        version,
-                        householdId,
-                        memberId
-                    )
+            synchronized(registrations) {
+                if (!registrations.isActive(session, NativeSession.current(appContext))) return@launch
+                val current = FidRegistrationStateStore.current(appContext)
+                if (current?.fid != fid) return@launch
+                if (result is HouseholdCommandResult.Succeeded) {
+                    result.registrationVersion()?.let { version ->
+                        FidRegistrationStateStore.confirm(appContext, fid, version, householdId, memberId)
+                    }
+                } else if (current == observed) {
+                    FidRegistrationStateStore.suppressNotifications(appContext)
+                    FcmServiceComponentGate.disableForLogout(appContext)
                 }
-            } else if (
-                sessionIsStillCurrent(appContext, householdId, memberId, sessionGeneration)
-            ) {
-                FidRegistrationStateStore.suppressNotifications(appContext)
-                FcmServiceComponentGate.disableForLogout(appContext)
             }
         }
     }
@@ -125,12 +145,12 @@ object FidEndpointManager {
         val appContext = context.applicationContext
         val state = FidRegistrationStateStore.current(appContext)
         if (state?.fid != fid || state.registrationVersion == null) return
-        val session = HouseholdPreferences.snapshot(appContext) ?: return
-        val householdId = session.householdId
-        val memberId = session.memberId
-        if (householdId.isBlank() || memberId.isBlank()) return
+        val session = NativeSession.current(appContext)
+        val householdId = session.scope.householdId
+        if (state.householdId != householdId || state.memberId != session.scope.memberId) return
 
         scope.launch {
+            if (!registrations.isActive(session, NativeSession.current(appContext))) return@launch
             val result = execute(
                 householdId = householdId,
                 command = HouseholdCommandKind.REMOVE_NOTIFICATION_ENDPOINT,
@@ -140,7 +160,7 @@ object FidEndpointManager {
                 )
             )
             if (result is HouseholdCommandResult.Succeeded) {
-                FidRegistrationStateStore.clearIfCurrent(appContext, fid)
+                FidRegistrationStateStore.clearIfCurrent(appContext, state)
             }
         }
     }
@@ -154,15 +174,15 @@ object FidEndpointManager {
             return HouseholdCommandResult.Rejected("HOUSEHOLD_SESSION_REQUIRED")
         }
         val appContext = context.applicationContext
-        val fid = FidRegistrationStateStore.current(appContext)?.fid
+        val state = FidRegistrationStateStore.current(appContext)
             ?: return HouseholdCommandResult.Succeeded(mapOf("kind" to "already-absent"))
         val result = execute(
             householdId = householdId,
             command = HouseholdCommandKind.REMOVE_NOTIFICATION_ENDPOINT,
-            payload = FidEndpointCommandPayloads.logout(fid)
+            payload = FidEndpointCommandPayloads.logout(state.fid)
         )
         if (result is HouseholdCommandResult.Succeeded) {
-            FidRegistrationStateStore.clearIfCurrent(appContext, fid)
+            FidRegistrationStateStore.clearIfCurrent(appContext, state)
         }
         return result
     }
@@ -177,9 +197,10 @@ object FidEndpointManager {
         memberId: String
     ): FidLogoutDetachmentResult {
         val appContext = context.applicationContext
-        val fid = FidRegistrationStateStore.current(appContext)?.fid
+        registrations.detach(NativeSession.current(appContext))
+        val state = FidRegistrationStateStore.current(appContext)
         return detachFidForLogout(
-            fid = fid,
+            fid = state?.fid,
             timeoutMillis = LOGOUT_DETACH_TIMEOUT_MILLIS,
             disableLocalDelivery = {
                 FcmServiceComponentGate.disableForLogout(appContext)
@@ -201,8 +222,8 @@ object FidEndpointManager {
             unregisterLocalInstallation = {
                 FirebaseMessaging.getInstance().unregister().await()
             },
-            clearLocalBindingIfCurrent = { capturedFid ->
-                FidRegistrationStateStore.clearIfCurrent(appContext, capturedFid)
+            clearLocalBindingIfCurrent = {
+                if (state != null) FidRegistrationStateStore.clearIfCurrent(appContext, state)
             }
         )
     }
@@ -254,15 +275,6 @@ object FidEndpointManager {
         return CallableHouseholdCommandClient(FirebaseAuthenticatedCallableGateway()).execute(envelope)
     }
 
-    private fun sessionIsStillCurrent(
-        context: Context,
-        householdId: String,
-        memberId: String,
-        sessionGeneration: Long
-    ): Boolean = HouseholdPreferences.snapshot(context)?.let {
-        it.householdId == householdId && it.memberId == memberId && it.generation == sessionGeneration
-    } == true
-
     private fun HouseholdCommandResult.Succeeded.registrationVersion(): Int? =
         ((value as? Map<*, *>)?.get("registrationVersion") as? Number)?.toInt()
 
@@ -299,26 +311,27 @@ private object FidRegistrationStateStore {
     private const val KEY_MEMBER_ID = "memberId"
     private const val KEY_NOTIFICATIONS_SUPPRESSED = "notificationsSuppressed"
 
-    fun observe(context: Context, fid: String) {
+    @Synchronized fun observe(context: Context, fid: String): FidRegistrationState {
         val current = current(context)
-        val editor = preferences(context).edit().putString(KEY_FID, fid)
-        if (current?.fid != fid) {
-            editor
-                .remove(KEY_REGISTRATION_VERSION)
-                .remove(KEY_HOUSEHOLD_ID)
-                .remove(KEY_MEMBER_ID)
-        }
-        editor.apply()
+        if (current?.fid == fid) return current
+        preferences(context).edit().putString(KEY_FID, fid)
+            .remove(KEY_REGISTRATION_VERSION)
+            .remove(KEY_HOUSEHOLD_ID)
+            .remove(KEY_MEMBER_ID)
+            .apply()
+        return FidRegistrationState(fid, null, null, null)
     }
 
-    fun confirm(
+    @Synchronized fun confirm(
         context: Context,
         fid: String,
         registrationVersion: Int,
         householdId: String,
         memberId: String
     ) {
-        if (current(context)?.fid != fid || registrationVersion <= 0) return
+        val previous = current(context) ?: return
+        if (previous.fid != fid || registrationVersion <= 0 ||
+            (previous.registrationVersion ?: 0) > registrationVersion) return
         if (householdId.isBlank() || memberId.isBlank()) return
         check(
             preferences(context).edit()
@@ -330,7 +343,7 @@ private object FidRegistrationStateStore {
         ) { "FID notification binding commit failed" }
     }
 
-    fun current(context: Context): FidRegistrationState? {
+    @Synchronized fun current(context: Context): FidRegistrationState? {
         val preferences = preferences(context)
         val fid = preferences.getString(KEY_FID, "").orEmpty()
         if (fid.isBlank()) return null
@@ -358,8 +371,8 @@ private object FidRegistrationStateStore {
     fun notificationsSuppressed(context: Context): Boolean =
         preferences(context).getBoolean(KEY_NOTIFICATIONS_SUPPRESSED, false)
 
-    fun clearIfCurrent(context: Context, fid: String) {
-        if (current(context)?.fid != fid) return
+    @Synchronized fun clearIfCurrent(context: Context, expected: FidRegistrationState) {
+        if (current(context) != expected) return
         preferences(context).edit().clear().apply()
     }
 

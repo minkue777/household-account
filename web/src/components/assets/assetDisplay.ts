@@ -1,6 +1,8 @@
 import type { StockHolding } from '@/types/asset';
 
 export const formatCoinValue = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 8 }).format;
+// 지수 표기 없이 소수 보유량을 입력란에서 그대로 왕복합니다.
+export const stockQuantityDraft = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17, useGrouping: false }).format;
 export const formatWon = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 }).format;
 export const formatSignedWon = new Intl.NumberFormat('ko-KR', {
   maximumFractionDigits: 0, signDisplay: 'exceptZero',

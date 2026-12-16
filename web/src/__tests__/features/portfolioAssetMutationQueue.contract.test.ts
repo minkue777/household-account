@@ -12,6 +12,20 @@ import type { Asset, StockHolding } from '@/types/asset';
 describe('자산 시작 snapshot과 수정 명령의 동기화 계약', () => {
   setupPortfolioAssetSync();
 
+  test('전체 재정렬 명령은 자리가 그대로인 다른 명의 계좌도 최신 버전으로 검증한다', async () => {
+    const items = [
+      asset({ id: 'a', order: 0, aggregateVersion: 3 }),
+      asset({ id: 'other', order: 1, aggregateVersion: 7 }),
+      asset({ id: 'b', order: 2, aggregateVersion: 5 }),
+    ];
+    const unsubscribe = subscribeToAssets(() => undefined, items);
+    listenerArguments().next({ metadata: { fromCache: false }, docs: items.map(item => snapshotAsset(item)) });
+    const order = [{ id: 'b', order: 0 }, { id: 'other', order: 1 }, { id: 'a', order: 2 }];
+    await updateAssetOrders(order);
+    expect(mockedCommands.reorderAssets).toHaveBeenCalledWith('house-1', order, { a: 3, other: 7, b: 5 });
+    unsubscribe();
+  });
+
   test('첫 server snapshot을 기다리는 연속 수정은 fresh version부터 FIFO로 이어진다', async () => {
     const rendered: Asset[][] = [];
     const unsubscribe = subscribeToAssets(

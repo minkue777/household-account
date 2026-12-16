@@ -25,6 +25,26 @@ function asset(
 }
 
 describe('자산 요약 구성 차트 계약', () => {
+  test('순자산에는 모든 대출을 반영하고 도넛은 담보 대출만 부동산에서 차감한다', () => {
+    render(<AssetSummaryCard
+      assets={[
+        asset('주택', 'property', 5_000_000),
+        asset('예금', 'savings', 1_000_000),
+        { ...asset('담보', 'loan', 2_000_000), subType: '주택담보대출' },
+        { ...asset('신용', 'loan', 500_000), subType: '신용대출' },
+        { ...asset('종료', 'loan', 10_000_000), subType: '전세대출', isActive: false },
+      ]}
+      dailyChange={{ memberKey: ALL_MEMBERS_OPTION, amount: 0 }}
+      selectedMember={ALL_MEMBERS_OPTION}
+      memberOptions={[{ key: ALL_MEMBERS_OPTION, label: ALL_MEMBERS_OPTION }]}
+      onMemberChange={jest.fn()}
+      onAddOwner={jest.fn()}
+    />);
+    expect(screen.getByTestId('asset-total')).toHaveTextContent('3,500,000원');
+    expect(screen.getByLabelText(`${ASSET_TYPE_CONFIG.property.label} 75.0%`)).toBeInTheDocument();
+    expect(screen.getByLabelText(`${ASSET_TYPE_CONFIG.savings.label} 25.0%`)).toBeInTheDocument();
+  });
+
   test('초기 자산 화면에서 유형별 비중과 합계를 즉시 표시한다', () => {
     const { container } = render(
       <AssetSummaryCard

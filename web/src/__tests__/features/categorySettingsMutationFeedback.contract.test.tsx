@@ -90,6 +90,7 @@ describe('CategorySettings mutation feedback contract', () => {
       isLoading: false,
       serverSnapshotReady: true,
       readError: null,
+      retryCategoryRead: jest.fn(),
       addCategory,
       updateCategory: jest.fn(),
       deleteCategory: jest.fn(),
@@ -218,6 +219,40 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(updateCategory).toHaveBeenCalledWith(travel.id, { label: '여행비', color: '#818CF8', budget: null }, 1);
   });
 
+  test('편집 도중 카테고리 조회가 실패해도 초안을 유지하고 재시도와 취소를 허용한다', () => {
+    const state = mockedUseCategoryContext();
+    const view = render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    fireEvent.click(screen.getByRole('button', { name: '식비 수정' }));
+    fireEvent.change(screen.getByLabelText('월 예산'), { target: { value: '20000' } });
+    mockedUseCategoryContext.mockReturnValue({ ...state, serverSnapshotReady: false, readError: new Error('denied') });
+    view.rerender(<CategorySettings />);
+    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(state.retryCategoryRead).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('월 예산')).toHaveValue(20000);
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.queryByLabelText('월 예산')).toBeNull();
+    expect(state.updateCategory).not.toHaveBeenCalled();
+  });
+
+  test('월 예산에서 잘못된 숫자를 일부만 저장하지 않고 0원은 그대로 전달한다', async () => {
+    const { updateCategory } = mockedUseCategoryContext();
+    render(<CategorySettings />);
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    fireEvent.click(screen.getByRole('button', { name: '식비 수정' }));
+    const input = screen.getByLabelText('월 예산');
+    const save = screen.getByRole('button', { name: '저장' });
+    for (const value of ['-1', '1e4', '1.5', '9007199254740992']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent('월 예산');
+    }
+    fireEvent.change(input, { target: { value: '0' } });
+    await act(async () => { fireEvent.click(save); });
+    expect(updateCategory).toHaveBeenCalledWith('category-1', expect.objectContaining({ budget: 0 }), 1);
+  });
+
   test('추가 명령 중에는 추가 버튼을 비활성화하고 중복 제출을 막으며 실패를 안내한다', async () => {
     const command = deferred<number>();
     addCategory.mockReturnValue(command.promise);
@@ -282,6 +317,7 @@ describe('CategorySettings mutation feedback contract', () => {
       isLoading: false,
       serverSnapshotReady: true,
       readError: null,
+      retryCategoryRead: jest.fn(),
       addCategory,
       updateCategory: jest.fn(),
       deleteCategory: jest.fn(),

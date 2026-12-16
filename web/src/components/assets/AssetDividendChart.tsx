@@ -13,6 +13,7 @@ import {
 import ModalOverlay from '@/components/common/ModalOverlay';
 import { getSeoulCalendarParts, getTodayLocalDate } from '@/lib/utils/date';
 import { useChartMotion } from '@/components/common/useChartMotion';
+import { subscribeVisibleResume } from '@/platform/interaction/subscribeVisibleResume';
 
 interface DividendSnapshotEvent extends DividendSnapshotEventRecord {
   recordDate?: string;
@@ -46,6 +47,7 @@ function AssetDividendChart({
   const chartMotion = useChartMotion();
   const cardRef = useRef<HTMLDivElement>(null);
   const [dividendYear, setDividendYear] = useState(currentYear);
+  const [retry, setRetry] = useState(0);
   const [dividendRead, setDividendRead] = useState<{ year: number; data?: AssetDividendStatistics; failed: boolean }>({ year: dividendYear, failed: false });
   const currentRead = dividendRead.year === dividendYear ? dividendRead : undefined;
   const data = currentRead?.data;
@@ -84,25 +86,16 @@ function AssetDividendChart({
       }
     };
 
-    const handleRefresh = () => {
-      // Start the initial read immediately, but refresh only a displayed card.
-      if (document.hidden || !cardRef.current) {
-        return;
-      }
-
-      void loadDividendData();
-    };
-
     void loadDividendData();
-    window.addEventListener('focus', handleRefresh);
-    document.addEventListener('visibilitychange', handleRefresh);
+    const unsubscribe = subscribeVisibleResume(() => {
+      if (cardRef.current) void loadDividendData();
+    });
 
     return () => {
       isCancelled = true;
-      window.removeEventListener('focus', handleRefresh);
-      document.removeEventListener('visibilitychange', handleRefresh);
+      unsubscribe();
     };
-  }, [dividendYear, revision]);
+  }, [dividendYear, revision, retry]);
 
   const isCurrentYear = dividendYear === currentYear;
   const today = getTodayLocalDate();
@@ -341,7 +334,14 @@ function AssetDividendChart({
           <p className="mt-2 text-center text-xs text-[#586b7c]">
             배당금 정보를 불러오는 중입니다.
           </p>
-        ) : dividendFailed ? <p role="alert" className="mt-2 text-sm text-red-600">{canDisplay ? '최신 배당금을 확인하지 못했습니다. 이전 내역을 표시합니다.' : '배당금 정보를 불러오지 못했습니다.'}</p> : annualDividend === 0 ? (
+        ) : dividendFailed ? (
+          <p role="alert" className="mt-2 text-sm text-red-600">
+            {canDisplay ? '최신 배당금을 확인하지 못했습니다. 이전 내역을 표시합니다.' : '배당금 정보를 불러오지 못했습니다.'}
+            {currentRead?.failed && (
+              <button type="button" className="ml-3 underline" onClick={() => setRetry(value => value + 1)}>다시 시도</button>
+            )}
+          </p>
+        ) : annualDividend === 0 ? (
           <p className="mt-2 text-center text-xs text-[#586b7c]">
             {stockHoldings.length === 0
               ? '배당을 지원하는 국내 ETF 보유 종목이 없습니다'

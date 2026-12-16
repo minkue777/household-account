@@ -14,6 +14,69 @@ import type { Asset, StockHolding } from '@/types/asset';
 describe('자산 시작 snapshot과 수정 명령의 동기화 계약', () => {
   setupPortfolioAssetSync();
 
+  test('문서가 그대로인 서버 확인은 자산을 다시 변환하지 않고 대기 중인 수정을 시작한다', async () => {
+    const source = jest.fn();
+    const stop = subscribeToAssets(jest.fn(), undefined, source);
+    const { next } = listenerArguments();
+    const doc = snapshotAsset(asset());
+    const data = jest.fn(doc.data);
+    const unchanged = { docs: [{ id: doc.id, data }], size: 1, docChanges: () => [] };
+    next({ ...unchanged, metadata: { fromCache: true } });
+    const pending = updateAsset(doc.id, { memo: '확인 후 수정' }, 3);
+    await flushPromises();
+    expect(mockedCommands.updateAsset).not.toHaveBeenCalled();
+    next({ ...unchanged, metadata: { fromCache: false } });
+    await pending;
+    expect(mockedCommands.updateAsset).toHaveBeenCalledTimes(1);
+    expect(data).toHaveBeenCalledTimes(1);
+    expect(source.mock.calls[1][0]).toBe(source.mock.calls[0][0]);
+    const changed = snapshotAsset(asset({ currentBalance: 99, aggregateVersion: 5 }));
+    const updated = { docs: [changed], size: 1, docChanges: () => [{ type: 'modified', doc: changed }] };
+    next({ ...updated, metadata: { fromCache: false } });
+    expect(source.mock.calls.at(-1)[0][0].currentBalance).toBe(99);
+    stop();
+  });
+
+  test('자산 변환에 실패하면 다음 서버 확인은 이전 원본을 재사용하지 않는다', () => {
+    const source = jest.fn();
+    const stop = subscribeToAssets(jest.fn(), undefined, source);
+    const { next } = listenerArguments();
+    const original = snapshotAsset(asset());
+    next({ docs: [original], metadata: { fromCache: true } });
+    const broken = { ...original, data: () => { throw new Error('invalid document'); } };
+    const failed = { docs: [broken], size: 1, docChanges: () => [{ type: 'modified', doc: broken }] };
+    expect(() => next({ ...failed, metadata: { fromCache: true } })).toThrow('invalid document');
+    expect(source).toHaveBeenCalledTimes(1);
+    const latest = snapshotAsset(asset({ currentBalance: 77, aggregateVersion: 4 }));
+    const recovered = { docs: [latest], size: 1, docChanges: () => [] };
+    next({ ...recovered, metadata: { fromCache: false } });
+    expect(source.mock.calls.at(-1)[0][0].currentBalance).toBe(77);
+    stop();
+  });
+
+  test.each(['주식', '코인'])('%s 메타데이터만 바뀌어도 구독 신호를 유지하고 재진입 시 첫 문서를 다시 읽는다', kind => {
+    const publish = jest.fn();
+    const start = () => kind === '주식' ? subscribeToHouseholdStockHoldings(publish) : subscribeToHouseholdCryptoHoldings(publish);
+    const stop = start();
+    const { next } = listenerArguments();
+    const doc = snapshotAsset(kind === '주식' ? stockHolding() : cryptoHolding());
+    const data = jest.fn(doc.data);
+    const unchanged = { docs: [{ id: doc.id, data }], size: 1, docChanges: () => [] };
+    next({ ...unchanged, metadata: { fromCache: true } });
+    publish.mockClear();
+    next({ ...unchanged, metadata: { fromCache: false } });
+    expect(publish).toHaveBeenCalledWith([expect.objectContaining({ id: doc.id })]);
+    expect(data).toHaveBeenCalledTimes(1);
+    const removed = { docs: [], size: 0, docChanges: () => [{ type: 'removed', doc }] };
+    next({ ...removed, metadata: { fromCache: false } });
+    expect(publish).toHaveBeenLastCalledWith([]);
+    stop();
+    const stopAgain = start();
+    listenerArguments().next({ ...unchanged, metadata: { fromCache: false } });
+    expect(data).toHaveBeenCalledTimes(2);
+    stopAgain();
+  });
+
   test('정본만 저장된 자산과 Position의 자동화·한글 분류·0원 시세를 표시하며 가구 및 종류로 조회한다', () => {
     const assetRows: Asset[][] = [];
     const unsubscribeAsset = subscribeToAssets(items => assetRows.push(items));

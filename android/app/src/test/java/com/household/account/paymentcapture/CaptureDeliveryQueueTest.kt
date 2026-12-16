@@ -16,7 +16,8 @@ class CaptureDeliveryQueueTest {
     private class MemoryStore : CaptureQueueStore {
         var entries = emptyList<QueuedCapture>()
         var replaceCalls = 0
-        override fun load(): List<QueuedCapture> = entries
+        var loadCalls = 0
+        override fun load(): List<QueuedCapture> { loadCalls++; return entries }
         override fun replace(entries: List<QueuedCapture>) {
             replaceCalls++
             this.entries = entries
@@ -27,6 +28,42 @@ class CaptureDeliveryQueueTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
+
+    @Test fun `일괄 제출은 완료 시 최신 목록을 보존하고 바뀌지 않은 재시도는 다시 쓰지 않는다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store)
+        val batch = (1..6).map { rawEnvelope(".item$it") }
+        queue.enqueueAll(scope, batch)
+        store.loadCalls = 0
+        val result = queue.flush(scope, object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope) =
+                CaptureSubmissionReceipt("partial-retryable", CaptureBranchReceipt("retryableFailure", retryable = true), null)
+        })
+        assertEquals(batch.size, result.retainedCount)
+        assertEquals(batch, store.entries.map { it.envelope })
+        assertEquals(1, store.replaceCalls)
+        assertTrue(store.loadCalls <= batch.size + 2)
+    }
+
+    @Test fun `전환 실패로 같은 세대가 재개돼도 폐기 전 대기열을 다시 보내지 않는다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store)
+        val first = rawEnvelope(".a")
+        val second = rawEnvelope(".b")
+        queue.enqueueAll(scope, listOf(first, second))
+        val requests = mutableListOf<CaptureDeliveryEnvelope>()
+        queue.flush(scope, object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt {
+                requests += envelope
+                queue.purgeForSessionTransition(scope)
+                queue.resumeAfterFailedTransition(scope)
+                queue.enqueueAll(scope, listOf(first))
+                return CaptureSubmissionReceipt("terminal", null, null)
+            }
+        })
+        assertEquals(listOf(first), requests)
+        assertEquals(listOf(first), store.entries.map { it.envelope })
+    }
 
     @Test fun `동일 원문으로 지출 생성이 확인된 알림만 진단 재전송을 생략한다`() = runTest {
         val created = rawEnvelope(".created")

@@ -1,5 +1,8 @@
 package com.household.account.notifications
 
+import com.household.account.paymentcapture.CaptureSessionScope
+import com.household.account.session.NativeSession
+import com.household.account.util.FidRegistrations
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -10,6 +13,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FidLogoutDetachmentTest {
+    @Test fun `같은 설치에서도 로그아웃한 세대의 늦은 등록과 실패는 차단하고 새 세대 등록은 허용한다`() {
+        val requests = FidRegistrations()
+        val old = NativeSession("u", CaptureSessionScope("h", "m", 1))
+        val current = old.copy(scope = old.scope.copy(sessionGeneration = 3))
+        assertTrue(requests.begin(old))
+        assertFalse(requests.begin(old))
+        requests.detach(old)
+        assertFalse(requests.isActive(old, old))
+        assertFalse(requests.isActive(old, current))
+        assertTrue(requests.begin(current))
+        requests.finish(old)
+        assertTrue(requests.isActive(current, current))
+        assertFalse(requests.begin(current))
+        requests.finish(current)
+        assertTrue(requests.begin(current))
+    }
+
     @Test
     fun `원격 삭제가 느려도 로컬 FCM 해제를 동시에 시작한다`() = runTest {
         val remoteStarted = CompletableDeferred<Unit>()

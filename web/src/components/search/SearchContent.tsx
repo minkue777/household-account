@@ -50,6 +50,9 @@ export default function SearchContent({
 }: SearchContentProps) {
   const { showAlert } = useAppDialog();
   const { householdKey, remoteReadEpoch } = useHousehold();
+  const queryKey = JSON.stringify([householdKey, remoteReadEpoch, transactionType, keyword]);
+  const [resultKey, setResultKey] = useState(queryKey);
+  const queryChanged = resultKey !== queryKey;
   const [results, setResults] = useState<Expense[]>([]);
   const [isSearching, setIsSearching] = useState(Boolean(keyword.trim()));
   const [searchError, setSearchError] = useState('');
@@ -78,12 +81,12 @@ export default function SearchContent({
     return () => {
       if (searchSessionRef.current === session) searchSessionRef.current = null;
       const closingWindowId = session.sourceWindow;
-      void import('@/lib/expenseService').then(service => service.closeExpenseSearchWindow?.(closingWindowId));
+      void import('@/lib/expenseService').then(service => service.closeExpenseSearchWindow?.(closingWindowId))
+        .catch(() => { /* 모듈이 열리지 않았다면 해제할 검색 원본도 없습니다. */ });
     };
   }, [householdKey, remoteReadEpoch, transactionType]);
 
   useEffect(() => {
-    setResults([]);
     setSelectedExpense(null);
     setSplitExpense(null);
   }, [householdKey, remoteReadEpoch, transactionType, setSelectedExpense]);
@@ -114,10 +117,9 @@ export default function SearchContent({
 
   const handleDelete = async (id: string) => {
     if (!onDelete) return;
-    const expense = results.find(item => item.id === id) ?? selectedExpense;
-    if (!expense || expense.id !== id) throw new Error('삭제할 거래의 버전을 찾을 수 없습니다.');
+    if (!selectedExpense || selectedExpense.id !== id) throw new Error('삭제할 거래의 버전을 찾을 수 없습니다.');
     const session = searchSessionRef.current;
-    await onDelete(id, expense.aggregateVersion);
+    await onDelete(id, selectedExpense.aggregateVersion);
     void refreshSearch(session);
   };
 
@@ -166,6 +168,7 @@ export default function SearchContent({
   };
 
   useEffect(() => {
+    setResultKey(queryKey);
     setResults([]);
     refreshScrollTopRef.current = null;
     setSearchError('');
@@ -176,6 +179,7 @@ export default function SearchContent({
       return;
     }
 
+    setIsSearching(true);
     let cancelled = false;
     let projection: ExpenseProjectionSubscription | undefined;
     let refresh: (() => Promise<void>) | undefined;
@@ -204,7 +208,9 @@ export default function SearchContent({
         setIsSearching(true);
         setSearchError('');
         try {
-          const searchResults = await searchExpenses(keyword, { transactionType, sourceWindow: session.sourceWindow });
+          const searchResults = await searchExpenses(keyword, {
+            transactionType, sourceWindow: session.sourceWindow, isCurrent: isCurrentRequest,
+          });
           if (!isCurrentRequest()) return;
           if (preserveView) refreshScrollTopRef.current = resultsContainerRef.current?.scrollTop ?? null;
           // 검색창의 준비된 source는 재사용되므로 새로운 서버 확인으로 세지 않는다.
@@ -229,6 +235,10 @@ export default function SearchContent({
       refresh = () => runSearch(true);
       session.refresh = refresh;
       void runSearch(false);
+    }).catch(() => {
+      if (cancelled || searchSessionRef.current !== session) return;
+      setIsSearching(false);
+      setSearchError('검색을 시작하지 못했습니다. 다시 시도해 주세요.');
     });
 
     return () => {
@@ -238,22 +248,22 @@ export default function SearchContent({
       if (projectionRef.current === projection) projectionRef.current = null;
       projection?.dispose();
     };
-  }, [keyword, transactionType, householdKey, remoteReadEpoch]);
+  }, [keyword, transactionType, queryKey]);
 
   return (
     <>
       {keyword.trim() && (
-        <div ref={resultsContainerRef} className="overflow-y-auto overscroll-contain scroll-pt-12 px-3 pb-1.5" aria-busy={isSearching}>
-          {(!searchError || results.length > 0) && <SearchResultList
+        <div ref={resultsContainerRef} className="overflow-y-auto overscroll-contain scroll-pt-12 px-3 pb-1.5" aria-busy={queryChanged || isSearching}>
+          {(queryChanged || !searchError || results.length > 0) && <SearchResultList
             keyword={keyword}
-            results={results}
-            isSearching={isSearching}
+            results={queryChanged ? [] : results}
+            isSearching={queryChanged || isSearching}
             expandedMonth={expandedMonth}
             onExpandedMonthChange={setExpandedMonth}
             onExpenseClick={setSelectedExpense}
             transactionType={transactionType}
           />}
-          {searchError && <p role="alert" className="py-2 text-sm text-red-600">{searchError}</p>}
+          {!queryChanged && searchError && <p role="alert" className="py-2 text-sm text-red-600">{searchError}</p>}
         </div>
       )}
       {selectedExpense && (

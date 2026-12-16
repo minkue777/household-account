@@ -13,6 +13,7 @@ import {
   onSnapshot,
   getDocsFromServer,
   type DocumentData,
+  type QuerySnapshot,
   db,
 } from '@/platform/read-model/firestoreReadModel';
 import type { Asset, CryptoHolding, StockHolding } from '@/types/asset';
@@ -23,6 +24,22 @@ import {
   unregisterAuthoritativeSubscription, type AuthoritativeState,
 } from './portfolioAuthority';
 import { mapAssetData, mapCryptoData, mapStockData } from './portfolioDocuments';
+
+// 구독별로 원본만 재사용하고 서버 확인·낙관적 변경 반영은 매번 진행합니다.
+function createPortfolioSnapshotReader<T>(
+  map: (id: string, data: DocumentData) => T,
+  compare: (a: T, b: T) => number,
+) {
+  let rows: T[] | undefined;
+  return (snapshot: QuerySnapshot<DocumentData>) => {
+    const previous = rows;
+    rows = undefined; // 변환에 실패하면 다음 이벤트에서 전체를 다시 읽습니다.
+    rows = previous && snapshot.size === previous.length && snapshot.docChanges().length === 0
+      ? previous
+      : snapshot.docs.map(document => map(document.id, document.data())).sort(compare);
+    return rows;
+  };
+}
 
 function householdPositions(householdId: string, positionKind: 'stock' | 'crypto') {
   return query(collectionGroup(db, 'positions'),
@@ -59,6 +76,8 @@ export function subscribeToAssets(
   }
 
   const q = collection(db, 'households', householdId, 'assets');
+  const readAssets = createPortfolioSnapshotReader(mapAssetData,
+    (a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
   let unsubscribe: () => void;
   try { unsubscribe = onSnapshot(
@@ -69,12 +88,7 @@ export function subscribeToAssets(
         !active || queueGeneration !== assetUpdateQueueGeneration
         || assetAuthoritativeStates.get(householdId) !== authoritativeState
       ) return;
-      const assets = snapshot.docs.map(document => mapAssetData(document.id, document.data()));
-      // order 순으로 정렬, 같으면 이름순
-      assets.sort((a, b) => {
-        if (a.order !== b.order) return a.order - b.order;
-        return a.name.localeCompare(b.name);
-      });
+      const assets = readAssets(snapshot);
       if (snapshot.metadata.fromCache) {
         captureStartupEntities(authoritativeState, assets);
       } else {
@@ -128,6 +142,7 @@ function subscribeToPositions<T extends StockHolding | CryptoHolding>(
 ): () => void {
   const householdId = requireClientSessionScope().householdId;
   const positions = householdPositions(householdId, kind);
+  const readHoldings = createPortfolioSnapshotReader(map, (a, b) => name(a).localeCompare(name(b)));
   const generation = assetUpdateQueueGeneration;
   const state = getOrCreateAuthoritativeState(states, householdId);
   const subscription = registerAuthoritativeSubscription(state);
@@ -155,8 +170,7 @@ function subscribeToPositions<T extends StockHolding | CryptoHolding>(
   try {
     unsubscribe = onSnapshot(positions, { includeMetadataChanges: true }, snapshot => {
       if (!isCurrent()) return;
-      const holdings = snapshot.docs.map(document => map(document.id, document.data()));
-      holdings.sort((a, b) => name(a).localeCompare(name(b)));
+      const holdings = readHoldings(snapshot);
       if (snapshot.metadata.fromCache) captureStartupEntities(state, holdings);
       else publishAuthoritativeEntities(state, subscription, holdings);
       projection.publish(holdings, snapshot.metadata.fromCache ? 'cache' : 'server');

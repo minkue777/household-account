@@ -1,5 +1,7 @@
 package com.household.account.paymentcapture
 
+import java.time.LocalTime
+
 data class StructuredNotificationMessage(
     val text: String,
     val postedAtMillis: Long
@@ -22,7 +24,8 @@ data class RawNotificationCandidate(
     val bigText: String,
     val textLines: List<String>,
     val bodyText: String,
-    val fullText: String
+    val fullText: String,
+    val lastKakaoBlockTime: LocalTime? = null
 )
 
 enum class RawNotificationCandidateOrigin {
@@ -37,8 +40,14 @@ enum class RawNotificationCandidateOrigin {
  */
 object RawNotificationCandidateFactory {
     private val kakaoConversationBlockBoundary = Regex(
-        """(?m)^\[[^\]\r\n]{1,80}\][ \t]+\[(?:오전|오후)[ \t]+(?:1[0-2]|0?[1-9]):[0-5]\d\]"""
+        """(?m)^\[[^\]\r\n]{1,80}\][ \t]+\[(오전|오후)[ \t]+(1[0-2]|0?[1-9]):([0-5]\d)\]"""
     )
+
+    internal fun kakaoBlockTime(body: String): LocalTime? {
+        val match = kakaoConversationBlockBoundary.matchAt(body, 0) ?: return null
+        val (period, hour, minute) = match.destructured
+        return LocalTime.of(hour.toInt() % 12 + if (period == "오후") 12 else 0, minute.toInt())
+    }
 
     fun create(
         source: RegisteredNotificationSource?,
@@ -67,15 +76,15 @@ object RawNotificationCandidateFactory {
             }
         if (structured.isNotEmpty()) return structured
 
-        val candidateTiers = buildList {
+        val candidateTiers = sequence {
             if (snapshot.text.isNotBlank()) {
-                add(candidatesFromSelectedBody(snapshot, SelectedBody.Text(snapshot.text)))
+                yield(candidatesFromSelectedBody(snapshot, SelectedBody.Text(snapshot.text)))
             }
             if (snapshot.bigText.isNotBlank()) {
-                add(candidatesFromSelectedBody(snapshot, SelectedBody.BigText(snapshot.bigText)))
+                yield(candidatesFromSelectedBody(snapshot, SelectedBody.BigText(snapshot.bigText)))
             }
             if (snapshot.textLines.isNotEmpty()) {
-                add(
+                yield(
                     candidatesFromSelectedBody(
                         snapshot,
                         SelectedBody.TextLines(snapshot.textLines.joinToString("\n"))
@@ -96,23 +105,28 @@ object RawNotificationCandidateFactory {
     private fun candidatesFromSelectedBody(
         snapshot: RawNotificationSnapshot,
         selectedBody: SelectedBody
-    ): List<RawNotificationCandidate> =
-        splitKakaoConversationBlocks(selectedBody.value).map { block ->
+    ): List<RawNotificationCandidate> {
+        val blocks = splitKakaoConversationBlocks(selectedBody.value)
+        val lastTime = if (blocks.size > 1) kakaoBlockTime(blocks.last()) else null
+        return blocks.map { block ->
             when (selectedBody) {
                 is SelectedBody.Text -> candidate(
                     postedAtMillis = snapshot.postedAtMillis,
+                    lastKakaoBlockTime = lastTime,
                     origin = RawNotificationCandidateOrigin.KAKAO_FALLBACK,
                     title = snapshot.title,
                     text = block
                 )
                 is SelectedBody.BigText -> candidate(
                     postedAtMillis = snapshot.postedAtMillis,
+                    lastKakaoBlockTime = lastTime,
                     origin = RawNotificationCandidateOrigin.KAKAO_FALLBACK,
                     title = snapshot.title,
                     bigText = block
                 )
                 is SelectedBody.TextLines -> candidate(
                     postedAtMillis = snapshot.postedAtMillis,
+                    lastKakaoBlockTime = lastTime,
                     origin = RawNotificationCandidateOrigin.KAKAO_FALLBACK,
                     title = snapshot.title,
                     textLines = block.lines()
@@ -121,6 +135,7 @@ object RawNotificationCandidateFactory {
                 )
             }
         }.filter { it.fullText.isNotEmpty() }
+    }
 
     private fun splitKakaoConversationBlocks(value: String): List<String> {
         val starts = kakaoConversationBlockBoundary.findAll(value)
@@ -150,7 +165,8 @@ object RawNotificationCandidateFactory {
         title: String,
         text: String = "",
         bigText: String = "",
-        textLines: List<String> = emptyList()
+        textLines: List<String> = emptyList(),
+        lastKakaoBlockTime: LocalTime? = null
     ): RawNotificationCandidate {
         val bodyText = when {
             textLines.isNotEmpty() -> textLines.joinToString("\n")
@@ -170,7 +186,8 @@ object RawNotificationCandidateFactory {
             bigText = bigText,
             textLines = textLines,
             bodyText = bodyText,
-            fullText = fullText
+            fullText = fullText,
+            lastKakaoBlockTime = lastKakaoBlockTime
         )
     }
 

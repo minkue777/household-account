@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import SettingsPage from '@/app/settings/page';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
 import { isIOS } from '@/lib/pushNotificationService';
 
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ isLoading: false }) }));
-jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({ currentMember: null, household: null, logout: jest.fn() }) }));
+const mockLogout = jest.fn();
+jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => ({
+  currentMember: { id: 'member', name: '테스트' }, household: { id: 'house' }, logout: mockLogout,
+  sessionError: '알림 연결 해제에 실패했습니다. 다시 로그아웃해 주세요.',
+}) }));
 jest.mock('@/lib/pushNotificationService', () => ({ isIOS: jest.fn(() => false) }));
 jest.mock('@/components/NotificationSettings', () => () => <span>푸시 설정</span>);
 jest.mock('@/components/settings', () => ({
@@ -13,6 +17,23 @@ jest.mock('@/components/settings', () => ({
   InvitationSettings: () => null, ShortcutSettings: () => <span>단축어 설정</span>,
 }));
 jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: jest.fn(), getAppVersion: jest.fn() } }));
+
+it('로그아웃 중 중복 요청을 막고 알림 연결 해제 실패 시 다시 시도할 수 있다', async () => {
+  jest.mocked(AndroidBridge.isAvailable).mockReturnValue(false);
+  let rejectLogout!: (error: Error) => void;
+  mockLogout.mockReturnValueOnce(new Promise((_, reject) => { rejectLogout = reject; }));
+  render(<SettingsPage />);
+  const button = screen.getByRole('button', { name: '로그아웃' });
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(mockLogout).toHaveBeenCalledTimes(1);
+  await act(async () => { rejectLogout(new Error('offline')); });
+  expect(screen.getByRole('alert')).toHaveTextContent('알림 연결 해제에 실패');
+  await act(async () => { fireEvent.click(button); });
+  expect(mockLogout).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 describe('설정의 실제 Android 버전 표시', () => {
   beforeEach(() => { jest.clearAllMocks(); jest.mocked(AndroidBridge.isAvailable).mockReturnValue(true); });

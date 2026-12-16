@@ -121,6 +121,31 @@ describe('local stock instrument catalog contract', () => {
     expect(localCache.write).toHaveBeenCalledWith(snapshot);
   });
 
+  test('최초 검색은 기기 저장을 기다리지 않고 이전 저장이 늦게 실패해도 최신 카탈로그를 순서대로 저장한다', async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const local = cache();
+    local.write.mockImplementationOnce(async () => { await blocked; throw new Error('storage failed'); });
+    const updated = { ...snapshot, manifest: { ...manifest, snapshotGeneration: 'generation-2' } };
+    const remote = {
+      readManifest: jest.fn().mockResolvedValueOnce(manifest).mockResolvedValue(updated.manifest),
+      readSnapshot: jest.fn().mockResolvedValueOnce(snapshot).mockResolvedValue(updated),
+    };
+    let now = 1;
+    const subject = new LocalStockInstrumentCatalog(remote, local, () => now, 1);
+    await expect(subject.search('삼성')).resolves.toHaveLength(1);
+    expect(local.write).toHaveBeenCalledWith(snapshot);
+    now++;
+    await expect(subject.search('SPY')).resolves.toHaveLength(1);
+    expect(remote.readSnapshot).toHaveBeenCalledTimes(2);
+    expect(local.write).toHaveBeenCalledTimes(1);
+    release();
+    await subject.warm();
+    expect(local.write).toHaveBeenCalledTimes(2);
+    expect(local.write).toHaveBeenLastCalledWith(updated);
+    expect(remote.readManifest).toHaveBeenCalledTimes(2);
+  });
+
   test('keeps the last successful device snapshot when refresh fails', async () => {
     const remote: StockInstrumentCatalogRemote = {
       readManifest: jest.fn().mockRejectedValue(new Error('offline')),

@@ -1,20 +1,8 @@
-export const splitMonthsMinMessage = '2개월 이상부터 분할할 수 있습니다.';
+import { parseNonNegativeInteger } from './decimalInput';
 
-export function sanitizeSplitMonthsInput(raw: string): string {
-  return raw.replace(/[^0-9]/g, '');
-}
-
-export function hasSplitMonthsError(input: string): boolean {
-  if (input === '') return false;
-
-  const months = Number.parseInt(input, 10);
-  return Number.isNaN(months) || months < 2;
-}
+export const splitMonthsMinMessage = '분할 개월 수는 2 이상의 정수로 입력해 주세요.';
 
 export function parseValidSplitMonths(input: string): number | null {
-  const months = Number.parseInt(input, 10);
-  if (Number.isNaN(months) || months < 2) {
-    return null;
-  }
-  return months;
+  const months = parseNonNegativeInteger(input);
+  return months !== null && months >= 2 ? months : null;
 }

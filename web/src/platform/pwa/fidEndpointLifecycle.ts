@@ -112,19 +112,23 @@ function attachLifecycleListeners(messaging: Messaging, scope: ClientSessionScop
   detachListeners();
   const epoch = listenerEpoch;
   const current = () => epoch === listenerEpoch && !cleanupPending() && sameScope(getClientSessionScope(), scope);
+  let registrationSequence = 0;
   listeners.push(onRegistered(messaging, fid => {
     if (!current()) return;
+    // 모든 요청은 로그아웃 때 정리하되, 마지막 등록만 현재 연결을 바꿀 수 있습니다.
+    const sequence = ++registrationSequence;
+    const latest = () => sequence === registrationSequence && current();
     onServerRegistration?.();
     registrationFidsForCleanup.add(fid);
     const task = notificationCommands.registerEndpoint(scope.householdId, fid, 'ios-pwa')
       .then(result => {
-        if (!current()) return;
+        if (!latest()) return;
         activeBinding = { fid, scope, registrationVersion: result.registrationVersion };
         // An explicit activation publishes only after subscription verification
         // and legacy cleanup have also completed.
         if (!activationTask) publishEndpointState({ status: 'active', registrationVersion: result.registrationVersion });
       }).catch(error => {
-        if (current()) publishEndpointState({ status: 'error', phase: 'server-registration', errorCode: formatPwaEndpointRegistrationErrorCode(error) });
+        if (latest()) publishEndpointState({ status: 'error', phase: 'server-registration', errorCode: formatPwaEndpointRegistrationErrorCode(error) });
         throw error;
       });
     trackEndpointTask(task);
@@ -133,8 +137,8 @@ function attachLifecycleListeners(messaging: Messaging, scope: ClientSessionScop
     const binding = activeBinding;
     if (!current() || !binding || binding.fid !== fid || !sameScope(binding.scope, scope)) return;
     pendingSdkRemoval = binding;
-    const task = retrySdkRemoval().then(() => { if (current()) publishEndpointState({ status: 'idle' }); })
-      .catch(error => { if (current()) publishEndpointState({ status: 'error', phase: 'unregister', errorCode: formatPwaEndpointRegistrationErrorCode(error) }); throw error; });
+    const task = retrySdkRemoval().then(() => { if (current() && !activeBinding) publishEndpointState({ status: 'idle' }); })
+      .catch(error => { if (current() && activeBinding === binding) publishEndpointState({ status: 'error', phase: 'unregister', errorCode: formatPwaEndpointRegistrationErrorCode(error) }); throw error; });
     trackEndpointTask(task);
   }));
   listeners.push(onMessage(messaging, payload => {
@@ -237,9 +241,15 @@ export async function activatePwaFidEndpoint(): Promise<boolean> {
       setPhase('push-registration');
       await register(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration });
       assertCurrent();
-      if (!registrationTask) throw new Error('PWA_FID_CALLBACK_MISSING');
-      await registrationTask;
-      assertCurrent();
+      // 대기 중에 FID가 교체되면 이전 결과로 활성화나 실패를 확정하지 않습니다.
+      let awaited: Promise<void> | undefined;
+      do {
+        awaited = registrationTask;
+        if (!awaited) throw new Error('PWA_FID_CALLBACK_MISSING');
+        try { await awaited; }
+        catch (error) { if (awaited === registrationTask) throw error; }
+        assertCurrent();
+      } while (awaited !== registrationTask);
       if (!activeBinding || !sameScope(activeBinding.scope, scope)) throw new Error('PWA_ENDPOINT_SCOPE_CHANGED');
       if (activeBinding.fid !== fid) throw new Error('PWA_FID_CHANGED_DURING_REGISTRATION');
       setPhase('verification');

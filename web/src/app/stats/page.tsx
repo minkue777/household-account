@@ -14,7 +14,7 @@ import { updateExpense, deleteExpense } from '@/lib/expenseService';
 import { loadExpenseStatistics, peekExpenseStatistics, type ExpenseStatisticsQuery } from '@/platform/reporting/expenseStatisticsCache';
 import { expenseStatisticsActorKey, getExpenseStatisticsRevision, subscribeExpenseStatisticsInvalidation } from '@/platform/reporting/expenseStatisticsInvalidation';
 import { getClientSessionScope } from '@/composition/clientSessionScope';
-import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
+import { subscribeVisibleResume } from '@/platform/interaction/subscribeVisibleResume';
 import { resolveExpenseStatisticsPeriod } from '@/features/reporting/statisticsPeriod';
 import { ExpenseUpdates } from '@/lib/utils/expenseForm';
 import { useCategoryContext } from '@/contexts/CategoryContext';
@@ -52,7 +52,7 @@ export default function StatsPage() {
   const enabledCategories = categorySelection?.key === categorySelectionKey ? categorySelection.enabled : initialCategories;
   const setEnabledCategories = useCallback((enabled: Set<string>) => setCategorySelection({ key: categorySelectionKey, enabled }), [categorySelectionKey]);
   const revision = useSyncExternalStore(subscribeExpenseStatisticsInvalidation, getExpenseStatisticsRevision, () => 0);
-  const { startDate, endDate, error: periodError } = useMemo(() => resolveExpenseStatisticsPeriod(periodPreset, customStartDate, customEndDate), [periodPreset, customStartDate, customEndDate]);
+  const { startDate, endDate, error: periodError } = resolveExpenseStatisticsPeriod(periodPreset, customStartDate, customEndDate);
   const query = useMemo<ExpenseStatisticsQuery | undefined>(() => scope && scope.householdId === householdKey
     && (scope.accessMode === 'administrator-readonly' || scope.memberId === currentMember?.id) && isSessionVerified && !periodError
     ? { scope, remoteReadEpoch, revision, startDate, endDate } : undefined,
@@ -65,7 +65,7 @@ export default function StatsPage() {
   const readError = currentRead?.error ?? false;
   const isLoading = !periodError && !readError && (!query || !hasResult);
   const isRefreshing = !!query && hasResult && !!currentRead?.loading;
-  const modalKey = JSON.stringify([actorKey, householdKey, currentMember?.id, isSessionVerified, remoteReadEpoch, startDate, endDate, periodError]);
+  const modalKey = JSON.stringify([actorKey, householdKey, currentMember?.id, isSessionVerified, remoteReadEpoch, periodPreset, customStartDate, customEndDate, periodError]);
   const canShowModals = !!query && modalScope === modalKey;
 
   useEffect(() => { setEditingExpense(null); setSelectedCategory(null); }, [modalKey, setEditingExpense]);
@@ -110,23 +110,7 @@ export default function StatsPage() {
     return () => { active = false; };
   }, [query, requestKey, queryRevision, cached]);
 
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') setQueryRevision(value => value + 1);
-    };
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pageshow', refresh);
-    window.addEventListener('online', refresh);
-    window.addEventListener(ANDROID_NATIVE_RESUME_EVENT, refresh);
-    return () => {
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pageshow', refresh);
-      window.removeEventListener('online', refresh);
-      window.removeEventListener(ANDROID_NATIVE_RESUME_EVENT, refresh);
-    };
-  }, []);
+  useEffect(() => subscribeVisibleResume(() => setQueryRevision(value => value + 1)), []);
 
   const totalAmount = useMemo(() => expenses.reduce((sum, expense) => sum + expense.amount, 0), [expenses]);
 

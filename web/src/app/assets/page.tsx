@@ -14,6 +14,7 @@ import AssetOwnerProfileModal from '@/components/assets/AssetOwnerProfileModal';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import {
   ALL_MEMBERS_OPTION,
+  assetsForMember,
   HOUSEHOLD_OWNER_OPTION,
 } from '@/lib/assets/memberOptions';
 import { assetOwnerProfiles } from '@/features/access-household/application/assetOwnerProfiles';
@@ -37,6 +38,7 @@ import {
 } from '@/features/portfolio/application/dailyAssetChangeSummary';
 import { readPreviousAssetDailySummary } from '@/platform/read-model/assetDailyChangeReadModel';
 import { getTodayLocalDate } from '@/lib/utils/date';
+import { subscribeVisibleResume } from '@/platform/interaction/subscribeVisibleResume';
 
 export default function AssetsPage() {
   const {
@@ -45,6 +47,8 @@ export default function AssetsPage() {
     remoteReadEpoch = 0,
   } = useHousehold();
   const [sourceViewAssets, setAssets] = useState<Asset[]>([]);
+  const [today, setToday] = useState(getTodayLocalDate);
+  useEffect(() => subscribeVisibleResume(() => setToday(getTodayLocalDate())), []);
   const [dailyChanges, setDailyChanges] = useState<{
     householdId: string | null;
     amounts: Record<string, number>;
@@ -55,10 +59,12 @@ export default function AssetsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [assetReadError, setAssetReadError] = useState(false);
   const [readEpoch, setReadEpoch] = useState(0);
-  const [sourceAssets, setSourceAssets] = useState<Asset[] | null>(null);
+  const [holdingsRetry, setHoldingsRetry] = useState(0);
+  const [sourceAssets, setSourceAssets] = useState<readonly Asset[] | null>(null);
   const [serverAssetsReady, setServerAssetsReady] = useState(false);
   const [previousDailySummary, setPreviousDailySummary] = useState<{
     householdId: string | null;
+    date?: string;
     ready: boolean;
     value?: PreviousAssetDailySummary;
   }>({
@@ -80,11 +86,11 @@ export default function AssetsPage() {
       ? { ...asset, owner: names.get(asset.ownerRef.profileId) ?? asset.owner }
       : asset);
   }, [sourceViewAssets, ownerProfiles]);
-  const cachedAssetsRef = useRef<Asset[] | undefined>(undefined);
+  const cachedAssetsRef = useRef<readonly Asset[] | undefined>(undefined);
   const holdingSnapshots = useHouseholdHoldingSnapshots(
     household?.id,
     isSessionVerified,
-    remoteReadEpoch + readEpoch
+    remoteReadEpoch + holdingsRetry
   );
   const visibleOwnerProfiles = useMemo(
     () => selectVisibleAssetOwnerProfiles(ownerProfiles),
@@ -131,7 +137,6 @@ export default function AssetsPage() {
     }
     const cachedAssets = readAssetSnapshot(householdId);
     const cachedProfiles = readAssetOwnerProfileSnapshot(householdId);
-    const cachedDailyChanges = readDailyAssetChangeSnapshot(householdId);
     cachedAssetsRef.current = cachedAssets;
     setSourceAssets(null);
     setServerAssetsReady(false);
@@ -151,11 +156,14 @@ export default function AssetsPage() {
     } else {
       setOwnerProfiles([]);
     }
-    setDailyChanges({
-      householdId,
-      amounts: cachedDailyChanges ?? {},
-    });
   }, [household?.id]);
+
+  useLayoutEffect(() => {
+    const householdId = household?.id;
+    if (householdId) {
+      setDailyChanges({ householdId, amounts: readDailyAssetChangeSnapshot(householdId, today) ?? {} });
+    }
+  }, [household?.id, today]);
 
   useEffect(() => {
     let cancelled = false;
@@ -213,8 +221,11 @@ export default function AssetsPage() {
       (nextSourceAssets, metadata) => {
         if (!active) return;
         setAssetReadError(false);
-        setSourceAssets([...nextSourceAssets]);
-        writeAssetSnapshot(household.id, nextSourceAssets);
+        if (cachedAssetsRef.current !== nextSourceAssets) {
+          cachedAssetsRef.current = nextSourceAssets;
+          setSourceAssets(nextSourceAssets);
+          writeAssetSnapshot(household.id, nextSourceAssets);
+        }
         if (!metadata.fromCache) {
           setServerAssetsReady(true);
         }
@@ -271,14 +282,12 @@ export default function AssetsPage() {
     }
 
     let cancelled = false;
-    void readPreviousAssetDailySummary(
-      householdId,
-      getTodayLocalDate()
-    )
+    void readPreviousAssetDailySummary(householdId, today)
       .then((value) => {
         if (!cancelled) {
           setPreviousDailySummary({
             householdId,
+            date: today,
             ready: true,
             value,
           });
@@ -291,7 +300,7 @@ export default function AssetsPage() {
     return () => {
       cancelled = true;
     };
-  }, [household?.id, isSessionVerified, remoteReadEpoch]);
+  }, [household?.id, isSessionVerified, remoteReadEpoch, today]);
 
   useEffect(() => {
     const householdId = household?.id;
@@ -308,12 +317,13 @@ export default function AssetsPage() {
         householdId,
         amounts,
       });
-      writeDailyAssetChangeSnapshot(householdId, amounts);
+      writeDailyAssetChangeSnapshot(householdId, amounts, today);
       return undefined;
     }
 
     if (
       previousDailySummary.householdId !== householdId
+      || previousDailySummary.date !== today
       || !previousDailySummary.ready
     ) {
       return undefined;
@@ -330,7 +340,7 @@ export default function AssetsPage() {
       ...calculated.byProfileId,
     };
     setDailyChanges({ householdId, amounts });
-    writeDailyAssetChangeSnapshot(householdId, amounts);
+    writeDailyAssetChangeSnapshot(householdId, amounts, today);
     return undefined;
   }, [
     household?.id,
@@ -339,6 +349,7 @@ export default function AssetsPage() {
     ownerProfiles,
     previousDailySummary,
     sourceAssets,
+    today,
   ]);
 
   const handleAssetClick = (asset: Asset) => {
@@ -383,16 +394,8 @@ export default function AssetsPage() {
     }
   }, [assets, selectedAsset]);
 
-  const visibleAssets =
-    selectedMember === ALL_MEMBERS_OPTION
-      ? assets
-      : assets.filter((asset) => {
-          if (asset.ownerRef?.kind === 'profile') {
-            return asset.ownerRef.profileId === selectedMember;
-          }
-          const selectedLabel = memberOptions.find(({ key }) => key === selectedMember)?.label;
-          return asset.owner === selectedLabel;
-        });
+  const visibleAssets = useMemo(() => assetsForMember(assets, selectedMember, memberOptions),
+    [assets, selectedMember, memberOptions]);
 
   return (
     <main className="winter-page min-h-screen px-4 md:px-6 lg:px-8">
@@ -421,6 +424,7 @@ export default function AssetsPage() {
 
             <AssetList
               assets={visibleAssets}
+              allAssets={assets}
               onAssetClick={handleAssetClick}
               onAddClick={handleAddClick}
             />
@@ -486,7 +490,7 @@ export default function AssetsPage() {
             cryptoHoldings={holdingSnapshots.cryptoHoldings}
             stockHoldingsError={holdingSnapshots.stockHoldingsError}
             cryptoHoldingsError={holdingSnapshots.cryptoHoldingsError}
-            onRetryHoldings={() => setReadEpoch(value => value + 1)}
+            onRetryHoldings={() => setHoldingsRetry(value => value + 1)}
             stockHoldingsReady={holdingSnapshots.stockHoldingsReady}
             cryptoHoldingsReady={holdingSnapshots.cryptoHoldingsReady}
           />

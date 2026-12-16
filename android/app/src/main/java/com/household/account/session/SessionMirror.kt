@@ -1,5 +1,6 @@
 package com.household.account.session
 
+import com.household.account.paymentcapture.CaptureSessionScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -33,11 +34,22 @@ class SessionMirror(private val store: SessionMirrorStore, private val now: () -
     }
     fun snapshot(): SessionMirrorSnapshot? = state.let { if (it.transition == null) it.snapshot else null }
     fun generation(): Long = state.generation
+    internal fun sessionFor(uid: String?): NativeSession {
+        val current = state
+        val snapshot = current.snapshot?.takeIf { current.transition == null }
+        return NativeSession(
+            uid,
+            CaptureSessionScope(snapshot?.householdId.orEmpty(), snapshot?.memberId.orEmpty(), current.generation),
+            transitioning = current.transition != null
+        )
+    }
 
     suspend fun replace(householdId: String, memberId: String, memberName: String, householdName: String? = null, purge: suspend (SessionMirrorSnapshot?) -> Unit): SessionMirrorSnapshot = transitionMutex.withLock {
         require(householdId.isNotBlank() && memberId.isNotBlank() && memberName.isNotBlank())
         val current = state.snapshot
         if (state.transition == null && current?.householdId == householdId && current.memberId == memberId) {
+            // updatedAt은 저장된 스냅샷의 변경 시각입니다. 같은 소속을 다시 확인해도 유지합니다.
+            if (current.memberName == memberName && current.householdName == householdName) return@withLock current
             val renamed = current.copy(memberName = memberName, householdName = householdName, updatedAtEpochMillis = now())
             commit(state.copy(snapshot = renamed))
             return@withLock renamed

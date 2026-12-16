@@ -13,6 +13,7 @@ import com.household.account.quickedit.QuickEditCoordinator
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import com.household.account.session.NativeMembershipResolution
 import com.household.account.session.NativeMembershipResolver
+import com.household.account.session.NativeSession
 import com.household.account.util.HouseholdPreferences
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -34,8 +35,9 @@ object AndroidCaptureDelivery {
             ).also { queueInstance = it }
         }
 
-    suspend fun enqueueBatchAndFlush(
+    internal suspend fun enqueueBatchAndFlush(
         context: Context,
+        receivedBy: NativeSession,
         envelopes: List<CaptureDeliveryEnvelope>,
         recentKeys: Map<String, String>,
         onJournaled: (CaptureDeliveryEnvelope) -> Unit,
@@ -48,19 +50,20 @@ object AndroidCaptureDelivery {
         }
         var stage = CaptureDeliveryFailureStage.SCOPE
         val outcome = try {
-            val scope = resolveScope(context)
-            if (!scope.isUsable) {
+            val recipient = resolveRecipient(context, receivedBy)
+            if (recipient == null) {
                 envelopes.forEach {
                     reportFailure(CaptureDeliveryFailure(it.observationId, stage, "SCOPE_UNAVAILABLE"))
                 }
                 return null
             }
+            val scope = recipient.scope
             stage = CaptureDeliveryFailureStage.ENQUEUE
             enqueueAndSubmitCaptureBatch(
                 queue = queue(context),
                 scope = scope,
                 envelopes = envelopes,
-                client = submissionClient(),
+                client = submissionClient(context, recipient),
                 recentKeys = recentKeys,
                 afterJournalPersisted = { persisted ->
                     stage = CaptureDeliveryFailureStage.QUEUE_READ
@@ -91,19 +94,16 @@ object AndroidCaptureDelivery {
     }
 
     suspend fun flush(context: Context): CaptureFlushOutcome {
-        val scope = resolveScope(context)
-        val outcome = queue(context).flush(
+        val recipient = resolveRecipient(context, NativeSession.current(context))
+        val scope = recipient?.scope ?: CaptureSessionScope("", "", 0)
+        return queue(context).flush(
             currentScope = scope,
-            client = submissionClient(),
+            client = submissionClient(context, recipient),
             beforeCommitFollowUps = { followUps ->
                 enqueueFollowUps(context, scope, followUps)
             },
             onFailure = ::logFailure
         )
-        if (outcome.followUps.isNotEmpty()) {
-            QuickEditCoordinator.presentNextAsync(context)
-        }
-        return outcome
     }
 
     suspend fun purgeForSessionTransition(context: Context, previousScope: CaptureSessionScope? = currentScope(context)) {
@@ -126,7 +126,7 @@ object AndroidCaptureDelivery {
         val applicationContext = context.applicationContext
         retryWorkScheduler.schedule(
             hasPendingCaptures = {
-                shouldSchedule() && queue(applicationContext).snapshot().isNotEmpty()
+                shouldSchedule() && queue(applicationContext).hasPendingCaptures()
             },
             enqueueRetryWork = { enqueueRetryWork(applicationContext) }
         )
@@ -151,12 +151,13 @@ object AndroidCaptureDelivery {
 
     private fun currentScope(context: Context) = HouseholdPreferences.currentScope(context)
 
-    private suspend fun resolveScope(context: Context): CaptureSessionScope {
-        val current = currentScope(context)
-        if (current.isUsable) return current
-        return when (val resolution = NativeMembershipResolver.refresh(context.applicationContext)) {
-            is NativeMembershipResolution.Ready -> resolution.scope
-            else -> current
+    private suspend fun resolveRecipient(context: Context, receivedBy: NativeSession): NativeSession? {
+        val current = NativeSession.current(context)
+        if (receivedBy.canDeliverTo(current)) return current
+        if (receivedBy.uid == null || receivedBy.transitioning || receivedBy != current || current.scope.isUsable) return null
+        return when (NativeMembershipResolver.refresh(context.applicationContext)) {
+            is NativeMembershipResolution.Ready -> NativeSession.current(context).takeIf(receivedBy::canDeliverTo)
+            else -> null
         }
     }
 
@@ -170,7 +171,7 @@ object AndroidCaptureDelivery {
         }
     }
 
-    private fun submissionClient(): CaptureSubmissionClient {
+    private fun submissionClient(context: Context, recipient: NativeSession?): CaptureSubmissionClient {
         val delegate = CallableCaptureSubmissionClient(
             FirebaseAuthenticatedCallableGateway()
         )
@@ -178,6 +179,7 @@ object AndroidCaptureDelivery {
             override suspend fun submit(
                 envelope: CaptureDeliveryEnvelope
             ): CaptureSubmissionReceipt {
+                check(recipient != null && recipient == NativeSession.current(context)) { "SESSION_SCOPE_MISMATCH" }
                 AndroidCaptureLatencyTelemetry.mark(
                     observationId = envelope.observationId,
                     stage = CaptureLatencyStage.CALLABLE_START

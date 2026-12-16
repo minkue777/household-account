@@ -5,9 +5,11 @@ import AmountInput from '@/components/common/AmountInput';
 import CategorySelector from '@/components/common/CategorySelector';
 import MonthlySplitAmountControl from '@/components/expense/MonthlySplitAmountControl';
 import ExpenseTagInput from '@/components/expense/ExpenseTagInput';
+import { parsePositiveExpenseAmount } from '@/lib/utils/expenseForm';
 
 interface MonthlySplitControlProps {
   enabled: boolean;
+  saveBeforeSplit?: boolean;
   showSplitInput: boolean;
   splitMonthsInput: string;
   splitMonthsError: boolean;
@@ -70,6 +72,7 @@ export default function ExpenseFormFields({
 }: ExpenseFormFieldsProps) {
   const id = useId();
   const isIncome = transactionType === 'income';
+  const parsedAmount = parsePositiveExpenseAmount(amount);
   const amountField = <AmountInput id={`${id}-amount`} value={amount} onChange={onAmountChange} formatOnBlur />;
 
   return (
@@ -100,10 +103,18 @@ export default function ExpenseFormFields({
           <MonthlySplitAmountControl
             {...monthlySplit}
             amountField={amountField}
-            amountForPreview={amount ? Number.parseInt(amount, 10) : undefined}
+            amountForPreview={parsedAmount ?? undefined}
           />
         )}
       </div>
+      {amount && parsedAmount === null && (
+        <p role="alert" className="mt-2 text-sm text-red-700">금액은 1원 이상의 정수로 입력해 주세요.</p>
+      )}
+      {monthlySplit.saveBeforeSplit && (
+        <p role="status" className="mt-2 text-sm text-rose-800">
+          변경 내용을 먼저 저장한 뒤 월별 분할을 다시 선택해 주세요.
+        </p>
+      )}
 
       {!isIncome && (
         <div className="expense-categories" role="group" aria-labelledby={`${id}-categories`}>
@@ -121,6 +132,7 @@ export default function ExpenseFormFields({
           <input
             id={`${id}-date`}
             type="date"
+            required
             value={date}
             onChange={(event) => onDateChange(event.target.value)}
             className="w-full appearance-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
@@ -129,6 +141,7 @@ export default function ExpenseFormFields({
           <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2" />
         </div>
       </div>
+      {!date && <p role="alert" className="mt-2 text-sm text-red-700">날짜를 선택해 주세요.</p>}
 
       {!isIncome && (
         <>

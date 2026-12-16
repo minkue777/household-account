@@ -31,6 +31,38 @@ afterEach(() => {
   clearClientSessionScope();
 });
 
+test.each([
+  { mode: '추가', value: '.5', expected: 0.5 },
+  { mode: '수정', value: '0', expected: 0 },
+  { mode: '수정', value: '', expected: 0 },
+])('대출 $mode 중 .만 입력하면 전송하지 않고 금리 "$value"는 $expected%로 저장한다', async ({ mode, value, expected }) => {
+  const adding = mode === '추가';
+  if (adding) {
+    render(<AssetAddModal isOpen defaultType="loan" ownerOptions={owners} onClose={jest.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText(/^예: 전세대출/), { target: { value: '대출' } });
+  } else {
+    const loan: Asset = {
+      id: 'loan', householdId: scope.householdId, aggregateVersion: 2, name: '대출', type: 'loan', subType: '신용대출',
+      currentBalance: 1_000_000, currency: 'KRW', isActive: true, order: 0, loanInterestRate: 3.8,
+      createdAt: new Date('2025-12-01'), updatedAt: new Date('2025-12-01'),
+    };
+    portfolioOptimisticProjection.subscribe(() => {}, scope.householdId).publish([loan], 'server');
+    render(<AssetEditModal isOpen asset={loan} onClose={jest.fn()} />);
+  }
+  const input = screen.getByPlaceholderText('예: 3.8');
+  const save = screen.getByRole('button', { name: adding ? '추가' : '저장' });
+  fireEvent.change(input, { target: { value: '.' } });
+  expect(input).toHaveValue('.');
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(mockExecute).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value } });
+  await act(async () => { fireEvent.click(save); });
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  const payload = mockExecute.mock.calls[0][1];
+  expect((adding ? payload.asset : payload.changes).loanInterestRate).toBe(expected);
+});
+
 describe.each([
   { type: 'savings', subType: '적금', amount: 'recurringContributionAmount', day: 'recurringContributionDay', checkpoint: 'lastAutoContributionMonth' },
   { type: 'loan', subType: '신용대출', amount: 'loanMonthlyPaymentAmount', day: 'loanPaymentDay', checkpoint: 'lastAutoRepaymentMonth' },

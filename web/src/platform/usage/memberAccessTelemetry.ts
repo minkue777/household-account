@@ -35,6 +35,8 @@ export function recordCurrentAppVisit(): Promise<void> {
     const { householdCommands } = await import(
       '@/features/access-household/application/householdCommands'
     );
+    // 진단 응답이나 모듈을 기다리는 동안 가구가 바뀌면 이전 기동을 새 가구에 기록하지 않습니다.
+    if (getClientSessionScope() !== scope) return;
     await householdCommands.recordAppVisit({
       visitId: currentVisitId,
       platform: platform(),

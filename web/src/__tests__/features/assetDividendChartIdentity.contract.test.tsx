@@ -81,6 +81,20 @@ describe('[DIV-001][DIV-002] 연도 변경과 조회 복구', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  test('배당 조회에 실패하면 직접 재시도하고 연결 복구와 화면 복귀가 겹쳐도 한 번만 갱신한다', async () => {
+    jest.mocked(getDividendSnapshot).mockRejectedValueOnce(new Error('offline'));
+    render(<AssetDividendChart activeStockAccountIds={activeAccounts} />);
+    fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('12,345원')).toBeVisible();
+    expect(getDividendSnapshot).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(getDividendSnapshot).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   test('같은 연도 갱신 실패 시 기존 금액을 보존하되 이후 실제 빈 응답은 반영한다', async () => {
     render(<AssetDividendChart activeStockAccountIds={activeAccounts} />);
     await screen.findByText('12,345원');

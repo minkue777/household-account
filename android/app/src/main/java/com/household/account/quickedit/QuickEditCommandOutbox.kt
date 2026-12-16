@@ -117,7 +117,16 @@ class QuickEditCommandOutbox(
     suspend fun flush(
         currentScope: CaptureSessionScope,
         client: HouseholdCommandClient
-    ): QuickEditCommandFlushOutcome = deliveryMutex.withLock {
+    ): QuickEditCommandFlushOutcome {
+        deliverPending(currentScope, client)
+        return pendingOutcome(currentScope)
+    }
+
+    // Android에서는 전송 후 세션 잠금 안에서 현재 사용자 기준으로 한 번만 집계합니다.
+    internal suspend fun deliverPending(
+        currentScope: CaptureSessionScope,
+        client: HouseholdCommandClient
+    ) = deliveryMutex.withLock {
         // 네트워크 왕복 중에는 저장소 mutex를 잡지 않습니다. 앞 명령의 전송이
         // 느리더라도 다음 QuickEdit의 outbox commit을 막지 않습니다.
         val candidates = mutex.withLock {
@@ -173,17 +182,18 @@ class QuickEditCommandOutbox(
             }
         }
 
-        val current = mutex.withLock { store.load() }
+    }
+
+    internal suspend fun pendingOutcome(currentScope: CaptureSessionScope): QuickEditCommandFlushOutcome = mutex.withLock {
+        val current = store.load()
+        val failures = current.filter { it.scope == currentScope && it.failureNotificationPending }
         QuickEditCommandFlushOutcome(
             pendingCount = current.count {
                 it.deliveryState == QuickEditCommandDeliveryState.PENDING &&
                     it.scope == currentScope
             },
-            failuresAwaitingNotification = current.filter {
-                it.deliveryState == QuickEditCommandDeliveryState.NEEDS_ATTENTION &&
-                    it.scope == currentScope &&
-                    it.failureNotificationPending
-            }
+            failuresAwaitingNotification = failures,
+            failureNotificationPendingCount = failures.size + if (store.hasUnrecoverableLossNotificationPending()) 1 else 0
         )
     }
 

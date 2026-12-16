@@ -310,6 +310,31 @@ describe('자산 시작 snapshot과 수정 명령의 동기화 계약', () => {
     unsubscribe();
   });
 
+  test.each([1, 3])('실물 금 충돌 뒤 최신 수량 %i돈이 편집 기준과 같을 때만 새 시세로 재평가한다', async quantity => {
+    const editBase = asset({ type: 'gold', subType: '실물', quantity: 1, currentBalance: 500_000 });
+    const unsubscribe = subscribeToAssets(() => undefined, [editBase]);
+    const { next } = listenerArguments();
+    next({ metadata: { fromCache: false }, docs: [snapshotAsset(editBase)] });
+    mockedCommands.updateAsset.mockRejectedValueOnce(
+      Object.assign(new Error('충돌'), { code: 'ASSET_VERSION_MISMATCH' })
+    );
+    const pending = updateAsset(editBase.id, { quantity: 2, currentBalance: 1_000_000 }, editBase.aggregateVersion, editBase);
+    await flushPromises();
+    next({ metadata: { fromCache: false }, docs: [
+      snapshotAsset({ ...editBase, quantity, currentBalance: 510_000 * quantity, aggregateVersion: 4 }),
+    ] });
+    if (quantity === 1) {
+      await pending;
+      expect(mockedCommands.updateAsset).toHaveBeenLastCalledWith(
+        'house-1', editBase.id, { quantity: 2, currentBalance: 1_020_000 }, 4
+      );
+    } else {
+      await expect(pending).rejects.toThrow('ASSET_VERSION_MISMATCH');
+      expect(mockedCommands.updateAsset).toHaveBeenCalledTimes(1);
+    }
+    unsubscribe();
+  });
+
   test('실물 금 시세가 갱신된 뒤 수량 저장은 파생 잔액을 포함해 최신 version에 rebase한다', async () => {
     const editBase = asset({
       type: 'gold',

@@ -1,6 +1,6 @@
 'use client';
 
-import { formatNumericDraft } from '@/lib/utils/decimalInput';
+import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { CircleCheck, Layers, Loader2, Plus, Search, WalletMinimal } from 'lucide-react';
 import { AssetEntry } from './AssetFormFields';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
@@ -151,7 +151,9 @@ export default function HoldingSearchForm({
   const usdPriceLabel = formatUsdPrice(priceInfo?.sourcePrice);
 
   function changeSelection() {
-    // 현재 종목명을 검색어로 다시 열어 바로 고쳐 쓸 수 있게 합니다.
+    // 검색어만 남기고 이전 종목의 수량·가격 단위는 넘기지 않습니다.
+    setQuantityInput('');
+    setAvgPriceInput('');
     setSearchQuery(searchQuery);
     requestAnimationFrame(() => {
       searchInput.current?.focus();
@@ -212,7 +214,7 @@ export default function HoldingSearchForm({
                     <p className="text-xs text-slate-600">{usdPriceLabel}</p>
                   )}
                 </div>
-              ) : null}
+              ) : <span role="status" className="text-xs text-amber-800">시세 조회 실패 · 평단 기준으로 평가합니다.</span>}
             </div>
             <button
               type="button"
@@ -231,7 +233,7 @@ export default function HoldingSearchForm({
                 inputMode={isCrypto || isFund ? 'decimal' : 'numeric'}
                 aria-label={isFund ? '보유 좌수' : '보유 수량'}
                 value={formatNumericDraft(quantity)}
-                onChange={(e) => setQuantityInput(e.target.value)}
+                onChange={(e) => changeNumericDraft(e.target.value, setQuantityInput, isCrypto || isFund)}
                 placeholder="0"
                 className="asset-balance text-right"
               />
@@ -243,7 +245,7 @@ export default function HoldingSearchForm({
                   inputMode="decimal"
                   aria-label="평균 매입 기준가 (선택)"
                   value={formatNumericDraft(avgPrice)}
-                  onChange={(e) => setAvgPriceInput(e.target.value)}
+                  onChange={(e) => changeNumericDraft(e.target.value, setAvgPriceInput, true)}
                   placeholder="0"
                   className="asset-balance text-right"
                 />
@@ -262,7 +264,7 @@ export default function HoldingSearchForm({
           <button
             type="button"
             onClick={onAdd}
-            disabled={!quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice)) || isAddingHolding}
+            disabled={isLoadingPrice || !quantity || !Number.isFinite(Number(quantity)) || !Number.isFinite(Number(avgPrice)) || isAddingHolding}
             className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1 rounded-xl font-semibold text-white disabled:bg-slate-100 disabled:text-slate-500 ${themeStyle.button}`}
           >
             {!isAddingHolding && <Plus aria-hidden className="h-4 w-4" />}

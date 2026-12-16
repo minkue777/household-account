@@ -86,24 +86,35 @@ export function subscribeToRegisteredCards(
 
   let latestCards: RegisteredCard[] | undefined;
   let collectionVersion: number | undefined;
-  const publish = () => {
-    if (latestCards !== undefined && collectionVersion !== undefined) callback(sortRegisteredCards(latestCards.map((card) => ({ ...card, collectionVersion }))));
+  const subscriptions: (() => void)[] = [];
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    subscriptions.splice(0).forEach(unsubscribe => unsubscribe());
   };
-  const stopMeta = onDocumentSnapshot(doc(db, 'households', householdId, 'paymentConfigurationMeta', 'registered-cards'), { includeMetadataChanges: true }, (snapshot) => {
-    if (snapshot.metadata.fromCache) return;
-    const versions = snapshot.data()?.collectionVersions;
-    collectionVersion = versions?.[`${householdId}:${ownerMemberId}`] ?? 0;
-    publish();
-  }, (error) => onError?.(error));
-  const stopCards = onSnapshot(
-    cardsCollection,
-    { includeMetadataChanges: true },
-    (snapshot) => {
-      if (snapshot.metadata.fromCache) {
-        return;
-      }
-
-      const cards = snapshot.docs
+  // 카드와 순서 버전 중 하나라도 끊기면 남은 쪽의 갱신을 정상 목록으로 발행하지 않습니다.
+  const fail = (error: unknown) => {
+    if (stopped) return;
+    stop();
+    onError?.(error);
+  };
+  const publish = () => {
+    if (!stopped && latestCards !== undefined && collectionVersion !== undefined) {
+      callback(sortRegisteredCards(latestCards.map((card) => ({ ...card, collectionVersion }))));
+    }
+  };
+  try {
+    const options = { includeMetadataChanges: true };
+    const meta = doc(db, 'households', householdId, 'paymentConfigurationMeta', 'registered-cards');
+    subscriptions.push(onDocumentSnapshot(meta, options, (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
+      const versions = snapshot.data()?.collectionVersions;
+      collectionVersion = versions?.[`${householdId}:${ownerMemberId}`] ?? 0;
+      publish();
+    }, fail));
+    subscriptions.push(onSnapshot(cardsCollection, options, (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
+      latestCards = snapshot.docs
         .map((cardDoc) => mapRegisteredCardDocument(cardDoc.id, cardDoc.data()))
         .filter((card) => card.lifecycle === 'active')
         .filter((card) =>
@@ -112,12 +123,12 @@ export function subscribeToRegisteredCards(
             : Boolean(legacyOwnerName && card.owner === legacyOwnerName)
         );
 
-      latestCards = cards;
       publish();
-    },
-    (error) => onError?.(error)
-  );
-  return () => { stopCards(); stopMeta(); };
+    }, fail));
+  } catch (error) {
+    fail(error);
+  }
+  return stop;
 }
 
 export async function addRegisteredCard(input: CreateRegisteredCardInput): Promise<string> {

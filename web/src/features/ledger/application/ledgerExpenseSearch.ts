@@ -29,7 +29,7 @@ let searchWindow: ExpenseSearchWindow | undefined;
 
 export async function searchExpenses(
   keyword: string,
-  options: ExpenseQueryOptions & { sourceWindow?: string } = { transactionType: DEFAULT_TRANSACTION_TYPE }
+  options: ExpenseQueryOptions & { sourceWindow?: string; isCurrent?: () => boolean } = { transactionType: DEFAULT_TRANSACTION_TYPE }
 ): Promise<Expense[]> {
   if (!keyword.trim()) return [];
   const scope = requireClientSessionScope();
@@ -45,6 +45,8 @@ export async function searchExpenses(
     if (searchWindow?.token === token) searchWindow = undefined;
     throw error;
   }
+  // 느린 첫 조회를 여러 검색어가 공유합니다. 폐기된 입력은 전체 원장을 다시 훑지 않습니다.
+  if (options.isCurrent && !options.isCurrent()) return [];
   const matchesSearch = createExpenseSearchMatcher(keyword);
   return source.filter(expense => matchesTransactionType(expense, options.transactionType) && matchesSearch(expense));
 }

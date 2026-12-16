@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Edit2 } from 'lucide-react';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
 
@@ -17,6 +17,8 @@ export default function QuickEditOverlaySettings({
 }: QuickEditOverlaySettingsProps) {
   const [isAndroidApp, setIsAndroidApp] = useState(false);
   const [isEnabled, setIsEnabled] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const revision = useRef(0);
 
   useEffect(() => {
     setIsAndroidApp(AndroidBridge.isAvailable());
@@ -26,13 +28,15 @@ export default function QuickEditOverlaySettings({
     if (!isAndroidApp || !householdId || !memberId) {
       return;
     }
-    let active = true;
+    const request = ++revision.current;
+    setSaving(false);
+    setIsEnabled(true);
     void AndroidBridge.isQuickEditOverlayEnabled(householdId, memberId)
       .then((enabled) => {
-        if (active) setIsEnabled(enabled);
+        if (request === revision.current) setIsEnabled(enabled);
       })
       .catch(() => {});
-    return () => { active = false; };
+    return () => { revision.current += 1; };
   }, [householdId, isAndroidApp, memberId]);
 
   if (!isAndroidApp || !householdId || !memberId) {
@@ -40,10 +44,13 @@ export default function QuickEditOverlaySettings({
   }
 
   const handleToggle = () => {
+    const request = ++revision.current;
     const nextEnabled = !isEnabled;
+    setSaving(true);
     setIsEnabled(nextEnabled);
     void AndroidBridge.setQuickEditOverlayEnabled(householdId, memberId, nextEnabled)
-      .catch(() => setIsEnabled(!nextEnabled));
+      .catch(() => { if (request === revision.current) setIsEnabled(!nextEnabled); })
+      .finally(() => { if (request === revision.current) setSaving(false); });
   };
 
   return (
@@ -59,6 +66,7 @@ export default function QuickEditOverlaySettings({
         <button
           type="button"
           role="switch"
+          disabled={saving}
           aria-checked={isEnabled}
           aria-label={`${memberName || '본인'} 결제 후 바로 편집`}
           onClick={handleToggle}

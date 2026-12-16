@@ -103,7 +103,7 @@ function AddExpenseForm({
     }
 
     const parsedAmount = parsePositiveExpenseAmount(amount);
-    if (parsedAmount === null) {
+    if (parsedAmount === null || !date) {
       return;
     }
 
@@ -187,7 +187,7 @@ function AddExpenseForm({
         label: isSubmitting ? '추가 중...' : '추가',
         onClick: () => void handleSubmit(),
         icon: <Check aria-hidden className="h-4 w-4" />,
-        disabled: isSubmitting || (isIncome
+        disabled: isSubmitting || !date || (isIncome
           ? parsePositiveExpenseAmount(amount) === null || memo.trim().length === 0
           : !isExpenseSubmitEnabled(merchant, amount)),
       }}

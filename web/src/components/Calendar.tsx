@@ -233,7 +233,8 @@ export default function Calendar({
                 </span>
                 {dayTotal > 0 && (
                   <span className="text-[9px] text-slate-500 mt-0.5">
-                    {dayTotal >= 10000 ? `${Math.floor(dayTotal / 10000)}만` : `${Math.floor(dayTotal / 1000)}천`}
+                    {dayTotal >= 10000 ? `${Math.floor(dayTotal / 10000)}만`
+                      : dayTotal >= 1000 ? `${Math.floor(dayTotal / 1000)}천` : `${dayTotal}원`}
                   </span>
                 )}
               </div>

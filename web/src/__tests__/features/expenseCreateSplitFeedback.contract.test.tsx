@@ -79,6 +79,25 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
     jest.restoreAllMocks();
   });
 
+  test.each(['expense', 'income'] as const)('%s 추가 시 지수·소수·범위 초과 금액과 빈 날짜는 저장하지 않는다', async transactionType => {
+    const onAdd = jest.fn();
+    render(<AddExpenseModal isOpen transactionType={transactionType} selectedDate="2026-12-12" onClose={jest.fn()} onAdd={onAdd} />);
+    fireEvent.change(screen.getByLabelText(transactionType === 'income' ? '항목' : '가맹점명'), { target: { value: '테스트' } });
+    const save = screen.getByRole('button', { name: '추가' });
+    const amount = screen.getByLabelText('금액');
+    for (const value of ['1e4', '1.5', '-100', '0', '9007199254740992']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(save).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent('금액');
+    }
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(save).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '' } });
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('날짜');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   test('지출 추가는 첫 두 글자가 같은 카테고리도 전체 이름으로 구별하고 선택한 ID와 입력값을 전달한다', async () => {
     const original = mockActiveCategories;
     const onAdd = jest.fn();
@@ -123,6 +142,26 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
     await waitFor(() => expect(mockShowAlert).toHaveBeenCalledWith(expect.stringContaining('카테고리를 다시 선택')));
     expect(props.onAdd).not.toHaveBeenCalled();
     mockActiveCategories = original;
+  });
+
+  test('월 분할은 금액과 개월 수가 유효할 때만 미리보기와 제출을 허용한다', async () => {
+    const onAdd = jest.fn();
+    render(<AddExpenseModal isOpen selectedDate="2026-12-12" onClose={jest.fn()} onAdd={onAdd} transactionType="expense" />);
+    fireEvent.change(screen.getByLabelText('가맹점명'), { target: { value: '시장' } });
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '6000' } });
+    fireEvent.click(screen.getByRole('button', { name: '월별 분할' }));
+    expect(screen.getByText('월 3,000원')).toBeVisible();
+    const months = screen.getByLabelText('분할 개월 수');
+    for (const value of ['1.5', '1e2', '-3', '0']) {
+      fireEvent.change(months, { target: { value } });
+      expect(screen.queryByText(/^월 [0-9,]+원$/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      expect(onAdd).not.toHaveBeenCalled();
+    }
+    fireEvent.change(months, { target: { value: '3' } });
+    expect(screen.getByText('월 2,000원')).toBeVisible();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '추가' })); });
+    expect(onAdd).toHaveBeenCalledWith('시장', 6000, 'food', '2026-12-12', undefined, 3);
   });
 
   test('같은 거래의 새 객체를 받아도 분할 초안을 초기화하지 않는다', () => {
@@ -244,6 +283,17 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
         '지출 분리 실패'
       );
     });
+  });
+
+  test('항목 분리에서 구분 쉼표가 있는 금액은 허용하고 소수점과 지수는 숫자로 합치지 않는다', () => {
+    render(<ExpenseSplitModal expense={expense} isOpen onClose={jest.fn()} onSave={jest.fn()} />);
+    const amount = splitAmountInputs()[0];
+    fireEvent.change(amount, { target: { value: '1,200' } });
+    expect(displayedSplitAmounts()).toEqual([1200, 8800]);
+    for (const value of ['1.5', '1e3', '-12', '1,2']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(displayedSplitAmounts()).toEqual([1200, 8800]);
+    }
   });
 
   test('두 분할 금액을 번갈아 수정하면 이전에 입력한 칸도 보정 금액을 표시하고 그대로 저장한다', async () => {

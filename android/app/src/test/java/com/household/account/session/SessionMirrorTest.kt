@@ -10,11 +10,51 @@ import org.junit.Test
 class SessionMirrorTest {
     private class Store(var value: SessionMirrorState = SessionMirrorState()) : SessionMirrorStore {
         var failNextCommit = false
+        var writes = 0
         override fun load() = SessionMirrorJson.decode(SessionMirrorJson.encode(value))
         override fun replace(state: SessionMirrorState) {
             if (failNextCommit) { failNextCommit = false; error("storage failed") }
+            writes++
             value = SessionMirrorJson.decode(SessionMirrorJson.encode(state))
         }
+    }
+
+    @Test fun `알림은 수신 계정의 첫 소속 복구만 허용하고 전환 도중과 재로그인은 차단한다`() = runTest {
+        val mirror = SessionMirror(Store())
+        val initial = mirror.sessionFor("u")
+        val anonymous = mirror.sessionFor(null)
+        var changing: NativeSession? = null
+        mirror.replace("a", "m", "A") { changing = mirror.sessionFor("u") }
+        val member = mirror.sessionFor("u")
+        assertTrue(initial.canDeliverTo(member))
+        assertTrue(member.canDeliverTo(member))
+        assertFalse(anonymous.canDeliverTo(member))
+        assertFalse(changing!!.canDeliverTo(member))
+        assertFalse(member.canDeliverTo(mirror.sessionFor("other")))
+        mirror.clear {}
+        mirror.replace("a", "m", "A") {}
+        assertFalse(initial.canDeliverTo(mirror.sessionFor("u")))
+        assertFalse(member.canDeliverTo(mirror.sessionFor("u")))
+        mirror.replace("b", "n", "B") {}
+        assertFalse(member.canDeliverTo(mirror.sessionFor("u")))
+    }
+
+    @Test fun `가구명 조회 도중 로그아웃하면 늦은 응답은 새 세션을 만들거나 지우지 못한다`() = runTest {
+        val mirror = SessionMirror(Store())
+        mirror.replace("a", "m", "A") {}
+        val atRequest = mirror.sessionFor("u")
+        val ready = CompletableDeferred<Unit>()
+        val response = async(start = CoroutineStart.UNDISPATCHED) {
+            ready.await()
+            NativeMembershipResolver.commitIfCurrent(atRequest, { mirror.sessionFor("u") }) {
+                error("로그아웃 전 응답으로 저장하면 안 됩니다")
+            }
+        }
+        NativeMembershipResolver.clearForLogout { mirror.clear {} }
+        mirror.replace("b", "n", "B") {}
+        ready.complete(Unit)
+        assertEquals(NativeMembershipResolution.Failed("SESSION_SCOPE_MISMATCH", false), response.await())
+        assertEquals("b", mirror.snapshot()?.householdId)
     }
 
     @Test fun failedTransitionStartLeavesPreviousMemberAndPendingWorkIntact() = runTest {
@@ -44,12 +84,16 @@ class SessionMirrorTest {
         assertNull(mirror.snapshot())
         val restarted = SessionMirror(store)
         assertNull(restarted.snapshot())
+        val interrupted = restarted.sessionFor("u")
+        assertEquals("u", interrupted.uid)
+        assertFalse(interrupted.scope.isUsable)
         var cleaned = false
         val recovered = restarted.replace("house", "member-a", "A") {
             assertNull(it)
             cleaned = true
         }
         assertTrue(cleaned)
+        assertFalse(interrupted.canDeliverTo(restarted.sessionFor("u")))
         assertTrue(recovered.generation > old.generation)
         assertEquals(recovered, SessionMirror(store).snapshot())
     }
@@ -116,6 +160,42 @@ class SessionMirrorTest {
         assertTrue(purged)
         assertEquals(restored, restarted.snapshot())
         assertNull(store.value.transition)
+    }
+
+    @Test fun `복귀 후 동일 소속은 다시 쓰지 않고 이름이 바뀔 때만 변경 시각을 갱신한다`() = runTest {
+        val store = Store()
+        var now = 10L
+        val first = SessionMirror(store) { now }.replace("h", "m", "멤버", "가구") {}
+        val writes = store.writes
+        val restored = SessionMirror(store) { now }
+        suspend fun refresh(member: String, household: String?) = restored.replace("h", "m", member, household) {
+            fail("동일한 소속의 자료를 폐기하면 안 됩니다")
+        }
+        now = 20L
+        assertEquals(first, refresh("멤버", "가구"))
+        assertEquals(writes, store.writes)
+        val renamed = refresh("새 이름", "가구")
+        assertEquals(first.copy(memberName = "새 이름", updatedAtEpochMillis = now), renamed)
+        now = 30L
+        assertEquals(renamed.copy(householdName = null, updatedAtEpochMillis = now), refresh("새 이름", null))
+        now = 40L
+        refresh("새 이름", null)
+        assertEquals(writes + 2, store.writes)
+        assertEquals(restored.snapshot(), SessionMirror(store).snapshot())
+    }
+
+    @Test fun `미완료 전환은 이름과 소속이 이전과 같아도 폐기와 복구를 생략하지 않는다`() = runTest {
+        val store = Store()
+        val mirror = SessionMirror(store)
+        val first = mirror.replace("h", "m", "멤버", "가구") {}
+        assertTrue(runCatching { mirror.clear { store.failNextCommit = true } }.isFailure)
+        assertNotNull(store.value.transition)
+        var cleaned = false
+        val restored = mirror.replace("h", "m", "멤버", "가구") { cleaned = true }
+        assertTrue(cleaned)
+        assertTrue(restored.generation > first.generation)
+        assertNull(store.value.transition)
+        assertEquals(restored, SessionMirror(store).snapshot())
     }
 
     @Test fun nameChangeKeepsStableGenerationAndLogoutPurgesBeforeClearing() = runTest {

@@ -55,6 +55,32 @@ test.each([
   expect(patch).not.toHaveProperty('quantity');
 });
 
+test('[GOLD-001] 실물 금 보유량을 비우거나 평가액이 0원이 되면 기존 금액을 그대로 저장하지 않는다', () => {
+  const asset = { ...base, type: 'gold' as const, subType: '실물', quantity: 2 };
+  render(<AssetEditModal isOpen asset={asset} onClose={jest.fn()} />);
+  const input = screen.getByLabelText('보유량 (돈)');
+  const button = screen.getByRole('button', { name: '저장' });
+  for (const value of ['', '0', '.', '0.00000001']) {
+    fireEvent.change(input, { target: { value } });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+  }
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '0.5' } });
+  expect(button).toBeEnabled();
+});
+
+test('[GOLD-001] 보유량이 메모에만 있던 구형 자산은 이름을 바꿔도 수량과 잔액을 추정해서 덮어쓰지 않는다', async () => {
+  const asset = { ...base, type: 'gold' as const, subType: '실물', memo: '2돈' };
+  render(<AssetEditModal isOpen asset={asset} onClose={jest.fn()} />);
+  fireEvent.change(screen.getByDisplayValue(base.name), { target: { value: '돌반지' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
+  const patch = save.mock.calls[0][1];
+  expect(patch).toMatchObject({ name: '돌반지', memo: '2돈' });
+  expect(patch).not.toHaveProperty('quantity');
+  expect(patch).not.toHaveProperty('currentBalance');
+});
+
 test('[GOLD-001] 실물 금의 보유 돈 수 수정은 최근 단가로 원 단위 재평가하고 메모는 유지한다', async () => {
   const asset = { ...base, type: 'gold' as const, subType: '실물', quantity: 2, currentBalance: 1_000_003, memo: '기념 선물' };
   render(<AssetEditModal isOpen asset={asset} onClose={jest.fn()} />);

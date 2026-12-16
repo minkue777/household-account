@@ -4,6 +4,7 @@ import { useId, useState, useRef } from 'react';
 import { Check, Coins, NotebookPen, Plus, Store, X } from 'lucide-react';
 import type { Expense } from '@/types/expense';
 import type { SplitItem } from '@/lib/expenseService';
+import { parseNonNegativeInteger } from '@/lib/utils/decimalInput';
 import ExpenseDialog from './ExpenseDialog';
 import ExpenseActionButtons from './ExpenseActionButtons';
 import CategorySelector from '../common/CategorySelector';
@@ -80,7 +81,9 @@ function ExpenseSplitForm({
 
   // 금액 입력 핸들러 (0 처리)
   const handleAmountInputChange = (index: number, value: string) => {
-    const numericValue = value.replace(/[^0-9]/g, '').replace(/^0+/, '') || '0';
+    const digits = /^\d{1,3}(,\d{3})+$/.test(value) ? value.replace(/,/g, '') : value;
+    const numericValue = parseNonNegativeInteger(digits || '0');
+    if (numericValue === null) return;
     setEmptyAmountIndex(value === '' ? index : null);
     handleUpdateSplit(index, 'amount', numericValue);
   };

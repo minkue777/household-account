@@ -46,7 +46,7 @@ export default function CryptoHoldingList({
     try {
       const pendingUpdate = updateCryptoHolding(editingHolding.id, assetId, {
         quantity: Number(editQuantity),
-        avgPrice: editAvgPrice ? Number(editAvgPrice) : undefined,
+        avgPrice: editAvgPrice ? Number(editAvgPrice) : 0,
       }, editingHolding.aggregateVersion, editingHolding);
       setEditingHolding(null);
       await pendingUpdate;

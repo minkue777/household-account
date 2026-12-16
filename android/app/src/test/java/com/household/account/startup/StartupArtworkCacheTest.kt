@@ -68,7 +68,9 @@ class StartupArtworkCacheTest {
         }
 
     private fun assertStored(images: Map<String, ByteArray>) {
-        val actual = requireNotNull(cache().snapshot())
+        val saved = requireNotNull(cache().snapshot())
+        assertEquals(images.mapValues { MessageDigest.getInstance("SHA-256").digest(it.value).toHexString() }, saved.hashes)
+        val actual = saved.images
         assertEquals(images.keys, actual.keys)
         images.forEach { (name, bytes) -> assertArrayEquals(bytes, actual.getValue(name)) }
     }

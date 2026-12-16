@@ -192,6 +192,39 @@ describe('등록 카드 Canonical 조회 계약', () => {
     ]);
   });
 
+  test.each([0, 1])('구독 %i가 끊기면 양쪽을 정리하고 늦은 카드나 순서 버전을 섞지 않는다', failedIndex => {
+    const listener = jest.fn();
+    const onError = jest.fn();
+    const stop = subscribeToRegisteredCards({
+      householdId: 'household-1', ownerMemberId: 'member-1', legacyOwnerName: '장휘',
+    }, listener, onError);
+    const [meta, cards] = mockOnSnapshot.mock.calls;
+    cards[2]({ metadata: { fromCache: false }, docs: [document('card', {
+      ownerMemberId: 'member-1', cardLabel: '농협', cardLastFour: '1234',
+    })] });
+    expect(listener).toHaveBeenCalledWith([expect.objectContaining({ collectionVersion: 8 })]);
+    mockOnSnapshot.mock.calls[failedIndex][3](new Error('offline'));
+    for (const subscription of mockOnSnapshot.mock.results) expect(subscription.value).toHaveBeenCalledTimes(1);
+    meta[2]({ metadata: { fromCache: false }, data: () => ({ collectionVersions: { 'household-1:member-1': 9 } }) });
+    cards[2]({ metadata: { fromCache: false }, docs: [] });
+    cards[3](new Error('late'));
+    stop();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    for (const subscription of mockOnSnapshot.mock.results) expect(subscription.value).toHaveBeenCalledTimes(1);
+  });
+
+  test('카드 목록을 구독하기 전에 등록 오류가 나면 버전 구독도 정리한다', () => {
+    const stopMeta = jest.fn();
+    const onError = jest.fn();
+    mockOnSnapshot.mockReturnValueOnce(stopMeta).mockImplementationOnce(() => { throw new Error('invalid'); });
+    subscribeToRegisteredCards({
+      householdId: 'household-1', ownerMemberId: 'member-1', legacyOwnerName: '장휘',
+    }, jest.fn(), onError);
+    expect(stopMeta).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
   test('[T-CARD-005] 조회 장애를 빈 카드 목록으로 숨기지 않는다', () => {
     const listener = jest.fn();
     const errorListener = jest.fn();

@@ -209,6 +209,33 @@ describe('iPhone 결제 자동 등록 설정', () => {
     }
   });
 
+  it('복귀 이벤트가 겹쳐도 한 번만 읽고 다음 복귀 후 도착한 과거 응답은 무시한다', async () => {
+    const current = { kind: 'found', credential: { credentialId: 'existing', credentialVersion: 2, status: 'active' } };
+    let finish!: (value: unknown) => void;
+    mockStatus.mockResolvedValueOnce(current)
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ kind: 'notFound' });
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = () => fireEvent(document, new Event('visibilitychange'));
+    try {
+      renderSettings();
+      await screen.findByRole('button', { name: '재발급' });
+      change();
+      change();
+      expect(mockStatus).toHaveBeenCalledTimes(2);
+      visibility.mockReturnValue('hidden');
+      change();
+      visibility.mockReturnValue('visible');
+      change();
+      await screen.findByRole('button', { name: '키 발급 및 설치' });
+      await act(async () => { finish(current); });
+      expect(screen.getByRole('button', { name: '키 발급 및 설치' })).toBeInTheDocument();
+      expect(mockStatus).toHaveBeenCalledTimes(3);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it('활성 키가 있으면 제목 영역 오른쪽에 재발급 버튼만 표시하고 폐기·시간 정보는 숨긴다', async () => {
     mockStatus.mockResolvedValue({
       kind: 'found',
@@ -265,6 +292,26 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(mockIssue).not.toHaveBeenCalled();
     expect(mockReissue).not.toHaveBeenCalled();
     expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
+  it('앱 복귀 조회가 실패한 뒤 다시 성공하면 연결 오류만 지우고 실제 인증 결과를 유지한다', async () => {
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const credential = { credentialId: issued.credentialId, status: 'active' };
+    const used = { ...credential, lastUsedAt: '2026-12-01T01:01:00Z' };
+    mockStatus.mockResolvedValueOnce({ kind: 'found', credential })
+      .mockResolvedValueOnce({ kind: 'found', credential: used })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ kind: 'found', credential: { ...used, cardNotificationStatus: 'recorded' } });
+    renderSettings();
+    startConnectionCheck(await openNotificationGuide());
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText(/서버 인증을 확인/)).toBeVisible();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText(/연결 상태를 확인하지 못했어요/)).toBeVisible();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText(/카드 앱 알림 처리 확인/)).toBeVisible();
+    expect(screen.queryByText(/연결 상태를 확인하지 못했어요/)).toBeNull();
+    expect(screen.getByText(/서버 인증을 확인/)).toBeVisible();
   });
 
   it('[IOS-016][IOS-017] 인증 링크에 연결 정보를 노출하지 않고 복귀 후 서버 인증과 카드 알림 처리를 구분한다', async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { numericDraft } from '@/lib/utils/decimalInput';
 import {
   useEffect,
   useRef,
@@ -70,11 +71,12 @@ export default function FormattedIntegerInput({
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const displayedValue = event.currentTarget.value;
+    const nextValue = numericDraft(displayedValue);
+    if (nextValue === null) return;
     const selectionStart = event.currentTarget.selectionStart ?? displayedValue.length;
     const digitOffset = displayedValue
       .slice(0, selectionStart)
       .replace(/[^0-9]/g, '').length;
-    const nextValue = displayedValue.replace(/[^0-9]/g, '');
     const nextFormattedValue = formatIntegerDigits(nextValue);
     pendingDigitOffsetRef.current = digitOffset;
     onValueChange(nextValue);

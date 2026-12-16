@@ -8,6 +8,37 @@ import java.time.Instant
 
 class RawNotificationObservationIdTest {
     @Test
+    fun `자정을 넘어 누적된 카톡의 전날 결제는 단독 수신 때와 ID 및 원문이 같다`() {
+        val first = "[사용자] [오후 11:59] 삼성카드 승인 4,500원"
+        val second = "[사용자] [오전 12:01] 삼성카드 승인 8,000원"
+        val before = Instant.parse("2026-12-31T14:59:53Z").toEpochMilli()
+        val after = Instant.parse("2026-12-31T15:01:15Z").toEpochMilli()
+        val single = kakaoEnvelope(fallbackCandidates(before, first).single())
+        val combined = fallbackCandidates(after, listOf(first, second).joinToString("\n"))
+        val earlier = kakaoEnvelope(combined.first())
+        val later = kakaoEnvelope(combined.last())
+        assertEquals(single.observationId, earlier.observationId)
+        assertEquals(single.toMap(), earlier.toMap())
+        assertEquals("2026-12-31T23:59:00+09:00", earlier.notification.postedAt)
+        assertEquals("2027-01-01T00:01:00+09:00", later.notification.postedAt)
+        assertEquals(kakaoEnvelope(fallbackCandidates(after, second).single()).toMap(), later.toMap())
+        assertEquals(after, combined.first().postedAtMillis)
+        assertNotEquals(earlier.observationId, later.observationId)
+    }
+
+    @Test
+    fun `단독·시각 불일치·구조화 알림은 자정 통과를 추측하지 않는다`() {
+        val first = "[사용자] [오후 11:59] 삼성카드 승인 4,500원"
+        val posted = Instant.parse("2026-12-31T15:02:00Z").toEpochMilli()
+        val alone = kakaoEnvelope(fallbackCandidates(posted, first).single())
+        val mixed = kakaoEnvelope(fallbackCandidates(posted, first + "\n[사용자] [오전 12:01] 6,000원").first())
+        assertEquals("2027-01-01T23:59:00+09:00", alone.notification.postedAt)
+        assertEquals(alone.toMap(), mixed.toMap())
+        val structured = kakaoEnvelope(candidate(posted, "제목", posted, first))
+        assertEquals("2027-01-01T00:02:00+09:00", structured.notification.postedAt)
+    }
+
+    @Test
     fun `같은 날 fallback 누적 A에서 A와 B로 갱신되면 A의 ID와 payload를 유지한다`() {
         val firstBlock = "[김가람] [오후 2:48] ${samsungMessage("198,000", "13:23")}"
         val secondBlock = "[김가람] [오후 2:49] ${samsungMessage("4,050", "13:26")}"

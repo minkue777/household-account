@@ -88,8 +88,9 @@ export async function readItemSplitVersions(householdId: string, sourceId: strin
 function createExpenseSnapshotReader(): (snapshot: QuerySnapshot<DocumentData>) => Expense[] {
   let current: Map<string, Expense> | undefined;
   return (snapshot) => {
-    // Commit the source only after the complete event has been decoded.
-    const next = new Map(current);
+    // 구독 내부 인덱스만 갱신합니다. 발행한 배열과 거래 객체는 고치지 않고,
+    // 중간에 디코딩이 실패하면 인덱스 전체를 폐기해 다음 스냅샷으로 복구합니다.
+    const next = current ?? new Map<string, Expense>();
     const put = (document: QueryDocumentSnapshot<DocumentData>) => {
       const data = document.data();
       if (isVisibleLedgerReadDocument(data)) next.set(document.id, mapExpenseReadData(document.id, data));
@@ -105,8 +106,6 @@ function createExpenseSnapshotReader(): (snapshot: QuerySnapshot<DocumentData>) 
         }
       }
     } catch (error) {
-      // Firestore's change cursor still advanced. Rebuild from all documents
-      // next time so changes from this rejected event cannot be lost.
       current = undefined;
       throw error;
     }
@@ -229,7 +228,7 @@ export function subscribeToDateRangeExpenses(
   startDate: string,  // YYYY-MM-DD
   endDate: string,    // YYYY-MM-DD
   callback: (expenses: Expense[]) => void,
-  options: ExpenseQueryOptions = {}
+  options: ExpenseQueryOptions & { serverFirst?: boolean } = {}
 ): () => void {
   const scope = requireClientSessionScope();
   const householdId = scope.householdId;
@@ -247,11 +246,16 @@ export function subscribeToDateRangeExpenses(
 
   const q = ledgerRangeQuery(householdId, startDate, endDate, transactionType);
   const readSnapshot = createExpenseSnapshotReader();
+  let waitingForServer = options.serverFirst;
   recordClientStartupTiming('yearSummaryListenStarted');
   const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
     if (!active || getClientSessionScope() !== scope) return;
     recordClientStartupTiming('yearSummaryFirstSnapshotReceived');
     if (!snapshot.metadata.fromCache) recordClientStartupTiming('yearSummaryServerSnapshotReceived');
+    // 월 원장의 일부 문서만 있는 초기 캐시로 연간 합계를 확정하지 않습니다.
+    // 첫 서버 응답부터 전체 문서로 시작하고 재연결 중의 변경은 계속 반영합니다.
+    if (waitingForServer && snapshot.metadata.fromCache) return;
+    waitingForServer = false;
     projection.publish(readSnapshot(snapshot), snapshot.metadata?.fromCache === false ? 'server' : 'cache');
   }, (error) => {
     if (active && getClientSessionScope() === scope) options.onError?.(error);

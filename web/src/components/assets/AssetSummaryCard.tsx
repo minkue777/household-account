@@ -10,8 +10,8 @@ import {
 import { Plus } from 'lucide-react';
 import { AssetWalletIcon } from './assetIcons';
 import { Asset, ASSET_TYPE_CONFIG, AssetType } from '@/types/asset';
-import { ALL_MEMBERS_OPTION } from '@/lib/assets/memberOptions';
-import { getAssetSignedBalance, sumSignedAssetBalances } from '@/lib/assets/assetMath';
+import { assetsForMember } from '@/lib/assets/memberOptions';
+import { getAssetSignedBalance } from '@/lib/assets/assetMath';
 
 function formatKoreanUnit(num: number): string {
   if (num === 0) return '0';
@@ -90,22 +90,24 @@ export default function AssetSummaryCard({
     };
   }, [tooltipState.visible]);
 
-  const filteredAssets = useMemo(() => {
-    if (selectedMember === ALL_MEMBERS_OPTION) {
-      return assets.filter((asset) => asset.isActive);
+  const { totalBalance, amounts } = useMemo(() => {
+    let totalBalance = 0;
+    let securedLoans = 0;
+    const amounts: Partial<Record<AssetType, number>> = {};
+    for (const asset of assetsForMember(assets, selectedMember, memberOptions)) {
+      if (!asset.isActive) continue;
+      const balance = getAssetSignedBalance(asset);
+      totalBalance += balance;
+      if (asset.type !== 'loan') {
+        amounts[asset.type] = (amounts[asset.type] ?? 0) + Math.abs(balance);
+      } else if (asset.subType === '주택담보대출' || asset.subType === '전세대출') {
+        securedLoans += Math.abs(balance);
+      }
     }
-
-    const selectedLabel = memberOptions.find(({ key }) => key === selectedMember)?.label;
-    return assets.filter(
-      (asset) =>
-        asset.isActive &&
-        (asset.ownerRef?.kind === 'profile'
-          ? asset.ownerRef.profileId === selectedMember
-          : asset.owner === selectedLabel)
-    );
+    amounts.property = Math.max(0, (amounts.property ?? 0) - securedLoans);
+    return { totalBalance, amounts };
   }, [assets, memberOptions, selectedMember]);
 
-  const totalBalance = sumSignedAssetBalances(filteredAssets);
   const visibleDailyChange =
     dailyChange.memberKey === selectedMember ? dailyChange.amount : 0;
 
@@ -126,23 +128,8 @@ export default function AssetSummaryCard({
 
   const typeData = useMemo(() => {
     const balances: { type: AssetType; balance: number; percentage: number }[] = [];
-    const securedLoanSubTypes = new Set(['주택담보대출', '전세대출']);
-    const totalPropertyLinkedLoanBalance = filteredAssets
-      .filter((asset) => asset.type === 'loan' && securedLoanSubTypes.has(asset.subType || ''))
-      .reduce((sum, asset) => sum + Math.abs(asset.currentBalance || 0), 0);
-
     (Object.keys(ASSET_TYPE_CONFIG) as AssetType[]).forEach((type) => {
-      if (type === 'loan') {
-        return;
-      }
-
-      const baseBalance = filteredAssets
-        .filter((asset) => asset.type === type)
-        .reduce((sum, asset) => sum + Math.abs(getAssetSignedBalance(asset)), 0);
-
-      const balance =
-        type === 'property' ? Math.max(0, baseBalance - totalPropertyLinkedLoanBalance) : baseBalance;
-
+      const balance = amounts[type] ?? 0;
       if (balance !== 0) {
         balances.push({
           type,
@@ -160,7 +147,7 @@ export default function AssetSummaryCard({
         percentage: totalChartBalance > 0 ? (item.balance / totalChartBalance) * 100 : 0,
       }))
       .sort((a, b) => b.balance - a.balance);
-  }, [filteredAssets]);
+  }, [amounts]);
 
   const chartSegments = useMemo(() => {
     let start = 0;

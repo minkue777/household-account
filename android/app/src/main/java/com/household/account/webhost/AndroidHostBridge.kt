@@ -13,6 +13,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.household.account.quickedit.QuickEditCommandDelivery
 import com.household.account.quickedit.QuickEditUpdateFeedbackBridge
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** 정확한 허용 origin에서만 노출되는 versioned Android host contract입니다. */
@@ -130,11 +132,11 @@ class AndroidHostBridge(
         }
     }
 
-    private fun scoped(
+    private suspend fun scoped(
         requestId: String,
         payload: JSONObject,
         block: (householdId: String, memberId: String) -> JSONObject?
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val householdId = payload.optString("householdId")
         val memberId = payload.optString("memberId")
         val session = HouseholdPreferences.snapshot(context)
@@ -142,11 +144,11 @@ class AndroidHostBridge(
             householdId.isBlank() || memberId.isBlank() ||
             session?.householdId != householdId || session.memberId != memberId
         ) {
-            return rejected(requestId, "SESSION_SCOPE_MISMATCH")
+            return@withContext rejected(requestId, "SESSION_SCOPE_MISMATCH")
         }
         val value = runCatching { block(householdId, memberId) }.getOrNull()
-            ?: return rejected(requestId, "INVALID_PAYLOAD")
-        return succeeded(requestId, value)
+            ?: return@withContext rejected(requestId, "INVALID_PAYLOAD")
+        succeeded(requestId, value)
     }
 
     private fun succeeded(requestId: String, value: JSONObject): String = JSONObject()

@@ -99,6 +99,19 @@ class RawNotificationCandidateFactoryTest {
     }
 
     @Test
+    fun `앞선 카톡 본문이 유효하면 긴 후순위 본문을 읽지 않는다`() {
+        val unread = object : AbstractList<String>() {
+            override val size: Int get() = 32
+            override fun get(index: Int): String = error("이미 선택한 본문 뒤의 줄을 읽었습니다")
+        }
+        val candidate = RawNotificationCandidateFactory.create(
+            RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,
+            snapshot(text = "알림", bigText = first, textLines = unread)
+        ).single()
+        assertEquals(first, candidate.bigText)
+    }
+
+    @Test
     fun `구조화 이력이 없으면 text 다음 bigText와 textLines 순서로 fallback한다`() {
         val textCandidate = RawNotificationCandidateFactory.create(
             RegisteredNotificationSource.KAKAO_TALK_FINANCIAL,

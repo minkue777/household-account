@@ -26,6 +26,7 @@ export class LocalStockInstrumentCatalog {
   private prepared = prepareStockCatalog([]);
   private hydratePromise?: Promise<void>;
   private refreshPromise?: Promise<void>;
+  private cacheWrite = Promise.resolve();
   private lastRemoteCheckAt = 0;
 
   constructor(
@@ -41,6 +42,7 @@ export class LocalStockInstrumentCatalog {
   async warm(): Promise<void> {
     await this.hydrateFromCache();
     await this.refresh(false);
+    await this.cacheWrite;
   }
 
   async search(query: string): Promise<StockSearchResult[]> {
@@ -91,11 +93,10 @@ export class LocalStockInstrumentCatalog {
         }
         const snapshot = await this.remote.readSnapshot(manifest);
         this.replaceSnapshot(snapshot);
-        try {
-          await this.cache.write(snapshot);
-        } catch {
-          // 영속 캐시 저장 실패는 현재 검색 결과를 무효화하지 않습니다.
-        }
+        // 검색은 검증된 메모리 원본을 즉시 쓰고, 기기 저장만 갱신 순서대로 처리합니다.
+        this.cacheWrite = this.cacheWrite
+          .then(() => this.cache.write(snapshot))
+          .catch(() => { /* 저장 실패는 현재 검색과 다음 저장에 영향을 주지 않습니다. */ });
       } catch (error) {
         if (this.snapshot === undefined) throw error;
       }

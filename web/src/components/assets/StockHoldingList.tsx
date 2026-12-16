@@ -9,6 +9,7 @@ import { portfolioQueries } from '@/features/portfolio/application/portfolioQuer
 import { getClientSessionMarker } from '@/composition/clientSessionScope';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { HoldingEditorCard, HoldingSummaryCard, HoldingListHeader } from './HoldingItem';
+import { stockQuantityDraft } from './assetDisplay';
 
 interface DividendInfo {
   code: string;
@@ -174,7 +175,7 @@ export default function StockHoldingList({
     setEditName(holding.stockName);
 
     if (getHoldingType(holding) === 'stock') {
-      setEditQuantity(holding.quantity.toString());
+      setEditQuantity(stockQuantityDraft(holding.quantity));
       setEditAvgPrice(holding.avgPrice?.toString() || '');
     } else {
       setEditQuantity((holding.currentPrice || 0).toString());
@@ -246,6 +247,7 @@ export default function StockHoldingList({
           holding={holding}
           editName={editName}
           editQuantity={editQuantity}
+          fractionalQuantity={!Number.isInteger(editingHolding.quantity)}
           editAvgPrice={editAvgPrice}
           isSubmitting={isSubmitting}
           onChangeName={setEditName}

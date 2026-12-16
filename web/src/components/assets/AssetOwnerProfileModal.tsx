@@ -34,7 +34,7 @@ export default function AssetOwnerProfileModal({
     setError(null);
     try {
       await onCreate(name);
-      setDisplayName('');
+      setDisplayName(current => current === displayName ? '' : current);
     } catch {
       setError('명의자를 추가하지 못했습니다. 이름과 최신 상태를 확인해 주세요.');
     } finally {
@@ -82,7 +82,7 @@ export default function AssetOwnerProfileModal({
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void create();
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) void create();
             }}
             placeholder="이름"
             className="min-h-11 min-w-0 flex-1 py-2 text-base font-medium text-slate-800 outline-none"

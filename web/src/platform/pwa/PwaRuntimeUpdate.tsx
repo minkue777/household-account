@@ -23,7 +23,7 @@ export function PwaRuntimeUpdate() {
   const [waiting, setWaiting] = useState<{ worker: ServiceWorker; version: string }>();
   const [failed, setFailed] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'requesting' | 'ready'>('idle');
-  const dirty = useRef(new Map<Editable, string>());
+  const dirty = useRef(new WeakMap<Editable, string>());
   const requested = useRef<{ worker: ServiceWorker; approved: Map<Editable, string>; dispose: () => void }>();
   const registration = useRef<ServiceWorkerRegistration>();
   const retryCheck = useRef<() => void>();
@@ -44,11 +44,13 @@ export function PwaRuntimeUpdate() {
 
   const currentInputs = useCallback(() => {
     const inputs = new Map<Editable, string>();
-    dirty.current.forEach((initial, element) => {
-      if (!element.isConnected) dirty.current.delete(element);
-      else if (element.dataset.pwaDraftValue === undefined || valueOf(element) !== initial) {
-        inputs.set(element, valueOf(element));
-      }
+    // 닫은 모달의 입력과 DOM은 붙잡지 않고 실제 갱신 시점에 열린 입력만 대조합니다.
+    const editableFields = 'input, select, textarea, [contenteditable], [data-pwa-draft-value]';
+    document.querySelectorAll<Editable>(editableFields).forEach(element => {
+      const initial = dirty.current.get(element);
+      if (initial === undefined) return;
+      const value = valueOf(element);
+      if (element.dataset.pwaDraftValue === undefined || value !== initial) inputs.set(element, value);
     });
     return inputs;
   }, []);
@@ -77,7 +79,8 @@ export function PwaRuntimeUpdate() {
     mounted.current = true;
     let cancelled = false;
     let lastCheck = 0;
-    const watchedWorkers = new Set<ServiceWorker>();
+    let installing: ServiceWorker | null = null;
+    let stopDiscovery: (() => void) | undefined;
     const baselines = new WeakMap<Editable, string>();
     const remember = (event: Event) => {
       if (editable(event.target) && !baselines.has(event.target)) baselines.set(event.target, valueOf(event.target));
@@ -96,23 +99,38 @@ export function PwaRuntimeUpdate() {
     };
     const discoverWaiting = () => {
       const worker = registration.current?.waiting;
-      if (!worker) return;
+      if (!worker || worker.state !== 'installed') return;
+      stopDiscovery?.();
       const channel = new MessageChannel();
-      channel.port1.onmessage = event => {
+      const close = () => {
+        window.clearTimeout(timeout);
         channel.port1.close();
+        channel.port2.close();
+        stopDiscovery = undefined;
+      };
+      const timeout = window.setTimeout(() => {
+        close();
+        if (!cancelled && registration.current?.waiting === worker && worker.state === 'installed') {
+          setFailed(true);
+        }
+      }, 3_000);
+      stopDiscovery = close;
+      channel.port1.onmessage = event => {
+        close();
         if (!cancelled && registration.current?.waiting === worker && worker.state === 'installed'
           && event.data?.type === 'UPDATE_AVAILABLE' && typeof event.data.workerVersion === 'string') {
           setWaiting({ worker, version: event.data.workerVersion });
         }
       };
-      worker.postMessage({ type: 'GET_WORKER_VERSION' }, [channel.port2]);
+      try { worker.postMessage({ type: 'GET_WORKER_VERSION' }, [channel.port2]); }
+      catch { close(); if (!cancelled) setFailed(true); }
     };
     const updateFound = () => {
-      const worker = registration.current?.installing;
-      if (worker && !watchedWorkers.has(worker)) {
-        watchedWorkers.add(worker);
-        worker.addEventListener('statechange', discoverWaiting);
-      }
+      const worker = registration.current?.installing ?? null;
+      if (worker === installing) return;
+      installing?.removeEventListener('statechange', discoverWaiting);
+      installing = worker;
+      installing?.addEventListener('statechange', discoverWaiting);
     };
     const check = () => {
       if (Date.now() - lastCheck < 15 * 60 * 1000) return;
@@ -125,6 +143,8 @@ export function PwaRuntimeUpdate() {
           registration.current = value;
           value.addEventListener('updatefound', updateFound);
         }
+        // register가 끝나기 전에 updatefound가 발생한 설치도 놓치지 않습니다.
+        updateFound();
         discoverWaiting();
         await value.update();
       }).catch(() => { if (!cancelled) setFailed(true); });
@@ -159,7 +179,8 @@ export function PwaRuntimeUpdate() {
       registration.current?.removeEventListener('updatefound', updateFound);
       registration.current = undefined;
       retryCheck.current = undefined;
-      watchedWorkers.forEach(worker => worker.removeEventListener('statechange', discoverWaiting));
+      installing?.removeEventListener('statechange', discoverWaiting);
+      stopDiscovery?.();
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);
       navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);

@@ -1,8 +1,6 @@
 import { useCallback, useState } from 'react';
 import {
-  hasSplitMonthsError,
   parseValidSplitMonths,
-  sanitizeSplitMonthsInput,
   splitMonthsMinMessage,
 } from '@/lib/utils/splitMonths';
 import { useAppDialog } from '@/contexts/AppDialogContext';
@@ -37,9 +35,8 @@ export function useMonthlySplitInput(initialMonths?: string) {
   }, []);
 
   const handleSplitMonthsInputChange = useCallback((rawValue: string) => {
-    const value = sanitizeSplitMonthsInput(rawValue);
-    setSplitMonthsInput(value);
-    setSplitMonthsError(hasSplitMonthsError(value));
+    setSplitMonthsInput(rawValue);
+    setSplitMonthsError(rawValue !== '' && parseValidSplitMonths(rawValue) === null);
   }, []);
 
   const getValidSplitMonths = useCallback((options?: GetValidSplitMonthsOptions) => {

@@ -25,17 +25,13 @@ interface IncomeSummaryModalProps {
   onDelete?: (expenseId: string, expectedVersion: number) => Promise<void> | void;
 }
 
-function compareExpenses(a: Expense, b: Expense) {
-  const dateCompare = b.date.localeCompare(a.date);
-  if (dateCompare !== 0) {
-    return dateCompare;
-  }
-
-  return (b.time || '').localeCompare(a.time || '');
+export default function IncomeSummaryModal(props: IncomeSummaryModalProps) {
+  if (!props.isOpen) return null;
+  const period = props.mode === 'monthly' ? `${props.currentYear}-${props.currentMonth}` : props.currentYear;
+  return <OpenIncomeSummary key={period} {...props} />;
 }
 
-export default function IncomeSummaryModal({
-  isOpen,
+function OpenIncomeSummary({
   mode,
   expenses,
   currentYear,
@@ -45,28 +41,17 @@ export default function IncomeSummaryModal({
   onDelete,
 }: IncomeSummaryModalProps) {
   const { expense: selectedExpense, selectExpense: setSelectedExpense, editorKey } = useExpenseEditor();
-  const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
-
-  const sortedExpenses = useMemo(() => [...expenses].sort(compareExpenses), [expenses]);
-
-  const { months, total } = useMemo(() => groupMonthlyTransactions(sortedExpenses), [sortedExpenses]);
+  const { months, total } = useMemo(() => groupMonthlyTransactions(expenses), [expenses]);
+  const [expandedMonth, setExpandedMonth] = useState<string | null | undefined>(months[0]?.month);
 
   const title = mode === 'monthly' ? `${currentMonth}월 수입 내역` : `${currentYear}년 수입 내역`;
 
   useEffect(() => {
-    if (!isOpen) {
-      setSelectedExpense(null);
-      setExpandedMonth(null);
-      return;
+    // null은 사용자가 직접 접은 상태입니다. 비어 있던 목록이 채워지거나 선택한 월이 사라질 때만 보정합니다.
+    if (mode === 'yearly' && expandedMonth !== null && !months.some(group => group.month === expandedMonth)) {
+      setExpandedMonth(months[0]?.month);
     }
-
-    if (mode === 'yearly') {
-      setExpandedMonth(months[0]?.month ?? null);
-      return;
-    }
-
-    setExpandedMonth(null);
-  }, [months, isOpen, mode, setSelectedExpense]);
+  }, [months, mode, expandedMonth]);
 
   const handleSaveEdit = async (updates: {
     amount?: number;
@@ -90,10 +75,6 @@ export default function IncomeSummaryModal({
     await onDelete(selectedExpense.id, selectedExpense.aggregateVersion);
   };
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
     <>
       <ModalOverlay
@@ -110,7 +91,7 @@ export default function IncomeSummaryModal({
             <div className="min-w-0">
               <h3 className="text-lg font-semibold">{title}</h3>
               <p className="mt-0.5 text-sm tabular-nums text-emerald-50 [overflow-wrap:anywhere]">
-                {sortedExpenses.length}건 · {total.toLocaleString()}원
+                {expenses.length}건 · {total.toLocaleString()}원
               </p>
             </div>
             <span aria-hidden className="winter-dialog-ornaments" />
@@ -124,14 +105,14 @@ export default function IncomeSummaryModal({
             </button>
           </div>
           <div className="overflow-y-auto px-3 py-1.5">
-            {sortedExpenses.length === 0 ? (
+            {expenses.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">등록된 수입이 없습니다.</div>
             ) : mode === 'monthly' ? (
-              <TransactionRows expenses={sortedExpenses} searchType="income" onExpenseClick={setSelectedExpense} />
+              <TransactionRows expenses={expenses} searchType="income" onExpenseClick={setSelectedExpense} />
             ) : (
               <MonthlyTransactionList
                 months={months}
-                expandedMonth={expandedMonth}
+                expandedMonth={expandedMonth ?? null}
                 onExpandedMonthChange={setExpandedMonth}
                 onExpenseClick={setSelectedExpense}
                 searchType="income"

@@ -32,6 +32,7 @@ import com.household.account.quickedit.QuickEditPresentationOwner
 import com.household.account.quickedit.QuickEditTagsValidation
 import com.household.account.quickedit.buildQuickEditUpdatePatch
 import com.household.account.quickedit.QuickEditDraft
+import com.household.account.quickedit.parseQuickEditAmount
 import com.household.account.quickedit.readQuickEditSnapshot
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.quickedit.quickEditOperationId
@@ -374,29 +375,27 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         )
     }
 
-    private fun saveChanges() {
+    private fun readDraft(): QuickEditDraft? {
         val merchant = etMerchant.text.toString().trim()
-        val amountStr = etAmount.text.toString().trim()
-        val memo = etMemo.text.toString().trim()
-
         if (merchant.isEmpty()) {
             Toast.makeText(this, "가맹점명을 입력해주세요", Toast.LENGTH_SHORT).show()
-            return
+            return null
         }
-
-        val amount = amountStr.toIntOrNull()
-        if (amount == null || amount <= 0) {
+        val amount = parseQuickEditAmount(etAmount.text.toString())
+        if (amount == null) {
             Toast.makeText(this, "올바른 금액을 입력해주세요", Toast.LENGTH_SHORT).show()
-            return
+            return null
         }
-
         if (original.transactionId.isEmpty()) {
             finish()
-            return
+            return null
         }
+        val tags = readTagDraft() ?: return null
+        return QuickEditDraft(merchant, amount, selectedCategoryKey, etMemo.text.toString().trim(), tags)
+    }
 
-        val tags = readTagDraft() ?: return
-        val draft = QuickEditDraft(merchant, amount, selectedCategoryKey, memo, tags)
+    private fun saveChanges() {
+        val draft = readDraft() ?: return
         val patch = buildQuickEditUpdatePatch(original, draft)
         if (patch.isEmpty()) {
             activityScope.launch { completeCurrentQuickEdit() }
@@ -450,13 +449,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     private fun showSplitDialog() {
-        val draft = QuickEditDraft(
-            merchant = etMerchant.text.toString().ifEmpty { original.merchant },
-            amountInWon = etAmount.text.toString().toIntOrNull() ?: original.amountInWon,
-            categoryId = selectedCategoryKey,
-            memo = etMemo.text.toString().trim(),
-            tags = readTagDraft() ?: return
-        )
+        val draft = readDraft() ?: return
 
         showQuickEditSplitDialog(draft, categories) { items, dismiss ->
             submitCommand(

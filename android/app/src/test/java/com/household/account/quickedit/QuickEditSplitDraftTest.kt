@@ -55,6 +55,23 @@ class QuickEditSplitDraftTest {
         assertNotNull(split.validationError())
     }
 
+    @Test fun `분리할 원금의 빈 칸과 범위 초과를 거절하고 수정한 금액만 나눈다`() {
+        listOf("", " ", "0", "-1", "2147483648", "123.0").forEach {
+            assertNull(parseQuickEditAmount(it))
+        }
+        val amount = requireNotNull(parseQuickEditAmount(" 301 "))
+        val split = QuickEditSplitDraft(original.copy(amountInWon = amount))
+        assertEquals(listOf(150, 151), split.items.map { it.amount })
+    }
+
+    @Test fun `금액 합계가 맞아도 가맹점이 비어 있으면 분리하지 않는다`() {
+        val split = QuickEditSplitDraft(original)
+        split.items.last().merchant = "  "
+        assertNotNull(split.validationError())
+        split.items.last().merchant = "편의점"
+        assertNull(split.validationError())
+    }
+
     @Test fun `분리할 행만 수정하면 그 행의 저장값만 바뀌고 가맹점과 메모 양끝 공백은 제거한다`() {
         val split = QuickEditSplitDraft(original)
         val second = split.items[1]

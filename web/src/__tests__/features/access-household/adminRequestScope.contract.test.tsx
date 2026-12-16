@@ -8,6 +8,7 @@ const mockMembers = jest.fn();
 const mockProfiles = jest.fn();
 const mockAssets = jest.fn();
 const mockRemove = jest.fn();
+const mockArchive = jest.fn();
 const mockPrompt = jest.fn();
 let mockAuthChanged: (user: { uid: string; email: string } | null) => void;
 jest.mock('@/features/access-household/application/adminHouseholds', () => ({
@@ -20,7 +21,7 @@ jest.mock('@/features/access-household/application/adminHouseholds', () => ({
   },
 }));
 jest.mock('@/features/access-household/application/assetOwnerProfiles', () => ({
-  assetOwnerProfiles: { list: (...args: unknown[]) => mockProfiles(...args) },
+  assetOwnerProfiles: { archive: (...args: unknown[]) => mockArchive(...args), list: (...args: unknown[]) => mockProfiles(...args) },
 }));
 jest.mock('@/lib/authService', () => ({
   onAuthChange: (callback: typeof mockAuthChanged) => {
@@ -99,6 +100,23 @@ describe('관리자 페이지의 인증·상세 요청 범위', () => {
     mockMembers.mockReset(); mockProfiles.mockReset(); mockAssets.mockReset();
     mockRemove.mockReset().mockResolvedValue({ kind: 'success' });
     mockPrompt.mockReset().mockResolvedValue('관리 사유');
+  });
+
+  it('명의자 보관은 응답 대기 중 한 번만 보내고 실패하면 다시 누를 수 있다', async () => {
+    const details = detailRequest('A');
+    const archive = deferred<void>();
+    mockArchive.mockReturnValueOnce(archive.promise);
+    render(<AdminPage />);
+    await screen.findByText('A 가구');
+    openDetails('A');
+    await act(async () => details.resolve());
+    const button = screen.getByRole('button', { name: '보관' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(mockArchive).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    await act(async () => archive.reject(new Error('저장 실패')));
+    expect(button).toBeEnabled();
   });
 
   it('[T-ADM-004] 통계가 대기해도 가구 목록·상세를 사용하며 중복 조회하지 않는다', async () => {

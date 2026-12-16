@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
+import { parseNonNegativeInteger } from '@/lib/utils/decimalInput';
 import type { CategoryDocument } from '@/types/category';
 import CategoryBadge from '@/components/common/CategoryBadge';
 import ColorPicker from '@/components/common/ColorPicker';
@@ -35,6 +36,7 @@ function CategorySettingsEditor() {
     defaultCategoryKey: defaultCategory,
     serverSnapshotReady,
     readError,
+    retryCategoryRead,
   } = useCategoryContext();
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -88,7 +90,8 @@ function CategorySettingsEditor() {
     const label = newLabel.trim();
     if (!label || mutationInFlightRef.current) return;
 
-    const budget = newBudget ? parseInt(newBudget, 10) : null;
+    const budget = parseNonNegativeInteger(newBudget);
+    if (newBudget && budget === null) return;
     const completed = await runMutation(
       'add',
       () => addCategory(label, newColor, budget),
@@ -117,7 +120,8 @@ function CategorySettingsEditor() {
     const label = editLabel.trim();
     if (!categoryId || !label || mutationInFlightRef.current) return;
 
-    const budget = editBudget ? parseInt(editBudget, 10) : null;
+    const budget = parseNonNegativeInteger(editBudget);
+    if (editBudget && budget === null) return;
     const completed = await runMutation(
       'edit',
       () => updateCategory(categoryId, {
@@ -179,6 +183,8 @@ function CategorySettingsEditor() {
   function categoryForm(mode: 'add' | 'edit') {
     const creating = mode === 'add';
     const label = creating ? newLabel : editLabel;
+    const budgetInput = creating ? newBudget : editBudget;
+    const invalidBudget = budgetInput !== '' && parseNonNegativeInteger(budgetInput) === null;
     const cancel = () => {
       if (mutationInFlightRef.current) return;
       if (!creating) return handleCancelEdit();
@@ -209,7 +215,8 @@ function CategorySettingsEditor() {
               type="number"
               inputMode="numeric"
               aria-label="월 예산"
-              value={creating ? newBudget : editBudget}
+              value={budgetInput}
+              aria-invalid={invalidBudget}
               onChange={event => (creating ? setNewBudget : setEditBudget)(event.target.value)}
               placeholder="예산 없음"
               className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold tabular-nums outline-none placeholder:font-normal"
@@ -217,14 +224,15 @@ function CategorySettingsEditor() {
             <span className="text-slate-600">원</span>
           </span>
         </label>
+        {invalidBudget && <p role="alert" className="text-sm text-red-700">월 예산은 0원 이상의 정수로 입력해 주세요.</p>}
         <div className="grid grid-cols-2 gap-2 font-semibold">
-          <button type="button" onClick={cancel} disabled={isMutating} className="h-12 rounded-xl bg-slate-100 text-slate-700">
+          <button type="button" onClick={cancel} disabled={pendingMutation !== null} className="h-12 rounded-xl bg-slate-100 text-slate-700">
             취소
           </button>
           <button
             type="button"
             onClick={creating ? handleAddCategory : handleSaveEdit}
-            disabled={isMutating || !label.trim()}
+            disabled={isMutating || !label.trim() || invalidBudget}
             className="winter-dialog-primary flex h-12 items-center justify-center gap-1.5 rounded-xl text-white disabled:bg-slate-300"
           >
             <Check aria-hidden size={18} />
@@ -251,7 +259,10 @@ function CategorySettingsEditor() {
             왼쪽 이름표를 위아래로 끌어 순서를 바꾸세요.
           </p>
           {readError != null && (
-            <p role="alert" className="px-4 pt-2 text-sm text-red-600">카테고리 정보를 불러오지 못했습니다.</p>
+            <div role="alert" className="flex items-center justify-between gap-2 px-4 text-sm text-red-700">
+              카테고리 정보를 불러오지 못했습니다.
+              <button type="button" onClick={retryCategoryRead} className="min-h-11 shrink-0 font-semibold underline">다시 시도</button>
+            </div>
           )}
           <div ref={reorder.listRef} data-testid="category-order-list" className="divide-y divide-slate-100">
             {categories.map((category) => (

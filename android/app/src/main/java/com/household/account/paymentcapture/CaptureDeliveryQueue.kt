@@ -24,6 +24,7 @@ data class QueuedCapture(
 
 interface CaptureQueueStore {
     fun load(): List<QueuedCapture>
+    fun hasEntries(): Boolean = load().isNotEmpty()
     fun replace(entries: List<QueuedCapture>)
     fun clear()
 }
@@ -123,6 +124,7 @@ class CaptureDeliveryQueue(
     private val mutex = Mutex()
     private val deliveryMutex = Mutex()
     private val purgedScopes = mutableSetOf<CaptureSessionScope>()
+    private var purgeSequence = 0L
 
     private val recentNotifications = mutableMapOf<Pair<CaptureSessionScope, String>, Long>()
 
@@ -186,17 +188,19 @@ class CaptureDeliveryQueue(
         beforeCommitFollowUps: suspend (List<CaptureDeliveryFollowUp>) -> Unit = {},
         onFailure: (CaptureDeliveryFailure) -> Unit = {}
     ): CaptureFlushOutcome = deliveryMutex.withLock {
-        val pending = mutex.withLock {
+        val (pending, initialPurge) = mutex.withLock {
             val canDeliver = currentScope.isUsable && currentScope !in purgedScopes
             val stored = store.load()
             val retained = stored.filter { !isExpired(it) && (!canDeliver || it.scope == currentScope) }
             if (retained.size != stored.size) store.replace(retained)
-            if (canDeliver) retained else emptyList()
+            (if (canDeliver) retained else emptyList()) to purgeSequence
         }
         val followUps = mutableListOf<CaptureDeliveryFollowUp>()
         for (entry in pending) {
             val canSubmit = mutex.withLock {
-                currentScope !in purgedScopes && !isExpired(entry) && entry in store.load()
+                // 다른 flush는 직렬화되고 새 입력은 미만료 항목을 지우지 않습니다.
+                // 폐기 후 같은 세대를 재개하더라도 폐기 전 목록은 전송하지 않습니다.
+                initialPurge == purgeSequence && currentScope !in purgedScopes && !isExpired(entry)
             }
             if (!canSubmit) continue
             var stage = CaptureDeliveryFailureStage.SUBMIT
@@ -205,16 +209,19 @@ class CaptureDeliveryQueue(
                 val receipt = client.submit(entry.envelope)
                 stage = CaptureDeliveryFailureStage.LOCAL_COMMIT
                 mutex.withLock commit@ {
+                    if (initialPurge != purgeSequence || currentScope in purgedScopes || isExpired(entry)) return@commit
                     val current = store.load()
-                    if (currentScope in purgedScopes || isExpired(entry) || entry !in current) return@commit
+                    if (entry !in current) return@commit
                     val decision = evaluateCaptureReceipt(entry.envelope, receipt, entry.terminalBranches)
                     // Persist QuickEdit first. Its transactionId dedup covers a crash between stores.
                     beforeCommitFollowUps(decision.followUps)
-                    store.replace(current.mapNotNull {
-                        if (it != entry) it
-                        else if (decision.completed) null
-                        else it.copy(terminalBranches = decision.terminalBranches)
-                    })
+                    if (decision.completed || entry.terminalBranches != decision.terminalBranches) {
+                        store.replace(current.mapNotNull {
+                            if (it != entry) it
+                            else if (decision.completed) null
+                            else it.copy(terminalBranches = decision.terminalBranches)
+                        })
+                    }
                     followUps += decision.followUps
                     if (!decision.completed) {
                         onFailure(CaptureDeliveryFailure(
@@ -237,6 +244,7 @@ class CaptureDeliveryQueue(
     suspend fun purgeForSessionTransition(previousScope: CaptureSessionScope? = null) = mutex.withLock {
         val scopes = store.load().map { it.scope }
         store.clear()
+        purgeSequence++
         recentNotifications.clear()
         purgedScopes.addAll(scopes)
         previousScope?.let(purgedScopes::add)
@@ -246,7 +254,7 @@ class CaptureDeliveryQueue(
         purgedScopes.remove(scope)
     }
 
-    fun snapshot(): List<QueuedCapture> = store.load()
+    suspend fun hasPendingCaptures(): Boolean = mutex.withLock { store.hasEntries() }
 
     private fun isExpired(entry: QueuedCapture): Boolean =
         nowEpochMillis() - entry.queuedAtEpochMillis > MAX_RETENTION_MILLIS

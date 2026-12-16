@@ -12,7 +12,7 @@ internal class CaptureRetryWorkScheduler(
     private val scope: CoroutineScope
 ) {
     fun schedule(
-        hasPendingCaptures: () -> Boolean,
+        hasPendingCaptures: suspend () -> Boolean,
         enqueueRetryWork: () -> Unit
     ) {
         scope.launch {

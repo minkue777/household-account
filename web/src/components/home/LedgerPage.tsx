@@ -239,11 +239,11 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     expectedVersion?: number,
     rememberForNextTime = false
   ) => {
-    const expense = expenses.find((item) => item.id === expenseId)
-      ?? yearlyExpenses.find((item) => item.id === expenseId);
-    const version = expectedVersion ?? expense?.aggregateVersion;
+    const version = expectedVersion ?? expenses.find(item => item.id === expenseId)?.aggregateVersion
+      ?? yearlyExpenses.find(item => item.id === expenseId)?.aggregateVersion;
     if (version === undefined) throw new Error('수정할 거래의 최신 버전을 찾을 수 없습니다.');
     const { updateExpense } = await import('@/lib/expenseService');
+    if (session !== getClientSessionScope()) return;
     await updateExpense(expenseId, data, version, rememberForNextTime);
   };
 
@@ -267,11 +267,11 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   };
 
   const handleDeleteExpense = async (expenseId: string, expectedVersion?: number) => {
-    const expense = expenses.find((item) => item.id === expenseId)
-      ?? yearlyExpenses.find((item) => item.id === expenseId);
-    const version = expectedVersion ?? expense?.aggregateVersion;
+    const version = expectedVersion ?? expenses.find(item => item.id === expenseId)?.aggregateVersion
+      ?? yearlyExpenses.find(item => item.id === expenseId)?.aggregateVersion;
     if (version === undefined) throw new Error('삭제할 거래의 최신 버전을 찾을 수 없습니다.');
     const { deleteExpense } = await import('@/lib/expenseService');
+    if (session !== getClientSessionScope()) return;
     await deleteExpense(expenseId, version);
   };
 
@@ -290,11 +290,13 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
   const handleMergeExpenses = async (targetExpense: Expense, sourceExpense: Expense) => {
     const { mergeExpenses } = await import('@/lib/expenseService');
+    if (session !== getClientSessionScope()) return;
     await mergeExpenses(targetExpense, sourceExpense);
   };
 
   const handleUnmergeExpense = async (expense: Expense) => {
     const { unmergeExpense } = await import('@/lib/expenseService');
+    if (session !== getClientSessionScope()) return;
     await unmergeExpense(expense);
   };
 

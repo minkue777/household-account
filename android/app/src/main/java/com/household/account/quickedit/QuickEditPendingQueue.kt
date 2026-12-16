@@ -33,17 +33,11 @@ interface QuickEditQueueStore {
 
 class QuickEditPendingQueue(
     private val store: QuickEditQueueStore,
+    private val needsRecovery: (CaptureSessionScope, String) -> Boolean = { _, _ -> false },
     private val nowEpochMillis: () -> Long = System::currentTimeMillis
 ) {
     private val mutex = Mutex()
     private val purgedScopes = mutableSetOf<CaptureSessionScope>()
-
-    suspend fun recoverAfterProcessStart() = mutex.withLock {
-        val state = store.load()
-        if (state.activeTransactionId != null) {
-            store.replace(state.copy(activeTransactionId = null))
-        }
-    }
 
     suspend fun enqueue(
         scope: CaptureSessionScope,
@@ -74,11 +68,7 @@ class QuickEditPendingQueue(
         }
         val state = sanitizeScope(store.load(), scope)
         val enqueued = enqueueState(state, scope, transactionId, snapshot, observationId)
-        val head = if (enqueued.activeTransactionId == null) {
-            enqueued.entries.minByOrNull { it.sequence }
-        } else {
-            null
-        }
+        val head = availableHead(scope, enqueued)
         val committed = if (head == null) {
             enqueued
         } else {
@@ -91,12 +81,18 @@ class QuickEditPendingQueue(
         )
     }
 
+    private fun availableHead(scope: CaptureSessionScope, state: QuickEditQueueState): QuickEditQueueEntry? {
+        // 프로세스가 다시 시작돼도 실제 창이 없으면 저장된 선두를 그대로 복구합니다.
+        val active = state.activeTransactionId
+        if (active != null && !needsRecovery(scope, active)) return null
+        return state.entries.minByOrNull { it.sequence }
+    }
+
     suspend fun acquireHead(scope: CaptureSessionScope): QuickEditQueueEntry? = mutex.withLock {
         if (!scope.isUsable || scope in purgedScopes) return@withLock null
         val state = sanitizeScope(store.load(), scope)
-        if (state.activeTransactionId != null) return@withLock null
-        val head = state.entries.minByOrNull { it.sequence } ?: return@withLock null
-        store.replace(state.copy(activeTransactionId = head.transactionId))
+        val head = availableHead(scope, state) ?: return@withLock null
+        if (state.activeTransactionId != head.transactionId) store.replace(state.copy(activeTransactionId = head.transactionId))
         head
     }
 
@@ -129,8 +125,6 @@ class QuickEditPendingQueue(
     suspend fun resumeAfterFailedTransition(scope: CaptureSessionScope) = mutex.withLock {
         purgedScopes.remove(scope)
     }
-
-    fun snapshot(): QuickEditQueueState = store.load()
 
     private fun enqueueState(
         state: QuickEditQueueState,

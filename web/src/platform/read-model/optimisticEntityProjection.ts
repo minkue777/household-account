@@ -4,8 +4,8 @@ export interface VersionedEntity {
 }
 
 interface ProjectionSubscription<Entity extends VersionedEntity> {
-  base: Entity[];
-  source: ProjectionSource;
+  base: readonly Entity[];
+  source: ProjectionSource | undefined;
   serverRevision: number;
   readonly accept: (entity: Entity) => boolean;
   readonly callback: (entities: Entity[]) => void;
@@ -37,10 +37,11 @@ function operationId(prefix: string): string {
 
 /** 서버 권위형 command와 실시간 read model 사이의 지연만 가리는 공통 projection store입니다. */
 export class OptimisticEntityProjection<Entity extends VersionedEntity> {
+  // reset 후에도 이전 구독의 늦은 publish와 dispose가 새 구독에 닿지 않도록 번호를 유지합니다.
   private nextSubscriptionId = 1;
   private readonly subscriptions = new Map<number, ProjectionSubscription<Entity>>();
   private readonly pending = new Map<string, PendingMutation<Entity>>();
-  private readonly retainedSnapshots = new Map<string, Entity[]>();
+  private readonly retainedSnapshots = new Map<string, readonly Entity[]>();
 
   constructor(
     private readonly prefix: string,
@@ -57,8 +58,8 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
       ? undefined
       : this.retainedSnapshots.get(retentionKey);
     const subscription: ProjectionSubscription<Entity> = {
-      base: retained === undefined ? [] : [...retained],
-      source: 'cache',
+      base: retained ?? [],
+      source: retentionKey !== undefined && retained === undefined ? undefined : 'cache',
       serverRevision: 0,
       accept,
       callback,
@@ -74,7 +75,7 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
         if (!subscription) return;
         subscription.base = [...entities];
         if (retentionKey !== undefined) {
-          this.retainedSnapshots.set(retentionKey, [...entities]);
+          this.retainedSnapshots.set(retentionKey, subscription.base);
         }
         subscription.source = source;
         if (source === 'server') subscription.serverRevision += 1;
@@ -87,7 +88,7 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
         }
       },
       dispose: () => {
-        this.subscriptions.delete(subscriptionId);
+        if (!this.subscriptions.delete(subscriptionId)) return;
         if (this.pending.size > 0) {
           this.reconcile();
           this.emitAll();
@@ -97,25 +98,25 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
   }
 
   current(entityId: string): Entity | undefined {
-    const candidates = Array.from(this.subscriptions.values())
-      .flatMap(({ base }) => base)
-      .filter((entity) => entity.id === entityId);
-    Array.from(this.pending.values())
-      .filter((mutation) => mutation.entityId === entityId)
-      .forEach((mutation) => {
-        if (mutation.original) candidates.push(mutation.original);
-        if (mutation.canonical) candidates.push(mutation.canonical);
-      });
-    const base = candidates.sort(
-      (left, right) => right.aggregateVersion - left.aggregateVersion
-    )[0];
-    return base ? this.applyMutations([base])[0] : undefined;
+    let latest = this.sourceCurrent(entityId);
+    if (this.pending.size === 0) return latest;
+    this.pending.forEach(mutation => {
+      if (mutation.entityId !== entityId) return;
+      for (const row of [mutation.original, mutation.canonical]) {
+        if (row && (!latest || row.aggregateVersion > latest.aggregateVersion)) latest = row;
+      }
+    });
+    return latest && this.applyMutations([latest], entityId)[0];
   }
 
   sourceCurrent(entityId: string): Entity | undefined {
-    return Array.from(this.subscriptions.values()).flatMap(({ base }) => base)
-      .filter((entity) => entity.id === entityId)
-      .sort((left, right) => right.aggregateVersion - left.aggregateVersion)[0];
+    let latest: Entity | undefined;
+    this.subscriptions.forEach(({ base }) => {
+      for (const row of base) {
+        if (row.id === entityId && (!latest || row.aggregateVersion > latest.aggregateVersion)) latest = row;
+      }
+    });
+    return latest;
   }
 
   beginUpdate(entityId: string, patch: Partial<Entity>, expectedVersion?: number): string {
@@ -188,7 +189,6 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
     this.pending.clear();
     this.subscriptions.clear();
     this.retainedSnapshots.clear();
-    this.nextSubscriptionId = 1;
   }
 
   private begin(input: {
@@ -329,9 +329,11 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
     });
   }
 
-  private applyMutations(base: readonly Entity[]): Entity[] {
+  private applyMutations(base: readonly Entity[], onlyId?: string): readonly Entity[] {
+    if (this.pending.size === 0) return base;
     let projected = [...base];
     this.pending.forEach((mutation) => {
+      if (onlyId !== undefined && mutation.entityId !== onlyId) return;
       if (mutation.kind === 'create') {
         if (mutation.canonical) {
           const index = projected.findIndex(entity => entity.id === mutation.entityId);
@@ -396,6 +398,8 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
   }
 
   private emit(subscription: ProjectionSubscription<Entity>): void {
+    // 월·연간 목록이 아직 없으면 진행 중인 거래 몇 건을 전체 합계로 노출하지 않습니다.
+    if (subscription.source === undefined) return;
     subscription.callback(
       this.applyMutations(subscription.base)
         .filter(subscription.accept)

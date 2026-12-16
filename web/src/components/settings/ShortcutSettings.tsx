@@ -66,6 +66,7 @@ export default function ShortcutSettings() {
   const working = operation !== null;
   const [error, setError] = useState<string | null>(null);
   const [check, setCheck] = useState('');
+  const [checkFailed, setCheckFailed] = useState(false);
   const checking = useRef<{ id: string; lastUsedAt?: string } | null>(null);
   const active = status?.kind === 'found' && status.credential.status === 'active'
     ? status.credential : null;
@@ -89,13 +90,18 @@ export default function ShortcutSettings() {
   // 단축어 앱을 다녀왔을 때만 재조회한다. 키 발급이나 링크 클릭은 수신 증거가 아니다.
   useEffect(() => {
     if (!active || working) return;
-    let cancelled = false;
-    let retry: ReturnType<typeof setTimeout>;
+    let generation = 0;
+    let busy = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     async function verify(firstAttempt: boolean) {
+      if (busy) return;
+      busy = true;
+      const request = generation;
+      const pending = checking.current;
       try {
         const next = await shortcutCredentials.status();
-        if (cancelled) return;
-        const pending = checking.current;
+        if (request !== generation || pending !== checking.current) return;
+        setCheckFailed(false);
         const current = next.kind === 'found' && next.credential.status === 'active' ? next.credential : null;
         if (pending && current?.credentialId === pending.id &&
             current.lastUsedAt === pending.lastUsedAt && firstAttempt) {
@@ -107,28 +113,41 @@ export default function ShortcutSettings() {
             current.lastUsedAt !== pending.lastUsedAt;
           setCheck(verified ? '서버 인증을 확인했어요.' : '새 인증 요청이 없어요. 단축어 이름과 연결 권한을 확인하세요.');
           checking.current = null;
+        } else if (current?.credentialId !== active?.credentialId) {
+          setCheck('');
         }
         if (current?.credentialId !== active?.credentialId || current?.lastUsedAt) {
           setInstallation(null);
         }
         setStatus(next);
       } catch {
-        if (!cancelled) setCheck('연결 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.');
+        if (request === generation && pending === checking.current) {
+          setCheckFailed(true);
+        }
+      } finally {
+        if (request === generation) busy = false;
       }
     }
+    function reset() {
+      generation += 1;
+      busy = false;
+      clearTimeout(retry);
+    }
     function onReturn() {
-      if (document.visibilityState === 'visible') void verify(true);
+      if (document.visibilityState !== 'visible') { reset(); return; }
+      clearTimeout(retry);
+      void verify(true);
     }
     document.addEventListener('visibilitychange', onReturn);
     return () => {
-      cancelled = true;
-      clearTimeout(retry);
+      reset();
       document.removeEventListener('visibilitychange', onReturn);
     };
   }, [active, working]);
 
   const prepareInstallation = async (result: IssuedCredential, copying: Promise<boolean>) => {
     checking.current = null;
+    setCheckFailed(false);
     setCheck('');
     setInstallation(null);
     setStatus({
@@ -287,7 +306,11 @@ export default function ShortcutSettings() {
         </div>
       )}
 
-      {check && <p role="status" className="mt-2 break-keep text-[13px] text-slate-700">{check}</p>}
+      {(checkFailed || check) && (
+        <p role="status" className="mt-2 break-keep text-[13px] text-slate-700">
+          {checkFailed ? '연결 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.' : check}
+        </p>
+      )}
       {active?.cardNotificationStatus === 'unsupported' && (
         <p className="mt-2 break-keep text-[13px] text-slate-600">
           문의 시 알림 화면의 개인정보를 가려 주세요.
@@ -296,6 +319,7 @@ export default function ShortcutSettings() {
       {active && (
         <ShortcutAutomationGuide onCheck={() => {
           checking.current = { id: active.credentialId, lastUsedAt: active.lastUsedAt };
+          setCheckFailed(false);
           setCheck('단축어 실행 후 가계부로 돌아오세요.');
         }} />
       )}

@@ -39,7 +39,7 @@ internal class StartupArtworkCache(
 
     fun read(scene: String): Pair<Bitmap, Bitmap>? {
         if (scene !in names || scene == "illustration") return null
-        val images = snapshot() ?: return null
+        val images = snapshot()?.images ?: return null
         return try {
             decode(images.getValue(scene)) to decode(images.getValue("illustration"))
         } catch (_: Exception) {
@@ -47,20 +47,24 @@ internal class StartupArtworkCache(
         }
     }
 
-    internal fun snapshot(): Map<String, ByteArray>? {
+    internal class Snapshot(val images: Map<String, ByteArray>, val hashes: Map<String, String>)
+
+    internal fun snapshot(): Snapshot? {
         if (!file.isFile) return null
         return try {
             DataInputStream(file.inputStream().buffered()).use { input ->
                 if (input.readUTF() != base) return null
-                val images = names.associateWith {
+                val hashes = mutableMapOf<String, String>()
+                val images = names.associateWith { name ->
                     val hash = input.readUTF()
                     val bytes = ByteArray(input.readInt().also { require(it in 1..MAX_IMAGE_BYTES) })
                     input.readFully(bytes)
                     require(sha256(bytes) == hash)
+                    hashes[name] = hash
                     bytes
                 }
                 require(input.read() == -1)
-                images
+                Snapshot(images, hashes)
             }
         } catch (_: Exception) {
             null
@@ -78,14 +82,13 @@ internal class StartupArtworkCache(
                 return
             }
             val previous = snapshot()
-            val existing = previous?.mapValues { sha256(it.value) }
-            if (existing == expected) return
+            if (previous?.hashes == expected) return
 
             DataOutputStream(pending.outputStream().buffered()).use { output ->
                 output.writeUTF(base)
                 for ((name, hash) in expected) {
-                    val bytes = if (previous != null && existing?.get(name) == hash) {
-                        previous.getValue(name)
+                    val bytes = if (previous != null && previous.hashes[name] == hash) {
+                        previous.images.getValue(name)
                     } else {
                         fetch("/launch/artwork-v1/$name.webp", MAX_IMAGE_BYTES).also {
                             require(sha256(it) == hash)

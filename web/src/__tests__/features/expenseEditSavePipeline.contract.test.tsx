@@ -87,6 +87,64 @@ describe('ExpenseEditModal 저장 pipeline 계약', () => {
     mockShowAlert.mockResolvedValue(undefined);
   });
 
+  test.each(['income', 'expense'] as const)('%s 수정에서 잘못된 금액과 빈 날짜를 막고 수정한 금액으로 저장한다', async transactionType => {
+    const onSave = jest.fn();
+    render(<EditorHarness expense={{ ...expense, transactionType, memo: '교통비' }} onSave={onSave} transactionType={transactionType} />);
+    const amount = screen.getByLabelText('금액');
+    const date = screen.getByLabelText('날짜');
+    const save = screen.getByRole('button', { name: '저장' });
+    for (const value of ['1.2', '1e4', '9007199254740992']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(amount, { target: { value: '15200' } });
+    fireEvent.change(date, { target: { value: '' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(date, { target: { value: expense.date } });
+    await act(async () => { fireEvent.click(save); });
+    expect(onSave).toHaveBeenCalledWith({ amount: 15200 }, false);
+  });
+
+  test('금액이나 메모를 수정하면 저장 전까지 서버 원본과 다른 미리보기와 월별 분할을 막는다', async () => {
+    const onSave = jest.fn();
+    const onSplitMonths = jest.fn();
+    render(<EditorHarness expense={expense} onSave={onSave} onSplitMonths={onSplitMonths} transactionType="expense" />);
+    fireEvent.click(screen.getByRole('button', { name: '월별 분할' }));
+    expect(screen.getByText('월 5,000원')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '12000' } });
+    expect(screen.queryByText('월 6,000원')).toBeNull();
+    expect(screen.queryByRole('button', { name: '분할 적용' })).toBeNull();
+    expect(screen.getByText(/먼저 저장/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '10000' } });
+    expect(screen.getByRole('button', { name: '분할 적용' })).toBeEnabled();
+    fireEvent.change(screen.getByPlaceholderText('메모를 입력하세요'), { target: { value: '영수증 확인' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '저장' })); });
+    expect(onSave).toHaveBeenCalledWith({ memo: '영수증 확인' }, false);
+    expect(onSplitMonths).not.toHaveBeenCalled();
+  });
+
+  test('분할 개월 수정에서 소수·지수·음수 값을 임의로 2개월로 바꾸지 않는다', () => {
+    const onUpdateSplitGroup = jest.fn();
+    render(<EditorHarness expense={{ ...expense, splitGroupId: 'group', splitIndex: 1, splitTotal: 3 }}
+      onUpdateSplitGroup={onUpdateSplitGroup} onSave={jest.fn()} transactionType="expense" />);
+    fireEvent.click(screen.getByRole('button', { name: '개월 수 변경' }));
+    const memo = screen.getByPlaceholderText('메모를 입력하세요');
+    fireEvent.change(memo, { target: { value: '수정 중' } });
+    expect(screen.getByRole('button', { name: '변경' })).toBeDisabled();
+    fireEvent.change(memo, { target: { value: '' } });
+    const input = screen.getByLabelText('변경할 분할 개월 수');
+    const change = screen.getByRole('button', { name: '변경' });
+    for (const value of ['1.5', '1e2', '-3', '1', '']) {
+      fireEvent.change(input, { target: { value } });
+      expect(change).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: '4' } });
+    expect(change).toBeEnabled();
+    fireEvent.click(change);
+    fireEvent.click(within(screen.getByRole('dialog', { name: '분할 개월 수 변경' })).getByRole('button', { name: '변경' }));
+    expect(onUpdateSplitGroup).toHaveBeenCalledWith(4);
+  });
+
   test.each([
     { type: 'expense', title: '지출 삭제', field: '가맹점명', name: '테스트 가맹점' },
     { type: 'income', title: '수입 삭제', field: '항목', name: '교통비 정산' },

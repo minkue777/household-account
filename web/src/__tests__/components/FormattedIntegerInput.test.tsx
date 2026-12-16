@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
@@ -28,6 +28,17 @@ describe('FormattedIntegerInput', () => {
     expect(caretPositionAfterDigits('800,000,000', 0)).toBe(0);
     expect(caretPositionAfterDigits('800,000,000', 1)).toBe(1);
     expect(caretPositionAfterDigits('800,000,000', 4)).toBe(5);
+  });
+
+  test('잘못된 금액을 붙여넣어도 숫자만 이어 붙이거나 기존 잔액을 바꾸지 않는다', () => {
+    render(<Subject />);
+    const input = screen.getByRole('textbox');
+    for (const value of ['-1000', '1e4', '1.50', '9007199254740992']) {
+      fireEvent.change(input, { target: { value } });
+      expect(input).toHaveValue('700,000,000');
+    }
+    fireEvent.change(input, { target: { value: '32,000' } });
+    expect(input).toHaveValue('32,000');
   });
 
   test('맨 앞 숫자를 지우고 입력해도 커서가 끝으로 이동하지 않는다', async () => {

@@ -61,6 +61,21 @@ export function assetConflictPatch(
   return conflictPatch;
 }
 
+// 시세 갱신과의 충돌을 해소할 때도 같은 버전의 단가와 수량으로 금액을 계산합니다.
+export function assetPatchForVersion(base: Asset, patch: Partial<Asset>): Partial<Asset> {
+  if (base.type !== 'gold' || isGoldEtfSubType(base.subType) || patch.quantity === undefined) {
+    return patch;
+  }
+  if (!base.quantity || base.quantity <= 0 || patch.quantity <= 0) {
+    throw new Error('INVALID_GOLD_QUANTITY');
+  }
+  const currentBalance = Math.round((base.currentBalance / base.quantity) * patch.quantity);
+  if (!Number.isSafeInteger(currentBalance) || currentBalance <= 0) {
+    throw new Error('INVALID_GOLD_VALUATION');
+  }
+  return { ...patch, currentBalance };
+}
+
 export function intendedAssetPatch(
   editBase: Asset,
   current: Asset,

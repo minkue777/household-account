@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type {
   AdminDeletedAssetWireView,
@@ -55,11 +55,11 @@ export function AdminHouseholdOperations({
                 label={`${member.displayName} · ${member.lifecycleState === 'active' ? '활성' : '제거됨'}`}
               >
                 {member.lifecycleState === 'active' ? (
-                  <OperationButton danger onClick={() => void onRemoveMember(member)}>
+                  <OperationButton danger onClick={() => onRemoveMember(member)}>
                     제거
                   </OperationButton>
                 ) : (
-                  <OperationButton onClick={() => void onRestoreMember(member)}>
+                  <OperationButton onClick={() => onRestoreMember(member)}>
                     복구
                   </OperationButton>
                 )}
@@ -74,7 +74,7 @@ export function AdminHouseholdOperations({
               >
                 {profile.profileType === 'dependent'
                   && profile.lifecycleState === 'active' && (
-                  <OperationButton danger onClick={() => void onArchiveProfile(profile)}>
+                  <OperationButton danger onClick={() => onArchiveProfile(profile)}>
                     보관
                   </OperationButton>
                 )}
@@ -87,7 +87,7 @@ export function AdminHouseholdOperations({
                 key={asset.assetId}
                 label={`${asset.name} · v${asset.aggregateVersion}`}
               >
-                <OperationButton onClick={() => void onRestoreAsset(asset)}>
+                <OperationButton onClick={() => onRestoreAsset(asset)}>
                   복구
                 </OperationButton>
               </OperationRow>
@@ -131,13 +131,24 @@ function OperationButton({
 }: {
   children: ReactNode;
   danger?: boolean;
-  onClick(): void;
+  onClick(): Promise<void>;
 }) {
+  const [pending, setPending] = useState(false);
+  async function run() {
+    setPending(true);
+    try {
+      await onClick();
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <button
       type="button"
       className={danger ? 'text-rose-400 hover:text-rose-300' : 'text-sky-400 hover:text-sky-300'}
-      onClick={onClick}
+      disabled={pending}
+      aria-busy={pending}
+      onClick={run}
     >
       {children}
     </button>

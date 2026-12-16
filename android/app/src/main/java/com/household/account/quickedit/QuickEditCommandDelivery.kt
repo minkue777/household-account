@@ -103,22 +103,10 @@ object QuickEditCommandDelivery {
             try {
                 deliveryLifecycle.runExclusive {
                     val scope = currentScope(applicationContext)
-                    notifyUnrecoverableLoss(applicationContext)
-                    notifyFailures(
-                        applicationContext,
-                        outbox(applicationContext).snapshot().filter {
-                            it.scope == scope && it.failureNotificationPending
-                        }
-                    )
-
-                    val remaining = outbox(applicationContext).snapshot()
-                    val requiresRecovery = remaining.any {
-                        it.scope == scope &&
-                            it.deliveryState == QuickEditCommandDeliveryState.PENDING
-                    } || pendingFailureNotificationCount(applicationContext) > 0
-                    if (requiresRecovery) {
+                    val remaining = notifyAndCheckPending(applicationContext, scope)
+                    if (remaining.requiresWorkerRetry) {
                         scheduleRecovery(applicationContext)
-                        outbox(applicationContext).acceptUpdateFeedback(scope)
+                        if (remaining.pendingCount > 0) outbox(applicationContext).acceptUpdateFeedback(scope)
                     }
                 }
             } catch (error: CancellationException) {
@@ -133,37 +121,13 @@ object QuickEditCommandDelivery {
         val applicationContext = context.applicationContext
         // 서버 왕복은 session lifecycle lock 밖에서 수행한다. outbox 자체 delivery mutex가
         // purge와 전송을 직렬화하므로, 느린 네트워크가 다음 QuickEdit 로컬 접수를 막지 않는다.
-        outbox(applicationContext).flush(
+        outbox(applicationContext).deliverPending(
             currentScope = currentScope(applicationContext),
             client = CallableHouseholdCommandClient(FirebaseAuthenticatedCallableGateway())
         )
 
         return deliveryLifecycle.runExclusive {
-            val scope = currentScope(applicationContext)
-            notifyUnrecoverableLoss(applicationContext)
-            notifyFailures(
-                applicationContext,
-                outbox(applicationContext).snapshot().filter {
-                    it.scope == scope && it.failureNotificationPending
-                }
-            )
-            val remaining = outbox(applicationContext).snapshot()
-            val failuresAwaitingNotification = remaining.filter {
-                it.scope == scope && it.failureNotificationPending
-            }
-            QuickEditCommandFlushOutcome(
-                pendingCount = remaining.count {
-                    it.scope == scope &&
-                        it.deliveryState == QuickEditCommandDeliveryState.PENDING
-                },
-                failuresAwaitingNotification = failuresAwaitingNotification,
-                failureNotificationPendingCount =
-                    failuresAwaitingNotification.size +
-                        if (
-                            outbox(applicationContext)
-                                .hasUnrecoverableLossNotificationPending()
-                        ) 1 else 0
-            )
+            notifyAndCheckPending(applicationContext, currentScope(applicationContext))
         }
     }
 
@@ -204,35 +168,25 @@ object QuickEditCommandDelivery {
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
         .build()
 
-    private suspend fun notifyFailures(
+    private suspend fun notifyAndCheckPending(
         context: Context,
-        entries: List<QuickEditCommandOutboxEntry>
-    ) {
-        entries.forEach { entry ->
+        scope: CaptureSessionScope
+    ): QuickEditCommandFlushOutcome {
+        val box = outbox(context)
+        val pending = box.pendingOutcome(scope)
+        if (pending.failureNotificationPendingCount == 0) return pending
+        var changed = false
+        pending.failuresAwaitingNotification.forEach { entry ->
             if (QuickEditCommandFailureNotifier.show(context, entry)) {
-                outbox(context).markFailureNotificationDelivered(entry.envelope.commandId)
+                box.markFailureNotificationDelivered(entry.envelope.commandId)
+                changed = true
             }
         }
-    }
-
-    private suspend fun notifyUnrecoverableLoss(context: Context) {
-        if (
-            outbox(context).hasUnrecoverableLossNotificationPending() &&
-            QuickEditCommandFailureNotifier.showUnrecoverableLoss(context)
-        ) {
-            outbox(context).acknowledgeUnrecoverableLossNotification()
+        if (box.hasUnrecoverableLossNotificationPending() && QuickEditCommandFailureNotifier.showUnrecoverableLoss(context)) {
+            box.acknowledgeUnrecoverableLossNotification()
+            changed = true
         }
-    }
-
-    private suspend fun pendingFailureNotificationCount(context: Context): Int {
-        val scope = currentScope(context)
-        val terminalFailures = outbox(context).snapshot().count {
-            it.scope == scope && it.failureNotificationPending
-        }
-        val storageFailure = if (
-            outbox(context).hasUnrecoverableLossNotificationPending()
-        ) 1 else 0
-        return terminalFailures + storageFailure
+        return if (changed) box.pendingOutcome(scope) else pending
     }
 
     private fun currentScope(context: Context) = HouseholdPreferences.currentScope(context)

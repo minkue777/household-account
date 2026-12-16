@@ -14,9 +14,6 @@ object RawNotificationObservationId {
     private const val CONTRACT_PREFIX = "kakao-message-observation.v1"
     private const val OBSERVATION_PREFIX = "observation.android.kakao.v1."
     private val seoulZoneId = ZoneId.of("Asia/Seoul")
-    private val kakaoFallbackTransportPrefix = Regex(
-        """^\[[^\]\r\n]{1,80}\][ \t]+\[(오전|오후)[ \t]+(1[0-2]|0?[1-9]):([0-5]\d)\]"""
-    )
     private val hexDigits = "0123456789abcdef".toCharArray()
 
     fun createKakaoEnvelope(
@@ -43,10 +40,7 @@ object RawNotificationObservationId {
             kind == KakaoFinancialCandidateKind.CARD &&
             candidate.origin == RawNotificationCandidateOrigin.KAKAO_FALLBACK
         ) {
-            fallbackTransportPostedAtMillis(
-                candidate.bodyText,
-                originalPostedAtMillis
-            ) ?: originalPostedAtMillis
+            fallbackTransportPostedAtMillis(candidate, originalPostedAtMillis)
         } else {
             originalPostedAtMillis
         }
@@ -59,26 +53,16 @@ object RawNotificationObservationId {
     }
 
     private fun fallbackTransportPostedAtMillis(
-        bodyText: String,
+        candidate: RawNotificationCandidate,
         snapshotPostedAtMillis: Long
-    ): Long? {
-        val match = kakaoFallbackTransportPrefix.find(bodyText) ?: return null
-        val hour12 = match.groupValues[2].toInt()
-        val hour24 = when (match.groupValues[1]) {
-            "오전" -> if (hour12 == 12) 0 else hour12
-            "오후" -> if (hour12 == 12) 12 else hour12 + 12
-            else -> return null
-        }
-        val minute = match.groupValues[3].toInt()
-        return runCatching {
-            Instant.ofEpochMilli(snapshotPostedAtMillis)
-                .atZone(seoulZoneId)
-                .toLocalDate()
-                .atTime(hour24, minute)
-                .atZone(seoulZoneId)
-                .toInstant()
-                .toEpochMilli()
-        }.getOrNull()
+    ): Long {
+        val time = RawNotificationCandidateFactory.kakaoBlockTime(candidate.bodyText) ?: return snapshotPostedAtMillis
+        val posted = Instant.ofEpochMilli(snapshotPostedAtMillis).atZone(seoulZoneId)
+        // 누적 본문의 마지막 오전 시각이 실제 게시 분과 일치할 때만 앞의 오후를 전날로 봅니다.
+        val crossedMidnight = time.hour >= 12 && posted.hour < 12 &&
+            candidate.lastKakaoBlockTime == posted.toLocalTime().withSecond(0).withNano(0)
+        val date = if (crossedMidnight) posted.toLocalDate().minusDays(1) else posted.toLocalDate()
+        return date.atTime(time).atZone(seoulZoneId).toInstant().toEpochMilli()
     }
 
     private fun observationId(

@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { splitMonthsMinMessage } from '@/lib/utils/splitMonths';
+import { parseValidSplitMonths, splitMonthsMinMessage } from '@/lib/utils/splitMonths';
 
 interface MonthlySplitAmountControlProps {
   enabled: boolean;
@@ -22,8 +22,7 @@ export default function MonthlySplitAmountControl({
   onToggle,
   onSplitMonthsInputChange,
 }: MonthlySplitAmountControlProps) {
-  const hasPreviewAmount = typeof amountForPreview === 'number' && Number.isFinite(amountForPreview);
-  const monthsForPreview = Number.parseInt(splitMonthsInput, 10) || 2;
+  const monthsForPreview = parseValidSplitMonths(splitMonthsInput);
 
   return (
     <div>
@@ -62,9 +61,9 @@ export default function MonthlySplitAmountControl({
               }`}
             />
             <span className="text-sm text-slate-600">개월 분할</span>
-            {hasPreviewAmount && (
+            {amountForPreview !== undefined && monthsForPreview !== null && (
               <span className="ml-auto break-keep text-sm font-medium text-rose-800">
-                월 {Math.floor((amountForPreview as number) / monthsForPreview).toLocaleString()}원
+                월 {Math.floor(amountForPreview / monthsForPreview).toLocaleString()}원
               </span>
             )}
           </div>

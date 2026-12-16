@@ -7,6 +7,16 @@ jest.mock('@/contexts/CategoryContext', () => ({
   useCategoryContext: () => ({ getCategoryColor: () => '#123456' }),
 }));
 
+test('1천원 미만의 합계는 0천으로 줄이지 않는다', () => {
+  const rows: Expense[] = [1, 600, 999, 1000].map((amount, index) => ({
+    id: String(index), aggregateVersion: 1, date: '2028-02-0' + (index + 1), merchant: '버스', category: 'food', amount,
+  }));
+  render(<Calendar year={2028} month={2} selectedDate={null} onDateClick={jest.fn()} ledgerDays={groupLedgerByDate(rows)} />);
+  ['1원', '600원', '999원', '1천'].forEach((value, index) => {
+    expect(within(screen.getByTestId('calendar-day-2028-02-0' + (index + 1))).getByText(value)).toBeInTheDocument();
+  });
+});
+
 test('윤년 말일의 모든 거래를 합산하고 첫 세 건만 미리 보여주며 날짜가 옮겨진 거래도 갱신한다', () => {
   const rows: Expense[] = [1_000, 2_000, 3_000, 5_500, -500].map((amount, i) => ({
     id: String(i), aggregateVersion: 1, date: '2028-02-29', merchant: `거래 ${i}`, category: 'food', amount,

@@ -1,4 +1,3 @@
-import { sanitizeDecimalInput } from '@/lib/utils/decimalInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Asset, CryptoHolding } from '@/types/asset';
 import {
@@ -63,14 +62,6 @@ export function useCryptoHoldingManager({
     resetCryptoForm();
   }, [assetId, isCryptoAsset, isOpen, resetCryptoForm]);
 
-  const setQuantityInput = useCallback((value: string) => {
-    setQuantity(sanitizeDecimalInput(value));
-  }, []);
-
-  const setAvgPriceInput = useCallback((value: string) => {
-    setAvgPrice(value.replace(/[^0-9]/g, ''));
-  }, []);
-
   const addHolding = useCallback(async () => {
     if (!assetId || !isCryptoAsset || !selectedCoin || !quantity || isAddingHolding) {
       return false;
@@ -129,9 +120,9 @@ export function useCryptoHoldingManager({
     selectedCoin,
     selectCoin,
     quantity,
-    setQuantityInput,
+    setQuantityInput: setQuantity,
     avgPrice,
-    setAvgPriceInput,
+    setAvgPriceInput: setAvgPrice,
     currentPrice,
     isLoadingPrice,
     isAddingHolding,

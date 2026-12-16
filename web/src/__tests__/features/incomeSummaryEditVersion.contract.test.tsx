@@ -32,6 +32,28 @@ test('연 수입은 최신 월의 내역을 시각 역순으로 열고 다른 �
   expect(dialog.getByRole('button', { name: /환급금/ })).toBeVisible();
 });
 
+test('연 수입 갱신은 펼친 월과 키보드 포커스를 보존하고 사라진 월만 최신 월로 바꾼다', () => {
+  const income: Expense = { id: 'oct', aggregateVersion: 1, transactionType: 'income', category: 'salary',
+    date: '2026-10-05', merchant: '급여', amount: 1000 };
+  const prior = { ...income, id: 'sep', date: '2026-09-01', merchant: '보너스' };
+  const props = { isOpen: true, mode: 'yearly' as const, currentYear: 2026, currentMonth: 10, onClose: jest.fn() };
+  const { rerender } = render(<IncomeSummaryModal {...props} expenses={[income, prior]} />);
+  const september = screen.getByRole('button', { name: /2026년 9월/ });
+  september.focus();
+  fireEvent.click(september);
+  rerender(<IncomeSummaryModal {...props} expenses={[income, { ...prior, amount: 3000 }]} />);
+  expect(september).toHaveFocus();
+  expect(september).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /보너스/ })).toHaveTextContent('3,000원');
+  rerender(<IncomeSummaryModal {...props} expenses={[income]} />);
+  const october = screen.getByRole('button', { name: /2026년 10월/ });
+  expect(october).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(october);
+  rerender(<IncomeSummaryModal {...props} expenses={[income, prior]} />);
+  expect(october).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('button', { expanded: true })).not.toBeInTheDocument();
+});
+
 test.each(['save', 'delete'])('[LED-005] 수입 요약 %s는 편집을 시작한 버전을 전달한다', async action => {
   const expense: Expense = { id: 'income', aggregateVersion: 1, transactionType: 'income', category: 'salary',
     date: '2026-10-05', merchant: '급여', amount: 1000 };

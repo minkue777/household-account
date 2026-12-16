@@ -43,6 +43,7 @@ export function useLedgerYearSummary({ year, transactionType, householdKey, enab
         setError(false);
       }, {
         transactionType,
+        serverFirst: true,
         // 같은 범위의 마지막 성공값은 남기고 실패를 유효한 0원으로 바꾸지 않습니다.
         onError: () => { if (!cancelled) setError(true); },
       });

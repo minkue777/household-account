@@ -34,7 +34,7 @@ import { sumSignedAssetBalances, sumSignedBalancesByAssetType } from '@/lib/asse
 import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { assetStatisticsSessionKey, subscribeAssetStatisticsInvalidation } from '@/platform/reporting/assetStatisticsQueryCache';
 import { useChartMotion } from '@/components/common/useChartMotion';
-import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
+import { subscribeVisibleResume } from '@/platform/interaction/subscribeVisibleResume';
 
 ChartJS.register(
   CategoryScale,
@@ -149,18 +149,19 @@ export default function AssetStatsPage() {
   const [enabledSeries, setEnabledSeries] = useState<Set<TrendSeriesKey>>(new Set<TrendSeriesKey>(['all']));
   const trendPlugins = useMemo(() => [createAssetTrendPlugin()], []);
   const trendChartRef = useRef<ChartJS<'line', Array<number | null>, string> | null>(null);
-  const selectedPeriodRange = useMemo(() => resolveAssetStatisticsPeriod(selectedPeriod), [selectedPeriod]);
+  const selectedPeriodRange = resolveAssetStatisticsPeriod(selectedPeriod);
   const sessionScope = getClientSessionScope();
   const actorKey = sessionScope ? assetStatisticsSessionKey(sessionScope) : null;
   const canRead = isSessionVerified && !!householdKey && sessionScope?.householdId === householdKey
     && (sessionScope.accessMode === 'administrator-readonly' || sessionScope.memberId === currentMember?.id);
   // 세션 전환과 캐시 무효화에 맞춰 같은 시점의 이력만 재사용합니다.
+  const accountKey = JSON.stringify([actorKey, householdKey, currentMember?.id, remoteReadEpoch]);
   const { sourceKey, revision, cachedHistory } = useMemo(() => ({
-    sourceKey: JSON.stringify([actorKey, householdKey, currentMember?.id, remoteReadEpoch, selectedPeriodRange.endDate]),
+    sourceKey: JSON.stringify([accountKey, selectedPeriodRange.endDate]),
     revision: cacheRevision,
     cachedHistory: canRead ? peekAssetStatisticsHistory(selectedPeriodRange.endDate, { cacheEpoch: remoteReadEpoch }) : undefined,
-  }), [actorKey, householdKey, currentMember?.id, remoteReadEpoch, selectedPeriodRange.endDate, canRead, cacheRevision]);
-  const currentAssetRead = assetRead.key === sourceKey ? assetRead : undefined;
+  }), [accountKey, remoteReadEpoch, selectedPeriodRange.endDate, canRead, cacheRevision]);
+  const currentAssetRead = assetRead.key === accountKey ? assetRead : undefined;
   const activeAssets = currentAssetRead?.assets ?? EMPTY_ASSETS;
   const hasCurrentAssets = currentAssetRead?.assets !== undefined;
   const assetReadFailed = currentAssetRead?.failed ?? false;
@@ -178,8 +179,8 @@ export default function AssetStatsPage() {
 
   useEffect(() => {
     let active = true;
-    setAssetRead(previous => previous.key === sourceKey
-      ? { ...previous, failed: false } : { key: sourceKey, failed: false });
+    setAssetRead(previous => previous.key === accountKey
+      ? { ...previous, failed: false } : { key: accountKey, failed: false });
     if (!canRead) return undefined;
 
     try {
@@ -190,14 +191,14 @@ export default function AssetStatsPage() {
           const assets = nextAssets.filter(asset => asset.isActive);
           const stockIds = assets.filter(asset => asset.type === 'stock').map(asset => asset.id);
           setAssetRead(previous => {
-            const sameBalances = previous.key === sourceKey && previous.assets?.length === assets.length
+            const sameBalances = previous.key === accountKey && previous.assets?.length === assets.length
               && previous.assets.every((asset, index) => asset.type === assets[index].type
                 && asset.currentBalance === assets[index].currentBalance);
-            const sameAccounts = previous.key === sourceKey && previous.stockAccountIds?.size === stockIds.length
+            const sameAccounts = previous.key === accountKey && previous.stockAccountIds?.size === stockIds.length
               && stockIds.every(id => previous.stockAccountIds?.has(id));
             if (sameBalances && sameAccounts && !previous.failed) return previous;
             return {
-              key: sourceKey,
+              key: accountKey,
               assets: sameBalances ? previous.assets : assets,
               stockAccountIds: sameAccounts ? previous.stockAccountIds : new Set(stockIds),
               failed: false,
@@ -211,7 +212,7 @@ export default function AssetStatsPage() {
       console.error('자산 통계의 자산 목록을 불러오지 못했습니다.', error);
       return undefined;
     }
-  }, [canRead, sourceKey, assetRetry]);
+  }, [canRead, accountKey, assetRetry]);
 
   useEffect(() => {
     if (!canRead) return;
@@ -245,25 +246,9 @@ export default function AssetStatsPage() {
     return () => { active = false; };
   }, [canRead, remoteReadEpoch, selectedPeriodRange.endDate, sourceKey, cachedHistory, refreshRevision, revision]);
 
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible' && pendingHistoryRead.current?.key !== sourceKey) {
-        setRefreshRevision(value => value + 1);
-      }
-    };
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pageshow', refresh);
-    window.addEventListener('online', refresh);
-    window.addEventListener(ANDROID_NATIVE_RESUME_EVENT, refresh);
-    return () => {
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pageshow', refresh);
-      window.removeEventListener('online', refresh);
-      window.removeEventListener(ANDROID_NATIVE_RESUME_EVENT, refresh);
-    };
-  }, [sourceKey]);
+  useEffect(() => subscribeVisibleResume(() => {
+    if (pendingHistoryRead.current?.key !== sourceKey) setRefreshRevision(value => value + 1);
+  }), [sourceKey]);
 
   const visibleAssets = useMemo(
     () => financialOnly ? activeAssets.filter(asset => asset.type !== 'property' && asset.type !== 'loan') : activeAssets,

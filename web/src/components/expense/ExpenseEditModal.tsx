@@ -7,6 +7,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { Expense, TransactionType } from '@/types/expense';
 import { useMonthlySplitInput } from '@/lib/utils/useMonthlySplitInput';
+import { parseValidSplitMonths, splitMonthsMinMessage } from '@/lib/utils/splitMonths';
 import { isCommandUpdateRequired } from '@/platform/functions-api/commandUpdateRequired';
 import {
   buildExpenseUpdates,
@@ -97,7 +98,8 @@ export default function ExpenseEditModal({
     handleSplitMonthsInputChange,
     getValidSplitMonths,
   } = useMonthlySplitInput();
-  const [editSplitMonths, setEditSplitMonths] = useState(expense.splitTotal || 2);
+  const [editSplitInput, setEditSplitInput] = useState(String(expense.splitTotal || 2));
+  const editSplitMonths = parseValidSplitMonths(editSplitInput);
   const [showEditSplitGroup, setShowEditSplitGroup] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [pendingActionConfirm, setPendingActionConfirm] = useState<ExpenseActionConfirmType | null>(null);
@@ -171,8 +173,20 @@ export default function ExpenseEditModal({
     }
   };
 
+  const expenseChanges = (nextTags: string[]) => buildExpenseUpdates({
+    original: expense,
+    draft: { merchant, amountInput: amount, category, memo, date, tags: nextTags },
+  });
+
+  // 기존 거래의 분할 명령은 편집값을 받지 않고 서버에 저장된 원본만 사용합니다.
+  const needsSave = () => {
+    const changes = expenseChanges([...tags, tagInput]);
+    return !date || changes === null || Object.keys(changes).length > 0;
+  };
+  const saveBeforeSplit = (showSplitInput || showEditSplitGroup) && needsSave();
+
   const handleSave = async () => {
-    if (isSubmittingRef.current) {
+    if (isSubmittingRef.current || !date) {
       return;
     }
 
@@ -201,24 +215,7 @@ export default function ExpenseEditModal({
         await showAlert(tagDraft.error);
         return;
       }
-      const expenseUpdates = buildExpenseUpdates({
-        original: {
-          merchant: expense.merchant,
-          amount: expense.amount,
-          category: expense.category,
-          memo: expense.memo,
-          date: expense.date,
-          tags: expense.tags,
-        },
-        draft: {
-          merchant,
-          amountInput: amount,
-          category,
-          memo,
-          date,
-          tags: tagDraft.tags,
-        },
-      });
+      const expenseUpdates = expenseChanges(tagDraft.tags);
 
       if (expenseUpdates === null) {
         return;
@@ -290,7 +287,7 @@ export default function ExpenseEditModal({
       return;
     }
 
-    if (pendingActionConfirm === 'updateSplitGroup' && onUpdateSplitGroup) {
+    if (pendingActionConfirm === 'updateSplitGroup' && onUpdateSplitGroup && editSplitMonths !== null) {
       setPendingActionConfirm(null);
       onUpdateSplitGroup(editSplitMonths);
       onClose();
@@ -390,22 +387,25 @@ export default function ExpenseEditModal({
                   aria-label="변경할 분할 개월 수"
                   min="2"
                   max="24"
-                  value={editSplitMonths}
-                  onChange={(event) =>
-                    setEditSplitMonths(Math.max(2, Number.parseInt(event.target.value, 10) || 2))
-                  }
+                  value={editSplitInput}
+                  onChange={event => setEditSplitInput(event.target.value)}
                   className="h-11 w-20 rounded-lg border border-slate-300 px-3 text-center focus:outline-rose-700"
                 />
                 <span className="text-sm text-slate-600">개월로 변경</span>
               </div>
+              {editSplitMonths === null && <p role="alert" className="text-sm text-red-700">{splitMonthsMinMessage}</p>}
               <div className="flex gap-2">
                 <button
-                  onClick={() => setShowEditSplitGroup(false)}
+                  onClick={() => {
+                    setEditSplitInput(String(expense.splitTotal || 2));
+                    setShowEditSplitGroup(false);
+                  }}
                   className="min-h-11 flex-1 rounded-xl bg-white px-2 text-sm font-medium text-slate-700 ring-1 ring-inset ring-slate-200"
                 >
                   취소
                 </button>
                 <button
+                  disabled={editSplitMonths === null || saveBeforeSplit}
                   onClick={() => {
                     if (onUpdateSplitGroup) {
                       setPendingActionConfirm('updateSplitGroup');
@@ -483,7 +483,7 @@ export default function ExpenseEditModal({
             : undefined
         }
         rightButton={
-          !isIncome && showSplitInput && onSplitMonths
+          !isIncome && showSplitInput && onSplitMonths && !saveBeforeSplit
             ? {
                 label: '분할 적용',
                 onClick: () => {
@@ -498,7 +498,8 @@ export default function ExpenseEditModal({
             : {
                 label: isSubmitting ? '저장 중...' : '저장',
                 onClick: () => void handleSave(),
-                disabled: isSubmitting || (isIncome && (!memo.trim() || parsePositiveExpenseAmount(amount) === null)),
+                disabled: isSubmitting || !date || parsePositiveExpenseAmount(amount) === null
+                  || (isIncome ? !memo.trim() : !merchant.trim()),
                 icon: <Check aria-hidden className="h-4 w-4" />,
               }
         }
@@ -539,7 +540,8 @@ export default function ExpenseEditModal({
           onDateChange={setDate}
           monthlySplit={{
             enabled: Boolean(onSplitMonths && !expense.splitGroupId),
-            showSplitInput,
+            showSplitInput: showSplitInput && !saveBeforeSplit,
+            saveBeforeSplit,
             splitMonthsInput,
             splitMonthsError,
             onToggle: toggleSplitInput,

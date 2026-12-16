@@ -83,6 +83,26 @@ it('[T-CAT-005][T-CAT-006] 실제 Catalog 읽기는 active 정렬·기본값을 
   expect(screen.getByLabelText('목록')).toHaveTextContent('"ready":false,"failed":true');
 });
 
+it('설정에서 카테고리만 다시 읽을 때 새 응답 전까지 이전 목록과 편집 잠금을 유지한다', async () => {
+  let context!: ReturnType<typeof useCategoryContext>;
+  function Editor() { context = useCategoryContext(); return null; }
+  render(<CategoryProvider><Editor /></CategoryProvider>);
+  await waitFor(() => expect(mockWatch).toHaveBeenCalledTimes(1));
+  const [, , first, fail] = mockWatch.mock.calls[0];
+  act(() => first(snapshot(catalog(3))));
+  act(() => fail(new Error('offline')));
+  act(() => context.retryCategoryRead());
+  await waitFor(() => expect(mockWatch).toHaveBeenCalledTimes(2));
+  expect(mockWatch.mock.results[0].value).toHaveBeenCalledTimes(1);
+  act(() => first(snapshot(catalog(7))));
+  expect(context.catalogVersion).toBe(3);
+  expect(context.serverSnapshotReady).toBe(false);
+  act(() => mockWatch.mock.calls[1][2](snapshot(catalog(8))));
+  expect(context.catalogVersion).toBe(8);
+  expect(context.serverSnapshotReady).toBe(true);
+  expect(context.readError).toBeNull();
+});
+
 it('삭제는 준비 횟수와 무관하게 확정 응답 버전을 반환하고 추가 조회하지 않는다', async () => {
   mockExecute.mockResolvedValue({ catalogVersion: 12 });
   expect(await categoryCommands.archive('house-1', 'food', 3)).toBe(12);

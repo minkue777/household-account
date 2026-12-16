@@ -35,7 +35,19 @@ function assertCurrent(marker: object) {
   if (getClientSessionMarker() !== marker) throw new Error('SESSION_CHANGED');
 }
 
-async function recoverAndroidFirebaseSession(marker: object): Promise<void> {
+// 같은 세션에서 동시에 만료된 요청은 인증만 공유하고, 각각 원래 명령으로 재시도합니다.
+let recovering: { marker: object; task: Promise<void> } | undefined;
+
+function recoverAndroidFirebaseSession(marker: object): Promise<void> {
+  if (recovering?.marker === marker) return recovering.task;
+  const task = restoreSession(marker).finally(() => {
+    if (recovering?.task === task) recovering = undefined;
+  });
+  recovering = { marker, task };
+  return task;
+}
+
+async function restoreSession(marker: object): Promise<void> {
   const {
     getCurrentUser,
     refreshAndroidWebAuth,

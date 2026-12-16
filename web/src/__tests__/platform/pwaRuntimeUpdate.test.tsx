@@ -2,7 +2,7 @@ import ExpenseTagInput from '@/components/expense/ExpenseTagInput';
 import { LoanRepaymentFields } from '@/components/assets/AssetFormFields';
 import { useState } from 'react';
 import CategorySelector from '@/components/common/CategorySelector';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PwaRuntimeUpdate } from '@/platform/pwa/PwaRuntimeUpdate';
 import { HouseholdCommandClient } from '@/platform/functions-api/householdCommandClient';
 
@@ -61,7 +61,7 @@ describe('실제 PWA 업데이트 React composition', () => {
     Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
     Object.defineProperty(globalThis, 'MessageChannel', { configurable: true, value: class {
       port1 = { onmessage: undefined as any, close() {} };
-      port2 = { reply: (data: unknown) => this.port1.onmessage?.({ data }) };
+      port2 = { close() {}, reply: (data: unknown) => this.port1.onmessage?.({ data }) };
     } });
   });
   afterEach(() => jest.useRealTimers());
@@ -103,6 +103,17 @@ describe('실제 PWA 업데이트 React composition', () => {
     complete();
     act(() => container.dispatchEvent(new Event('controllerchange')));
     expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('대기 중인 버전 확인에 응답이 없으면 수동 재확인만 허용한다', async () => {
+    mockWorker.postMessage.mockImplementationOnce(() => {});
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+    await act(async () => { render(<PwaRuntimeUpdate />); });
+    act(() => jest.advanceTimersByTime(3_000));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다시 확인' })); });
+    expect(screen.getByRole('button', { name: '갱신' })).toBeEnabled();
+    expect(activationMessages()).toHaveLength(0);
+    expect(mockReload).not.toHaveBeenCalled();
   });
 
   it('교체 지연은 갱신 중으로 표시하며 반복 클릭이나 시간 경과로 재전송·reload하지 않는다', async () => {
@@ -154,6 +165,28 @@ describe('실제 PWA 업데이트 React composition', () => {
       mockWorker.dispatchEvent(new Event('statechange'));
     });
     expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('갱신 검사 전에 시작된 설치도 완료되는 즉시 안내한다', async () => {
+    mockWorker.state = 'installing';
+    Object.assign(mockRegistration, { waiting: null, installing: mockWorker });
+    render(<PwaRuntimeUpdate />);
+    await waitFor(() => expect(mockRegistration.update).toHaveBeenCalled());
+    expect(screen.queryByText('갱신')).toBeNull();
+    Object.assign(mockRegistration, { waiting: mockWorker, installing: undefined });
+    mockWorker.state = 'installed';
+    act(() => { mockWorker.dispatchEvent(new Event('statechange')); });
+    expect(await screen.findByText('갱신')).toBeInTheDocument();
+  });
+
+  it('닫은 편집창의 변경은 새 편집창의 입력 폐기 확인을 일으키지 않는다', async () => {
+    const view = render(<><PwaRuntimeUpdate /><input key="one" aria-label="금액" defaultValue="100" /></>);
+    changeInput('250');
+    view.rerender(<><PwaRuntimeUpdate /><input key="two" aria-label="금액" defaultValue="300" /></>);
+    await screen.findByText('갱신');
+    await clickUpdate();
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(activationMessages()).toHaveLength(1);
   });
 
   it('미저장 입력은 취소하면 보존하고 폐기 승인한 그대로라면 활성화 후 reload한다', async () => {

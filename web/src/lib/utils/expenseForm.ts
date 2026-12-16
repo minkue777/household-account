@@ -1,4 +1,5 @@
 import { normalizeExpenseTags } from '@/lib/utils/expenseTags';
+import { parseNonNegativeInteger } from '@/lib/utils/decimalInput';
 
 type CategoryKey = string;
 
@@ -40,11 +41,8 @@ export function trimExpenseMerchant(merchant: string): string {
 }
 
 export function parsePositiveExpenseAmount(amountInput: string): number | null {
-  const parsed = Number.parseInt(amountInput, 10);
-  if (Number.isNaN(parsed) || parsed <= 0) {
-    return null;
-  }
-  return parsed;
+  const parsed = parseNonNegativeInteger(amountInput);
+  return parsed !== null && parsed > 0 ? parsed : null;
 }
 
 export function isExpenseSubmitEnabled(merchant: string, amountInput: string): boolean {

@@ -90,7 +90,7 @@ function CardSettingsForm({
   ownerName,
 }: CardOwner) {
   const mutation = useSettingsMutation(`${householdId}:${ownerMemberId}`);
-  const { cards, isLoading, loadError, draggingCardId, handleCardPointerDown, justDragged } =
+  const { cards, isLoading, loadError, retry, orderError, draggingCardId, handleCardPointerDown, justDragged } =
     useRegisteredCardList({ householdId, ownerMemberId, ownerName });
   const [isOpen, setIsOpen] = useSettingsSectionExpansion();
   const [selectedTab, setSelectedTab] = useState<CardTab>('credit');
@@ -305,11 +305,9 @@ function CardSettingsForm({
                     </div>
                   </div>
                 </div>
-              ) : isLoading ? (
+              ) : isLoading && cards.length === 0 ? (
                 <div className="p-6 text-center text-sm text-slate-400">불러오는 중입니다.</div>
-              ) : loadError && cards.length === 0 ? (
-                <div className="p-6 text-center text-sm text-red-500">{loadError}</div>
-              ) : filteredCards.length === 0 ? (
+              ) : loadError && cards.length === 0 ? null : filteredCards.length === 0 ? (
                 <div className="p-6 text-center text-sm text-slate-400">
                   {cards.length === 0 ? '등록된 카드가 없습니다.' : '이 분류에 등록된 카드가 없습니다.'}
                 </div>
@@ -336,6 +334,13 @@ function CardSettingsForm({
                 </div>
               )}
 
+              {loadError && (
+                <div role="alert" className="flex items-center justify-between gap-2 px-4 text-sm text-red-700">
+                  {loadError}
+                  <button type="button" onClick={retry} className="min-h-11 shrink-0 font-semibold underline">다시 시도</button>
+                </div>
+              )}
+              {orderError && <p className="px-4 pb-3 text-sm text-red-600" role="alert">{orderError}</p>}
               {!isAdding && ownerMemberId && ownerName && !isLoading && !loadError && (
                 <button
                   onClick={() => setIsAdding(true)}

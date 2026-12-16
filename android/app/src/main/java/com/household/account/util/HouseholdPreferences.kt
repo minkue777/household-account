@@ -19,13 +19,19 @@ object HouseholdPreferences {
     private fun mirror(context: Context): SessionMirror = mirrorInstance ?: synchronized(this) {
         mirrorInstance ?: SessionMirror(AndroidSessionMirrorStore(context.applicationContext)).also {
             // Native legacy identity is not authority and cannot remain in plaintext.
-            check(prefs(context).edit().remove("householdKey").remove("memberId")
-                .remove("memberName").remove("partnerName").remove("sessionGeneration").commit())
+            val preferences = prefs(context)
+            val legacyKeys = listOf("householdKey", "memberId", "memberName", "partnerName", "sessionGeneration")
+            if (legacyKeys.any(preferences::contains)) {
+                val editor = preferences.edit()
+                legacyKeys.forEach(editor::remove)
+                check(editor.commit())
+            }
             mirrorInstance = it
         }
     }
 
     fun snapshot(context: Context): SessionMirrorSnapshot? = mirror(context).snapshot()
+    internal fun sessionFor(context: Context, uid: String?) = mirror(context).sessionFor(uid)
     fun currentScope(context: Context): CaptureSessionScope {
         val current = snapshot(context)
         return CaptureSessionScope(current?.householdId.orEmpty(), current?.memberId.orEmpty(), current?.generation ?: 0L)

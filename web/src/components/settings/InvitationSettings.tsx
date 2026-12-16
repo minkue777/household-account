@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, UserPlus } from 'lucide-react';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { householdCommands } from '@/features/access-household/application/householdCommands';
@@ -15,7 +15,14 @@ export default function InvitationSettings() {
   const [invitation, setInvitation] = useState<InvitationView | null>(null);
   const [isIssuing, setIsIssuing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ target: InvitationView; success: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!invitation) return;
+    const remaining = Date.parse(invitation.expiresAt) - Date.now();
+    const timer = window.setTimeout(() => { setInvitation(null); setCopyResult(null); }, Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [invitation]);
 
   const issueInvitation = async () => {
     if (!householdKey) return;
@@ -24,7 +31,7 @@ export default function InvitationSettings() {
     try {
       const result = await householdCommands.createInvitation(householdKey);
       setInvitation(result);
-      setCopied(false);
+      setCopyResult(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '초대 코드를 만들지 못했습니다.');
     } finally {
@@ -34,8 +41,17 @@ export default function InvitationSettings() {
 
   const copyInvitation = async () => {
     if (!invitation) return;
-    await navigator.clipboard.writeText(invitation.invitationCode);
-    setCopied(true);
+    if (!(Date.parse(invitation.expiresAt) > Date.now())) {
+      setInvitation(null);
+      return;
+    }
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(invitation.invitationCode);
+      setCopyResult({ target: invitation, success: true });
+    } catch {
+      setCopyResult({ target: invitation, success: false });
+    }
   };
 
   return (
@@ -72,8 +88,11 @@ export default function InvitationSettings() {
             </button>
           </div>
           <p className="mt-1 text-center text-xs text-slate-400">
-            {copied ? '복사했습니다 · ' : ''}{new Date(invitation.expiresAt).toLocaleTimeString('ko-KR')}까지 유효
+            {copyResult?.target === invitation && copyResult.success ? '복사했습니다 · ' : ''}{new Date(invitation.expiresAt).toLocaleTimeString('ko-KR')}까지 유효
           </p>
+          {copyResult?.target === invitation && !copyResult.success && (
+            <p role="alert" className="mt-2 text-sm text-red-500">복사하지 못했습니다. 초대 코드를 직접 복사해 주세요.</p>
+          )}
         </div>
       )}
       {error && <p className="mt-2 text-sm text-red-500">{error}</p>}

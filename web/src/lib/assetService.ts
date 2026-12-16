@@ -10,7 +10,7 @@ import {
 } from './assets/portfolioAuthority';
 import { confirmedAsset, recordConfirmationAssets } from './assets/portfolioConfirmation';
 import {
-  assetConflictPatch, changedFieldsStillMatch, intendedAssetPatch, isAssetVersionMismatch, sameAssetContent,
+  assetConflictPatch, assetPatchForVersion, changedFieldsStillMatch, intendedAssetPatch, isAssetVersionMismatch, sameAssetContent,
 } from './assets/portfolioEdit';
 
 export {
@@ -143,7 +143,7 @@ export async function updateAsset(
         result = await portfolioCommands.updateAsset(
           householdId,
           id,
-          effectivePatch,
+          assetPatchForVersion(commandBase, effectivePatch),
           commandExpectedVersion
         );
       } catch (error) {
@@ -167,7 +167,7 @@ export async function updateAsset(
         result = await portfolioCommands.updateAsset(
           householdId,
           id,
-          effectivePatch,
+          assetPatchForVersion(commandBase, effectivePatch),
           commandExpectedVersion
         );
       }
