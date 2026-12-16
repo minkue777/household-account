@@ -50,7 +50,13 @@ test('[T-PERF-HOLD-001][HOLD-005] 계좌는 배당 응답 전에 열리고 클�
     const detail = modal(page, '배당 조회 계좌');
     await expect(detail.getByRole('button', { name: /배당 ETF/ })).toBeVisible();
     await expect(detail.getByText('배당 정보를 불러오는 중입니다.')).toHaveCount(2);
-    await expect.poll(() => queries).toEqual([['005930', '069500']]);
+    // 화면에서 먼저 보이는 종목부터 요청합니다. 이름 정렬과 코드 정렬은 서로 다릅니다.
+    const codesInDisplayOrder = ['069500', '005930'];
+    const rows = detail.getByRole('button', { name: /배당 ETF|일반 주식/ });
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('배당 ETF');
+    await expect(rows.last()).toContainText('일반 주식');
+    await expect.poll(() => queries).toEqual([codesInDisplayOrder]);
     release();
     await expect(detail.getByText('최근 지급 120원 · 연 1회')).toBeVisible();
     await expect(detail.getByRole('button', { name: /일반 주식/ }).getByText('최근 지급 350원 · 연 1회')).toBeVisible();
@@ -63,7 +69,7 @@ test('[T-PERF-HOLD-001][HOLD-005] 계좌는 배당 응답 전에 열리고 클�
     await writeProjection(150);
     await page.locator(`[data-asset-id="${assetId}"]`).click();
     await expect(detail.getByText('최근 지급 150원 · 연 1회')).toBeVisible();
-    expect(queries).toEqual([['005930', '069500'], ['005930', '069500']]);
+    expect(queries).toEqual([codesInDisplayOrder, codesInDisplayOrder]);
   } finally {
     release();
     await page.unrouteAll({ behavior: 'wait' });
