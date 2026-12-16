@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createHouseholdThroughUi, resetTestAccount } from './emulator';
-import { addExpenseThroughUi, documentId, expectInsideViewport, openExpenseEdit } from './finance-helpers';
+import { addExpenseThroughUi, documentId, expectInsideViewport, findExpense, openExpenseEdit } from './finance-helpers';
 
 test.beforeEach(resetTestAccount);
 
@@ -34,7 +34,19 @@ test('[LED-001][LED-004] 모바일의 긴 가맹점명은 원장·편집 화면�
   expect(valueBox.x + valueBox.width <= splitBox.x || valueBox.y + valueBox.height <= splitBox.y).toBe(true);
   await split.click();
   const preview = dialog.getByText('월 626,016,000원', { exact: true });
+  await expect(dialog.getByRole('status')).toBeVisible();
+  await expect(dialog.getByRole('status')).toHaveText('변경 내용을 먼저 저장한 뒤 월별 분할을 다시 선택해 주세요.');
+  await expect(preview).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '분할 적용', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await findExpense(request, documentId(row)))?.fields?.amount?.integerValue).toBe('1252032000');
+
+  await openExpenseEdit(page, documentId(row));
+  await expect(largeAmount).toBeVisible();
+  await split.click();
   await expect(preview).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '분할 적용', exact: true })).toBeEnabled();
   await split.click();
   await expect(preview).toBeHidden();
   await amount.fill('12000');
@@ -54,5 +66,8 @@ test('[LED-001][LED-004] 모바일의 긴 가맹점명은 원장·편집 화면�
   await dialog.getByPlaceholder('메모를 입력하세요').fill('길어도 저장 가능');
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await findExpense(request, documentId(row)))?.fields).toMatchObject({
+    amount: { integerValue: '12000' }, memo: { stringValue: '길어도 저장 가능' },
+  });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

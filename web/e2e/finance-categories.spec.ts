@@ -1,5 +1,5 @@
 import { devices, expect, test } from '@playwright/test';
-import { commitFixture, firestoreFields, readFirestoreCollection, resetTestAccount, writeFirestoreFixture } from './emulator';
+import { commitFixture, executeHouseholdCommand, firestoreFields, readFirestoreCollection, resetTestAccount, signInTestAccount, writeFirestoreFixture } from './emulator';
 import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, dragCategoryByTouch, expectInsideViewport, expectStoredCategoryOrder, findExpense, integerField, openAddTransaction, openCategorySettings, openExpenseEdit, readStoredCategories, seoulDate, textField, waitForExpense } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
@@ -575,8 +575,20 @@ test('[CAT-002][CAT-003] 기본 카테고리 삭제와 음수 예산은 실제 �
   await page.getByRole('button', { name: /^카테고리\s*5개$/ }).click();
   await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();
   await page.getByPlaceholder('카테고리명').fill('음수 예산');
-  await page.getByPlaceholder('예산 없음').fill('-1');
-  await page.getByRole('button', { name: '추가', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '카테고리 변경 실패' })).toBeVisible();
+  const budget = page.getByPlaceholder('예산 없음');
+  await budget.fill('-1');
+  await expect(budget).toHaveAttribute('aria-invalid', 'true');
+  const budgetError = page.getByRole('alert').filter({ hasText: '월 예산' });
+  await expect(budgetError).toBeVisible();
+  await expect(budgetError).toHaveText('월 예산은 0원 이상의 정수로 입력해 주세요.');
+  await expect(page.getByRole('button', { name: '추가', exact: true })).toBeDisabled();
+  expect(await readFirestoreCollection(request, `households/${householdId}/categoryCatalog`)).toEqual(before);
+
+  // 화면에서 막은 값도 서버에 직접 전달하면 같은 카탈로그를 보존해야 합니다.
+  const { idToken } = await signInTestAccount(request);
+  await expect(executeHouseholdCommand(request, {
+    idToken, householdId, command: 'category.create.v1',
+    payload: { category: { label: '음수 예산', color: '#4ADE80', budget: -1 } },
+  })).rejects.toThrow(/^INVALID_CATEGORY_BUDGET$/);
   expect(await readFirestoreCollection(request, `households/${householdId}/categoryCatalog`)).toEqual(before);
 });

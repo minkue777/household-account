@@ -163,7 +163,12 @@ test('[DIV-006][STAT-005] 배당 이벤트의 실제 SDK 조회 이후 변환 �
   }
   await page.goto('/assets/stats');
   const card = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: '배당금 현황', exact: true }) }).last();
-  await expect(card.getByRole('alert')).toHaveText('배당금 정보를 불러오지 못했습니다.');
+  const alert = card.getByRole('alert');
+  await expect(alert).toHaveText(/^배당금 정보를 불러오지 못했습니다\.\s*다시 시도$/);
+  const retry = alert.getByRole('button', { name: '다시 시도', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeEnabled();
+  await expect(card.getByTestId('annual-dividend')).toHaveText('조회 실패');
   await expect(card.getByText('데이터 없음', { exact: true })).toHaveCount(0);
 });
 
