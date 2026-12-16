@@ -119,6 +119,7 @@ import LedgerPage from '@/components/home/LedgerPage';
 import HouseholdGuard from '@/components/HouseholdGuard';
 import { StartupDisplayProvider } from '@/contexts/StartupDisplayContext';
 import { StartupHandoff } from '@/contexts/StartupHandoff';
+import { Platform } from '@/lib/utils/platform';
 
 describe('first home complete paint contract', () => {
   let frameCallbacks: FrameRequestCallback[];
@@ -304,6 +305,32 @@ describe('first home complete paint contract', () => {
     expect(markWebFirstHomeCompletePaint).toHaveBeenCalledTimes(1);
     view.rerender(startupHome());
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { mountMs: 2_000, dataMs: 2_500, visibleMs: 3_000 },
+    { mountMs: 1_969, dataMs: 4_270, visibleMs: 4_270 },
+    { mountMs: 3_500, dataMs: 3_500, visibleMs: 3_500 },
+  ])('[T-LED-001] iPhone 홈 화면 앱은 문서 시작 후 $mountMs ms에 실행되고 데이터가 $dataMs ms에 오면 $visibleMs ms에 홈을 연다', ({ mountMs, dataMs, visibleMs }) => {
+    jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    jest.spyOn(Platform, 'isIOSPWA').mockReturnValue(true);
+    jest.advanceTimersByTime(mountMs);
+    if (dataMs === mountMs) prepareHome();
+    const view = render(startupHome());
+    if (dataMs > mountMs) {
+      act(() => jest.advanceTimersByTime(dataMs - mountMs));
+      expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
+      prepareHome();
+      view.rerender(startupHome());
+    }
+    if (visibleMs > dataMs) {
+      act(() => jest.advanceTimersByTime(visibleMs - dataMs - 1));
+      expect(screen.queryByTestId('home-calendar')).not.toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(1));
+    }
+    expect(screen.getByTestId('home-calendar')).toBeVisible();
+    flushFrame(); flushFrame();
+    expect(markWebFirstHomeCompletePaint).toHaveBeenCalledTimes(1);
   });
 
   it('[T-LED-001] 최소시간보다 느린 데이터는 도착 즉시 표시하고 대기를 다시 시작하지 않는다', () => {

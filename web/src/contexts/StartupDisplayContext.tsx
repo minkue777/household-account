@@ -32,7 +32,9 @@ export function StartupDisplayProvider({ children }: { children: React.ReactNode
   }, []);
   useEffect(() => {
     if (skipMinimum) return;
-    const remaining = STARTUP_MINIMUM_DISPLAY_MS - (nativeStartupElapsed() ?? 0);
+    // iPhone 홈 화면 앱은 첫 문서 요청과 React 준비 시간도 3초에 포함합니다.
+    const elapsed = Platform.isIOSPWA() ? performance.now() : (nativeStartupElapsed() ?? 0);
+    const remaining = STARTUP_MINIMUM_DISPLAY_MS - elapsed;
     if (remaining <= 0) {
       setReady(true);
       return;

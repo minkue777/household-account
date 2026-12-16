@@ -62,7 +62,13 @@ describe('[T-LED-001] 문서 최초 시작 화면의 경로·인증 경계', () 
       next.unmount();
 
       Object.defineProperty(performance, 'timeOrigin', { configurable: true, value: Date.now() + 60_000 });
-      render(guardedPage());
+      // 새 문서는 이전 문서에서 경과한 3초를 이어받지 않습니다.
+      const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+      try {
+        render(guardedPage());
+      } finally {
+        now.mockRestore();
+      }
       expect(screen.getByRole('status')).toHaveAttribute('data-startup-mode', 'brand');
     } finally {
       agent.mockRestore();

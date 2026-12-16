@@ -164,7 +164,7 @@ describe('공통 웹 시작 화면과 기존 Android 앱의 시작 화면 인계
     }
   );
 
-  it('PWA에는 Android 경과 시간 값이 있어도 웹의 3초를 그대로 적용한다', () => {
+  it('일반 브라우저에는 Android 경과 시간 값이 있어도 웹의 3초를 그대로 적용한다', () => {
     delete window.HouseholdNativeBridge;
     delete window.__HOUSEHOLD_NATIVE_STARTUP__;
     window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ = 3_500;
