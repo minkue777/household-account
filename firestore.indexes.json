@@ -1,6 +1,48 @@
 {
   "indexes": [
     {
+      "collectionGroup": "captureRecords",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "amountInWon",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "approvalDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "captureRecords",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "approvalAmountInWon",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "approvalDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "captureRecords",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "foreignPayment.amount",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "approvalDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "asset_history",
       "queryScope": "COLLECTION",
       "fields": [
@@ -217,6 +259,24 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "transactionType",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "accountingDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "ledgerTransactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "householdId",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "accountingDate",
           "order": "ASCENDING"
         }
@@ -284,6 +344,36 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "title",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "text",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "bigText",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "textLines",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "fullText",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "notification_debug_logs",
+      "fieldPath": "normalizedText",
+      "indexes": []
+    },
     {
       "collectionGroup": "householdMembershipViews",
       "fieldPath": "householdId",

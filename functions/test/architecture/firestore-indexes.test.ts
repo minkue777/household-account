@@ -32,6 +32,19 @@ function configuration(): IndexConfiguration {
 
 describe("Firestore 운영 인덱스 계약", () => {
   it.each([
+    ["ledgerTransactions", ["householdId", "transactionType", "accountingDate"]],
+    ["captureRecords", ["amountInWon", "approvalDate"]],
+    ["captureRecords", ["approvalAmountInWon", "approvalDate"]],
+    ["captureRecords", ["foreignPayment.amount", "approvalDate"]],
+  ] as const)("%s의 동등 조건과 기간을 함께 제한하는 쿼리를 지원한다 (%j)", (collectionGroup, fields) => {
+    expect(configuration().indexes).toContainEqual({
+      collectionGroup, queryScope: "COLLECTION",
+      fields: fields.map(fieldPath => ({ fieldPath, order: "ASCENDING" })),
+    });
+  });
+
+  it.each([
+    ["notification_debug_logs", ["title", "text", "bigText", "textLines", "fullText", "normalizedText"]],
     ["assetSnapshots", ["byType", "byOwnerRefKey", "ownerDisplayNames", "sourceAssetVersions"]],
     ["dividend_snapshots", ["events", "monthlyData", "monthlyAmounts"]],
   ] as const)("%s의 문서 내부 조회 전용 payload는 하위 필드를 포함해 자동 색인하지 않는다", (collectionGroup, payloadFields) => {
@@ -52,6 +65,9 @@ describe("Firestore 운영 인덱스 계약", () => {
     ["assetSnapshots", "householdId", ["ASCENDING"]],
     ["dividend_snapshots", "householdId", ["ASCENDING"]],
     ["dividend_snapshots", "year", ["ASCENDING"]],
+    ["notification_debug_logs", "householdId", ["ASCENDING"]],
+    ["notification_debug_logs", "createdAt", ["ASCENDING", "DESCENDING"]],
+    ["notification_debug_logs", "parserOutcome", ["ASCENDING"]],
   ] as const)("%s의 %s 최상위 조회 필드에는 자동 색인을 보존한다", (collectionGroup, fieldPath, orders) => {
     const overrides = configuration().fieldOverrides.filter(candidate => candidate.collectionGroup === collectionGroup);
     const effective = overrides.find(candidate => candidate.fieldPath === fieldPath)
