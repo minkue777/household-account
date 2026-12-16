@@ -33,7 +33,7 @@ export type AndroidProviderParseResult =
       readonly kind: "Parsed";
       readonly payment?: ParsedPaymentGolden;
       readonly foreignCurrencyPayment?: Omit<ParsedPaymentGolden, "amountInWon" | "approvalAmountInWon"> & {
-        readonly currency: "JPY" | "USD";
+        readonly currency: "JPY";
         readonly amount: number;
       };
       readonly balance?: {

@@ -55,28 +55,19 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
 }
 
 describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () => {
-  it("[PARSE-LOTTE-001][IOS-016] 해외 승인 원금과 최초 환산액을 문자·단축어 재수신에도 유지한다", async () => {
-    const getRateInWon = vi.fn<PaymentExchangeRatePort["getRateInWon"]>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ rateInWon: 1350, rateDate: "2026-09-04", provider: "frankfurter-ecb" })
-      .mockResolvedValue({ rateInWon: 1390, rateDate: "2026-09-04", provider: "frankfurter-ecb" });
+  it("[PARSE-LOTTE-001][IOS-016] 등록한 롯데카드의 해외승인도 환율을 조회하거나 지출로 기록하지 않는다", async () => {
+    const getRateInWon = vi.fn<PaymentExchangeRatePort["getRateInWon"]>();
     const subject = setup({ getRateInWon });
     const postedAt = "2026-09-06T14:03:08+09:00";
     const body = "[Web발신]\nTEST.SHOP\nUSD 11.13 해외승인\n김*은 롯데7*1*\n일시불 09/06 14:03\n누적920,400원";
-    const shortcut = () => subject.shortcut("[카드알림]\n롯데카드\n" + body, postedAt, "ios.lotte.usd");
-    const ledger = () => subject.memory.documentsInCollection("households/house/ledgerTransactions");
-    expect(await shortcut()).toEqual({ kind: "retryable-failure" });
-    expect(ledger()).toHaveLength(0);
-    expect(await shortcut()).toMatchObject({ kind: "created" });
-    expect(getRateInWon).toHaveBeenCalledWith("USD", "2026-09-06");
-    expect(await subject.submit({ title: "롯데카드", text: body, postedAt })).toMatchObject({
-      value: { transactionResult: { kind: "duplicate" } },
+    expect(createShortcutCardMessageParser().parse({
+      message: "[카드알림]\n롯데카드\n" + body, receivedAt: postedAt, zoneId: "Asia/Seoul",
+    }).kind).toBe("Rejected");
+    expect(await subject.submit({ title: "롯데카드", text: body, postedAt })).toEqual({
+      kind: "success", value: { completion: "terminal", observationId: "observation.flow" },
     });
-    expect(ledger()).toHaveLength(1);
-    expect(ledger()[0].value).toMatchObject({
-      amountInWon: 15026, merchant: "TEST.SHOP", accountingDate: "2026-09-06",
-      foreignPayment: { currency: "USD", amount: 11.13, rateInWon: 1350, rateDate: "2026-09-04" },
-    });
+    expect(getRateInWon).not.toHaveBeenCalled();
+    expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(0);
   });
 
   it.each([

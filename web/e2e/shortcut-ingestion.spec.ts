@@ -183,19 +183,18 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
     contractVersion: 'android-raw-notification.v1', observationId: randomUUID(),
     packageName: 'com.samsung.android.messaging', notification: { postedAt, title, text: prefix + text },
   });
-  const corp = `가상 문구점\n21,500원 승인\n김*은 롯데법인7812\n일시불 ${day} 00:00\n누적192,000원`;
+  const hyundai = `현대 MY BUSINESS 승인\n김*은\n8,600원 일시불\n${day} 00:00\n가상 마트\n누적91,300원`;
+  const lotte = `가상 문구점\n21,500원 승인\n김*은 롯데7812\n일시불 ${day} 00:00\n누적192,000원`;
   const samples = [
-    ['롯데', '가상 문구점', 21500, corp],
-    ['롯데', 'TEST.SHOP', 13407, `TEST.SHOP\nKRW 13,407 해외승인\n김*은 롯데7*1*\n일시불 ${day} 00:00\n누적205,407원`],
-    ['현대', '가상 마트', 8600, `현대 MY BUSINESS 승인\n김*은\n8,600원 일시불\n${day} 00:00\n가상 마트\n누적91,300원`],
+    ['롯데', '가상 문구점', 21500, lotte],
+    ['현대', '가상 마트', 8600, hyundai],
     ['하나', '가상 서점', 7300, `하나7*1*승인 김*은 7,300원 일시불 ${day} 00:00 가상 서점 누적92,400원`],
     ['국민', '가상 병원', 5200, `KB국민카드7812승인\n김*은님\n5,200원 일시불\n${day} 00:00\n가상 병원\n누적31,000원`],
     ['신한', '예시 문구', 6100, `신한카드(7812)승인 김*은 6,100원(일시불)${day} 00:00 예시 문구 누적107,200원`],
-    ['롯데', '예시 통신 자동이체', 18300, `예시 통신 자동이체\n18,300원(1건) 승인\n김*은 롯데7*1*\n${day}`],
   ] as const;
-  expect(await iphone(samples[2][3])).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
+  expect(await iphone(hyundai)).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
   for (const issuer of new Set(samples.map(([issuer]) => issuer))) await registerCard(request, actor, issuer, '7812');
-  expect((await android(corp.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
+  expect((await android(lotte.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
   const ids = [];
   for (const [issuer, merchant, amountInWon, body] of samples) {
     const { transactionResult } = issuer === '국민' ? await android(body, '010-0000-0000', '') : await android(body);
@@ -225,6 +224,30 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
   expect((await ledgerRecords(request)).map(row => row.id).sort()).toEqual(ids.slice(1).sort());
   expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
   expect(JSON.stringify(await records(request, 'outboxEvents'))).not.toMatch(/김\*은|\[Web발신\]|누적192,000원/);
+});
+
+test('[PARSE-LOTTE-001][IOS-016][ING-SAVE-004] 롯데 법인·해외·건수형 자동이체는 등록 카드가 있어도 거래를 만들지 않는다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '롯데', '7812');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const { postedAt } = rawNotification().notification;
+  const day = postedAt.slice(5, 10).replace('-', '/');
+  for (const text of [
+    `가상 문구점\n21,500원 승인\n김*은 롯데법인7812\n일시불 ${day} 00:00\n누적192,000원`,
+    `TEST.SHOP\nKRW 13,407 해외승인\n김*은 롯데7*1*\n일시불 ${day} 00:00\n누적205,407원`,
+    `TEST.SHOP\nUSD 13.40 해외승인\n김*은 롯데7*1*\n일시불 ${day} 00:00\n누적205,407원`,
+    `예시 통신 자동이체\n18,300원(1건) 승인\n김*은 롯데7*1*\n${day}`,
+  ]) {
+    const observationId = randomUUID();
+    expect(await submitRaw(request, actor, {
+      contractVersion: 'android-raw-notification.v1', observationId,
+      packageName: 'com.samsung.android.messaging', notification: { postedAt, title: '롯데카드', text },
+    })).toEqual({ completion: 'terminal', observationId });
+    expect(await submitShortcut(request, rawCredential, '[카드알림]\n롯데카드\n' + text)).toMatchObject({
+      status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE' } },
+    });
+  }
+  expect(await ledgerRecords(request)).toEqual([]);
 });
 
 test('[PARSE-HANA-001][CAN-003][ING-SAVE-004] 하나Pay의 할인취소액은 지출이 아니며 제목의 전액 취소만 원거래를 제거한다', async ({ page, request }) => {

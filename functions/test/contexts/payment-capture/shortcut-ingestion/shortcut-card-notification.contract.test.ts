@@ -48,13 +48,13 @@ describe("[IOS-016] 단축어의 카드사 알림", () => {
   });
 
   it.each([
-    ["법인", "13,100원 승인", 13100],
-    ["", "KRW 16,007 해외승인", 16007],
-  ] as const)("[PARSE-LOTTE-001] 롯데%s의 %s 원금과 카드 근거를 지킨다", (issuer, charge, amount) => {
-    const text = "모의 서점\n" + charge + "\n김*은 롯데" + issuer + "6*4*\n일시불 08/29 09:01\n누적787,900원";
+    ["승인", "approval"],
+    ["취소완료", "cancellation"],
+  ] as const)("[PARSE-LOTTE-001] 롯데 개인카드 %s의 금액과 카드 근거를 지킨다", (status, type) => {
+    const text = "모의 서점\n13,100원 " + status + "\n김*은 롯데6*4*\n일시불 08/29 09:01\n누적787,900원";
     const sms = parse("[Web발신]\n" + text);
     expect(sms).toMatchObject({
-      kind: "Parsed", observationType: "approval", amountInWon: amount,
+      kind: "Parsed", observationType: type, amountInWon: 13_100,
       merchant: "모의 서점", cardEvidence: { companyLabel: "롯데", maskedToken: "6x4x" },
     });
     expect(parse("[카드알림]\n롯데카드\n" + text)).toEqual(sms);

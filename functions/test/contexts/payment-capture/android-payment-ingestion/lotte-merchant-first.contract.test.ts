@@ -67,18 +67,16 @@ describe("[T-PARSE-001][PARSE-LOTTE-001] 롯데 가맹점 우선 통지", () => 
     });
   });
 
-  it.each(["승인취소", "승인 취소"])("개인·법인카드의 %s는 새 지출이 아니다", status => {
-    for (const original of [personal, corporate]) {
-      const text = original.replace("승인", status);
-      for (const source of [app, sms]) {
-        expect(android(text, source)).toMatchObject({ kind: "Parsed", payment: {
-          type: "cancellation", amountInWon: 13_560, maskedCardToken: "4382", merchant: "문구할인점",
-        } });
-      }
-      for (const prefix of ["[Web발신]\n", "[카드알림]\n롯데카드\n"]) {
-        expect(shortcut(prefix + text)).toMatchObject({ kind: "Parsed", observationType: "cancellation",
-          amountInWon: 13_560, merchant: "문구할인점" });
-      }
+  it.each(["승인취소", "승인 취소", "취소"])("개인카드의 %s는 새 지출이 아니다", status => {
+    const text = personal.replace("승인", status);
+    for (const source of [app, sms, kakaotalk]) {
+      expect(android(text, source)).toMatchObject({ kind: "Parsed", payment: {
+        type: "cancellation", amountInWon: 13_560, maskedCardToken: "4382", merchant: "문구할인점",
+      } });
+    }
+    for (const prefix of ["[Web발신]\n", "[카드알림]\n롯데카드\n"]) {
+      expect(shortcut(prefix + text)).toMatchObject({ kind: "Parsed", observationType: "cancellation",
+        amountInWon: 13_560, merchant: "문구할인점" });
     }
   });
 
@@ -91,41 +89,40 @@ describe("[T-PARSE-001][PARSE-LOTTE-001] 롯데 가맹점 우선 통지", () => 
     });
 
   it.each([
-    [corporate, "문구할인점", 13_560, "4382"],
-    [usd.replace("USD 17.86", "KRW 18,520"), "해외문구점", 18_520, "4*2*"],
-  ] as const)("법인·해외 원화 승인의 실제 금액과 거래 시각을 읽는다 (%#)", (text, merchant, amount, card) => {
-    const payment = { type: "approval", amountInWon: amount, merchant, cardCompany: "롯데",
-      maskedCardToken: card, occurredLocalDate: "2026-12-31", occurredLocalTime: "20:42" };
-    expect(android("[Web발신]\n" + text)).toEqual({ kind: "Parsed", payment });
-    expect(android(text, app)).toEqual({ kind: "Parsed", payment });
-    expect(android(text, kakaotalk, "대화방")).toEqual({ kind: "Parsed", payment });
-    expect(shortcut("[Web발신]\n" + text)).toMatchObject({ kind: "Parsed", observationType: "approval",
-      amountInWon: amount, merchant, cardEvidence: { companyLabel: "롯데", maskedToken: card.replace(/\*/gu, "x") } });
+    corporate, corporate.replace("승인", "승인취소"),
+    usd, usd.replace("USD 17.86", "KRW 18,520"), usd.replace("17.86", "1,710.90"), usd.replace("17.86", "0.01"),
+    autopay, autopay.replace("12/31", dateTime),
+  ])("법인·해외·건수형 자동이체는 앱·문자·카카오톡과 단축어에서 등록하지 않는다 (%#)", text => {
+    for (const source of [app, sms, kakaotalk]) expect(android(text, source).kind).toBe("Ignored");
+    for (const prefix of ["", "[Web발신]\n", "[카드알림]\n롯데카드\n"]) {
+      expect(shortcut(prefix + text).kind).toBe("Rejected");
+    }
   });
 
-  it.each([["17.86", 17.86], ["1,710.90", 1710.9], ["0.01", 0.01]] as const)(
-    "USD %s 해외승인을 누적 원화액과 분리하고 환산 전 원금을 보존한다", (raw, amount) => {
-      const text = usd.replace("17.86", raw);
-      const foreignCurrencyPayment = { type: "approval", currency: "USD", amount, merchant: "해외문구점",
-        cardCompany: "롯데", maskedCardToken: "4*2*", occurredLocalDate: "2026-12-31", occurredLocalTime: "20:42" };
-      expect(android("[Web발신]\n" + text)).toEqual({ kind: "Parsed", foreignCurrencyPayment });
-      expect(shortcut("[카드알림]\n대화방\n" + text)).toEqual({ kind: "ForeignPayment", foreignCurrencyPayment });
-    });
+  it("가맹점이 먼저 오는 국내 승인에서 실제 금액과 거래 시각을 읽는다", () => {
+    const payment = { type: "approval", amountInWon: 13_560, merchant: "문구할인점", cardCompany: "롯데",
+      maskedCardToken: "4382", occurredLocalDate: "2026-12-31", occurredLocalTime: "20:42" };
+    expect(android("[Web발신]\n" + personal)).toEqual({ kind: "Parsed", payment });
+    expect(android(personal, app)).toEqual({ kind: "Parsed", payment });
+    expect(android(personal, kakaotalk, "대화방")).toEqual({ kind: "Parsed", payment });
+    expect(shortcut("[Web발신]\n" + personal)).toMatchObject({ kind: "Parsed", observationType: "approval",
+      amountInWon: 13_560, merchant: "문구할인점", cardEvidence: { companyLabel: "롯데", maskedToken: "4382" } });
+  });
 
-  it.each([
-    [cancellation, "cancellation", "쇼핑결제대행", 33_420, "2026-12-30"],
-    [autopay, "approval", "가상 통신요금 자동이체", 18_600, "2026-12-31"],
-  ] as const)("날짜만 있는 통지는 재전송해도 같은 날 12시로 해석한다 (%#)", (text, type, merchant, amount, day) => {
-    expect(android("[Web발신]\n" + text)).toEqual({ kind: "Parsed", payment: {
-      type, merchant, amountInWon: amount, maskedCardToken: "4*2*", cardCompany: "롯데",
-      occurredLocalDate: day, occurredLocalTime: "12:00", timeSource: "dateOnly",
-    } });
-    const message = "[Web발신]\n" + text;
+  it("날짜만 있는 취소완료는 재전송해도 같은 날 12시로 해석한다", () => {
+    const day = "2026-12-30";
+    for (const source of [app, sms, kakaotalk]) {
+      expect(android(cancellation, source)).toEqual({ kind: "Parsed", payment: {
+        type: "cancellation", merchant: "쇼핑결제대행", amountInWon: 33_420, maskedCardToken: "4*2*", cardCompany: "롯데",
+        occurredLocalDate: day, occurredLocalTime: "12:00", timeSource: "dateOnly",
+      } });
+    }
+    const message = "[Web발신]\n" + cancellation;
     const parsed = shortcut(message);
-    expect(shortcut("[카드알림]\n롯데카드\n" + text)).toEqual(parsed);
-    expect(shortcut("[카드알림]\n테스트 대화방\n" + text)).toEqual(parsed);
-    expect(parsed).toMatchObject({ kind: "Parsed", observationType: type,
-      merchant, amountInWon: amount, occurredLocalDate: day, occurredLocalTime: "12:00" });
+    expect(shortcut("[카드알림]\n롯데카드\n" + cancellation)).toEqual(parsed);
+    expect(shortcut("[카드알림]\n테스트 대화방\n" + cancellation)).toEqual(parsed);
+    expect(parsed).toMatchObject({ kind: "Parsed", observationType: "cancellation",
+      merchant: "쇼핑결제대행", amountInWon: 33_420, occurredLocalDate: day, occurredLocalTime: "12:00" });
     expect(createShortcutCardMessageParserDriver().parse({
       message, receivedAt: "2027-01-04T17:30:00+09:00", zoneId: "Asia/Seoul",
     })).toEqual(parsed);
