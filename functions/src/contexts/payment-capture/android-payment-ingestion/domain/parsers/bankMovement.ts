@@ -129,14 +129,14 @@ export function parseBankMovement(context: ProviderParserContext, packageName?: 
   const title = context.title.replace(/\p{Cf}/gu, "").trim();
   const body = context.body.replace(/\p{Cf}/gu, "").replace(/＊/gu, "*");
   const text = title + "\n" + body;
-  if (containsSensitiveNotificationContent(text) || NOT_MOVEMENT.test(text.replace(/\s/gu, "")) || PHONE.test(title)) return undefined;
+  if (containsSensitiveNotificationContent(text) || NOT_MOVEMENT.test(text.replace(/\s/gu, ""))) return undefined;
   const lines = [...bodyLines(body)];
   if (lines[0] === "[카드알림]") lines.shift();
   const sender = LABEL.get(title);
   if (source && (sender && sender !== source || lines.includes("[Web발신]"))) return undefined;
   if (title && title !== lines[0] && (AMOUNT_FIRST.test(title) || DIRECTION_FIRST.test(title) ||
       /^(?:입금|출금|이자납부완료|요금납부 출금|오늘은 정기이자 받는 날!)$/u.test(title))) lines.unshift(title);
-  if (lines[1] === "[Web발신]" && lines[0] === title) lines.shift();
+  if (lines[0] === title && (lines[1] === "[Web발신]" || (packageName && SMS.has(packageName)))) lines.shift();
   if (lines[0] === "[Web발신]") lines.shift();
   const tail = /^잔액\s*([\d,]+)원?$/u.exec(lines.at(-1) ?? "");
   const balanceInWon = tail && amountInWon(tail[1]);

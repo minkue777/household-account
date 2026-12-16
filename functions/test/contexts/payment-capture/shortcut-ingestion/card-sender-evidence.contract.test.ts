@@ -14,7 +14,7 @@ function iphone(message: string) {
   return createShortcutCardMessageParserDriver().parse({ message, receivedAt, zoneId: "Asia/Seoul" });
 }
 
-describe("[PARSE-COMMON-001][IOS-016] 카드 알림의 본문과 발신 근거", () => {
+describe("[PARSE-COMMON-001][IOS-016] 카드 알림 본문 검증", () => {
   const body = "신한카드(4021)승인 김*예 5,600원(일시불)12/03 14:10 작은 서점 누적97,600원";
   const approval = { amountInWon: 5600, occurredLocalDate: "2026-12-03", occurredLocalTime: "14:10", merchant: "작은 서점" };
   it("신한카드 알림톡 제목에 의존하지 않고 승인액과 카드번호를 읽는다", () => {
@@ -38,12 +38,22 @@ describe("[PARSE-COMMON-001][IOS-016] 카드 알림의 본문과 발신 근거",
     expect(iphone("[카드알림]\n신한카드\n" + text).kind).toBe("Rejected");
   });
 
-  it("개인 휴대전화 발신으로 명시된 문자는 카드 대표번호 문자와 구별한다", () => {
+  it.each(["1588-0000", "010-0000-0000", "\u2068+82 10 0000 0000\u2069", "대화방", ""])(
+    "발신번호·웹 발신 표시와 무관하게 같은 카드 본문은 같은 금액과 가맹점으로 읽는다 (%#)", title => {
     const sms = "KB국민카드1964승인\n정*우님\n7,700원 일시불\n12/03 13:25\n식료품점\n누적99,000원";
-    expect(android(sms, "1588-0000", true)).toMatchObject({ kind: "Parsed", payment: { amountInWon: 7700 } });
-    expect(android(sms, "010-0000-0000", true).kind).toBe("Ignored");
-    expect(android("[Web발신]\n" + sms, "010-0000-0000", true)).toEqual({ kind: "Ignored", code: "PERSONAL_SENDER" });
-    expect(android(sms, "\u2068+82 10 0000 0000\u2069", true).kind).toBe("Ignored");
+    const charge = { amountInWon: 7700, merchant: "식료품점", occurredLocalDate: "2026-12-03", occurredLocalTime: "13:25" };
+    for (const message of [sms, "[Web발신]\n" + sms]) {
+      expect(android(message, title, true)).toEqual({
+        kind: "Parsed", payment: { ...charge, type: "approval", cardCompany: "국민", maskedCardToken: "1964" },
+      });
+      for (const prefix of ["", "[카드알림]\n" + title + "\n"]) {
+        expect(iphone(prefix + message)).toEqual({
+          ...charge, kind: "Parsed", observationType: "approval", cardEvidence: { companyLabel: "국민", maskedToken: "1964" },
+        });
+      }
+    }
+    expect(android("물품 취소 1400원 맞으세요?", title, true).kind).toBe("Ignored");
+    expect(iphone("물품 취소 1400원 맞으세요?").kind).toBe("Rejected");
   });
 
   it.each(["****", "12345", "123456"])("롯데 승인 문자에서 잘못된 번호 %s의 뒤 네 자리로 추정하지 않는다", token => {

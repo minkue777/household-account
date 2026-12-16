@@ -28,12 +28,6 @@ const samsung = "삼성1234승인 김*원\n12,340원 일시불\n08/08 13:33 예�
 describe("[IOS-016] 단축어의 카드사 알림", () => {
   const kbSms = "KB국민카드6341승인\n김*은님\n7,200원 일시불\n12/31 23:59\n겨울 서점\n누적98,000원";
 
-  it.each(["", "[카드알림]\n대화방\n", "[카드알림]\n010-0000-0000\n[Web발신]\n"])(
-    "[PARSE-KB-001] 발신 근거가 빠지거나 개인 번호에서 전달된 국민카드 문자는 거절한다 (%#)", prefix => {
-      expect(parse(prefix + kbSms)).toEqual({ kind: "Rejected", code: "UNSUPPORTED_MESSAGE", unverifiedSender: true });
-    },
-  );
-
   it("[PARSE-KB-001] 명의자가 별도 행인 연말 문자를 알림이나 문자로 받아도 같은 승인이다", () => {
     for (const prefix of ["[Web발신]\n", "[카드알림]\n국민카드\n[Web발신]\n"]) {
       expect(parse(prefix + kbSms, "2026-01-01T00:00:30+09:00")).toEqual({

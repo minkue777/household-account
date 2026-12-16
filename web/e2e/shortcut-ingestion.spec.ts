@@ -169,9 +169,9 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
   const date = postedAt.slice(0, 10);
   const day = date.slice(5).replace('-', '/');
   const iphone = (body: string) => submitShortcut(request, rawCredential, '[Web발신]\n' + body);
-  const android = (text: string) => submitRaw(request, actor, {
+  const android = (text: string, title = '카드내역', prefix = '[Web발신]\n') => submitRaw(request, actor, {
     contractVersion: 'android-raw-notification.v1', observationId: randomUUID(),
-    packageName: 'com.samsung.android.messaging', notification: { postedAt, title: '카드내역', text: '[Web발신]\n' + text },
+    packageName: 'com.samsung.android.messaging', notification: { postedAt, title, text: prefix + text },
   });
   const corp = `가상 문구점\n21,500원 승인\n김*은 롯데법인7812\n일시불 ${day} 00:00\n누적192,000원`;
   const samples = [
@@ -185,20 +185,23 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
   ] as const;
   expect(await iphone(samples[2][3])).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
   for (const issuer of new Set(samples.map(([issuer]) => issuer))) await registerCard(request, actor, issuer, '7812');
-  const kb = samples.find(([issuer]) => issuer === '국민')![3];
-  expect(await submitShortcut(request, rawCredential, kb)).toMatchObject({
-    status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE', retryable: false } },
-  });
-  expect(await ledgerRecords(request)).toEqual([]);
   expect((await android(corp.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
   const ids = [];
-  for (const [, merchant, amountInWon, body] of samples) {
-    const { transactionResult } = await android(body);
+  for (const [issuer, merchant, amountInWon, body] of samples) {
+    const { transactionResult } = issuer === '국민' ? await android(body, '010-0000-0000', '') : await android(body);
     expect(transactionResult).toMatchObject({ kind: 'created', quickEditSnapshot: { merchant, amountInWon, accountingDate: date } });
     ids.push(transactionResult.transactionId);
     expect(await iphone(body)).toMatchObject({
       status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: transactionResult.transactionId } },
     });
+    if (issuer === '국민') {
+      expect((await android(body, '1588-0000', '')).transactionResult).toMatchObject({
+        kind: 'duplicate', existingTransactionId: transactionResult.transactionId,
+      });
+      expect(await submitShortcut(request, rawCredential, body)).toMatchObject({
+        status: 200, body: { transaction: { kind: 'duplicate', existingTransactionId: transactionResult.transactionId } },
+      });
+    }
   }
   expect(await ledgerRecords(request)).toHaveLength(samples.length);
   const cancellation = `가상 문구점\n21,500원 취소완료\n김*은 롯데7*1*\n${day}`;

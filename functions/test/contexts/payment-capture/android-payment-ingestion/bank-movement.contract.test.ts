@@ -98,12 +98,16 @@ describe("[T-PARSE-001] 은행 입출금", () => {
     },
   );
 
-  it("[T-PARSE-002] 잘못된 금액·시간·취합 알림과 지역화폐, 개인 문자를 제외한다", () => {
+  it("발신번호와 관계없이 같은 입출금 본문을 분류한다", () => {
+    expect(parse(sms, "010-1234-5678\n" + kb, "010-1234-5678")).toEqual(parse(sms, kb));
+    expect(parse(sms, kb, "010-1234-5678")).toMatchObject({ direction: "out", amountInWon: 20700 });
+  });
+
+  it("[T-PARSE-002] 잘못된 금액·시간·취합 알림과 지역화폐를 제외한다", () => {
     for (const invalid of ["0", "5,60", "-124", "9,999,999,999"]) {
       expect(parse(kakao, business.replace("61,900", invalid))).toBeUndefined();
     }
     expect(parse(sms, kb.replace("12/31", "02/31"))).toBeUndefined();
-    expect(parse(sms, kb, "010-1234-5678")).toBeUndefined();
     expect(parse(kakao, business + "\n" + business)).toBeUndefined();
     expect(parse(kakao, business.replace("(주)한빛문구", "경기지역화폐 충전"))).toBeUndefined();
     expect(parse(kakao, business.replace("(주)한빛문구", "123-456-7890"))).toBeUndefined();

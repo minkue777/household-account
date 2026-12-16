@@ -74,7 +74,7 @@ class DefaultDiagnosticRetentionApplication
         (!/\d\s*원/u.test(selectedBody) || !/승인|취소|도시가스(?:\s*요금)?\s*청구/u.test(selectedBody) ||
           !/도시가스|[가-힣A-Za-z]+카드|(?:KB|NH|삼성|하나|현대|롯데|신한|우리|국민|농협|BC)\s*\(?[\d*xX＊]{4}|일시불|할부|누적|지역화폐|페이|결제내역/u.test(parseText))) ||
       (source.sourceType === "sms-card-message" && !lumpSum &&
-        (!/\d\s*원/u.test(parseText) || !/승인|취소|결제|사용|납부|잔액|캐시백/u.test(parseText)))
+        (/[?？]\s*$/u.test(selectedBody) || !/\d\s*원/u.test(parseText) || !/승인|취소|결제|사용|납부|잔액|캐시백/u.test(parseText)))
     ) {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: "NOT_PAYMENT_CANDIDATE", businessOutcome };
     }
@@ -83,7 +83,7 @@ class DefaultDiagnosticRetentionApplication
       return { kind: "Skipped", reason: "PARSED", businessOutcome };
     }
     if (parsed.notice || source.sourceType === "bank-notice" ||
-        ["PERSONAL_SENDER", "PREAUTHORIZATION", "PROMOTION"].includes(parsed.code)) {
+        parsed.code === "PREAUTHORIZATION" || parsed.code === "PROMOTION") {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: parsed.code, businessOutcome };
     }
 
