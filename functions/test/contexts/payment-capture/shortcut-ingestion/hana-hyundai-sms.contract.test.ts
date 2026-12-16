@@ -39,18 +39,26 @@ describe("[ING-007][IOS-003][PARSE-HANA-001] 하나 한 줄 및 현대 상품명
 
   it.each([
     ["MY BUSINESS", "(주)가상상점"], ["네이버", "관세(네이버페이)"],
+    ["M", "가상식당"], ["X", "가상서점"], ["ZERO Edition3(할인형)", "가상마트"],
+    ["M2 BOOST", "가상문구"], ["대한항공카드 030", "가상여행사"],
+    ["가상 제휴카드 & 포인트+", "가상상점"], ["the Red®", "가상상점"],
   ])("현대 %s의 명의자와 상품명을 카드번호로 추정하지 않는다", (product, merchant) => {
-    const sms = "[Web발신]\r\n" + hyundai.replace("MY BUSINESS", product).replace("(주)가상상점", merchant);
+    const body = hyundai.replace("MY BUSINESS", product).replace("(주)가상상점", merchant);
+    const sms = "[Web발신]\r\n" + body;
     const fields = { amountInWon: 212000, occurredLocalDate: "2026-12-03", occurredLocalTime: "14:25", merchant };
     const parsed = shortcut(sms);
+    expect(shortcut(body)).toEqual(parsed);
+    expect(shortcut("[카드알림]\n현대카드\n" + body.replace("현대 ", "현대카드 "))).toEqual(parsed);
     expect(shortcut("[카드알림]\n테스트 대화방\n" + sms)).toEqual(parsed);
     expect(shortcut("[카드알림]\n현대카드\n" + sms)).toEqual(parsed);
     expect(parsed).toEqual({
       kind: "Parsed", observationType: "approval", ...fields, cardEvidence: { companyLabel: "현대" },
     });
-    expect(android(sms, "현대카드")).toEqual({
-      kind: "Parsed", payment: { type: "approval", ...fields, cardCompany: "현대" },
-    });
+    for (const result of [android(sms, "현대카드"), android(body, "대화방", true)]) {
+      expect(result).toEqual({
+        kind: "Parsed", payment: { type: "approval", ...fields, cardCompany: "현대" },
+      });
+    }
     if (parsed.kind !== "Parsed") throw new Error("문자 해석 실패");
     const cards = [{
       cardId: "registered", ownerMemberId: "owner", cardCompany: "현대", lastFour: "3456", lifecycleState: "active",
@@ -60,6 +68,33 @@ describe("[ING-007][IOS-003][PARSE-HANA-001] 하나 한 줄 및 현대 상품명
     });
     expect(resolve("owner")).toMatchObject({ kind: "eligible", canonicalEvidence: { cardId: "registered" } });
     expect(resolve("other")).toEqual({ kind: "unmatched", reason: "CARD_NOT_REGISTERED_FOR_ACTOR" });
+    expect(createOwnCardResolutionPolicy().resolve({
+      actingMemberId: "owner", evidence: parsed.cardEvidence,
+      cards: [...cards, { ...cards[0], cardId: "other", lastFour: "9234" }],
+    })).toEqual({ kind: "eligible" });
+  });
+
+  it.each([
+    "현대 승인", "현대   승인", "현대 1234 승인", "현대 1*3* 승인", "현대 M (1*3*) 승인",
+    "현대 M 12,000원 승인", "현대 삼성1234승인 김*동 승인", "현대 카드 발급 승인",
+    "현대 한도 상향 승인", "현대 결제 요청 승인", "현대 심사 보류 승인", "현대 ZERO 승인 승인",
+    "현대 ZERO 승인취소", "현대 ZERO 승인 거절", "현대 ZERO 가승인", "현대 ZERO 취소 승인",
+  ])("상품명과 거래 근거를 구분할 수 없는 첫 행을 거부한다 (%s)", header => {
+    const body = hyundai.replace("현대 MY BUSINESS 승인", header);
+    expect(android(body).kind).not.toBe("Parsed");
+    expect(android(body, "대화방", true).kind).not.toBe("Parsed");
+    expect(shortcut(body).kind).toBe("Rejected");
+    expect(shortcut("[카드알림]\n현대카드\n" + body).kind).toBe("Rejected");
+  });
+
+  it.each(["승인", "승인취소"])("기존 번호형 %s는 카드번호와 거래 종류를 보존한다", action => {
+    const body = "현대7812" + action + " 김*동\n8,600원 일시불\n12/03 14:25 가상 마트";
+    const type = action === "승인" ? "approval" : "cancellation";
+    expect(android(body)).toMatchObject({ kind: "Parsed", payment: {
+      type, amountInWon: 8600, cardCompany: "현대", maskedCardToken: "7812", merchant: "가상 마트",
+    } });
+    expect(shortcut(body)).toMatchObject({ kind: "Parsed", observationType: type, amountInWon: 8600,
+      cardEvidence: { companyLabel: "현대", maskedToken: "7812" } });
   });
 
   it.each([

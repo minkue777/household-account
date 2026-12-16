@@ -18,7 +18,7 @@ import { completedLocalMessage, localCurrencyProvider } from "./localCurrencyMes
 import { containsSensitiveNotificationContent } from "../policies/containsSensitiveNotificationContent";
 import { parseStandardCardMessage, standardCardHeaderFailure } from "./cards/standardCardMessage";
 import { hasHanaCardHeader, hasHanaPayHeader, parseHana, parseHanaPay } from "./cards/hanaCard";
-import { hasHyundaiCardHeader, parseHyundai } from "./cards/hyundaiCard";
+import { parseHyundai } from "./cards/hyundaiCard";
 import { parseLotteMerchantFirstMessage } from "./cards/lotteCard";
 import { parseShinhanAlert } from "./cards/shinhanCard";
 import {
@@ -109,11 +109,13 @@ export function parsePaymentMessage(context: ProviderParserContext): AndroidProv
   let start = 0;
   if (context.title && lines[0] === context.title) start++;
   if (lines[start] === "[Web발신]") start++;
-  if (start && start < lines.length) candidates.push(lines.slice(start).join("\n"));
+  const receipt = start ? lines.slice(start) : lines;
+  if (start && receipt.length) candidates.push(receipt.join("\n"));
   // 본문 전체를 검증하는 카드 형식은 앞 행을 잘라 다른 거래로 재시도하지 않습니다.
   if (candidates.some(hasHanaPayHeader)) return parseHanaPay({ ...context, body });
   if (candidates.some(hasHanaCardHeader)) return parseHana({ ...context, body });
-  if (candidates.some(hasHyundaiCardHeader)) return parseHyundai({ ...context, body });
+  const hyundai = parseHyundai(context, receipt);
+  if (hyundai) return hyundai;
   if (candidates.some(line => /^신한카드\(/u.test(line))) return parseShinhanAlert({ ...context, body });
   const lotte = parseLotteMerchantFirstMessage({ ...context, body });
   if (lotte) return lotte;
