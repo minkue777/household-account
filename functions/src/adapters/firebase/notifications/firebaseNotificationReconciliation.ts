@@ -14,7 +14,7 @@ export class FirebaseDeliveryReconciliationStore implements DeliveryReconciliati
     const reference = this.database.collection("notificationDeliveries").doc(hash(deliveryId));
     const outbox = this.database.collection("outboxEvents").doc(hash(`notification-delivery-terminal:${deliveryId}`));
     return this.database.runTransaction(async (transaction) => {
-      const [current, priorEvent] = await Promise.all([transaction.get(reference), transaction.get(outbox)]);
+      const [current, priorEvent] = await transaction.getAll(reference, outbox);
       return operation({
         readDelivery: async () => current.exists ? current.data() as ReconciliableDeliveryRecord : null,
         saveDelivery: async (record) => {
@@ -59,8 +59,12 @@ export class FirebaseLegacyShortcutNotificationGuard {
 
 export async function reconcileInterruptedNotificationDeliveries(database: firestore.Firestore, now: string, limit = 100): Promise<number> {
   const cutoff = new Date(Date.parse(now) - STUCK_AFTER_MS);
-  const deliveries = await database.collection("notificationDeliveries").where("status", "==", "sending")
-    .where("createdAt", "<=", cutoff).limit(limit).get();
+  const [deliveries, legacy] = await Promise.all([
+    database.collection("notificationDeliveries").where("status", "==", "sending")
+      .where("createdAt", "<=", cutoff).limit(limit).get(),
+    database.collection("shortcutNotificationInboxes").where("status", "==", "in-progress")
+      .where("createdAt", "<=", cutoff).limit(limit).get(),
+  ]);
   const application = createDeliveryReconciliationApplication(new FirebaseDeliveryReconciliationStore(database));
   const store = new FirebaseDeliveryAssuranceStore(database);
   let completed = 0;
@@ -78,13 +82,12 @@ export async function reconcileInterruptedNotificationDeliveries(database: fires
     }
     completed += 1;
   }
-  const legacy = await database.collection("shortcutNotificationInboxes").where("status", "==", "in-progress").where("createdAt", "<=", cutoff).limit(limit).get();
   const guard = new FirebaseLegacyShortcutNotificationGuard(database);
   for (const document of legacy.docs) {
     const data = document.data();
     if (typeof data.eventId !== "string") continue;
-    const event = await database.collection("outboxEvents").doc(data.eventId).get();
-    const householdId = data.householdId ?? event.data()?.householdId;
+    const householdId = data.householdId ??
+      (await database.collection("outboxEvents").doc(data.eventId).get()).data()?.householdId;
     if (typeof householdId === "string") { await guard.completion(data.eventId, householdId, now); completed += 1; }
   }
   return completed;

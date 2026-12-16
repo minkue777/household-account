@@ -38,6 +38,8 @@ function event(eventType = "TransactionRecorded.v1") {
 describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", () => {
   it("[PUSH-004][PUSH-010] 수신 대상이 없는 이벤트를 재전달해도 최초 결과를 돌려준다", async () => {
     const subject = setup();
+    // 수신자 탐색이 필요 없는 경우에는 별도 조회 없이 원자적인 접수만으로 처리합니다.
+    vi.spyOn(subject.store, "readInbox").mockRejectedValue(new Error("사전 조회 실패"));
     const input = { ...event(), payload: { ...event().payload, originChannel: "android-notification" } };
     const first = await subject.dispatcher.consume(input);
     expect(first).toMatchObject({ kind: "NoTarget", status: "rejected" });
@@ -56,6 +58,17 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     } });
     expect(result).toMatchObject({ kind: "Completed", status: "succeeded" });
     expect(subject.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fid: "fid" }));
+  });
+
+  it("[PUSH-004] 개인 알림은 다른 가구원의 손상된 기기를 읽지 않고 대상의 여러 설치에 전달한다", async () => {
+    const subject = setup();
+    subject.memory.seed("notificationEndpoints/another", { ...subject.endpoint, fid: "second" });
+    subject.memory.seed("notificationEndpoints/invalid", { householdId: "house", memberId: "unrelated" });
+    subject.memory.seed("notificationEndpoints/other-house", { ...subject.endpoint, householdId: "another", fid: "unrelated" });
+    expect(await subject.dispatcher.consume(event())).toMatchObject({ kind: "Completed", status: "succeeded" });
+    expect(subject.send).toHaveBeenCalledTimes(2);
+    expect(subject.send).toHaveBeenCalledWith(expect.objectContaining({ fid: "fid" }));
+    expect(subject.send).toHaveBeenCalledWith(expect.objectContaining({ fid: "second" }));
   });
 
   it.each([
@@ -245,6 +258,22 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     expect(subject.memory.document(row.path)).toMatchObject({ status: "unknown-provider-outcome", providerAttemptCount: 1, expiresAt: expect.any(Date) });
     expect((await subject.store.readInbox(event().eventId))?.status).toBe("terminal");
     expect(subject.memory.documentsInCollection("outboxEvents")).toHaveLength(1);
+    expect(subject.send).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("[PUSH-011] Shortcut 복구 시 가구가 없을 때만 원 이벤트에서 찾는다 (가구 있음 %s)", async (hasHousehold) => {
+    const subject = setup();
+    const eventId = event().eventId;
+    const path = `shortcutNotificationInboxes/${createHash("sha256").update(eventId).digest("hex")}`;
+    subject.memory.seed(path, {
+      eventId, status: "in-progress", createdAt: new Date("2026-09-06T00:55:00.000Z"),
+      ...(hasHousehold ? { householdId: "house" } : {}),
+    });
+    subject.memory.seed(`outboxEvents/${eventId}`, { householdId: "house" });
+    const collections = vi.spyOn(subject.memory, "collection");
+    expect(await reconcileInterruptedNotificationDeliveries(subject.database, now)).toBe(1);
+    expect(collections.mock.calls.filter(([name]) => name === "outboxEvents")).toHaveLength(hasHousehold ? 0 : 1);
+    expect(subject.memory.document(path)).toMatchObject({ householdId: "house", status: "completed" });
     expect(subject.send).not.toHaveBeenCalled();
   });
 

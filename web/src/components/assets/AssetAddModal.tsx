@@ -152,6 +152,7 @@ function AssetAddForm({
   const stockSearch = useInstrumentSearch({ enabled: isOpen && isStockLikeAsset, scopeKey: type + ':' + subType,
     search: portfolioQueries.searchStocks, fetchQuote: portfolioQueries.getStockQuote });
   const cryptoSearch = useInstrumentSearch({ enabled: isOpen && type === 'crypto', scopeKey: type,
+    remote: true,
     search: portfolioQueries.searchCrypto, fetchQuote: portfolioQueries.getCryptoQuote });
   const { selected: selectedStock, quote: currentPriceInfo } = stockSearch;
   const currentPrice = currentPriceInfo?.price ?? null;

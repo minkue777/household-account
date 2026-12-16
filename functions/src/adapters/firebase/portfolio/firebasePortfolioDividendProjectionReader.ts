@@ -69,52 +69,63 @@ export class FirebasePortfolioDividendProjectionReader {
     readonly instrumentCode: string;
     readonly asOfDate: string;
   }) {
+    const [projection] = await this.readMany({ ...input, instrumentCodes: [input.instrumentCode] });
+    return projection;
+  }
+
+  async readMany(input: {
+    readonly householdId: string;
+    readonly instrumentCodes: readonly string[];
+    readonly asOfDate: string;
+  }) {
     const snapshots = await this.database
       .collection("dividend_snapshots")
       .where("householdId", "==", input.householdId)
       .get();
-    const code = input.instrumentCode.trim().toLocaleUpperCase("en-US");
-    const unique = new Map<string, ProjectedDividendEvent>();
+    const codes = input.instrumentCodes.map(code => code.trim().toUpperCase());
+    const byCode = new Map(codes.map(code => [code, new Map<string, ProjectedDividendEvent>()]));
     for (const snapshot of snapshots.docs) {
       const events = record(snapshot.data().events);
       if (events === undefined) continue;
       for (const [key, value] of Object.entries(events)) {
         const event = eventFrom(key, value);
-        if (event !== undefined && event.instrumentCode === code) {
-          unique.set(event.eventId, event);
-        }
+        if (event !== undefined) byCode.get(event.instrumentCode)?.set(event.eventId, event);
       }
     }
-    const events = [...unique.values()].sort(
-      (left, right) =>
-        right.paymentDate.localeCompare(left.paymentDate) ||
-        left.eventId.localeCompare(right.eventId),
-    );
-    const latest = events[0];
     const cutoff = oneYearBefore(input.asOfDate);
-    const trailing = events.filter(
-      ({ paymentDate }) =>
-        paymentDate >= cutoff && paymentDate <= input.asOfDate,
-    );
-    return {
-      code,
-      name: latest?.instrumentName ?? code,
-      recentDividend: latest?.perShareAmount ?? null,
-      paymentDate: latest?.paymentDate ?? null,
-      frequency: trailing.length === 0 ? null : trailing.length,
-      dividendYield: null,
-      annualDividendPerShare:
-        trailing.length === 0
-          ? null
-          : trailing.reduce((total, event) => total + event.perShareAmount, 0),
-      isEstimated: false as const,
-      paymentEvents: trailing
-        .slice()
-        .sort((left, right) => left.paymentDate.localeCompare(right.paymentDate))
-        .map(({ paymentDate, perShareAmount }) => ({
-          paymentDate,
-          dividend: perShareAmount,
-        })),
-    };
+    return codes.map(code => project(code, [...byCode.get(code)!.values()], cutoff, input.asOfDate));
   }
+}
+
+function project(code: string, events: ProjectedDividendEvent[], cutoff: string, asOfDate: string) {
+  events.sort(
+    (left, right) =>
+      right.paymentDate.localeCompare(left.paymentDate) ||
+      left.eventId.localeCompare(right.eventId),
+  );
+  const latest = events[0];
+  const trailing = events.filter(
+    ({ paymentDate }) =>
+      paymentDate >= cutoff && paymentDate <= asOfDate,
+  );
+  return {
+    code,
+    name: latest?.instrumentName ?? code,
+    recentDividend: latest?.perShareAmount ?? null,
+    paymentDate: latest?.paymentDate ?? null,
+    frequency: trailing.length === 0 ? null : trailing.length,
+    dividendYield: null,
+    annualDividendPerShare:
+      trailing.length === 0
+        ? null
+        : trailing.reduce((total, event) => total + event.perShareAmount, 0),
+    isEstimated: false as const,
+    paymentEvents: trailing
+      .slice()
+      .sort((left, right) => left.paymentDate.localeCompare(right.paymentDate))
+      .map(({ paymentDate, perShareAmount }) => ({
+        paymentDate,
+        dividend: perShareAmount,
+      })),
+  };
 }

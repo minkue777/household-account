@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { deleteStockHolding, updateStockHolding } from '@/lib/assetService';
 import { isFundHolding } from '@/lib/assets/holdingValuation';
 import type { StockHolding } from '@/types/asset';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
+import { getClientSessionMarker } from '@/composition/clientSessionScope';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { HoldingEditorCard, HoldingSummaryCard, HoldingListHeader } from './HoldingItem';
 
@@ -33,9 +34,12 @@ function getHoldingType(holding: StockHolding) {
   return holding.holdingType || 'stock';
 }
 
-function supportsDividendInfo(holding: StockHolding) {
-  return getHoldingType(holding) === 'stock' && !isFundHolding(holding) &&
-    holding.market !== 'US' && /^[A-Z0-9]+$/i.test(holding.stockCode.trim());
+const DIVIDEND_BATCH_SIZE = 5;
+
+function dividendCode(holding: StockHolding) {
+  if (getHoldingType(holding) !== 'stock' || isFundHolding(holding) || holding.market === 'US') return '';
+  const code = holding.stockCode.trim().toUpperCase();
+  return /^[A-Z0-9]{1,64}$/.test(code) ? code : '';
 }
 
 function getDividendSummary(dividendInfo?: DividendInfo | null) {
@@ -122,23 +126,34 @@ export default function StockHoldingList({
   );
 
   // 시세·수량 snapshot이 바뀌어도 조회 대상 종목이 같으면 다시 요청하지 않습니다.
-  const dividendCodesKey = JSON.stringify(
-    Array.from(new Set(holdings.filter(supportsDividendInfo).map((holding) => holding.stockCode))).sort()
-  );
+  const codes = useMemo(() => Array.from(new Set(orderedHoldings.map(dividendCode).filter(Boolean))), [orderedHoldings]);
+  const dividendCodesKey = JSON.stringify([...codes].sort());
+  // 종목 집합이 바뀔 때만 다시 시작하되 첫 요청에는 화면 위쪽 종목을 담습니다.
+  const displayOrder = useRef(codes);
+  useEffect(() => { displayOrder.current = codes; }, [codes]);
   useEffect(() => {
     let active = true;
+    const session = getClientSessionMarker();
     setDividendInfoMap({});
-    const codes: string[] = JSON.parse(dividendCodesKey);
-    codes.forEach(async (code) => {
-      try {
-        const data = await portfolioQueries.getDividendProjection(code);
-        if (active) setDividendInfoMap((prev) => ({ ...prev, [code]: data }));
-      } catch (error) {
-        if (!active) return;
-        console.error('배당 조회 오류:', error);
-        setDividendInfoMap((prev) => ({ ...prev, [code]: null }));
+    const codes = displayOrder.current;
+    async function loadDividends() {
+      // 한 묶음의 결과를 먼저 표시하고 다음 묶음을 요청합니다.
+      for (let i = 0; i < codes.length; i += DIVIDEND_BATCH_SIZE) {
+        const batch = codes.slice(i, i + DIVIDEND_BATCH_SIZE);
+        let items: DividendInfo[] = [];
+        try {
+          items = batch.length === 1
+            ? [await portfolioQueries.getDividendProjection(batch[0])]
+            : await portfolioQueries.getDividendProjections(batch);
+        } catch (error) {
+          if (active) console.error('배당 조회 오류:', error);
+        }
+        if (!active || session !== getClientSessionMarker()) return;
+        const values = Object.fromEntries(batch.map(code => [code, items.find(item => item.code === code) ?? null]));
+        setDividendInfoMap(prev => ({ ...prev, ...values }));
       }
-    });
+    }
+    void loadDividends();
     return () => { active = false; };
   }, [assetId, dividendCodesKey]);
 
@@ -243,9 +258,10 @@ export default function StockHoldingList({
       );
     }
 
+    const code = dividendCode(holding);
     return (
       <HoldingSummaryCard key={holding.id} holding={holding} onOpen={() => handleOpenHolding(holding)}>
-        {supportsDividendInfo(holding) && <DividendSummary dividendInfo={dividendInfoMap[holding.stockCode]} />}
+        {code && <DividendSummary dividendInfo={dividendInfoMap[code]} />}
       </HoldingSummaryCard>
     );
   };

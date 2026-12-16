@@ -19,6 +19,7 @@ export type InteractiveLatencyEndpoint =
 
 export type InteractiveLatencyStage =
   | "actor-membership"
+  | "external-query-quota"
   | "command-receipt-claim"
   | "command-receipt-complete"
   | "command-receipt-abandon"

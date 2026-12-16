@@ -36,6 +36,7 @@ describe("household query runtime registry", () => {
         "portfolio.search-instruments.v1",
         "portfolio.get-instrument-quote.v1",
         "portfolio.get-dividend-projection.v1",
+        "portfolio.get-dividend-projections.v1",
       ]);
   });
 

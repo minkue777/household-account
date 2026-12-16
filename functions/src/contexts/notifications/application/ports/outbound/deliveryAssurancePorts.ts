@@ -87,6 +87,7 @@ export interface DeliveryAssuranceStore {
   ): Promise<T>;
   listEndpoints(
     householdId: string,
+    recipientMemberId?: string,
   ): Promise<readonly MobileNotificationEndpoint[]>;
   runForDelivery<T>(
     deliveryId: string,

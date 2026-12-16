@@ -25,7 +25,7 @@ const fixture = readContractJson<Fixture>(
 );
 
 describe("Portfolio household query wire contract", () => {
-  it("accepts only the three public market/dividend query payload shapes", () => {
+  it("accepts only the public market/dividend query payload shapes", () => {
     const ajv = new Ajv({ allErrors: true, strict: true });
     const validate = ajv.compile(payloadSchema);
 

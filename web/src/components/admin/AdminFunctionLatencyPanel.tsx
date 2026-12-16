@@ -79,6 +79,7 @@ const operationGroups = {
     'portfolio.search-instruments.v1': '주식·코인 종목 검색',
     'portfolio.get-instrument-quote.v1': '종목 시세 조회',
     'portfolio.get-dividend-projection.v1': '예상 배당 조회',
+    'portfolio.get-dividend-projections.v1': '예상 배당 일괄 조회',
   },
   '가맹점 규칙': {
     'payment-configuration.create-merchant-rule.v1': '가맹점 분류 규칙 추가',

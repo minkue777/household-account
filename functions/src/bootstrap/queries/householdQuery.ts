@@ -32,7 +32,8 @@ export interface HouseholdQueryExecutionContext {
 export interface HouseholdQueryHandler {
   /** Credential queries remain member-only when this is omitted. */
   readonly permitsAdministrator?: boolean;
-  readonly usesExternalQueryQuota?: boolean;
+  /** 단건은 1회, 일괄 요청은 검증한 공급자 조회 건수만큼 차감합니다. */
+  readonly usesExternalQueryQuota?: boolean | ((payload: HouseholdQueryEnvelope["payload"]) => number);
   execute(context: HouseholdQueryExecutionContext): Promise<unknown>;
 }
 

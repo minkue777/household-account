@@ -76,6 +76,11 @@ export interface PortfolioDividendProjectionReader {
     readonly instrumentCode: string;
     readonly asOfDate: string;
   }): Promise<PortfolioDividendProjectionView>;
+  readMany(input: {
+    readonly householdId: string;
+    readonly instrumentCodes: readonly string[];
+    readonly asOfDate: string;
+  }): Promise<readonly PortfolioDividendProjectionView[]>;
 }
 
 const MARKETS = new Set<PortfolioQueryMarket>([
@@ -113,6 +118,18 @@ function boundedText(value: unknown, maximum: number): string | undefined {
   return normalized.length > 0 && normalized.length <= maximum
     ? normalized
     : undefined;
+}
+
+function dividendCodes(payload: Readonly<Record<string, unknown>>): string[] {
+  const codes = payload.instrumentCodes;
+  // 각 종목은 최대 한 번의 외부 배당률 조회를 사용합니다.
+  if (!exactKeys(payload, ["instrumentCodes"]) || !Array.isArray(codes)
+    || codes.length < 1 || codes.length > 5
+    || codes.some(code => typeof code !== "string" || !/^[A-Z0-9]{1,64}$/u.test(code))
+    || new Set(codes).size !== codes.length) {
+    throw new HouseholdQueryRejection("INVALID_PAYLOAD");
+  }
+  return codes;
 }
 
 function searchPayload(payload: Readonly<Record<string, unknown>>) {
@@ -295,6 +312,19 @@ export function createPortfolioMarketHouseholdQueryHandlers(input: {
             instrumentCode,
             asOfDate: seoulDate(now()),
           });
+        },
+      },
+    ],
+    [
+      "portfolio.get-dividend-projections.v1",
+      {
+        permitsAdministrator: true,
+        usesExternalQueryQuota: payload => dividendCodes(payload).length,
+        async execute(context) {
+          const { householdId } = requireHouseholdReadScope(context);
+          const instrumentCodes = dividendCodes(context.envelope.payload);
+          const items = await input.dividends.readMany({ householdId, instrumentCodes, asOfDate: seoulDate(now()) });
+          return { items };
         },
       },
     ],

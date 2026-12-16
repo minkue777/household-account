@@ -96,5 +96,11 @@ describe('portfolio query contract', () => {
     expect(execute).toHaveBeenCalledWith('portfolio.get-dividend-projection.v1', {
       instrumentCode: '005930',
     });
+    const items = [projection, { ...projection, code: '069500', name: '배당 ETF' }];
+    execute.mockResolvedValue({ items });
+    await expect(portfolioQueries.getDividendProjections(['005930', '069500'])).resolves.toEqual(items);
+    expect(execute).toHaveBeenLastCalledWith('portfolio.get-dividend-projections.v1', {
+      instrumentCodes: ['005930', '069500'],
+    });
   });
 });

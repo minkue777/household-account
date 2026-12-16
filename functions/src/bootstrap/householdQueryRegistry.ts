@@ -22,6 +22,14 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
   let portfolioInstrumentSearch: FirebasePortfolioInstrumentSearch | undefined;
   const dividendProjection = new FirebasePortfolioDividendProjectionReader(db);
   const dividendYield = new NaverDividendYieldReader();
+  async function readYield(code: string) {
+    try {
+      return await dividendYield.read(code);
+    } catch {
+      console.warn("DIVIDEND_YIELD_UNAVAILABLE");
+      return null;
+    }
+  }
 
   function getPortfolioInstrumentSearch(): FirebasePortfolioInstrumentSearch {
     if (portfolioInstrumentSearch !== undefined) return portfolioInstrumentSearch;
@@ -79,12 +87,16 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
         async read(input) {
           const [projection, yieldValue] = await Promise.all([
             dividendProjection.read(input),
-            dividendYield.read(input.instrumentCode).catch(() => {
-              console.warn("DIVIDEND_YIELD_UNAVAILABLE");
-              return null;
-            }),
+            readYield(input.instrumentCode),
           ]);
           return { ...projection, dividendYield: yieldValue };
+        },
+        async readMany(input) {
+          const [projections, yields] = await Promise.all([
+            dividendProjection.readMany(input),
+            Promise.all(input.instrumentCodes.map(readYield)),
+          ]);
+          return projections.map((projection, index) => ({ ...projection, dividendYield: yields[index] }));
         },
       },
     }),

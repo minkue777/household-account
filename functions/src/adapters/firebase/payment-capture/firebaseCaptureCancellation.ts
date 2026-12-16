@@ -133,25 +133,30 @@ async function loadCancellationGraph(
 ): Promise<Map<string, firestore.DocumentData>> {
   const canonical = household.collection("ledgerTransactions");
   const documents = new Map<string, firestore.DocumentData>();
-  const add = (snapshots: readonly firestore.DocumentSnapshot[]) => {
-    for (const document of snapshots) {
-      const data = document.data();
-      if (data !== undefined) documents.set(document.id, data);
+  const addLinks = async (id: string, fields: string[], arrayField: string) => {
+    const snapshots = await Promise.all([
+      ...fields.map(field => transaction.get(canonical.where(field, "==", id))),
+      transaction.get(canonical.where(arrayField, "array-contains", id)),
+    ]);
+    for (const snapshot of snapshots) {
+      for (const doc of snapshot.docs) documents.set(doc.id, doc.data());
     }
   };
-  for (const field of ["captureLineageId", "sourceFingerprint", "provenance.captureLineageId", "captureLineageIds"]) {
-    add((await transaction.get(canonical.where(field, field === "captureLineageIds" ? "array-contains" : "==", captureLineageId))).docs);
-  }
+  await addLinks(captureLineageId, ["captureLineageId", "sourceFingerprint", "provenance.captureLineageId"], "captureLineageIds");
+  const checkedLeaves = new Set<string>();
   // Map 순회 중 새로 발견한 거래도 뒤이어 방문하며, 이미 읽은 ID는 한 번만 처리합니다.
   for (const [id, data] of documents) {
     // 분할/합치기 이전 버전도 부모 링크를 따라 범위를 확장합니다.
-    for (const field of ["derivedFromTransactionId", "splitOriginalId", "splitGroup.originalId", "mergeLeafIds"]) {
-      add((await transaction.get(canonical.where(field, field === "mergeLeafIds" ? "array-contains" : "==", id))).docs);
-    }
-    for (const leafId of mergeLeafIds(data)) {
-      if (documents.has(leafId)) continue;
-      const leaf = (await transaction.get(canonical.doc(leafId))).data();
-      if (leaf?.householdId === household.id) documents.set(leafId, leaf);
+    await addLinks(id, ["derivedFromTransactionId", "splitOriginalId", "splitGroup.originalId"], "mergeLeafIds");
+    const missing = mergeLeafIds(data).filter(leafId => {
+      if (documents.has(leafId) || checkedLeaves.has(leafId)) return false;
+      checkedLeaves.add(leafId);
+      return true;
+    });
+    if (missing.length === 0) continue;
+    for (const doc of await transaction.getAll(...missing.map(leafId => canonical.doc(leafId)))) {
+      const leaf = doc.data();
+      if (leaf?.householdId === household.id) documents.set(doc.id, leaf);
     }
   }
   return documents;
@@ -166,13 +171,24 @@ export async function writeCaptureCancellation(
   const { householdId, branch } = command;
   const household = database.collection("households").doc(householdId);
   const window = captureCancellationSearchWindow(branch.cancellationDate);
-  const captureRecords = await transaction.get(household.collection("captureRecords")
+  const period = household.collection("captureRecords")
     .where("approvalDate", ">=", window.startDate)
-    .where("approvalDate", "<=", window.endDate));
-  const matches = captureRecords.docs
-    .map(candidate)
-    .filter((value): value is CancellationCandidate => value !== undefined)
-    .filter((value) => matchesCapturedApprovalCancellation(branch, value));
+    .where("approvalDate", "<=", window.endDate);
+  // 과거 원화 승인은 총액 필드가 없고, 외화 승인과 취소의 환율은 다를 수 있습니다.
+  const queries = branch.foreignPayment
+    ? [period.where("foreignPayment.amount", "==", branch.foreignPayment.amount)]
+    : [period.where("amountInWon", "==", branch.amountInWon), period.where("approvalAmountInWon", "==", branch.amountInWon)];
+  const snapshots = await Promise.all(queries.map(query => transaction.get(query)));
+  const byId = new Map<string, CancellationCandidate>();
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      const value = candidate(doc);
+      if (value && matchesCapturedApprovalCancellation(branch, value)) byId.set(doc.id, value);
+    }
+  }
+  // 두 금액 조건을 합친 뒤에도 기존 날짜·문서 순서로 대표 승인을 선택합니다.
+  const matches = [...byId.values()].sort((a, b) =>
+    a.approvalDate.localeCompare(b.approvalDate) || Buffer.compare(Buffer.from(a.documentId), Buffer.from(b.documentId)));
   const distinctLineages = [
     ...new Set(matches.map((value) => value.captureLineageId)),
   ].sort((left, right) => left.localeCompare(right, "en"));

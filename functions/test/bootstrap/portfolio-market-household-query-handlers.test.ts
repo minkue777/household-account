@@ -36,10 +36,12 @@ function subject(input: { readonly active?: boolean } = {}) {
     isEstimated: false as const,
     paymentEvents: [{ paymentDate: "2026-06-01", dividend: 365 }],
   }));
+  const readMany = vi.fn(async ({ instrumentCodes }: { instrumentCodes: readonly string[] }) =>
+    Promise.all(instrumentCodes.map(instrumentCode => readDividend({ instrumentCode }))));
   const handlers = createPortfolioMarketHouseholdQueryHandlers({
     search: { search },
     quotes: { getQuote },
-    dividends: { read: readDividend },
+    dividends: { read: readDividend, readMany },
     now: () => new Date("2026-07-21T01:00:00.000Z"),
   });
   const router = createHouseholdQueryRouter({
@@ -71,7 +73,7 @@ function subject(input: { readonly active?: boolean } = {}) {
         payload,
       },
     });
-  return { execute, search, getQuote, readDividend };
+  return { execute, search, getQuote, readDividend, readMany };
 }
 
 describe("Portfolio market household query handlers", () => {
@@ -89,6 +91,9 @@ describe("Portfolio market household query handlers", () => {
     expect(fixture.getQuote).not.toHaveBeenCalled();
     await expect(fixture.execute("portfolio.get-dividend-projection.v1", { instrumentCode: "005930" }))
       .resolves.toMatchObject({ kind: "error", code: "FORBIDDEN" });
+    await expect(fixture.execute("portfolio.get-dividend-projections.v1", { instrumentCodes: ["005930"] }))
+      .resolves.toMatchObject({ kind: "error", code: "FORBIDDEN" });
+    expect(fixture.readMany).not.toHaveBeenCalled();
     expect(fixture.readDividend).not.toHaveBeenCalled();
   });
 
@@ -148,5 +153,24 @@ describe("Portfolio market household query handlers", () => {
       instrumentCode: "005930",
       asOfDate: "2026-07-21",
     });
+  });
+
+  it("validates a bounded, unique code list and derives the household and date on the server", async () => {
+    const fixture = subject();
+    const query = "portfolio.get-dividend-projections.v1";
+    const instrumentCodes = ["069500", "005930"];
+    for (const payload of [
+      { instrumentCodes, householdId: "other" }, { instrumentCodes, units: 1 },
+      { instrumentCodes: [] }, { instrumentCodes: ["069500", "069500"] },
+      { instrumentCodes: ["1", "2", "3", "4", "5", "6"] }, { instrumentCodes: ["x y"] },
+      { instrumentCodes: [7] }, { instrumentCodes: ["X".repeat(65)] },
+    ]) {
+      await expect(fixture.execute(query, payload)).resolves.toMatchObject({ kind: "error", code: "INVALID_PAYLOAD" });
+    }
+    expect(fixture.readMany).not.toHaveBeenCalled();
+    await expect(fixture.execute(query, { instrumentCodes })).resolves.toMatchObject({
+      kind: "success", data: { items: [{ code: "069500" }, { code: "005930" }] },
+    });
+    expect(fixture.readMany).toHaveBeenCalledWith({ householdId: "house-1", instrumentCodes, asOfDate: "2026-07-21" });
   });
 });

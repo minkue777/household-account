@@ -73,20 +73,20 @@ export default function SearchContent({
     const session: ExpenseSearchSession = { sourceWindow: `search-${Date.now()}-${Math.random()}` };
     searchSessionRef.current = session;
     void import('@/lib/expenseService').then(async service => {
-      if (searchSessionRef.current === session) await service.prepareExpenseSearchWindow(session.sourceWindow);
+      if (searchSessionRef.current === session) await service.prepareExpenseSearchWindow(session.sourceWindow, transactionType);
     }).catch(() => { /* The actual search reports a preparation failure. */ });
     return () => {
       if (searchSessionRef.current === session) searchSessionRef.current = null;
       const closingWindowId = session.sourceWindow;
       void import('@/lib/expenseService').then(service => service.closeExpenseSearchWindow?.(closingWindowId));
     };
-  }, [householdKey, remoteReadEpoch]);
+  }, [householdKey, remoteReadEpoch, transactionType]);
 
   useEffect(() => {
     setResults([]);
     setSelectedExpense(null);
     setSplitExpense(null);
-  }, [householdKey, remoteReadEpoch, setSelectedExpense]);
+  }, [householdKey, remoteReadEpoch, transactionType, setSelectedExpense]);
 
   const refreshSearch = async (session: ExpenseSearchSession | null) => {
     if (!session || searchSessionRef.current !== session) return;

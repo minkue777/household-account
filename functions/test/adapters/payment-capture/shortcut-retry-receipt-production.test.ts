@@ -108,6 +108,33 @@ describe("[IOS-004][IOS-005] actual Shortcut parser and durable receipt replay",
     }
   });
 
+  it.each([true, false])("[IOS-005] 중복 요청은 400ms 안에 완료된 결과를 반환하고 미완료만 재시도한다 (완료 %s)", async completed => {
+    const memory = new InMemoryFirestore();
+    const store = new FirebaseShortcutHttpReceiptAdapter(memory as unknown as Firestore);
+    const input = { receiptKey: "concurrent", payloadHash: "message" };
+    const result = { kind: "error" as const, code: "CARD_COMPANY_REQUIRED" as const, retryable: false };
+    vi.useFakeTimers();
+    try {
+      const first = await store.claim(input);
+      if (first.kind !== "claimed") throw new Error("initial lease missing");
+      expect(await store.claim(input)).toEqual({ kind: "in-progress" });
+      const reads = vi.spyOn(memory, "document");
+      const waiting = store.waitForCompletion(input.receiptKey);
+      await vi.advanceTimersByTimeAsync(380);
+      if (completed) {
+        await store.finish({ receiptKey: input.receiptKey, leaseToken: first.leaseToken, result });
+      }
+      await vi.advanceTimersByTimeAsync(20);
+      expect(await waiting).toEqual(completed ? result : {
+        kind: "error", code: "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE", retryable: true,
+      });
+      if (!completed) expect(reads.mock.calls.length).toBeLessThanOrEqual(5);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("만료된 요청은 뒤늦게 종료되어도 새 요청의 처리와 완료 결과를 바꾸지 않는다", async () => {
     const store = new FirebaseShortcutHttpReceiptAdapter(new InMemoryFirestore() as unknown as Firestore);
     const input = { receiptKey: "late-worker", payloadHash: "message" };

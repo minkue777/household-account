@@ -7,6 +7,7 @@ export const HOUSEHOLD_QUERY_NAMES = Object.freeze([
   "portfolio.search-instruments.v1",
   "portfolio.get-instrument-quote.v1",
   "portfolio.get-dividend-projection.v1",
+  "portfolio.get-dividend-projections.v1",
   "access.list-asset-owner-profiles.v1",
 ] as const);
 

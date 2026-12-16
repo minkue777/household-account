@@ -1,7 +1,6 @@
 import type * as firestore from "firebase-admin/firestore";
 
 import {
-  FirebaseScheduledJobExpectationWriter,
   FirebaseScheduledJobMonitorRepository,
   Sha256ScheduledJobIdentity,
 } from "../../adapters/firebase/operations/firebaseScheduledJobStores";
@@ -26,15 +25,11 @@ export async function runScheduledJobMonitor(input: {
   const definitions = input.definitions ?? loadScheduledJobDefinitions();
   const observedAt = input.observedAt ?? new Date().toISOString();
   const identity = new Sha256ScheduledJobIdentity();
-  const expectationWriter = new FirebaseScheduledJobExpectationWriter(
-    input.database,
-  );
-
-  for (const occurrence of expectedBusinessOccurrences({
+  const scheduled = expectedBusinessOccurrences({
     observedAt,
     lookbackHours: 48,
     definitions,
-  })) {
+  }).map(occurrence => {
     const definition = scheduledJobDefinition(occurrence.jobName, definitions);
     const command = {
       jobName: occurrence.jobName,
@@ -46,13 +41,13 @@ export async function runScheduledJobMonitor(input: {
           definition.executionDeadlineSeconds * 1_000,
       ).toISOString(),
     };
-    await expectationWriter.ensure({
+    return {
       occurrenceId: identity.runId(command),
       definition,
       scheduledFor: occurrence.scheduledFor,
       executionKeyHash: identity.hash(occurrence.executionKey),
-    });
-  }
+    };
+  });
 
   const monitorOccurrence = occurrenceFor(
     "scheduled-job-monitor",
@@ -66,7 +61,7 @@ export async function runScheduledJobMonitor(input: {
     deadlineAt: monitorOccurrence.scheduledFor,
   });
   const application = createScheduledJobMonitorApplication({
-    repository: new FirebaseScheduledJobMonitorRepository(input.database),
+    repository: new FirebaseScheduledJobMonitorRepository(input.database, () => observedAt, scheduled),
     incidentIds: identity,
   });
   return application.detectMissingOrOverdueRuns({

@@ -10,7 +10,7 @@ import type { CryptoSearchResult, StockPriceInfo, StockSearchResult } from '@/ty
 
 interface SearchState {
   searchQuery: string;
-  setSearchQuery: (value: string) => void;
+  setSearchQuery: (value: string, composing?: boolean) => void;
   isSearching: boolean;
   quantity: string;
   setQuantityInput: (value: string) => void;
@@ -139,6 +139,7 @@ export default function HoldingSearchForm({
   } = state;
 
   const searchInput = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
   const isCrypto = 'selectedCoin' in state;
   const stock = isCrypto ? null : state.selectedStock;
   const selected = isCrypto ? state.selectedCoin : stock;
@@ -167,7 +168,12 @@ export default function HoldingSearchForm({
           type="text"
           aria-label={`${label} 검색`}
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            if (isCrypto) setSearchQuery(e.currentTarget.value);
+          }}
+          onChange={(e) => setSearchQuery(e.target.value, isCrypto && composing.current)}
           placeholder={`${label}명 입력`}
           className={`h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base placeholder:text-slate-500 focus:outline-none focus:ring-2 ${themeStyle.focus}`}
         />

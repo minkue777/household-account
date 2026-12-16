@@ -127,10 +127,12 @@ function monthRange(year: number, month: number) {
   return { startDate: `${period}-01`, endDate: `${period}-31` };
 }
 
-function ledgerRangeQuery(householdId: string, startDate: string, endDate: string) {
+function ledgerRangeQuery(householdId: string, startDate: string, endDate: string, transactionType?: TransactionType) {
   return query(
     collection(db, 'households', householdId, LEDGER_COLLECTION),
     where('householdId', '==', householdId),
+    // 과거 지출에는 유형이 없을 수 있어 수입 전용 조회만 서버에서 제한합니다.
+    ...(transactionType === 'income' ? [where('transactionType', '==', 'income')] : []),
     where('accountingDate', '>=', startDate),
     where('accountingDate', '<=', endDate)
   );
@@ -243,7 +245,7 @@ export function subscribeToDateRangeExpenses(
     `transactions:${startDate}:${endDate}:${transactionType}`
   );
 
-  const q = ledgerRangeQuery(householdId, startDate, endDate);
+  const q = ledgerRangeQuery(householdId, startDate, endDate, transactionType);
   const readSnapshot = createExpenseSnapshotReader();
   recordClientStartupTiming('yearSummaryListenStarted');
   const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {

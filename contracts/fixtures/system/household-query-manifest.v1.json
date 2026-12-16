@@ -32,6 +32,12 @@
       "clients": ["web"]
     },
     {
+      "name": "portfolio.get-dividend-projections.v1",
+      "owner": "portfolio.dividends",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
       "name": "access.list-asset-owner-profiles.v1",
       "owner": "access",
       "scope": "household",

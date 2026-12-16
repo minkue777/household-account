@@ -1,6 +1,6 @@
 import { searchExpenses, subscribeToDateRangeExpenses, prepareExpenseSearchWindow, closeExpenseSearchWindow, createExpenseSearchMatcher, expenseMatchesSearch } from '@/lib/expenseService';
 import type { Expense } from '@/types/expense';
-import { onSnapshot } from '@/platform/read-model/firestoreReadModel';
+import { onSnapshot, where as liveWhere } from '@/platform/read-model/firestoreReadModel';
 import { getDocsFromServer, limit, where, orderBy, documentId, startAfter } from '@/platform/read-model/firestoreServerReadModel';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 import { requireClientSessionScope, setClientSessionScope, getClientSessionScope, clearClientSessionScope } from '@/composition/clientSessionScope';
@@ -140,6 +140,22 @@ describe('ledger search visibility contract', () => {
     expect(matchesFamily({ ...row, tags: ['가족여행'] })).toBe(true);
     expect(matchesFamily(row)).toBe(false);
     expect(createExpenseSearchMatcher('KB(36**)')(row)).toBe(true);
+  });
+
+  test('수입 전용 검색 원본을 지출에 재사용하지 않고 유형 없는 과거 지출도 표시한다', async () => {
+    const sourceWindow = 'switch-type';
+    const income = ledgerDocument('income', { transactionType: 'income' });
+    const legacy = ledgerDocument('legacy', { transactionType: undefined });
+    mockedGetDocs.mockResolvedValueOnce({ docs: [income] } as SearchSnapshot)
+      .mockResolvedValueOnce({ docs: [legacy, income] } as SearchSnapshot);
+    await prepareExpenseSearchWindow(sourceWindow, 'income');
+    const incomes = await searchExpenses('merchant', { sourceWindow, transactionType: 'income' });
+    expect(incomes.map(item => item.id)).toEqual(['income']);
+    expect(mockedGetDocs).toHaveBeenCalledTimes(1);
+    const expenses = await searchExpenses('merchant', { sourceWindow, transactionType: 'expense' });
+    expect(expenses.map(item => item.id)).toEqual(['legacy']);
+    expect(mockedGetDocs).toHaveBeenCalledTimes(2);
+    closeExpenseSearchWindow(sourceWindow);
   });
 
   test('search returns every matching row and reuses its complete source across keystrokes', async () => {
@@ -382,6 +398,29 @@ describe('ledger search visibility contract', () => {
   test('card search uses original evidence after an unmerge changes the display', async () => {
     mockedGetDocs.mockResolvedValue({ docs: [ledgerDocument('restored', { cardDisplay: '공통카드', cardEvidence: '삼성(3628)' })] } as Awaited<ReturnType<typeof getDocsFromServer>>);
     await expect(searchExpenses('삼성(3628)')).resolves.toEqual([expect.objectContaining({ id: 'restored', cardLastFour: '공통카드', cardEvidence: '삼성(3628)' })]);
+  });
+
+  test.each(['income', 'expense'] as const)('연간 %s 구독은 수입일 때만 서버에 유형을 지정한다', transactionType => {
+    setClientSessionScope(requireClientSessionScope());
+    (requireClientSessionScope as jest.Mock).mockReturnValue(getClientSessionScope());
+    let receive: (value: unknown) => void = () => {};
+    (onSnapshot as jest.Mock).mockImplementation((_query, _options, next) => { receive = next; return jest.fn(); });
+    const publish = jest.fn();
+    const dispose = subscribeToDateRangeExpenses('2026-01-01', '2026-12-31', publish, { transactionType });
+    expect(liveWhere).toHaveBeenCalledWith('householdId', '==', 'house-1');
+    expect(liveWhere).toHaveBeenCalledWith('accountingDate', '>=', '2026-01-01');
+    expect(liveWhere).toHaveBeenCalledWith('accountingDate', '<=', '2026-12-31');
+    if (transactionType === 'income') expect(liveWhere).toHaveBeenCalledWith('transactionType', '==', 'income');
+    else expect(liveWhere).not.toHaveBeenCalledWith('transactionType', '==', expect.anything());
+    receive({ metadata: { fromCache: false }, docs: [
+      ledgerDocument('income', { transactionType: 'income' }),
+      ledgerDocument('legacy', { transactionType: undefined }),
+    ] });
+    expect(publish.mock.calls.at(-1)?.[0]).toEqual([expect.objectContaining({
+      id: transactionType === 'income' ? 'income' : 'legacy',
+    })]);
+    dispose();
+    clearClientSessionScope();
   });
 
   test('range listener failure retains the last successful data and reports the error', () => {

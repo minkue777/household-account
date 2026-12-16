@@ -65,6 +65,13 @@ function toMonitoredRun(
   };
 }
 
+interface ScheduledExpectation {
+  readonly occurrenceId: string;
+  readonly definition: ScheduledJobDefinition;
+  readonly scheduledFor: string;
+  readonly executionKeyHash: string;
+}
+
 export class FirebaseScheduledJobExpectationWriter {
   private readonly runs: firestore.CollectionReference;
 
@@ -72,16 +79,12 @@ export class FirebaseScheduledJobExpectationWriter {
     this.runs = operationsCollection(database, "scheduledJobRuns");
   }
 
-  async ensure(input: {
-    readonly occurrenceId: string;
-    readonly definition: ScheduledJobDefinition;
-    readonly scheduledFor: string;
-    readonly executionKeyHash: string;
-  }): Promise<void> {
+  async ensure(input: ScheduledExpectation): Promise<MonitoredJobRun> {
     const reference = this.runs.doc(input.occurrenceId);
-    await this.database.runTransaction(async (transaction) => {
+    return this.database.runTransaction(async (transaction) => {
       const current = await transaction.get(reference);
-      if (current.exists) return;
+      const existing = toMonitoredRun(current);
+      if (existing) return existing;
       const summary = await transaction.get(scheduledJobStatusSummaryReference(this.database, input.definition.jobName));
       const expected = {
         schemaVersion: 1,
@@ -98,13 +101,14 @@ export class FirebaseScheduledJobExpectationWriter {
           input.definition.executionDeadlineSeconds,
         ),
         executionKeyHash: input.executionKeyHash,
-        status: "EXPECTED",
+        status: "EXPECTED" as const,
         completedTargetReceipts: [],
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       };
       transaction.create(reference, expected);
       writeScheduledJobStatusSummary(transaction, summary, expected, input.scheduledFor);
+      return { ...expectedFrom(expected), status: expected.status, completedTargetReceipts: [] };
     });
   }
 }
@@ -119,28 +123,36 @@ export class FirebaseScheduledJobMonitorRepository
   constructor(
     private readonly database: firestore.Firestore,
     private readonly now: () => string = () => new Date().toISOString(),
+    private readonly scheduled: readonly ScheduledExpectation[] = [],
   ) {
     this.runs = operationsCollection(database, "scheduledJobRuns");
     this.incidents = operationsCollection(database, "scheduledJobIncidents");
     this.receipts = operationsCollection(database, "scheduledJobMonitorReceipts");
   }
 
-  async listExpectedOccurrences(): Promise<readonly ExpectedScheduledOccurrence[]> {
+  async listMonitorEntries() {
     const cutoff = new Date(Date.parse(this.now()) - 48 * 60 * 60 * 1_000).toISOString();
-    const snapshot = await this.runs
-      .where("scheduledFor", ">=", cutoff)
-      .orderBy("scheduledFor", "asc")
-      .get();
-    const occurrences = new Map(snapshot.docs.map(document => [document.id, expectedFrom(asRecord(document.data()))]));
-    // Open alarms must stay in the monitor set even after the 48-hour scan window.
-    const open = await this.incidents.where("state", "==", "OPEN").get();
-    for (const incident of open.docs) {
-      const occurrenceId = (incident.data() as JobIncident).occurrenceId;
-      if (occurrences.has(occurrenceId)) continue;
-      const run = await this.runs.doc(occurrenceId).get();
-      if (run.exists) occurrences.set(occurrenceId, expectedFrom(asRecord(run.data())));
+    const [snapshot, open] = await Promise.all([
+      this.runs.where("scheduledFor", ">=", cutoff).orderBy("scheduledFor", "asc").get(),
+      this.incidents.where("state", "==", "OPEN").get(),
+    ]);
+    const runs = new Map(snapshot.docs.map(document => [document.id, toMonitoredRun(document)!]));
+    // Only missing occurrences require a transaction. A worker may have started since the scan.
+    const writer = new FirebaseScheduledJobExpectationWriter(this.database);
+    for (const item of this.scheduled) {
+      if (!runs.has(item.occurrenceId)) runs.set(item.occurrenceId, await writer.ensure(item));
     }
-    return [...occurrences.values()];
+    // Open alarms must stay in the monitor set even after the 48-hour scan window.
+    const incidents = new Map(open.docs.map(document => {
+      const incident = document.data() as JobIncident;
+      return [incident.occurrenceId, incident] as const;
+    }));
+    const older = [...incidents.keys()].filter(id => !runs.has(id));
+    const previous = await Promise.all(older.map(id => this.getRun(id)));
+    for (const run of previous) if (run) runs.set(run.occurrenceId, run);
+    return [...runs.values()]
+      .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor) || a.occurrenceId.localeCompare(b.occurrenceId))
+      .map(run => ({ expected: run, run, openIncident: incidents.get(run.occurrenceId) }));
   }
 
   async getRun(occurrenceId: string): Promise<MonitoredJobRun | undefined> {
@@ -201,7 +213,7 @@ export class FirebaseScheduledJobMonitorRepository
     return snapshot.exists ? (snapshot.data() as JobIncident) : undefined;
   }
 
-  async saveIncident(incident: JobIncident): Promise<void> {
+  async saveIncident(incident: JobIncident): Promise<boolean> {
     const reference = this.incidents.doc(incident.occurrenceId);
     const saved = await this.database.runTransaction(async transaction => {
       const previous = await transaction.get(reference);
@@ -225,6 +237,7 @@ export class FirebaseScheduledJobMonitorRepository
       return true;
     });
     if (saved) logIncident(incident);
+    return saved;
   }
 
   async getMonitorReceipt(

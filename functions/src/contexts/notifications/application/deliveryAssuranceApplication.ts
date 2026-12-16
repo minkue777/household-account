@@ -199,21 +199,20 @@ class DefaultDeliveryAssuranceApplication implements DeliveryAssuranceInputPort 
       return { kind: "ExpiredEvent" };
     }
 
-    const existing = await this.store.readInbox(event.eventId);
-    if (existing !== null) {
-      const replay = replayAcceptedInbox(existing);
-      if (replay !== null) {
-        return replay;
-      }
-    }
-
-    // Channel policy is independent of endpoint and membership storage. Most
-    // recorded transactions intentionally do not send a push; keep those events
-    // independent of recipient lookups, while retaining their terminal receipt.
     const channelDecision = event.eventType === "HouseholdNotificationRequested.v1"
       ? undefined : decideTransactionCreatedRecipients(event);
+    // 수신자가 없는 채널은 아래 접수 트랜잭션에서 기존 결과를 한 번만 확인합니다.
+    if (channelDecision?.kind !== "NoTarget") {
+      const existing = await this.store.readInbox(event.eventId);
+      if (existing !== null) {
+        const replay = replayAcceptedInbox(existing);
+        if (replay !== null) return replay;
+      }
+    }
     const needsRecipients = channelDecision === undefined || channelDecision.kind === "RecipientMembers";
-    const endpoints = needsRecipients ? await this.store.listEndpoints(event.householdId) : [];
+    const recipient = channelDecision?.kind === "RecipientMembers" && channelDecision.recipientMemberIds.length === 1
+      ? channelDecision.recipientMemberIds[0] : undefined;
+    const endpoints = needsRecipients ? await this.store.listEndpoints(event.householdId, recipient) : [];
     const memberIds = new Set<string>();
     for (const endpoint of endpoints) {
       if (endpoint.status !== "active" || endpoint.householdId !== event.householdId) continue;

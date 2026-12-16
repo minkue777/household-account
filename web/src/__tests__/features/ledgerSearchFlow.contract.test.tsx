@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SearchModal from '@/components/search/SearchModal';
-import { getDocsFromServer } from '@/platform/read-model/firestoreServerReadModel';
+import { getDocsFromServer, where } from '@/platform/read-model/firestoreServerReadModel';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 
 let mockHouseholdKey = 'house-1';
@@ -34,10 +34,10 @@ jest.mock('@/platform/read-model/firestoreServerReadModel', () => ({
 }));
 
 const mockedGetDocs = getDocsFromServer as jest.MockedFunction<typeof getDocsFromServer>;
-const expenseSnapshot = (merchant = '검색 확인 가게', date = '2026-09-09') => ({ docs: [{
+const expenseSnapshot = (merchant = '검색 확인 가게', date = '2026-09-09', transactionType = 'expense') => ({ docs: [{
   id: 'row-1',
   data: () => ({
-    householdId: 'house-1', transactionType: 'expense', accountingDate: date,
+    householdId: 'house-1', transactionType, accountingDate: date,
     merchant, memo: '저녁 식사', amountInWon: 12000,
     categoryId: 'food', cardType: 'manual', aggregateVersion: 1, lifecycleState: 'active',
   }),
@@ -65,6 +65,16 @@ describe('메인 검색 입력부터 실제 결과 표시까지', () => {
     await act(async () => { resolveSource(expenseSnapshot()); });
     expect(await screen.findByText('검색 확인 가게')).toBeInTheDocument();
     expect(screen.getByText('1건 · 12,000원')).toBeInTheDocument();
+    expect(mockedGetDocs).toHaveBeenCalledTimes(1);
+  });
+
+  test('수입 검색창을 열면 과거 수입만 미리 읽고 첫 검색에 다시 요청하지 않는다', async () => {
+    mockedGetDocs.mockResolvedValue(expenseSnapshot('급여 입금', '2019-01-01', 'income'));
+    render(<SearchModal isOpen onClose={jest.fn()} transactionType="income" />);
+    await waitFor(() => expect(mockedGetDocs).toHaveBeenCalledTimes(1));
+    expect(where).toHaveBeenCalledWith('transactionType', '==', 'income');
+    fireEvent.change(screen.getByPlaceholderText('수입처명이나 메모를 검색해보세요'), { target: { value: '급여' } });
+    expect(await screen.findByText('2019-01-01 · 급여 입금')).toBeInTheDocument();
     expect(mockedGetDocs).toHaveBeenCalledTimes(1);
   });
 

@@ -300,13 +300,14 @@ export class FirebaseShortcutHttpReceiptAdapter
     receiptKey: string,
   ): Promise<ShortcutHttpRequestProcessingResult> {
     const reference = this.reference(receiptKey);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
+    // 동시 접수 시 먼저 즉시 확인하고, 대기 시간 400ms의 마지막에도 완료 여부를 확인합니다.
+    for (const delayMs of [0, 50, 75, 125, 150]) {
+      if (delayMs > 0) await new Promise<void>(resolve => setTimeout(resolve, delayMs));
       const snapshot = await reference.get();
       const data = snapshot.data();
       if (data?.status === "completed" && data.result !== undefined) {
         return data.result as ShortcutHttpRequestProcessingResult;
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
     return {
       kind: "error",

@@ -21,6 +21,9 @@ export interface HouseholdQueryPayloads {
   'portfolio.get-dividend-projection.v1': {
     instrumentCode: string;
   };
+  'portfolio.get-dividend-projections.v1': {
+    instrumentCodes: string[];
+  };
   'access.list-asset-owner-profiles.v1': { includeArchived?: boolean };
 }
 
@@ -92,6 +95,7 @@ export interface HouseholdQueryResults {
   };
   'portfolio.get-instrument-quote.v1': PortfolioQuoteQueryResult;
   'portfolio.get-dividend-projection.v1': PortfolioDividendProjectionQueryResult;
+  'portfolio.get-dividend-projections.v1': { items: PortfolioDividendProjectionQueryResult[] };
   'access.list-asset-owner-profiles.v1': { profiles: AssetOwnerProfileWireView[] };
 }
 

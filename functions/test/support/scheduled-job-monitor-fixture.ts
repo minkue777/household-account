@@ -25,8 +25,15 @@ export function createScheduledJobMonitorFixture(fixture: {
 
   const application = createScheduledJobMonitorApplication({
     repository: {
-      async listExpectedOccurrences() {
-        return expected.map((entry) => ({ ...entry }));
+      async listMonitorEntries() {
+        return expected.map(entry => {
+          const incident = incidents.get(entry.occurrenceId);
+          return {
+            expected: entry,
+            run: runs.get(entry.occurrenceId),
+            openIncident: incident?.state === "OPEN" ? incident : undefined,
+          };
+        });
       },
       async getRun(occurrenceId) {
         const run = runs.get(occurrenceId);
@@ -40,7 +47,10 @@ export function createScheduledJobMonitorFixture(fixture: {
         return incident === undefined ? undefined : { ...incident };
       },
       async saveIncident(incident) {
+        const prior = incidents.get(incident.occurrenceId);
+        if (incident.state === "OPEN" ? prior !== undefined : prior?.state !== "OPEN") return false;
         incidents.set(incident.occurrenceId, { ...incident });
+        return true;
       },
       async getMonitorReceipt(monitorOccurrenceId) {
         return receipts.get(monitorOccurrenceId);

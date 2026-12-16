@@ -25,18 +25,15 @@ export function createScheduledJobMonitorApplication(dependencies: {
       );
       if (replay !== undefined) return replay;
 
-      const expectedOccurrences = await dependencies.repository.listExpectedOccurrences();
+      const entries = await dependencies.repository.listMonitorEntries();
       const transitions: JobMonitorResult["transitions"][number][] = [];
       const openedIncidentIds: string[] = [];
       const resolvedIncidentIds: string[] = [];
 
-      const runs = await Promise.all(expectedOccurrences.map(expected =>
-        dependencies.repository.getRun(expected.occurrenceId)));
-      for (const [index, expected] of expectedOccurrences.entries()) {
-        let run = runs[index];
-        const incident = await dependencies.repository.getIncident(expected.occurrenceId);
+      for (const { expected, run: observed, openIncident: incident } of entries) {
+        let run = observed;
 
-        if (runs.some(candidate => candidate !== undefined && hasScheduledJobRecovered(
+        if (entries.some(({ run: candidate }) => candidate !== undefined && hasScheduledJobRecovered(
           incident ?? { occurrenceId: expected.occurrenceId, openedAt: expected.startGraceDeadlineAt }, candidate,
         ))) {
           if (incident?.state === "OPEN") {
@@ -46,8 +43,9 @@ export function createScheduledJobMonitorApplication(dependencies: {
               resolvedAt: input.observedAt,
               alertResolveCount: incident.alertResolveCount + 1,
             };
-            await dependencies.repository.saveIncident(resolved);
-            resolvedIncidentIds.push(resolved.incidentId);
+            if (await dependencies.repository.saveIncident(resolved)) {
+              resolvedIncidentIds.push(resolved.incidentId);
+            }
           }
           continue;
         }
@@ -97,15 +95,16 @@ export function createScheduledJobMonitorApplication(dependencies: {
             alertOpenCount: 1,
             alertResolveCount: 0,
           };
-          await dependencies.repository.saveIncident(opened);
-          openedIncidentIds.push(opened.incidentId);
+          if (await dependencies.repository.saveIncident(opened)) {
+            openedIncidentIds.push(opened.incidentId);
+          }
         }
       }
 
       const result: JobMonitorResult = {
         kind: "complete",
         monitorOccurrenceId: input.monitorOccurrenceId,
-        inspectedOccurrenceIds: expectedOccurrences.map(({ occurrenceId }) => occurrenceId),
+        inspectedOccurrenceIds: entries.map(({ expected }) => expected.occurrenceId),
         transitions,
         openedIncidentIds,
         resolvedIncidentIds,

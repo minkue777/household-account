@@ -127,6 +127,72 @@ describe('holding manager in-memory snapshot contract', () => {
     expect(searchCrypto).toHaveBeenCalledWith('비트코인');
   });
 
+  test('코인 조회 중 입력이 바뀌면 마지막 검색어만 다시 요청하고 최신 결과를 표시한다', async () => {
+    const search = jest.mocked(portfolioQueries.searchCrypto);
+    let finish!: () => void;
+    const latest = [{ code: 'KRW-BTC', name: '비트코인' }];
+    search.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve([{ code: 'KRW-BCH', name: '비트코인캐시' }]);
+    })).mockResolvedValue(latest);
+    const { result } = renderHook(() => useCryptoHoldingManager({ isOpen: true, asset: asset('crypto-a', 'crypto') }));
+    act(() => result.current.setSearchQuery('B'));
+    act(() => result.current.setSearchQuery('BT'));
+    act(() => result.current.setSearchQuery('BTC'));
+    expect(search.mock.calls).toEqual([['B']]);
+    expect(result.current.searchQuery).toBe('BTC');
+    await act(async () => finish());
+    expect(search.mock.calls).toEqual([['B'], ['BTC']]);
+    expect(result.current.searchResults).toEqual(latest);
+    expect(result.current.isSearching).toBe(false);
+  });
+
+  test('첫 검색이 느려도 최종 입력은 200ms 안에 전송하고 뒤늦게 도착한 결과는 무시한다', async () => {
+    jest.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const latest = [{ code: 'KRW-BTC', name: '비트코인' }];
+      const search = jest.mocked(portfolioQueries.searchCrypto).mockImplementationOnce(() =>
+        new Promise(resolve => { finish = () => resolve([]); })).mockResolvedValue(latest);
+      const { result } = renderHook(() => useCryptoHoldingManager({ isOpen: true, asset: asset('crypto-a', 'crypto') }));
+      act(() => result.current.setSearchQuery('B'));
+      act(() => result.current.setSearchQuery('BT'));
+      act(() => result.current.setSearchQuery('BTC'));
+      await act(async () => { jest.advanceTimersByTime(200); });
+      expect(result.current.searchResults).toEqual(latest);
+      await act(async () => finish());
+      expect(search.mock.calls).toEqual([['B'], ['BTC']]);
+      expect(result.current.searchResults).toEqual(latest);
+      expect(result.current.isSearching).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('코인 입력을 지우면 대기 중인 다음 조회와 이전 결과를 모두 버린다', async () => {
+    let finish!: () => void;
+    const search = jest.mocked(portfolioQueries.searchCrypto).mockImplementationOnce(() =>
+      new Promise(resolve => { finish = () => resolve([{ code: 'KRW-BTC', name: '비트코인' }]); }));
+    const { result } = renderHook(() => useCryptoHoldingManager({ isOpen: true, asset: asset('crypto-a', 'crypto') }));
+    act(() => result.current.setSearchQuery('비'));
+    act(() => result.current.setSearchQuery('비트'));
+    act(() => result.current.setSearchQuery(''));
+    await act(async () => finish());
+    expect(search.mock.calls).toEqual([['비']]);
+    expect(result.current.searchResults).toEqual([]);
+    expect(result.current.isSearching).toBe(false);
+  });
+
+  test('주식은 이전 검색이 완료되기 전에도 새 검색어로 로컬 조회한다', async () => {
+    let finish!: () => void;
+    const search = jest.mocked(portfolioQueries.searchStocks).mockImplementationOnce(() =>
+      new Promise(resolve => { finish = () => resolve([]); })).mockResolvedValue([]);
+    const { result } = renderHook(() => useStockHoldingManager({ isOpen: true, asset: asset('stock-a', 'stock') }));
+    act(() => result.current.setSearchQuery('삼'));
+    act(() => result.current.setSearchQuery('삼성'));
+    expect(search.mock.calls).toEqual([['삼'], ['삼성']]);
+    await act(async () => finish());
+  });
+
   test('코인 역순 응답·선택 취소가 소수 수량과 현재 종목의 제출 가격을 오염시키지 않는다', async () => {
     type Quote = Awaited<ReturnType<typeof portfolioQueries.getCryptoQuote>>;
     let resolveA!: (value: Quote) => void;

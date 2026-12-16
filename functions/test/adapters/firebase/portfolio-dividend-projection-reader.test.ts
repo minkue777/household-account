@@ -4,6 +4,31 @@ import { describe, expect, it, vi } from "vitest";
 import { FirebasePortfolioDividendProjectionReader } from "../../../src/adapters/firebase/portfolio/firebasePortfolioDividendProjectionReader";
 
 describe("FirebasePortfolioDividendProjectionReader", () => {
+  it("shares one household read while keeping old, missing and duplicate events separate by code", async () => {
+    const get = vi.fn(async () => ({ docs: [
+      { data: () => ({ events: {
+        a: { eventId: "shared", stockCode: "000001", paymentDate: "2020-12-02", perShareAmount: 33 },
+        b: { eventId: "shared", stockCode: "000002", paymentDate: "2025-12-02", perShareAmount: 55 },
+      } }) },
+      { data: () => ({ events: {
+        c: { eventId: "shared", stockCode: "000002", paymentDate: "2025-12-02", perShareAmount: 55 },
+        d: { stockCode: "000002", paymentDate: "2026-01-02", perShareAmount: 60 },
+      } }) },
+    ] }));
+    const where = vi.fn(() => ({ get }));
+    const db = { collection: () => ({ where }) } as unknown as firestore.Firestore;
+    const reader = new FirebasePortfolioDividendProjectionReader(db);
+    await expect(reader.readMany({
+      householdId: "house-1", instrumentCodes: ["000002", "000003", "000001"], asOfDate: "2026-02-01",
+    })).resolves.toMatchObject([
+      { code: "000002", recentDividend: 60, frequency: 2, annualDividendPerShare: 115 },
+      { code: "000003", recentDividend: null, frequency: null, annualDividendPerShare: null },
+      { code: "000001", recentDividend: 33, frequency: null, annualDividendPerShare: null },
+    ]);
+    expect(where).toHaveBeenCalledWith("householdId", "==", "house-1");
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it("reads only the selected household projection and derives the trailing-year summary", async () => {
     const get = vi.fn(async () => ({
       docs: [

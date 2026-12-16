@@ -105,4 +105,9 @@ export const portfolioQueries = {
       instrumentCode,
     });
   },
+
+  async getDividendProjections(instrumentCodes: string[]): Promise<PortfolioDividendProjectionQueryResult[]> {
+    const result = await getHouseholdQueryClient().execute('portfolio.get-dividend-projections.v1', { instrumentCodes });
+    return result.items;
+  },
 };

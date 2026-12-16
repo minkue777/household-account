@@ -27,9 +27,30 @@
         "query": "portfolio.get-dividend-projection.v1",
         "payload": { "instrumentCode": "005930" }
       }
+    },
+    {
+      "caseId": "dividend-projections",
+      "body": {
+        "query": "portfolio.get-dividend-projections.v1",
+        "payload": { "instrumentCodes": ["069500", "005930"] }
+      }
     }
   ],
   "invalidPayloads": [
+    {
+      "caseId": "dividends-duplicate-codes",
+      "body": {
+        "query": "portfolio.get-dividend-projections.v1",
+        "payload": { "instrumentCodes": ["069500", "069500"] }
+      }
+    },
+    {
+      "caseId": "dividends-over-limit",
+      "body": {
+        "query": "portfolio.get-dividend-projections.v1",
+        "payload": { "instrumentCodes": ["000001", "000002", "000003", "000004", "000005", "000006"] }
+      }
+    },
     {
       "caseId": "search-all-is-forbidden",
       "body": {
@@ -53,6 +74,27 @@
     }
   ],
   "validResults": [
+    {
+      "caseId": "dividend-projections-result",
+      "body": {
+        "query": "portfolio.get-dividend-projections.v1",
+        "value": {
+          "items": [
+            {
+              "code": "069500", "name": "ETF", "recentDividend": 50,
+              "paymentDate": "2026-09-30", "frequency": 1, "dividendYield": null,
+              "annualDividendPerShare": 50, "isEstimated": false,
+              "paymentEvents": [{ "paymentDate": "2026-09-30", "dividend": 50 }]
+            },
+            {
+              "code": "005930", "name": "005930", "recentDividend": null,
+              "paymentDate": null, "frequency": null, "dividendYield": 0,
+              "annualDividendPerShare": null, "isEstimated": false, "paymentEvents": []
+            }
+          ]
+        }
+      }
+    },
     {
       "caseId": "stock-search-result",
       "body": {

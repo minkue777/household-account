@@ -5,6 +5,7 @@ import StockHoldingList from '@/components/assets/StockHoldingList';
 import CryptoHoldingList from '@/components/assets/CryptoHoldingList';
 import { deleteStockHolding, updateStockHolding } from '@/lib/assetService';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
+import { clearClientSessionScope } from '@/composition/clientSessionScope';
 import type { StockHolding } from '@/types/asset';
 
 jest.mock('@/lib/assetService', () => ({
@@ -15,6 +16,7 @@ jest.mock('@/lib/assetService', () => ({
 jest.mock('@/features/portfolio/application/portfolioQueries', () => ({
   portfolioQueries: {
     getDividendProjection: jest.fn(),
+    getDividendProjections: jest.fn(),
   },
 }));
 
@@ -27,6 +29,12 @@ const mockedDeleteStockHolding = deleteStockHolding as jest.MockedFunction<
 const mockedGetDividendProjection = portfolioQueries.getDividendProjection as jest.MockedFunction<
   typeof portfolioQueries.getDividendProjection
 >;
+const mockedGetDividendProjections = jest.mocked(portfolioQueries.getDividendProjections);
+
+function projection(code: string, recentDividend = 100) {
+  return { code, name: '배당 ETF', recentDividend, paymentDate: '2026-10-02', frequency: 12, dividendYield: 3,
+    annualDividendPerShare: 1_200, isEstimated: false as const, paymentEvents: [] };
+}
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -271,21 +279,66 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
   });
 
   test('[HOLD-005] 늦게 들어온 보유 목록도 자동 조회하며 실패한 종목이 다른 배당 표시를 막지 않는다', async () => {
-    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
-    mockedGetDividendProjection.mockImplementation(async code => {
-      if (code === '005930') throw new Error('network unavailable');
-      return { code, name: '배당 ETF', recentDividend: 100, paymentDate: '2026-10-02', frequency: 12, dividendYield: 3, annualDividendPerShare: 1_200, isEstimated: false, paymentEvents: [] };
-    });
+    mockedGetDividendProjections.mockResolvedValue([projection('069500')]);
     const props = { isLoading: true, isRefreshing: false, onRefresh: jest.fn(), assetId: 'asset-1' };
     const { rerender } = render(<StockHoldingList {...props} holdings={[]} />);
     expect(mockedGetDividendProjection).not.toHaveBeenCalled();
+    expect(mockedGetDividendProjections).not.toHaveBeenCalled();
     const holdings = [stockHolding(), { ...stockHolding(), id: 'etf', stockCode: '069500', stockName: '배당 ETF' }, legacyCashHolding(), { ...stockHolding(), id: 'manual', holdingType: 'manual' as const }, { ...stockHolding(), id: 'invalid', stockCode: '' }];
     await act(async () => { rerender(<StockHoldingList {...props} isLoading={false} holdings={holdings} />); });
-    expect(mockedGetDividendProjection).toHaveBeenCalledTimes(2);
+    expect(mockedGetDividendProjection).not.toHaveBeenCalled();
+    expect(mockedGetDividendProjections).toHaveBeenCalledTimes(1);
+    expect(mockedGetDividendProjections).toHaveBeenCalledWith(['005930', '069500']);
     expect(screen.getByText('배당 정보를 불러오지 못했습니다.')).toBeInTheDocument();
     expect(within(screen.getByRole('button', { name: /배당 ETF/ })).getByText('최근 지급 100원 · 연 12회')).toBeInTheDocument();
     expect(screen.queryByText('배당 정보를 불러오는 중입니다.')).not.toBeInTheDocument();
-    errorLog.mockRestore();
+  });
+
+  test('[HOLD-005] 중복 코드를 합치고 응답 순서와 무관하게 연결하며 가격·수량 변경 시 다시 읽지 않는다', async () => {
+    mockedGetDividendProjections.mockResolvedValue([projection('069500', 200), projection('005930', 70)]);
+    const holdings = [stockHolding(), { ...stockHolding(), id: 'other', stockCode: '069500', stockName: 'ETF' },
+      { ...stockHolding(), id: 'repeat', stockCode: ' 069500 ', stockName: '다른 보유분' }];
+    const props = { holdings, isLoading: false, isRefreshing: false, onRefresh: jest.fn(), assetId: 'asset-1' };
+    const { rerender } = render(<StockHoldingList {...props} />);
+    expect(await screen.findByText('최근 지급 70원 · 연 12회')).toBeInTheDocument();
+    expect(screen.getAllByText('최근 지급 200원 · 연 12회')).toHaveLength(2);
+    rerender(<StockHoldingList {...props} holdings={holdings.map(h => ({ ...h, quantity: 3, currentPrice: 90_000 }))} />);
+    expect(mockedGetDividendProjections).toHaveBeenCalledTimes(1);
+    expect(mockedGetDividendProjections).toHaveBeenCalledWith(['005930', '069500']);
+    expect(mockedGetDividendProjection).not.toHaveBeenCalled();
+  });
+
+  test('[HOLD-005] 5종목씩 순차 요청하고 실패한 묶음만 오류를 표시한다', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const first = deferred<Awaited<ReturnType<typeof portfolioQueries.getDividendProjections>>>();
+      mockedGetDividendProjections.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('network unavailable'));
+      mockedGetDividendProjection.mockResolvedValue(projection('100010', 230));
+      const holdings = Array.from({ length: 11 }, (_, i) => ({ ...stockHolding(), id: String(i), stockCode: String(100000 + i) }));
+      [holdings[0], holdings[9]] = [holdings[9], holdings[0]];
+      render(<StockHoldingList holdings={holdings} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+      expect(mockedGetDividendProjections).toHaveBeenCalledTimes(1);
+      expect(mockedGetDividendProjection).not.toHaveBeenCalled();
+      expect(mockedGetDividendProjections).toHaveBeenCalledWith(holdings.slice(0, 5).map(h => h.stockCode));
+      await act(async () => first.resolve(holdings.slice(0, 5).map(h => projection(h.stockCode))));
+      expect(mockedGetDividendProjections).toHaveBeenCalledTimes(2);
+      expect(screen.getAllByText('최근 지급 100원 · 연 12회')).toHaveLength(5);
+      expect(screen.getAllByText('배당 정보를 불러오지 못했습니다.')).toHaveLength(5);
+      expect(screen.getByText('최근 지급 230원 · 연 12회')).toBeInTheDocument();
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  test('[HOLD-005] 세션이 종료되면 이전 묶음 응답을 표시하거나 다음 묶음을 조회하지 않는다', async () => {
+    const first = deferred<Awaited<ReturnType<typeof portfolioQueries.getDividendProjections>>>();
+    mockedGetDividendProjections.mockReturnValue(first.promise);
+    const holdings = Array.from({ length: 6 }, (_, i) => ({ ...stockHolding(), id: String(i), stockCode: String(100000 + i) }));
+    render(<StockHoldingList holdings={holdings} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+    clearClientSessionScope();
+    await act(async () => first.resolve(holdings.slice(0, 5).map(h => projection(h.stockCode))));
+    expect(screen.queryByText('최근 지급 100원 · 연 12회')).not.toBeInTheDocument();
+    expect(mockedGetDividendProjection).not.toHaveBeenCalled();
   });
 
   test('[HOLD-005] 계좌 전환 시 이전 응답은 버리고 재진입하면 최근 배당을 다시 조회한다', async () => {

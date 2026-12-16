@@ -100,7 +100,7 @@ function parseEnvelope(raw: unknown): HouseholdQueryEnvelope | HouseholdQueryRes
 export function createHouseholdQueryRouter(input: {
   readonly handlers: ReadonlyMap<string, HouseholdQueryHandler>;
   readonly memberships: HouseholdCommandMembershipPort;
-  readonly externalQueryQuota?: { allow(input: { principalUid: string; householdId: string; sourceIp?: string }): Promise<boolean> };
+  readonly externalQueryQuota?: { allow(input: { principalUid: string; householdId: string; sourceIp?: string; units?: number }): Promise<boolean> };
 }) {
   return {
     async execute(request: {
@@ -144,10 +144,15 @@ export function createHouseholdQueryRouter(input: {
         return failure("FORBIDDEN", { queryId: parsed.queryId });
       }
       try {
-        if (handler.usesExternalQueryQuota === true
-          && input.externalQueryQuota !== undefined
-          && !await input.externalQueryQuota.allow({ principalUid, householdId: parsed.householdId, sourceIp: request.sourceIp })) {
-          return failure("EXTERNAL_QUERY_RATE_LIMITED", { queryId: parsed.queryId, retryable: true });
+        const quota = handler.usesExternalQueryQuota;
+        const limiter = input.externalQueryQuota;
+        if (quota && limiter) {
+          const units = typeof quota === "function" ? quota(parsed.payload) : 1;
+          const allowed = await measureCurrentInteractiveLatency("external-query-quota", () =>
+            limiter.allow({ principalUid, householdId: parsed.householdId, sourceIp: request.sourceIp, units }));
+          if (!allowed) {
+            return failure("EXTERNAL_QUERY_RATE_LIMITED", { queryId: parsed.queryId, retryable: true });
+          }
         }
         const data = await measureCurrentInteractiveLatency("handler", () =>
           handler.execute({

@@ -32,6 +32,7 @@ export function useCryptoHoldingManager({
   const isCryptoAsset = asset?.type === 'crypto';
   const assetId = asset?.id;
   const search = useInstrumentSearch({ enabled: isOpen && !!assetId && isCryptoAsset, scopeKey: assetId ?? '',
+    remote: true,
     search: portfolioQueries.searchCrypto, fetchQuote: portfolioQueries.getCryptoQuote });
   const { query: searchQuery, results: searchResults, searching: isSearching, selected: selectedCoin, quote, loadingQuote: isLoadingPrice,
     select: selectCoin, setQuery: setSearchQueryFromInput, reset: resetSearch } = search;

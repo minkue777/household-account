@@ -65,7 +65,50 @@ function subject(memory: InMemoryFirestore) {
 }
 
 describe("Firebase capture cancellation safety", () => {
-  it("[T-CAN-LINEAGE-001][CAN-003] 같은 카드·매장·금액의 승인이 두 건이면 어느 쪽도 자동 삭제하지 않는다", async () => {
+  it.each(["기존 원화", "캐시백", "엔화"])("[CAN-003] %s 취소는 30일 전 승인까지 원금으로 좁히고 다른 금액과 기간은 읽지 않는다", async (type) => {
+    const memory = new InMemoryFirestore();
+    const persistence = subject(memory);
+    const base = approval("A", 9_500);
+    const foreign = { currency: "JPY", amount: 1_000, rateDate: "2026-07-21", rateInWon: 9.5, provider: "frankfurter-ecb" } as const;
+    const approved = { ...base, branch: {
+      ...base.branch,
+      ...(type === "캐시백" ? { approvalAmountInWon: 10_000 } : {}),
+      ...(type === "엔화" ? { foreignPayment: foreign } : {}),
+    } };
+    const recorded = await persistence.recordApproval(approved);
+    if (recorded.kind !== "recorded") throw new Error("승인 누락");
+    const path = "households/house-1/captureRecords";
+    const original = memory.documentsInCollection(path)[0].value;
+    memory.seed(path + "/expired", { ...original, approvalDate: "2026-07-20", captureLineageId: "expired" });
+    memory.seed(path + "/later", { ...original, approvalDate: "2026-08-21", captureLineageId: "later" });
+    for (let i = 1; i <= 40; i++) {
+      memory.seed(path + "/other-" + i, { ...original, amountInWon: i, approvalAmountInWon: i,
+        foreignPayment: { ...foreign, amount: i }, captureLineageId: "other-" + i });
+    }
+    const reads: string[] = [];
+    const run = memory.runTransaction.bind(memory);
+    memory.runTransaction = operation => run(async tx => {
+      const get = tx.get.bind(tx);
+      tx.get = async target => {
+        const result = await get(target);
+        if ("docs" in result && "collectionPath" in target && target.collectionPath === path) {
+          reads.push(...result.docs.map(doc => doc.ref.path));
+        }
+        return result;
+      };
+      return operation(tx);
+    });
+    const cancellation = cancellationFor(approved, "boundary");
+    const result = await persistence.cancel({ ...cancellation, branch: {
+      ...cancellation.branch, cancellationDate: "2026-08-20", observedAt: "2026-08-20T09:00:00+09:00",
+      amountInWon: type === "캐시백" ? 10_000 : type === "엔화" ? 9_000 : 9_500,
+      ...(type === "엔화" ? { foreignPayment: { ...foreign, rateInWon: 9, rateDate: "2026-08-20" } } : {}),
+    } });
+    expect(result).toEqual({ kind: "cancelled", transactionIds: [recorded.transactionId] });
+    expect(reads).toHaveLength(1);
+  });
+
+  it.each([0, 500])("[T-CAN-LINEAGE-001][CAN-003] 같은 카드·매장·승인금액의 두 건은 모두 보존한다 (캐시백 %i원)", async cashback => {
     const memory = new InMemoryFirestore();
     const persistence = subject(memory);
     const first = approval("A");
@@ -74,6 +117,7 @@ describe("Firebase capture cancellation safety", () => {
       ...second,
       branch: {
         ...second.branch,
+        ...(cashback ? { amountInWon: second.branch.amountInWon - cashback, approvalAmountInWon: second.branch.amountInWon } : {}),
         canonicalCardId: first.branch.canonicalCardId,
         merchant: first.branch.merchant,
         originalMerchant: first.branch.originalMerchant,

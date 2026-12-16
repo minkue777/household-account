@@ -1,5 +1,5 @@
 import { requireClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
-import type { Expense } from '@/types/expense';
+import type { Expense, TransactionType } from '@/types/expense';
 import { compareLedgerTransactions } from '../domain/ledgerTransactionOrder';
 import { createExpenseSearchMatcher } from '../domain/expenseSearchMatcher';
 import { mapExpenseReadData } from './ledgerExpenseMapping';
@@ -19,6 +19,7 @@ export class ExpenseSearchFailure extends Error {
 interface ExpenseSearchWindow {
   key: string;
   id: string;
+  incomeOnly: boolean;
   token: symbol;
   source: Promise<Expense[]>;
 }
@@ -33,7 +34,7 @@ export async function searchExpenses(
   if (!keyword.trim()) return [];
   const scope = requireClientSessionScope();
   const windowId = options.sourceWindow ?? `search-window-${++searchWindowSequence}`;
-  const { source: sourcePromise, token } = getExpenseSearchWindow(scope, windowId);
+  const { source: sourcePromise, token } = getExpenseSearchWindow(scope, windowId, options.transactionType);
   let source: Expense[];
   try {
     source = await sourcePromise;
@@ -71,10 +72,11 @@ function assertActiveExpenseSearchWindow(token: symbol): void {
 }
 
 function getExpenseSearchWindow(
-  scope: ClientSessionScope, windowId: string
+  scope: ClientSessionScope, windowId: string, transactionType?: TransactionType
 ): ExpenseSearchWindow {
   const key = searchSourceKey(scope, windowId);
-  if (searchWindow?.key === key) return searchWindow;
+  const incomeOnly = transactionType === 'income';
+  if (searchWindow?.key === key && searchWindow.incomeOnly === incomeOnly) return searchWindow;
   const token = Symbol(windowId);
   const source = (async () => {
     // Keep the additional SDK outside the first-home bundle. Only explicit
@@ -90,6 +92,7 @@ function getExpenseSearchWindow(
       assertActiveExpenseSearchWindow(token);
       const snapshot = await getDocsFromServer(query(collection(db, 'households', scope.householdId, LEDGER_COLLECTION),
         where('householdId', '==', scope.householdId),
+        ...(incomeOnly ? [where('transactionType', '==', 'income')] : []),
         orderBy(documentId()),
         ...(cursor ? [startAfter(cursor)] : []),
         limit(SEARCH_SOURCE_PAGE_SIZE)));
@@ -109,11 +112,11 @@ function getExpenseSearchWindow(
   })().catch(error => {
     throw error instanceof ExpenseSearchFailure ? error : new ExpenseSearchFailure('SOURCE_UNAVAILABLE');
   });
-  searchWindow = { key, id: windowId, token, source };
+  searchWindow = { key, id: windowId, incomeOnly, token, source };
   return searchWindow;
 }
 
 /** Only an explicitly opened search prepares its source; ordinary home visits do not read it. */
-export async function prepareExpenseSearchWindow(windowId: string): Promise<void> {
-  await getExpenseSearchWindow(requireClientSessionScope(), windowId).source;
+export async function prepareExpenseSearchWindow(windowId: string, transactionType?: TransactionType): Promise<void> {
+  await getExpenseSearchWindow(requireClientSessionScope(), windowId, transactionType).source;
 }
