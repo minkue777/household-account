@@ -41,12 +41,14 @@ function notificationBody(lines: string[]): string {
   if (marker !== MARKER || /^\d[\d,]*\s*걸음$/u.test(title)) return "";
   const blocks = kakaoMessageBlocks(detail.join("\n"));
   if (blocks.length > 1) return "";
+  if (/^(?:0|\+82)1[016789]\d{7,8}$/u.test(title.replace(/[\s()-]/gu, ""))) return "";
   const body = blocks[0]?.replace(/^\[Web발신\]\s+/u, "") ?? "";
   if (TITLE.test(title) || !title) return title.includes("취소") && !body.includes("취소") ? "" : body;
   if (hasHanaCardHeader(title) || /^삼성[0-9*xX]{4}/u.test(title)) return "";
   if (!body && /^(?:온통대전|대전사랑카드|대전지역화폐)\s+/u.test(title)) return title;
   if (TRANSACTION_TITLE.test(title)) return [title, body].join("\n").trim();
-  if (title.match(CARD) || /승인|취소|\d원|\d\/\d|\d:\d/u.test(title) || (/^KB국민/u.test(body) && !isKbHolderSms(body))) return "";
+  if (title.match(CARD) || /승인|취소|\d원|\d\/\d|\d:\d/u.test(title)) return "";
+  if (/^KB국민/u.test(body) && (!blocks[0].startsWith("[Web발신]") || !isKbHolderSms(body))) return "";
   return body;
 }
 
@@ -101,7 +103,10 @@ export function parseShortcutCardMessage(input: {
   if (notice) return { kind: "Classified", notice };
   if (NON_PAYMENT.test(message)) return UNSUPPORTED;
   const body = notification ? notificationBody(lines) : lines.join("\n").replace(/^\[Web발신\]\s+/u, "");
-  if (!body || (!notification && /^KB국민(?:카드)?[\d*xX]/u.test(body) && !isKbHolderSms(body))) return UNSUPPORTED;
+  if (!body) return UNSUPPORTED;
+  // 문자 본문만 받으면 대표번호와 개인 번호가 구별되지 않습니다.
+  if (!notification && /^KB국민(?:카드)?[\d*xX]/u.test(body) &&
+      (!message.startsWith("[Web발신]") || !isKbHolderSms(body))) return UNSUPPORTED;
   const result = parsePaymentMessage({
     title: "", body, clockNow: input.command.receivedAt, resolveOccurrenceYear: input.resolveOccurrenceYear,
   });

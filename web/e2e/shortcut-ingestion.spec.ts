@@ -185,6 +185,11 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
   ] as const;
   expect(await iphone(samples[2][3])).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
   for (const issuer of new Set(samples.map(([issuer]) => issuer))) await registerCard(request, actor, issuer, '7812');
+  const kb = samples.find(([issuer]) => issuer === '국민')![3];
+  expect(await submitShortcut(request, rawCredential, kb)).toMatchObject({
+    status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE', retryable: false } },
+  });
+  expect(await ledgerRecords(request)).toEqual([]);
   expect((await android(corp.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
   const ids = [];
   for (const [, merchant, amountInWon, body] of samples) {
