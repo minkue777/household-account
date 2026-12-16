@@ -6,13 +6,53 @@ import { FirebaseDividendProviderObservation } from "../../../src/adapters/fireb
 import { FirebaseDividendEventRuntimeRepository } from "../../../src/adapters/firebase/dividends/firebaseDividendEventRuntimeRepository";
 import { KindEtfDividendDisclosureSource } from "../../../src/adapters/http/kindEtfDividendDisclosureSource";
 import { createDividendScheduledRuntimeApplication } from "../../../src/contexts/portfolio/dividends/application/dividendScheduledRuntimeApplication";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { InMemoryFirestore, documentReadPaths } from "../../support/in-memory-firestore";
 
 vi.mock("firebase-functions", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 describe("EXT-001 실제 KIND 관측 저장소와 Cloud Monitoring 전이 로그", () => {
+  it("중복 알림은 추가 읽기 없이 최초 결과만 남기고 실행 요약은 한 번에 읽는다", async () => {
+    const memory = new InMemoryFirestore();
+    const observations = new FirebaseDividendProviderObservation(memory as unknown as firestore.Firestore);
+    const run = { executionKey: "daily", observedAt: "2026-09-01T11:00:00+09:00" };
+    const input = { ...run, targetId: "instrument:aaa", attempts: 1 };
+    await observations.record({ ...input, resultKind: "SUCCESS" });
+    await observations.record({ ...input, resultKind: "CONTRACT_FAILURE" });
+    expect(memory.transactionReads()).toEqual([]);
+    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+
+    const transaction = memory.runTransaction.bind(memory);
+    const batches: string[][] = [];
+    memory.runTransaction = operation => transaction(async tx => {
+      const getAll = tx.getAll.bind(tx);
+      tx.getAll = (...refs) => {
+        batches.push(documentReadPaths(refs));
+        return getAll(...refs);
+      };
+      return operation(tx);
+    });
+    await observations.finalizeRun(run);
+    const [health] = memory.paths("operations/runtime/providerHealth/");
+    expect(batches).toEqual([[memory.paths("operations/runtime/providerHealthRunReceipts/")[0], health]]);
+    expect(memory.document(health)).toMatchObject({ lastRunSucceededTargets: 1, lastRunFailedTargets: 0 });
+  });
+
+  it("중복과 다른 문서 생성 실패를 숨기거나 성공 로그로 기록하지 않는다", async () => {
+    const memory = new InMemoryFirestore();
+    const observations = new FirebaseDividendProviderObservation(memory as unknown as firestore.Firestore);
+    const failure = Object.assign(new Error("UNAVAILABLE"), { code: 14 });
+    vi.spyOn(memory, "write").mockImplementationOnce(() => { throw failure; });
+    await expect(observations.record({
+      executionKey: "daily", observedAt: "2026-09-01T11:00:00+09:00",
+      targetId: "instrument:aaa", attempts: 1, resultKind: "SUCCESS",
+    })).rejects.toBe(failure);
+    expect(logger.info).not.toHaveBeenCalled();
+    expect(memory.paths("operations/runtime/providerObservationReceipts/")).toEqual([]);
+  });
+
   it("공시 번호 없는 구형 이벤트의 로컬 no-data는 KIND 장애 streak와 열린 경보를 해제하지 않는다", async () => {
     const memory = new InMemoryFirestore();
     memory.seed("dividend_events/legacy", { householdId: "house", instrumentCode: "ETF", instrumentName: "ETF", recordDate: "2026-09-01", paymentDate: "2099-09-20", perShareAmount: 100, status: "fixed", eligibleQuantity: 1, totalAmount: 100, aggregateVersion: 1 });

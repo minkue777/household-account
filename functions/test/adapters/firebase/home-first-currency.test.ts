@@ -24,6 +24,7 @@ describe('first balance and Home selection transaction', () => {
     const store = new FirebaseLocalCurrencyBalanceStore(memory as unknown as firestore.Firestore);
     await store.runInHouseholdTransaction('home', tx => tx.saveBalance({ balanceId: 'gyeonggi', householdId: 'home', localCurrencyType: 'gyeonggi', balanceInWon: 0, balanceVersion: 1, observedAt: '2026-09-06T01:00:00Z', updatedAt: '2026-09-06T01:00:00Z', schemaVersion: 2, lastObservationId: 'a' }));
     expect(memory.document('households/home/homePreferences/home')).toBeUndefined();
+    expect(memory.transactionReads().filter(read => read.path.includes('/localCurrencyBalances/'))).toEqual([]);
     expect(memory.paths('outboxEvents/')).toHaveLength(0);
   });
 });

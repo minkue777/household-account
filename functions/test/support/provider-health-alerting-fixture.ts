@@ -89,15 +89,14 @@ export function createProviderHealthAlertingFixture(fixture: {
         const value = quotes.get(instrumentId);
         return value === undefined ? undefined : { ...value };
       },
-      async findQuote(provider, operation) {
-        const instrumentId = quoteBindings.get(`${provider}:${operation}`);
-        if (instrumentId === undefined) return undefined;
-        const value = quotes.get(instrumentId);
-        return value === undefined ? undefined : { ...value };
-      },
-      async getHealth(provider, operation) {
-        const value = health.get(`${provider}:${operation}`);
-        return value === undefined ? undefined : { ...value };
+      async readProviderState(provider, operation) {
+        const key = `${provider}:${operation}`;
+        const value = health.get(key);
+        const lastQuoteInstrumentId = quoteBindings.get(key);
+        return {
+          ...(value === undefined ? {} : { health: { ...value } }),
+          ...(lastQuoteInstrumentId === undefined ? {} : { lastQuoteInstrumentId }),
+        };
       },
       async getReceipt(executionKey) {
         return receipts.get(executionKey);

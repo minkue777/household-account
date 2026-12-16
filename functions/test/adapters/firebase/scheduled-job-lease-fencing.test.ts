@@ -27,9 +27,9 @@ describe("Firebase scheduled job lease fencing", () => {
     const expected = { occurrenceId: 'occurrence', jobName: 'daily', scheduledFor: now, startGraceDeadlineAt: now, executionDeadlineAt: now, completedTargetReceipts: [] };
     const old = run('old', 1, '2026-09-05T23:59:00Z'); await repository.saveRun(old);
     await repository.saveRun(run('new', 2));
-    expect(await monitor.saveRun({ ...expected, status: 'OVERDUE', checkpoint: old.checkpoint, lease: old.lease })).toBe(false);
+    expect(await monitor.saveTransition({ ...expected, status: 'OVERDUE', checkpoint: old.checkpoint, lease: old.lease })).toBe("stale");
     const active = run('new', 2); const { final, result } = completion(active); await repository.completeRun(final, result, 'new');
-    expect(await monitor.saveRun({ ...expected, status: 'MISSING' })).toBe(false);
+    expect(await monitor.saveTransition({ ...expected, status: 'MISSING' })).toBe("stale");
     expect((await repository.getRun('occurrence'))?.status).toBe('COMPLETE');
   });
   it("rejects an old worker's completion and heartbeat after takeover without changing the new lease or result", async () => {

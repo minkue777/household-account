@@ -12,6 +12,7 @@ import type {
   OperationsHashPort,
   ProviderAlertPort,
   ProviderHealthRepositoryPort,
+  ProviderHealthSnapshot,
   ProviderObservationPort,
 } from "../../../platform/external-operations/application/ports/out/providerHealthPorts";
 
@@ -76,35 +77,25 @@ export class FirebaseProviderHealthRepository
     return quote === undefined ? undefined : clone(quote);
   }
 
-  async findQuote(
+  async readProviderState(
     provider: string,
     operation: string,
-  ): Promise<ProviderQuote | undefined> {
-    const health = await runtimeCollection(this.database, "providerHealth")
-      .doc(stableDocumentId(`${provider}\u0000${operation}`))
-      .get();
-    const instrumentId = health.data()?.lastQuoteInstrumentId;
-    return typeof instrumentId === "string"
-      ? this.getQuote(instrumentId)
-      : undefined;
-  }
-
-  async getHealth(
-    provider: string,
-    operation: string,
-  ): Promise<ProviderHealth | undefined> {
+  ): Promise<ProviderHealthSnapshot> {
     const snapshot = await runtimeCollection(this.database, "providerHealth")
       .doc(stableDocumentId(`${provider}\u0000${operation}`))
       .get();
-    if (!snapshot.exists) return undefined;
+    if (!snapshot.exists) return {};
     const data = snapshot.data() as StoredHealth;
     const {
-      lastQuoteInstrumentId: _lastQuoteInstrumentId,
+      lastQuoteInstrumentId,
       schemaVersion: _schemaVersion,
       updatedAt: _updatedAt,
       ...health
     } = data;
-    return clone(health);
+    return {
+      health: clone(health),
+      ...(typeof lastQuoteInstrumentId === "string" ? { lastQuoteInstrumentId } : {}),
+    };
   }
 
   async getReceipt(

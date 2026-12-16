@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
 import { FirebaseCaptureLedgerPersistence } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import type { CaptureApprovalPersistenceCommand } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureLedgerPersistencePort";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { InMemoryFirestore, documentReadPaths } from "../../support/in-memory-firestore";
 
 function approval(originChannel: "android-notification" | "ios-shortcut"): CaptureApprovalPersistenceCommand {
   return {
@@ -25,7 +25,7 @@ function subject() {
   memory.runTransaction = async operation => runTransaction(async transaction => {
     const getAll = transaction.getAll.bind(transaction);
     transaction.getAll = async (...references) => {
-      batches.push(references.map(reference => reference.path));
+      batches.push(documentReadPaths(references));
       return getAll(...references);
     };
     return operation(transaction);

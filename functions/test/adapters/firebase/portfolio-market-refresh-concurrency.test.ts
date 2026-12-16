@@ -32,6 +32,47 @@ function deferred() {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("market refresh distinct quote scheduling", () => {
+  it.each(["physical-gold", "all"] as const)("시세 갱신 %s 경로는 저장할 때만 소유자를 읽고 실물 금 단독 갱신은 종목을 읽지 않는다", async assetClass => {
+    const memory = fixture(["A", "B"], true);
+    const base = "households/house-1";
+    const goldPath = base + "/assets/gold";
+    memory.seed(goldPath, { ...memory.document(goldPath), owner: "Child" });
+    memory.seed(base + "/assetOwnerProfiles/profile-child", {
+      householdId: "house-1", displayName: "Child", lifecycleState: "active",
+    });
+    const getQuote = vi.fn<PortfolioMarketQuotePort["getQuote"]>(async () => {
+      expect(memory.transactionReads().some(({ path }) => path.endsWith("/assetOwnerProfiles"))).toBe(false);
+      return quote;
+    });
+    const result = await application(memory, { getQuote }).refreshMarketValues({ metadata, assetClass });
+    const expected = assetClass === "all" ? 3 : 1;
+    expect(result).toMatchObject({ kind: "success", value: { targetCount: expected, refreshedCount: expected } });
+    expect(getQuote).toHaveBeenCalledTimes(expected);
+    const reads = memory.transactionReads().map(({ path }) => path);
+    expect(reads.filter(path => path.endsWith("/assetOwnerProfiles"))).toHaveLength(1);
+    expect(reads.filter(path => path === "positions")).toHaveLength(assetClass === "all" ? 2 : 0);
+    expect(memory.document(goldPath)).toMatchObject({
+      ownerRef: { kind: "profile", profileId: "profile-child" }, currentBalance: 1000,
+    });
+    expect(memory.document(base + "/assets/stock")).toMatchObject({ currentBalance: assetClass === "all" ? 2000 : 0 });
+  });
+
+  it("여러 계좌에서 같은 종목을 조회해도 수량별 평가액과 실물 금이 각각 반영된다", async () => {
+    const memory = fixture(["A", "A"], true);
+    const base = "households/house-1/assets/";
+    memory.seed(base + "other", { ...memory.document(base + "stock"), name: "Other" });
+    memory.seed(base + "other/positions/other-position", {
+      ...memory.document(base + "stock/positions/position-0"), assetId: "other", quantity: 3,
+    });
+    const getQuote = vi.fn<PortfolioMarketQuotePort["getQuote"]>(async () => quote);
+    await expect(application(memory, { getQuote }).refreshMarketValues({ metadata, assetClass: "all" }))
+      .resolves.toMatchObject({ kind: "success", value: { refreshedCount: 4, targetCount: 4 } });
+    expect(getQuote).toHaveBeenCalledTimes(2);
+    expect(memory.document(base + "stock")).toMatchObject({ currentBalance: 2000, aggregateVersion: 2 });
+    expect(memory.document(base + "other")).toMatchObject({ currentBalance: 3000, aggregateVersion: 2 });
+    expect(memory.document(base + "gold")).toMatchObject({ currentBalance: 1000, aggregateVersion: 2 });
+  });
+
   it.each([false, true])("keeps the lease until the actual commit settles and releases once (commit fails: %s)", async failCommit => {
     const memory = fixture(["A"]);
     const commitReady = deferred();

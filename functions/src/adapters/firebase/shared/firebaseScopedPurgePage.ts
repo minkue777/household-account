@@ -5,7 +5,7 @@ import type { HouseholdPurgeParticipantPort } from '../../../contexts/access/hou
 /** 루트 query로 소유 가구를 확정한 뒤 하위 leaf부터 제거합니다. 부모 선삭제로 orphan을 만들지 않습니다. */
 async function firstLeaf(reference: DocumentReference): Promise<DocumentReference> {
   for (const collection of await reference.listCollections()) {
-    const child = (await collection.orderBy(FieldPath.documentId()).limit(1).get()).docs[0];
+    const child = (await collection.orderBy(FieldPath.documentId()).limit(1).select().get()).docs[0];
     if (child) return firstLeaf(child.ref);
     // Normal queries omit missing ancestors. Metadata-only fallback is used only
     // after all existing children are gone; the canonical parent path owns these descendants.
@@ -27,7 +27,7 @@ export function firebaseScopedPurgeParticipant(db: Firestore, roots: (householdI
       try {
         while (index < collections.length && deletedCount < pageSize) {
           const collection = collections[index];
-          const head = (await collection.orderBy(FieldPath.documentId()).limit(1).get()).docs[0];
+          const head = (await collection.orderBy(FieldPath.documentId()).limit(1).select().get()).docs[0];
           // Only unfiltered canonical collections may infer ownership from a missing ancestor path.
           const reference = head?.ref ?? ('listDocuments' in collection ? (await (collection as CollectionReference).listDocuments())[0] : undefined);
           if (!reference) { index += 1; continue; }

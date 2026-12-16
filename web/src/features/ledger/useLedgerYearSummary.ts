@@ -6,16 +6,21 @@ import type { Expense, TransactionType } from '@/types/expense';
 const EMPTY_EXPENSES: Expense[] = [];
 
 /** 연간 요약의 구독·실패·범위 폐기를 소유하며, 월 원장 수신 뒤에 시작합니다. */
-export function useLedgerYearSummary({ year, transactionType, householdKey, enabled, ready, readRefreshKey }: {
+export function useLedgerYearSummary({ year, transactionType, householdKey, enabled, ready, retainWhileLoading = false, readRefreshKey }: {
   year: number;
   transactionType: TransactionType;
   householdKey: string | null;
   enabled: boolean;
   ready: boolean;
+  retainWhileLoading?: boolean;
   readRefreshKey: string;
 }) {
   const [expenses, setExpenses] = useState<Expense[] | null>(null);
   const [error, setError] = useState(false);
+  // 같은 해의 월 이동은 기존 연간 구독을 끊지 않습니다. 새 범위는 월 원장을 기다립니다.
+  const [listeningTo, setListeningTo] = useState<string | null>(null);
+  const range = JSON.stringify([householdKey, year, transactionType, readRefreshKey]);
+  const active = ready || (retainWhileLoading && !error && listeningTo === range);
 
   useLayoutEffect(() => {
     setExpenses(null);
@@ -23,7 +28,11 @@ export function useLedgerYearSummary({ year, transactionType, householdKey, enab
   }, [year, transactionType, householdKey, enabled]);
 
   useEffect(() => {
-    if (!enabled || !ready || !householdKey) return;
+    if (!enabled || !active || !householdKey) {
+      setListeningTo(null);
+      return;
+    }
+    setListeningTo(range);
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     void import('@/lib/expenseService').then(({ subscribeToDateRangeExpenses }) => {
@@ -39,7 +48,7 @@ export function useLedgerYearSummary({ year, transactionType, householdKey, enab
       });
     }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; unsubscribe?.(); };
-  }, [enabled, ready, householdKey, year, transactionType, readRefreshKey]);
+  }, [enabled, active, householdKey, year, transactionType, range]);
 
   const total = useMemo(() => expenses?.reduce((sum, expense) => sum + expense.amount, 0) ?? null, [expenses]);
   return useMemo(() => ({ expenses: expenses ?? EMPTY_EXPENSES, total, error }), [expenses, total, error]);

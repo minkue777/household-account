@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { AssetWalletIcon } from '@/components/assets/assetIcons';
 import WinterPageHeader from '@/components/WinterPageHeader';
@@ -141,6 +141,7 @@ export default function AssetStatsPage() {
   }>({ key: '', failed: false });
   const [historyRead, setHistoryRead] = useState<{ key: string; history?: ChartHistoryPoint[]; failed: boolean }>({ key: '', failed: false });
   const [cacheRevision, setRevision] = useState(0);
+  const [assetRetry, setAssetRetry] = useState(0);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const pendingHistoryRead = useRef<{ key: string } | null>(null);
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('3M');
@@ -168,7 +169,12 @@ export default function AssetStatsPage() {
   const isCurrentSource = canRead && completeHistory !== undefined;
   const failed = canRead && (currentHistoryRead?.failed ?? false);
 
-  useEffect(() => subscribeAssetStatisticsInvalidation(() => setRevision(value => value + 1)), []);
+  // 이력·배당은 다시 읽되 현재 자산은 정상적인 실시간 구독이 계속 갱신합니다.
+  const refreshStatistics = useCallback(() => {
+    setRevision(value => value + 1);
+    if (assetReadFailed) setAssetRetry(value => value + 1);
+  }, [assetReadFailed]);
+  useEffect(() => subscribeAssetStatisticsInvalidation(refreshStatistics), [refreshStatistics]);
 
   useEffect(() => {
     let active = true;
@@ -205,7 +211,7 @@ export default function AssetStatsPage() {
       console.error('자산 통계의 자산 목록을 불러오지 못했습니다.', error);
       return undefined;
     }
-  }, [canRead, sourceKey, revision]);
+  }, [canRead, sourceKey, assetRetry]);
 
   useEffect(() => {
     if (!canRead) return;
@@ -481,11 +487,11 @@ export default function AssetStatsPage() {
           ) : !isCurrentSource ? (
             <div role="alert" className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
               자산 통계를 불러오지 못했습니다.
-              <button type="button" className="ml-3 underline" onClick={() => setRevision((value) => value + 1)}>다시 시도</button>
+              <button type="button" className="ml-3 underline" onClick={refreshStatistics}>다시 시도</button>
             </div>
           ) : (
             <>
-              {assetReadFailed && <p role="alert" className="mb-3 text-sm text-red-600">현재 자산을 불러오지 못했습니다. <button onClick={() => setRevision(value => value + 1)} className="underline">다시 시도</button></p>}
+              {assetReadFailed && <p role="alert" className="mb-3 text-sm text-red-600">현재 자산을 불러오지 못했습니다. <button onClick={() => setAssetRetry(value => value + 1)} className="underline">다시 시도</button></p>}
               {failed && (
                 <p role="alert" className="text-xs text-slate-500">최신 자산 이력을 확인하지 못했습니다. 이전 내역을 표시합니다.
                   <button type="button" className="ml-2 underline" onClick={() => setRefreshRevision(value => value + 1)}>다시 시도</button>

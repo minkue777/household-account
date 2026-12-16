@@ -108,6 +108,9 @@ describeWithFirestoreEmulator("Firebase finance command adapters", () => {
   it("병합과 원복은 원본 lineage를 보존하고 version을 낙관적으로 증가시킨다",
     () => mergeLineage.restoreMergeLineage(database));
 
+  it("병합 원본 32건을 검색할 때 구형 지문과 두 묶음에 걸친 병합 결과를 중복 없이 읽는다",
+    () => mergeLineage.readWideMerge(database));
+
   it("연속 병합은 leaf ID와 표시 snapshot을 평탄화하고 최종 병합 해제에서 원본을 복원한다",
     () => mergeLineage.flattenRepeatedMerge(database));
 

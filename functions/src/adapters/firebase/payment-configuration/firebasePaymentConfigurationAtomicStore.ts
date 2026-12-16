@@ -555,14 +555,9 @@ export class FirebasePaymentConfigurationAtomicStore
     const receipt = receiptReference(this.database, metadata);
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const [
-          receiptSnapshot,
-          canonicalSnapshot,
-          metaSnapshot,
-        ] = await Promise.all([
-          transaction.get(receipt),
+        const [[receiptSnapshot, metaSnapshot], canonicalSnapshot] = await Promise.all([
+          transaction.getAll(receipt, meta),
           transaction.get(canonical),
-          transaction.get(meta),
         ]);
         if (receiptSnapshot.exists) {
           if (receiptSnapshot.data()?.payloadFingerprint !== metadata.payloadFingerprint) {

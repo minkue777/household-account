@@ -33,7 +33,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
     );
     for (const asset of mutation.state.assets) {
       const previous = beforeAssets.get(asset.assetId);
-      if (previous !== undefined && stable(previous) === stable(asset)) continue;
+      if (previous === asset || (previous !== undefined && stable(previous) === stable(asset))) continue;
       const canonicalCreated = !before.canonicalAssetIds.has(asset.assetId);
       const canonicalReference = household.collection("assets").doc(asset.assetId);
       if (canonicalCreated) {
@@ -55,7 +55,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
     );
     for (const position of mutation.state.positions) {
       const previous = beforePositions.get(position.positionId);
-      if (previous !== undefined && stable(previous) === stable(position)) continue;
+      if (previous === position || (previous !== undefined && stable(previous) === stable(position))) continue;
       const canonicalReference = household
         .collection("assets")
         .doc(position.assetId)
@@ -122,7 +122,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
     );
     for (const plan of mutation.state.automationPlans) {
       const previous = beforePlans.get(plan.planId);
-      if (previous !== undefined && stable(previous) === stable(plan)) continue;
+      if (previous === plan || (previous !== undefined && stable(previous) === stable(plan))) continue;
       const reference = household
         .collection("assetAutomationPlans")
         .doc(plan.planId);

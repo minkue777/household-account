@@ -139,6 +139,33 @@ describe("Firebase portfolio runtime store", () => {
     expect(writes.mock.calls.every(([path]) => path.startsWith("commandReceipts/portfolio/receipts/"))).toBe(true);
   });
 
+  it("자산 추가 순서가 지정되면 기존 자산 목록을 읽지 않고 중복 확인과 기본 순서를 보존한다", async () => {
+    const memory = new InMemoryFirestore();
+    const runtime = application(memory);
+    const base = "households/house-1/assets";
+    for (const [id, lifecycleState] of [["one", "active"], ["two", "active"], ["old", "deleted"]]) {
+      memory.seed(`${base}/${id}`, {
+        householdId: "house-1", name: id, type: "savings", currentBalance: 500, lifecycleState,
+      });
+    }
+    const metadata = command(1, "portfolio.create-asset.v1");
+    const asset = { type: "savings", name: "통장", currentBalance: 100, ownerRef: { kind: "household" } };
+    const request = { metadata, asset: { ...asset, order: 17 } };
+    const result = await runtime.createAsset(request);
+    if (result.kind !== "success") throw new Error(result.code);
+    const path = base + "/" + result.value.assetId;
+    expect(memory.transactionReads().map(read => read.path)).not.toContain(base);
+    expect(memory.transactionReads().map(read => read.path)).toContain(path);
+    expect(memory.document(path)).toMatchObject({ order: 17 });
+    await expect(runtime.createAsset(request)).resolves.toEqual(result);
+    await expect(runtime.createAsset({
+      ...request, metadata: { ...metadata, idempotencyKey: "new-attempt" },
+    })).resolves.toMatchObject({ kind: "error", code: "ASSET_ALREADY_EXISTS" });
+    const next = await runtime.createAsset({ metadata: command(2, metadata.commandName), asset });
+    if (next.kind !== "success") throw new Error(next.code);
+    expect(memory.document(base + "/" + next.value.assetId)).toMatchObject({ order: 3 });
+  });
+
   it.each(["active", "needs-attention", "suspended", "recovering-before-stop"])("metadata 편집은 %s 자동화 계획과 보유종목을 읽거나 쓰지 않는다", async status => {
     const memory = new InMemoryFirestore();
     const runtime = application(memory);

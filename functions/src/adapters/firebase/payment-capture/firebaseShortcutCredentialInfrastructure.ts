@@ -130,12 +130,11 @@ async function canonicalSubjectIsActive(
   subject: ShortcutCredentialSubject,
 ): Promise<boolean> {
   const household = database.collection(HOUSEHOLDS).doc(subject.householdId);
-  const [householdSnapshot, membershipSnapshot, memberSnapshot] =
-    await Promise.all([
-      household.get(),
-      household.collection("memberships").doc(subject.subjectUid).get(),
-      household.collection("members").doc(subject.memberId).get(),
-    ]);
+  const [householdSnapshot, membershipSnapshot, memberSnapshot] = await database.getAll(
+    household,
+    household.collection("memberships").doc(subject.subjectUid),
+    household.collection("members").doc(subject.memberId),
+  );
   if (!householdSnapshot.exists || !membershipSnapshot.exists) return false;
   const householdData = householdSnapshot.data();
   const membership = membershipSnapshot.data();
@@ -263,10 +262,7 @@ export class FirebaseShortcutCredentialStoreAdapter
       .doc(operationReceiptId(input.idempotencyKey));
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const [receiptSnapshot, pointerSnapshot] = await Promise.all([
-          transaction.get(receipt),
-          transaction.get(subject),
-        ]);
+        const [receiptSnapshot, pointerSnapshot] = await transaction.getAll(receipt, subject);
         if (receiptSnapshot.exists) {
           const data = receiptSnapshot.data();
           const credentialId = text(data, "credentialId");
@@ -417,10 +413,7 @@ export class FirebaseShortcutCredentialStoreAdapter
       .collection(CREDENTIALS)
       .doc(input.credentialId);
     return this.database.runTransaction(async (transaction) => {
-      const [receiptSnapshot, credentialSnapshot] = await Promise.all([
-        transaction.get(receipt),
-        transaction.get(credential),
-      ]);
+      const [receiptSnapshot, credentialSnapshot] = await transaction.getAll(receipt, credential);
       if (receiptSnapshot.exists) {
         const data = receiptSnapshot.data();
         const kind = text(data, "resultKind");

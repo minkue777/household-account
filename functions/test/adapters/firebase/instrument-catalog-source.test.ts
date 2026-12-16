@@ -5,7 +5,9 @@ import { createInstrumentCatalogSourceFixture, newlyListedEtfs } from "../../sup
 async function loadSource() {
   const fixture = createInstrumentCatalogSourceFixture();
   vi.stubGlobal("fetch", fixture.fetch);
-  const bucket = { file: () => ({ exists: async () => [false] }) };
+  const bucket = { file: () => ({
+    getMetadata: async () => { throw Object.assign(new Error("not found"), { code: 404 }); },
+  }) };
   const source = new RemoteInstrumentCatalogRunSource(
     bucket as unknown as ConstructorParameters<typeof RemoteInstrumentCatalogRunSource>[0],
   );

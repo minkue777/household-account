@@ -39,16 +39,19 @@ export function createScheduledJobMonitorFixture(fixture: {
         const run = runs.get(occurrenceId);
         return run === undefined ? undefined : { ...run };
       },
-      async saveRun(run) {
+      async saveTransition(run, opening) {
         runs.set(run.occurrenceId, { ...run });
+        if (!opening || incidents.has(run.occurrenceId)) return "updated";
+        incidents.set(run.occurrenceId, { ...opening });
+        return "opened";
       },
       async getIncident(occurrenceId) {
         const incident = incidents.get(occurrenceId);
         return incident === undefined ? undefined : { ...incident };
       },
-      async saveIncident(incident) {
+      async resolveIncident(incident) {
         const prior = incidents.get(incident.occurrenceId);
-        if (incident.state === "OPEN" ? prior !== undefined : prior?.state !== "OPEN") return false;
+        if (prior?.state !== "OPEN") return false;
         incidents.set(incident.occurrenceId, { ...incident });
         return true;
       },
@@ -56,7 +59,9 @@ export function createScheduledJobMonitorFixture(fixture: {
         return receipts.get(monitorOccurrenceId);
       },
       async saveMonitorReceipt(result) {
-        receipts.set(result.monitorOccurrenceId, result);
+        const saved = receipts.get(result.monitorOccurrenceId) ?? result;
+        receipts.set(result.monitorOccurrenceId, saved);
+        return saved;
       },
     },
     incidentIds: {

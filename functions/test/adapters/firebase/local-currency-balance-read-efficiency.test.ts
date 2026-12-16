@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FirebaseLocalCurrencyBalanceStore } from "../../../src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { createLocalCurrencyBalanceApplication } from "../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication";
 import type { BalanceObservation } from "../../../src/contexts/household-finance/local-currency/public";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { InMemoryFirestore, documentReadPaths } from "../../support/in-memory-firestore";
 
 type MemoryTransaction = Parameters<Parameters<InMemoryFirestore["runTransaction"]>[0]>[0];
 
@@ -19,7 +19,7 @@ class ObservedFirestore extends InMemoryFirestore {
       let hasWritten = false;
       const getAll = transaction.getAll.bind(transaction);
       transaction.getAll = (...targets) => {
-        this.readBatches.push(targets.map(target => target.path));
+        this.readBatches.push(documentReadPaths(targets));
         return getAll(...targets);
       };
       const get = transaction.get.bind(transaction);

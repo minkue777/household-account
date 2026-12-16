@@ -66,6 +66,7 @@ function defaultCategoryInitializer(
     async initialize(householdId: string) {
       const commandId = stableAccessId("initialize-default-categories", householdId);
       const store = new FirebaseCategoryCatalogStore(database, {
+        includeArchiveProcesses: false,
         requireActiveHousehold: true,
         householdId,
         principalUid: context.principalUid,

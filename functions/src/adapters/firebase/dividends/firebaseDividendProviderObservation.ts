@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { GrpcStatus } from "firebase-admin/firestore";
 import type * as firestore from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 
@@ -138,31 +139,7 @@ export class FirebaseDividendProviderObservation
       this.database,
       "providerObservationReceipts",
     ).doc(hash(`${input.executionKey}\u0000${input.targetId}`));
-    const created = await this.database.runTransaction(async (transaction) => {
-      if ((await transaction.get(receipt)).exists) return false;
-      transaction.create(receipt, {
-        schemaVersion: 2,
-        provider: PROVIDER,
-        operation: OPERATION,
-        executionKeyHash,
-        targetHash,
-        resultKind: input.resultKind,
-        ...(input.errorCode === undefined
-          ? {}
-          : { errorCode: input.errorCode }),
-        attempts: input.attempts,
-        ...(input.httpStatus === undefined
-          ? {}
-          : { httpStatus: input.httpStatus }),
-        ...(input.stage === undefined ? {} : { stage: input.stage }),
-        observedAt: input.observedAt,
-      });
-      return true;
-    });
-    if (!created) return;
-
-    const payload = {
-      eventType: "PROVIDER_TARGET_OUTCOME",
+    const observation = {
       provider: PROVIDER,
       operation: OPERATION,
       executionKeyHash,
@@ -176,6 +153,15 @@ export class FirebaseDividendProviderObservation
       ...(input.stage === undefined ? {} : { stage: input.stage }),
       observedAt: input.observedAt,
     };
+    try {
+      await receipt.create({ schemaVersion: 2, ...observation });
+    } catch (error) {
+      // 대상별 최초 관측만 저장하고, 중복 이외의 오류는 예약 실행에 전달합니다.
+      if ((error as { code?: number } | null)?.code === GrpcStatus.ALREADY_EXISTS) return;
+      throw error;
+    }
+
+    const payload = { eventType: "PROVIDER_TARGET_OUTCOME", ...observation };
     if (input.resultKind === "SUCCESS" || input.resultKind === "NO_DATA") {
       logger.info("provider-target-operation", payload);
     } else {
@@ -211,10 +197,9 @@ export class FirebaseDividendProviderObservation
     ).doc(hash(`${PROVIDER}\u0000${OPERATION}\u0000${input.executionKey}`));
 
     const committed = await this.database.runTransaction(async (transaction) => {
-      const [finalizationSnapshot, healthSnapshot] = await Promise.all([
-        transaction.get(finalizationReceipt),
-        transaction.get(healthReference),
-      ]);
+      const [finalizationSnapshot, healthSnapshot] = await transaction.getAll(
+        finalizationReceipt, healthReference,
+      );
       if (finalizationSnapshot.exists) {
         return { kind: "replayed" as const };
       }

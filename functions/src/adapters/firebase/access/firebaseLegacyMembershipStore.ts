@@ -156,15 +156,11 @@ export class FirebaseLegacyMembershipStore implements LegacyMembershipStorePort 
       .where("lifecycleState", "==", "active")
       .limit(2);
     const membershipReference = householdReference.collection("memberships").doc(this.input.principalUid);
-    const [householdSnapshot, memberSnapshot, membershipSnapshot, ownerProfileSnapshot, claimSnapshot, views] =
-      await Promise.all([
-        transaction.get(householdReference),
-        transaction.get(memberReference),
-        transaction.get(membershipReference),
-        transaction.get(ownerProfileReference),
-        transaction.get(claimReference),
-        transaction.get(userViewsQuery),
-      ]);
+    const [documents, views] = await Promise.all([
+      transaction.getAll(householdReference, memberReference, membershipReference, ownerProfileReference, claimReference),
+      transaction.get(userViewsQuery),
+    ]);
+    const [householdSnapshot, memberSnapshot, membershipSnapshot, ownerProfileSnapshot, claimSnapshot] = documents;
 
     const householdData = householdSnapshot.data();
     const legacyHouseholdKey =

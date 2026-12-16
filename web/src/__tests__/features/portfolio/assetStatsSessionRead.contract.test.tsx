@@ -371,6 +371,27 @@ describe('actual asset statistics page', () => {
     expect(screen.getByText('0')).toBeInTheDocument();
     expect(screen.queryByText('123,456')).not.toBeInTheDocument();
   });
+
+  it.each(['목록 재시도', '자산 변경'])('[STAT-005] 실패한 자산 목록만 다시 구독한다 (%s)', async action => {
+    mockScope.isSessionVerified = true;
+    read.mockResolvedValue([entry('TOTAL', getTodayLocalDate(), 123456)]);
+    render(<AssetStatsPage />);
+    await screen.findByText('123,456');
+    const watch = jest.mocked(subscribeToAssets);
+    expect(watch).toHaveBeenCalledTimes(1);
+    act(() => watch.mock.calls[0][3]!(new Error('offline')));
+    expect(screen.getByText('현재 자산을 불러오지 못했습니다.')).toBeInTheDocument();
+    if (action === '목록 재시도') fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    else act(() => invalidateAssetStatisticsCache());
+    await waitFor(() => expect(watch).toHaveBeenCalledTimes(2));
+    act(() => watch.mock.calls[1][2]!([], { fromCache: false }));
+    expect(screen.getByText('현재 총 자산')).toBeInTheDocument();
+    const expectedReads = action === '목록 재시도' ? 1 : 2;
+    expect(read).toHaveBeenCalledTimes(expectedReads);
+    expect(getDividendSnapshot).toHaveBeenCalledTimes(expectedReads);
+    expect(getDividendEventsByYear).toHaveBeenCalledTimes(expectedReads);
+    expect(getAllStockHoldings).toHaveBeenCalledTimes(expectedReads);
+  });
   it('restarts a pending history read after a successful portfolio change without exposing its obsolete error', async () => {
     mockScope.isSessionVerified = true;
     let rejectOld!: (reason: unknown) => void;
@@ -413,6 +434,7 @@ describe('actual asset statistics page', () => {
 
     act(() => invalidateAssetStatisticsCache());
     expect(commits.length).toBeGreaterThan(0);
+    expect(subscribeToAssets).toHaveBeenCalledTimes(1);
     expect(commits.every(text => text.includes('현재 총 자산') && text.includes('120') && !text.includes('불러오는 중'))).toBe(true);
     expect(screen.getByTestId('chart')).toBe(trend);
     screen.getAllByTestId('bar-chart').forEach((bar, index) => expect(bar).toBe(bars[index]));

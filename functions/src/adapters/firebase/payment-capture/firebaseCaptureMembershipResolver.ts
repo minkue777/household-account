@@ -144,7 +144,7 @@ export class FirebaseCaptureMembershipResolver
     const member = household.collection("members").doc(memberId);
     const [householdSnapshot, membershipSnapshot, memberSnapshot] = unit
       ? await unit.transaction.getAll(household, binding, member)
-      : await Promise.all([household.get(), binding.get(), member.get()]);
+      : await this.database.getAll(household, binding, member);
     const membership = membershipSnapshot.data();
     const canonicalMemberId =
       typeof membership?.memberId === "string" ? membership.memberId : undefined;

@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, setLogFunction } from "firebase-admin/firestore";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished, vi } from "vitest";
 import { FirebasePaymentConfigurationAtomicStore } from "../../../src/adapters/firebase/payment-configuration/firebasePaymentConfigurationAtomicStore";
 import { createPaymentConfigurationRuntimeApplication } from "../../../src/contexts/payment-capture/configuration/application/paymentConfigurationRuntimeApplication";
 
@@ -23,8 +23,9 @@ describeWithEmulator("[CARD-005][T-CARD-005] 실제 등록 카드 저장", () =>
     if (result.kind !== "success") throw new Error("Card creation failed");
     return result.value.cardId as string;
   }
-  it("동일 카드 등록 경합·재전송에서 카드와 claim을 한 개씩만 보존한다", async ({ onTestFailed, onTestFinished }) => {
-    const inputs = ["first", "second"].map(id => ({ ...command("race", id, "create"), card: { cardLabel: "삼성카드", cardLastFour: "1234" } }));
+  async function raceCards<Input, Result>(
+    inputs: Input[], execute: (input: Input) => Promise<Result>, expected: "Created" | "Updated",
+  ) {
     const runTransaction = db.runTransaction.bind(db);
     const attempts: number[] = [];
     const firstResults: unknown[] = [];
@@ -56,17 +57,23 @@ describeWithEmulator("[CARD-005][T-CARD-005] 실제 등록 카드 저장", () =>
       observed.mockRestore();
       setLogFunction(null);
     });
-    const settled = await Promise.allSettled(inputs.map(input => application.registerCard(input).finally(release)));
+    const settled = await Promise.allSettled(inputs.map(input => execute(input).finally(release)));
     const results = settled.map(result => {
       if (result.status === "rejected") throw result.reason;
       return result.value;
     });
     expect(firstResults).toEqual(inputs.map(() => expect.objectContaining({
-      kind: "committed", value: expect.objectContaining({ kind: "Created" }),
+      kind: "committed", value: expect.objectContaining({ kind: expected }),
     })));
     expect(attempts).toHaveLength(2);
     expect(attempts.some(count => count > 1)).toBe(true);
     observed.mockRestore();
+    return results;
+  }
+
+  it("동일 카드 등록 경합·재전송에서 카드와 claim을 한 개씩만 보존한다", async () => {
+    const inputs = ["first", "second"].map(id => ({ ...command("race", id, "create"), card: { cardLabel: "삼성카드", cardLastFour: "1234" } }));
+    const results = await raceCards(inputs, input => application.registerCard(input), "Created");
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
     expect(results.filter(result => result.kind !== "success")).toEqual([{ kind: "rejected", code: "DUPLICATE_CARD" }]);
     for (let index = 0; index < inputs.length; index++) expect(await application.registerCard(inputs[index])).toEqual(results[index]);
@@ -90,9 +97,10 @@ describeWithEmulator("[CARD-005][T-CARD-005] 실제 등록 카드 저장", () =>
   it("같은 버전 수정 경합은 한 번만 저장하고 stale 수정이 덮어쓰지 않는다", async () => {
     const cardId = await create("version", "create", "1234");
     const inputs = ["5678", "9876"].map(number => ({ ...command("version", number, "update"), cardId, changes: { cardLastFour: number }, expectedVersion: 1 }));
-    const results = await Promise.all(inputs.map(input => application.updateCard(input)));
+    const results = await raceCards(inputs, input => application.updateCard(input), "Updated");
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
     expect(results.filter(result => result.kind !== "success")).toEqual([{ kind: "rejected", code: "VERSION_MISMATCH" }]);
+    for (const [index, input] of inputs.entries()) expect(await application.updateCard(input)).toEqual(results[index]);
     const winner = results.findIndex(result => result.kind === "success");
     expect((await db.doc(`households/version/registeredCards/${cardId}`).get()).data())
       .toMatchObject({ lastFour: inputs[winner].changes.cardLastFour, aggregateVersion: 2 });

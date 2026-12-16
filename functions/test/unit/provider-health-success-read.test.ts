@@ -36,8 +36,8 @@ const success: ProviderRun = {
 function subject(run: ProviderRun, health = healthy) {
   const repository = {
     getReceipt: vi.fn<ProviderHealthRepositoryPort["getReceipt"]>().mockResolvedValue(undefined),
-    getHealth: vi.fn<ProviderHealthRepositoryPort["getHealth"]>().mockResolvedValue(health),
-    findQuote: vi.fn<ProviderHealthRepositoryPort["findQuote"]>().mockResolvedValue(previousQuote),
+    readProviderState: vi.fn<ProviderHealthRepositoryPort["readProviderState"]>()
+      .mockResolvedValue({ health, lastQuoteInstrumentId: previousQuote.instrumentId }),
     getQuote: vi.fn<ProviderHealthRepositoryPort["getQuote"]>().mockResolvedValue(previousQuote),
     commit: vi.fn<ProviderHealthRepositoryPort["commit"]>().mockResolvedValue(undefined),
   };
@@ -54,13 +54,12 @@ function subject(run: ProviderRun, health = healthy) {
 describe("Provider Health success read path", () => {
   it("commits a successful quote after one health read without looking up the unused previous quote", async () => {
     const { application, repository, alerts, observations } = subject(success);
-    repository.findQuote.mockRejectedValue(new Error("unexpected fallback quote read"));
+    repository.getQuote.mockRejectedValue(new Error("unexpected fallback quote read"));
 
     const result = await application.refresh(command);
 
     expect(repository.getReceipt).toHaveBeenCalledExactlyOnceWith(command.executionKey);
-    expect(repository.getHealth).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
-    expect(repository.findQuote).not.toHaveBeenCalled();
+    expect(repository.readProviderState).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
     expect(repository.getQuote).not.toHaveBeenCalled();
     expect(result).toMatchObject({ kind: "quote-updated", quote: latestQuote, health: {
       version: 5, lastSuccessAt: latestQuote.observedAt, consecutiveFailedRuns: 0, alertState: "closed",
@@ -79,7 +78,7 @@ describe("Provider Health success read path", () => {
 
     const result = await application.refresh(command);
 
-    expect(repository.findQuote).not.toHaveBeenCalled();
+    expect(repository.getQuote).not.toHaveBeenCalled();
     expect(result.health).toMatchObject({ status: "healthy", recoveredAt: command.observedAt, consecutiveFailedRuns: 0, alertState: "closed", version: 5 });
     expect(alerts.transition).toHaveBeenCalledExactlyOnceWith({
       alertIdentity: "provider-health:test-hash", transition: "resolved",
@@ -100,8 +99,8 @@ describe("Provider Health success read path", () => {
 
       const result = await application.refresh(command);
 
-      expect(repository.getHealth).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
-      expect(repository.findQuote).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
+      expect(repository.readProviderState).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
+      expect(repository.getQuote).toHaveBeenCalledExactlyOnceWith(previousQuote.instrumentId);
       expect(result).toMatchObject({ kind: "last-success-retained", quote: previousQuote, failure,
         health: { lastSuccessAt: previousQuote.observedAt, consecutiveFailedRuns: 1, version: 5 } });
       expect(repository.commit).toHaveBeenCalledExactlyOnceWith({ executionKey: command.executionKey, health: result.health, result });
@@ -111,13 +110,26 @@ describe("Provider Health success read path", () => {
   it("keeps a failure without a previous quote unavailable", async () => {
     const failure = { kind: "RETRYABLE_FAILURE" as const, code: "TIMEOUT" };
     const { application, repository } = subject({ attempts: [], finalResult: failure });
-    repository.getHealth.mockResolvedValue(undefined);
-    repository.findQuote.mockResolvedValue(undefined);
+    repository.readProviderState.mockResolvedValue({});
 
     await expect(application.refresh(command)).resolves.toMatchObject({
       kind: "quote-unavailable", failure, health: { consecutiveFailedRuns: 1, version: 1 },
     });
-    expect(repository.findQuote).toHaveBeenCalledTimes(1);
+    expect(repository.readProviderState).toHaveBeenCalledExactlyOnceWith(command.provider, command.operation);
+    expect(repository.getQuote).not.toHaveBeenCalled();
+    expect(repository.commit.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+  });
+
+  it("retains health history without a quote when the referenced quote is missing", async () => {
+    const failure = { kind: "RETRYABLE_FAILURE" as const, code: "TIMEOUT" };
+    const { application, repository } = subject({ attempts: [], finalResult: failure });
+    repository.getQuote.mockResolvedValue(undefined);
+
+    await expect(application.refresh(command)).resolves.toMatchObject({
+      kind: "quote-unavailable", failure,
+      health: { lastSuccessAt: previousQuote.observedAt, consecutiveFailedRuns: 1, version: 5 },
+    });
+    expect(repository.getQuote).toHaveBeenCalledExactlyOnceWith(previousQuote.instrumentId);
     expect(repository.commit.mock.calls[0]?.[0]).not.toHaveProperty("quote");
   });
 
@@ -129,8 +141,8 @@ describe("Provider Health success read path", () => {
     await expect(application.refresh(command)).resolves.toBe(replay);
 
     expect(runner.run).not.toHaveBeenCalled();
-    expect(repository.getHealth).not.toHaveBeenCalled();
-    expect(repository.findQuote).not.toHaveBeenCalled();
+    expect(repository.readProviderState).not.toHaveBeenCalled();
+    expect(repository.getQuote).not.toHaveBeenCalled();
     expect(repository.commit).not.toHaveBeenCalled();
     expect(alerts.transition).not.toHaveBeenCalled();
     expect(observations.record).not.toHaveBeenCalled();

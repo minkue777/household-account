@@ -100,9 +100,12 @@ export function createDividendScheduledRuntimeApplication(
     disclosure: KindDividendDisclosure,
     observedAt: string,
     idempotencyKey: string,
-    expectedEventId?: string,
+    persisted?: ScheduledDividendEvent,
   ): Promise<DividendAnnouncementUpsertResult> {
-    const existing = await dependencies.events.findAnnouncement({ target, disclosure });
+    // 재점검은 현재 페이지의 수량 근거를 사용합니다. 저장할 때 이벤트 ID와 정정 버전을 다시 검사합니다.
+    const existing = persisted ?? (disclosure.disclosureState === "active"
+      ? await dependencies.events.findAnnouncement({ target, disclosure })
+      : undefined);
     const sourceAssetIds = [...new Set([...(existing?.sourceAssetIds ?? []), ...target.sourceAssetIds])];
     let correction;
     if (existing?.status === "fixed" && disclosure.disclosureState === "active" &&
@@ -132,15 +135,15 @@ export function createDividendScheduledRuntimeApplication(
       disclosure,
       observedAt: observedAt,
       idempotencyKey: idempotencyKey,
-      ...(expectedEventId === undefined ? {} : { expectedEventId }),
+      ...(persisted === undefined ? {} : { expectedEventId: persisted.eventId }),
       ...(correction === undefined ? {} : { correction }),
     });
   }
 
   async function recordProviderResult(targetId: string, result: KindDividendDiscoveryResult,
-    input: { executionKey: string; observedAt: string }): Promise<void> {
+    input: { executionKey: string; observedAt: string }): Promise<boolean> {
     // Legacy identities rejected locally are not observations of provider health.
-    if (result.attempts === 0) return;
+    if (result.attempts === 0) return false;
     const failed = result.kind === "retryable-failure" || result.kind === "contract-failure";
     await dependencies.providerObservations.record({
       ...input, targetId, resultKind: providerResultKind(result), attempts: result.attempts,
@@ -148,6 +151,7 @@ export function createDividendScheduledRuntimeApplication(
       ...(!failed || result.httpStatus === undefined ? {} : { httpStatus: result.httpStatus }),
       ...(!failed || result.stage === undefined ? {} : { stage: result.stage }),
     });
+    return true;
   }
 
   return {
@@ -226,6 +230,7 @@ export function createDividendScheduledRuntimeApplication(
         limit: input.limit,
       });
       const items: DividendScheduledTargetOutcome[] = [];
+      const recordedDisclosures = new Set<string>();
       for (const persisted of page.items) {
         let event = persisted;
         if (input.skipTarget?.(`event:${event.eventId}`) === true) continue;
@@ -234,8 +239,13 @@ export function createDividendScheduledRuntimeApplication(
           instrumentCode: event.instrumentCode,
           instrumentName: event.instrumentName,
         });
-        await recordProviderResult(`disclosure:${event.sourceDisclosureId}:${event.instrumentCode}`, recheck,
-          { executionKey: input.executionKey, observedAt: input.observedAt });
+        // Only provider receipts are shared. Rechecks and corrections stay per event.
+        const observationTargetId = `disclosure:${event.sourceDisclosureId}:${event.instrumentCode}`;
+        if (!recordedDisclosures.has(observationTargetId)) {
+          const recorded = await recordProviderResult(observationTargetId, recheck,
+            { executionKey: input.executionKey, observedAt: input.observedAt });
+          if (recorded) recordedDisclosures.add(observationTargetId);
+        }
         if (recheck.kind === "success") {
           const disclosure = recheck.disclosures.find(candidate =>
             candidate.sourceDisclosureId === event.sourceDisclosureId && candidate.instrumentCode === event.instrumentCode);
@@ -247,7 +257,7 @@ export function createDividendScheduledRuntimeApplication(
                 name: event.instrumentName, currency: "KRW" },
             };
             const upsert = await applyAnnouncement(target, disclosure, input.observedAt,
-              `${input.executionKey}:recheck:${event.eventId}`, event.eventId);
+              `${input.executionKey}:recheck:${event.eventId}`, event);
             if (upsert.kind === "retryable-failure") {
               items.push({ targetId: target.targetId, kind: "failed", code: upsert.code, retryable: true });
               continue;

@@ -1,6 +1,6 @@
 import { categoryCatalogDocument } from "../../support/category-catalog-document";
 import type { Firestore } from 'firebase-admin/firestore';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRecurringHouseholdCommandHandlers } from '../../../src/bootstrap/commands/recurringHouseholdCommandHandlers';
 import { FirebaseRecurringFinanceUnitOfWork } from '../../../src/adapters/firebase/recurring/firebaseRecurringFinanceUnitOfWork';
 import { createRecurringSchedulerWorkflowApplication } from '../../../src/contexts/household-finance/recurring/application/recurringSchedulerWorkflowApplication';
@@ -19,6 +19,22 @@ function scheduler(memory: InMemoryFirestore) {
 }
 
 describe('[REC-006][T-REC-007] 실제 등록 handler와 Firebase scheduler creator', () => {
+  it('현재 페이지에 포함된 구형 계획만 한 번에 대조하고 정식 계획을 우선한다', async () => {
+    const memory = new InMemoryFirestore();
+    const plan = { householdId: 'house', categoryId: 'fixed', merchant: '구형', creatorMemberId: 'member', firstApplicableMonth: '2026-10' };
+    for (const id of ['b', 'c', 'd', 'e']) memory.seed('recurring_expenses/' + id, plan);
+    for (const id of ['a', 'c']) memory.seed('households/house/recurringPlans/' + id, { ...plan, planId: id, merchant: '정식' });
+    const reads = vi.spyOn(memory, 'getAll');
+    const store = new FirebaseRecurringFinanceUnitOfWork(memory as unknown as Firestore);
+    const page = await store.readPlanPage({ limit: 4 });
+    expect(page.plans.map(item => [item.planId, item.merchant])).toEqual([['a', '정식'], ['b', '구형'], ['c', '정식'], ['d', '구형']]);
+    expect(page.nextCursor).toBe('d');
+    expect(reads.mock.calls.map(call => call.map(ref => ref.id))).toEqual([['b', 'd']]);
+    const next = await store.readPlanPage({ limit: 4, afterPlanId: page.nextCursor });
+    expect(next.plans.map(item => item.planId)).toEqual(['e']);
+    expect(next.nextCursor).toBeUndefined();
+  });
+
   it('payload의 creator를 받지 않고 다른 가구원의 일반 수정 뒤에도 최초 creator로 거래를 만든다', async () => {
     const memory = new InMemoryFirestore();
     memory.seed('households/house', { lifecycleState: 'active' });

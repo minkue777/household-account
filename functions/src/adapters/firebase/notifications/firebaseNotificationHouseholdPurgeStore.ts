@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import type { NotificationHouseholdPurgeStore, NotificationOwnedRecord, NotificationPurgePageReceipt, NotificationPurgePageTransaction } from "../../../contexts/notifications/application/ports/outbound/notificationHouseholdPurgeStore";
-import { notificationPurgeCheckpointKey, notificationPurgeRecordKey } from "../../../contexts/notifications/domain/policies/notificationPurgePolicy";
+import { notificationPurgeCheckpointKey } from "../../../contexts/notifications/domain/policies/notificationPurgePolicy";
 import { createNotificationHouseholdPurgeApplication } from "../../../contexts/notifications/public";
 import type { NotificationHouseholdPurgeInputPort, NotificationPurgePageResult } from "../../../contexts/notifications/application/ports/in/notificationHouseholdPurgePort";
 
@@ -13,10 +13,11 @@ export class FirebaseNotificationHouseholdPurgeStore implements NotificationHous
   runPage<T>(input: { householdId: string; processId: string; checkpoint: string }, operation: (transaction: NotificationPurgePageTransaction) => Promise<T>): Promise<T> {
     const receipt = this.database.collection("households").doc(input.householdId).collection("notificationPurgeReceipts")
       .doc(createHash("sha256").update(JSON.stringify([input.processId, input.checkpoint])).digest("hex"));
+    // notificationPurgeRecordKey의 접두사 순서입니다. 같은 kind에서도 경로가 앞선 컬렉션부터 읽습니다.
     const stores: readonly { kind: NotificationOwnedRecord["kind"]; path: string; scoped?: boolean }[] = [
       { kind: "delivery", path: "notificationDeliveries" },
-      { kind: "endpoint", path: "notificationEndpoints" },
       { kind: "endpoint", path: `households/${input.householdId}/notificationRecipientPreferences`, scoped: true },
+      { kind: "endpoint", path: "notificationEndpoints" },
       { kind: "inbox", path: "notificationInboxes" },
       { kind: "inbox", path: "notificationMemberCleanupReceipts" },
       { kind: "inbox", path: "shortcutNotificationInboxes" },
@@ -36,10 +37,12 @@ export class FirebaseNotificationHouseholdPurgeStore implements NotificationHous
             if (!store.scoped) query = query.where("householdId", "==", input.householdId);
             query = query.orderBy("__name__");
             if (cursor?.startsWith(prefix)) query = query.startAfter(cursor.slice(prefix.length));
-            const snapshot = await transaction.get(query.limit(page.limit));
+            const snapshot = await transaction.get(query.limit(page.limit - records.length).select());
             records.push(...snapshot.docs.map((document) => ({ kind: store.kind, householdId: input.householdId, recordId: `${store.path}/${document.id}` })));
+            if (records.length >= page.limit) break;
           }
-          return records.sort((left, right) => notificationPurgeRecordKey(left) < notificationPurgeRecordKey(right) ? -1 : notificationPurgeRecordKey(left) > notificationPurgeRecordKey(right) ? 1 : 0).slice(0, page.limit);
+          // 문서 ID는 다음 startAfter와 같은 Firestore 순서를 유지합니다.
+          return records;
         },
         deleteRecords: async (records) => {
           for (const record of records) {
@@ -76,14 +79,22 @@ export function createFirebaseNotificationHouseholdPurgeApplication(database: fi
         if (prior.exists) return prior.data()!.result as NotificationPurgePageResult;
         let query: firestore.Query = database.collection(sources[sourceIndex]).orderBy("__name__");
         if (afterId !== "") query = query.startAfter(afterId);
-        const page = await transaction.get(query.limit(pageSize));
-        const updates: firestore.DocumentReference[] = [];
-        for (const row of page.docs) {
+        const page = await transaction.get(query.limit(pageSize).select("householdId", "eventId", "intentId"));
+        const references = new Map<string, firestore.DocumentReference>();
+        const missing = page.docs.flatMap((row) => {
           const data = row.data();
-          if (typeof data.householdId === "string") continue;
-          const event = typeof data.eventId === "string" ? await transaction.get(database.collection("outboxEvents").doc(data.eventId)) : undefined;
-          const intent = typeof data.intentId === "string" ? await transaction.get(database.collection("notificationIntents").doc(hash(data.intentId))) : undefined;
-          const owner = event?.data()?.householdId ?? intent?.data()?.householdId;
+          if (typeof data.householdId === "string") return [];
+          const event = typeof data.eventId === "string" ? database.collection("outboxEvents").doc(data.eventId) : undefined;
+          const intent = typeof data.intentId === "string" ? database.collection("notificationIntents").doc(hash(data.intentId)) : undefined;
+          if (event) references.set(event.path, event);
+          if (intent) references.set(intent.path, intent);
+          return [{ row, event, intent }];
+        });
+        const evidence = references.size ? await transaction.getAll(...references.values(), { fieldMask: ["householdId"] }) : [];
+        const owners = new Map(evidence.map(document => [document.ref.path, document.data()?.householdId]));
+        const updates: firestore.DocumentReference[] = [];
+        for (const { row, event, intent } of missing) {
+          const owner = (event && owners.get(event.path)) ?? (intent && owners.get(intent.path));
           if (typeof owner !== "string") throw new Error(`NOTIFICATION_LEGACY_OWNERSHIP_UNRESOLVED:${row.ref.path}`);
           if (owner === input.householdId) updates.push(row.ref);
         }

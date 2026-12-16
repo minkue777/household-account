@@ -49,7 +49,9 @@ describe("관리자 Member/Membership 독립 버전", () => {
       request: { contractVersion: "admin-access.v1", operation, payload, requestId: key, idempotencyKey: key },
     });
     const list = await execute("list-household-members", { householdId }, "list-before");
-    expect(list).toMatchObject({ kind: "success", data: { members: [{ memberId, displayName: "새 이름", aggregateVersion: 2 }] } });
+    expect(list).toMatchObject({ kind: "success", data: { members: [{
+      memberId, displayName: "새 이름", aggregateVersion: 2, lifecycleState: "active", linkedPrincipal: true,
+    }] } });
     if (list.kind !== "success") throw new Error("관리 목록 조회 실패");
     const version = (list.data as { members: { aggregateVersion: number }[] }).members[0].aggregateVersion;
     const removed = await execute("remove-household-member", { householdId, memberId, reason: "운영 확인", expectedVersion: version }, "remove");

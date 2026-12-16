@@ -150,10 +150,13 @@ export async function selectFirstLocalCurrency(
 
   // 임의 ID인 구형 자료만 범위 조회한다. 새 잔액은 유형이 문서 ID이고 이번 유형은 이미 안다.
   const legacy = await transaction.get(database.collection("balances").where("householdId", "==", householdId));
+  const available = currencyTypes([], legacy.docs);
+  available.add(type);
+  // 이미 두 종류가 확인되면 다른 잔액을 읽어도 첫 화폐를 자동 지정할 수 없습니다.
+  if (available.size > 1) return;
   const balances = household.collection("localCurrencyBalances");
   const others = SUPPORTED_LOCAL_CURRENCY_TYPES.filter(id => id !== type).map(id => balances.doc(id));
-  const available = currencyTypes(await transaction.getAll(...others), legacy.docs);
-  available.add(type);
+  for (const other of currencyTypes(await transaction.getAll(...others), [])) available.add(other);
   const selection = autoSelectFirstLocalCurrency(current, available);
   if (!selection.changed || selection.selectedType === undefined) return;
   const version = current.aggregateVersion + 1;
@@ -212,8 +215,10 @@ export class FirebaseHomePreferenceAtomicStore
           household: householdSnapshot,
         });
         const mutation = await decide(current, async () => {
-          const canonical = await transaction.get(canonicalBalances);
-          const legacy = await transaction.get(legacyBalances.where("householdId", "==", metadata.householdId));
+          const [canonical, legacy] = await Promise.all([
+            transaction.get(canonicalBalances),
+            transaction.get(legacyBalances.where("householdId", "==", metadata.householdId)),
+          ]);
           return currencyTypes(canonical.docs, legacy.docs);
         });
         if ("kind" in mutation) return mutation;

@@ -64,7 +64,9 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
 
       let providerHealthRecords: Promise<unknown> | undefined;
       try {
-        const snapshot = await dependencies.store.readState(metadata.householdId, { assetId, automationPlans: false });
+        const scope = { assetId, automationPlans: false, positions: assetClass !== "physical-gold" };
+        // 시세 대상 판정에는 소유자 이름이 필요 없고, 저장 시점에는 최신 프로필로 다시 매핑합니다.
+        const snapshot = await dependencies.store.readState(metadata.householdId, { ...scope, ownerProfiles: false });
         const targets = marketTargets(snapshot, assetClass, assetId);
         const completedTargetKeys = new Set(lease.completedTargetKeys ?? []);
         const pendingTargets = targets.filter(target => !completedTargetKeys.has(target.targetKey));
@@ -105,47 +107,42 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
             ),
           );
         }
-        const retainedLastSuccessCount = targets.filter((target) => {
-          if (results.get(target.targetKey)?.kind !== "failure") return false;
-          if (target.positionId !== undefined) {
-            return snapshot.positions.some(
-              (position) =>
-                position.positionId === target.positionId &&
-                position.lastQuote !== undefined,
-            );
+        const snapshotAssets = new Map(snapshot.assets.map(asset => [asset.assetId, asset]));
+        const snapshotPositions = new Map(snapshot.positions.map(position => [position.positionId, position]));
+        let retainedLastSuccessCount = 0;
+        const failedTargets = executions.flatMap(({ target, result }) => {
+          if (result.kind === "failure") {
+            const retained = target.positionId === undefined
+              ? (snapshotAssets.get(target.assetId)?.currentBalance ?? 0) > 0
+              : snapshotPositions.get(target.positionId)?.lastQuote !== undefined;
+            if (!retained) {
+              return [{
+                targetKey: target.targetKey, assetId: target.assetId,
+                ...(target.positionId === undefined ? {} : { positionId: target.positionId }),
+                code: result.code, retryable: result.retryable,
+              }];
+            }
+            retainedLastSuccessCount += 1;
           }
-          return snapshot.assets.some(
-            (asset) => asset.assetId === target.assetId && asset.currentBalance > 0,
-          );
-        }).length;
-        const failedCount = executions.filter(execution => execution.result.kind === "failure").length - retainedLastSuccessCount;
-        for (const target of pendingTargets) {
-          const result = results.get(target.targetKey);
-          if (result?.kind === "success" || (result?.kind === "failure" && (
-            target.positionId !== undefined
-              ? snapshot.positions.some(position => position.positionId === target.positionId && position.lastQuote !== undefined)
-              : snapshot.assets.some(asset => asset.assetId === target.assetId && asset.currentBalance > 0)
-          ))) completedTargetKeys.add(target.targetKey);
-        }
-        const failedTargets = pendingTargets.flatMap(target => {
-          const result = results.get(target.targetKey);
-          return result?.kind === "failure" && !completedTargetKeys.has(target.targetKey)
-            ? [{ targetKey: target.targetKey, assetId: target.assetId, ...(target.positionId === undefined ? {} : { positionId: target.positionId }), code: result.code, retryable: result.retryable }]
-            : [];
+          completedTargetKeys.add(target.targetKey);
+          return [];
         });
+        const failedCount = failedTargets.length;
 
         return await dependencies.atomic(metadata, (state) => {
+          const beforeAssets = new Map(state.assets.map(asset => [asset.assetId, asset]));
+          const positionIndex = new Map(state.positions.map((position, index) => [position.positionId, index]));
           if (targets.some(target => {
-            const beforeAsset = snapshot.assets.find(asset => asset.assetId === target.assetId);
-            const currentAsset = state.assets.find(asset => asset.assetId === target.assetId);
+            const beforeAsset = snapshotAssets.get(target.assetId);
+            const currentAsset = beforeAssets.get(target.assetId);
             if (beforeAsset?.aggregateVersion !== currentAsset?.aggregateVersion) return true;
             if (target.positionId === undefined) return false;
-            return snapshot.positions.find(position => position.positionId === target.positionId)?.aggregateVersion !== state.positions.find(position => position.positionId === target.positionId)?.aggregateVersion;
+            const index = positionIndex.get(target.positionId);
+            return index === undefined ||
+              snapshotPositions.get(target.positionId)?.aggregateVersion !== state.positions[index].aggregateVersion;
           })) return noWrite(state, error("VALUATION_VERSION_MISMATCH", true));
           if (assetId !== undefined) {
-            const scopedAsset = state.assets.find(
-              (candidate) => candidate.assetId === assetId,
-            );
+            const scopedAsset = beforeAssets.get(assetId);
             if (scopedAsset === undefined) {
               return noWrite(state, error("ASSET_NOT_FOUND"));
             }
@@ -153,12 +150,9 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
               return noWrite(state, error("ASSET_NOT_ACTIVE"));
             }
           }
-          const beforeAssets = new Map(
-            state.assets.map((asset) => [asset.assetId, asset]),
-          );
-          let positions = [...state.positions];
-          const changedPositionIds = new Set<string>();
-          const directlyChangedAssets = new Set<string>();
+          const positions = [...state.positions];
+          const changedAccounts = new Map<string, PortfolioRuntimePosition[]>();
+          const goldBalances = new Map<string, number>();
           const events: PortfolioRuntimeEvent[] = [];
           let refreshedCount = 0;
 
@@ -166,15 +160,11 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
             const result = results.get(target.targetKey);
             if (result?.kind !== "success") continue;
             if (target.positionId !== undefined) {
-              const index = positions.findIndex(
-                (position) =>
-                  position.positionId === target.positionId &&
-                  position.assetId === target.assetId &&
-                  position.lifecycleState === "active" &&
-                  position.instrumentCode === target.instrumentCode,
-              );
-              if (index < 0) continue;
+              const index = positionIndex.get(target.positionId);
+              if (index === undefined) continue;
               const current = positions[index];
+              if (current.assetId !== target.assetId || current.lifecycleState !== "active" ||
+                  current.instrumentCode !== target.instrumentCode) continue;
               const updated: PortfolioRuntimePosition = {
                 ...current,
                 lastQuote: { ...result.quote },
@@ -185,7 +175,7 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
                 updatedAt: metadata.occurredAt,
               };
               positions[index] = updated;
-              changedPositionIds.add(updated.positionId);
+              if (!changedAccounts.has(updated.assetId)) changedAccounts.set(updated.assetId, []);
               refreshedCount += 1;
               events.push(
                 positionEvent({
@@ -208,43 +198,20 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
             ) {
               continue;
             }
-            directlyChangedAssets.add(asset.assetId);
+            goldBalances.set(asset.assetId, Math.round((asset.quantity * result.quote.priceInWon) / target.priceScale));
             refreshedCount += 1;
           }
 
-          const positionAssetIds = new Set(
-            positions
-              .filter((position) => changedPositionIds.has(position.positionId))
-              .map(({ assetId }) => assetId),
-          );
+          // 평가액에는 이번에 실패하거나 재시도에서 건너뛴 보유 종목도 포함해야 합니다.
+          for (const position of positions) changedAccounts.get(position.assetId)?.push(position);
           const assets = state.assets.map((asset) => {
-            if (positionAssetIds.has(asset.assetId)) {
-              return revalueAsset(
-                asset,
-                positions.filter((position) => position.assetId === asset.assetId),
-                metadata.occurredAt,
-              );
-            }
-            if (directlyChangedAssets.has(asset.assetId)) {
-              const target = marketTargets(state, assetClass, assetId).find(
-                (candidate) =>
-                  candidate.assetId === asset.assetId &&
-                  candidate.kind === "physical-gold",
-              );
-              const result =
-                target === undefined ? undefined : results.get(target.targetKey);
-              if (
-                target === undefined ||
-                result?.kind !== "success" ||
-                asset.quantity === undefined
-              ) {
-                return asset;
-              }
+            const holdings = changedAccounts.get(asset.assetId);
+            if (holdings) return revalueAsset(asset, holdings, metadata.occurredAt);
+            const goldBalance = goldBalances.get(asset.assetId);
+            if (goldBalance !== undefined) {
               return {
                 ...asset,
-                currentBalance: Math.round(
-                  (asset.quantity * result.quote.priceInWon) / target.priceScale,
-                ),
+                currentBalance: goldBalance,
                 aggregateVersion: asset.aggregateVersion + 1,
                 updatedAt: metadata.occurredAt,
               };
@@ -278,7 +245,7 @@ export function createPortfolioMarketRefreshCommand(dependencies: {
               ...(failedCount > 0 ? { completedTargetKeys: [...completedTargetKeys], failedTargets, retryCommandId: metadata.commandId } : {}),
             }),
           );
-        }, { assetId, automationPlans: false });
+        }, scope);
       } catch {
         return error("MARKET_REFRESH_FAILED", true);
       } finally {

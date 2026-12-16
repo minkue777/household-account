@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,43 @@ class CaptureDeliveryQueueTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
+
+    @Test fun `동일 원문으로 지출 생성이 확인된 알림만 진단 재전송을 생략한다`() = runTest {
+        val created = rawEnvelope(".created")
+        val ignored = rawEnvelope(".ignored")
+        val partial = rawEnvelope(".partial")
+        val offline = rawEnvelope(".offline")
+        val store = MemoryStore()
+        val failures = mutableMapOf<String, CaptureDeliveryFailure>()
+        val candidate = RawNotificationCandidateFactory.create(
+            RegisteredNotificationSource.SMS,
+            RawNotificationSnapshot(
+                java.time.Instant.parse(created.notification.postedAt).toEpochMilli(),
+                created.notification.title, "", "", created.notification.textLines
+            )
+        ).single()
+        val outcome = enqueueAndSubmitCaptureBatch(
+            CaptureDeliveryQueue(store), scope, listOf(created, ignored, partial, offline),
+            object : CaptureSubmissionClient {
+                override suspend fun submit(envelope: CaptureDeliveryEnvelope) = when (envelope) {
+                    created -> CaptureSubmissionReceipt("terminal", CaptureBranchReceipt("created", "tx1", 1), null)
+                    ignored -> CaptureSubmissionReceipt("terminal", null, null)
+                    partial -> CaptureSubmissionReceipt("partial-retryable",
+                        CaptureBranchReceipt("created", "tx2", 1), CaptureBranchReceipt("retryableFailure", retryable = true))
+                    else -> throw java.io.IOException("offline")
+                }
+            },
+            onFailure = { failures[it.observationId] = it }
+        )
+        assertEquals(listOf(created.observationId, partial.observationId), outcome?.followUps?.map { it.observationId })
+        assertTrue(outcome.canSkipPaymentDiagnostic(candidate, created, null))
+        assertFalse(outcome.canSkipPaymentDiagnostic(candidate, ignored, null))
+        assertFalse(outcome.canSkipPaymentDiagnostic(candidate, partial, failures.getValue(partial.observationId)))
+        assertFalse(outcome.canSkipPaymentDiagnostic(candidate, offline, failures.getValue(offline.observationId)))
+        assertFalse(outcome.canSkipPaymentDiagnostic(candidate.copy(origin = RawNotificationCandidateOrigin.KAKAO_FALLBACK), created, null))
+        assertFalse(outcome.canSkipPaymentDiagnostic(candidate.copy(textLines = candidate.textLines + "추가 원문"), created, null))
+        assertEquals(listOf(partial, offline), store.entries.map { it.envelope })
+    }
 
     @Test fun `동일 배치의 첫 거래만 빠른 편집 저장에 실패하면 그 거래만 재시작 후 재전송한다`() = runTest {
         val store = MemoryStore()

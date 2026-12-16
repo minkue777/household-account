@@ -57,9 +57,8 @@ export class FirebaseHouseholdLifecycleUnitOfWork
     const membershipClaimsQuery = this.database
       .collection("principalMembershipClaims")
       .where("householdId", "==", this.input.householdId);
-    const [householdSnapshot, receiptSnapshot, membershipClaims] = await Promise.all([
-      transaction.get(householdReference),
-      transaction.get(receiptReference),
+    const [[householdSnapshot, receiptSnapshot], membershipClaims] = await Promise.all([
+      transaction.getAll(householdReference, receiptReference),
       transaction.get(membershipClaimsQuery),
     ]);
     if (!householdSnapshot.exists) throw new Error("Household not found");

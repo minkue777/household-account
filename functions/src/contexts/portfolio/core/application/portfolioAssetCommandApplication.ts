@@ -69,6 +69,7 @@ export function createPortfolioAssetCommands(
       if (raw.isActive !== undefined && raw.isActive !== true) {
         return error("INVALID_ASSET_LIFECYCLE");
       }
+      const assetId = `asset-${metadata.householdId}-${metadata.commandId}`;
       return atomic(metadata, (state) => {
         const type = normalizeAssetType(raw.type);
         if (type === undefined) return noWrite(state, error("INVALID_ASSET_TYPE"));
@@ -126,7 +127,6 @@ export function createPortfolioAssetCommands(
         if (creation.kind === "invalid") {
           return noWrite(state, error(creation.code));
         }
-        const assetId = `asset-${metadata.householdId}-${metadata.commandId}`;
         if (state.assets.some((candidate) => candidate.assetId === assetId)) {
           return noWrite(state, error("ASSET_ALREADY_EXISTS"));
         }
@@ -185,7 +185,12 @@ export function createPortfolioAssetCommands(
           ],
           success({ assetId, confirmation: portfolioConfirmation(metadata.occurredAt, [asset]) }),
         );
-      }, { positions: false, automationPlans: false });
+      }, {
+        // 순서가 생략된 요청만 기존 활성 자산 수를 기준으로 기본 순서를 정합니다.
+        assetId: raw.order === undefined ? undefined : assetId,
+        positions: false,
+        automationPlans: false,
+      });
     },
 
     async updateAsset({ metadata, assetId, changes, expectedVersion }) {

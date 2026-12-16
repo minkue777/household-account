@@ -58,10 +58,8 @@ export function createProviderHealthApplication(dependencies: {
       observedAt: command.observedAt,
     });
 
-    const previousHealth = await dependencies.repository.getHealth(
-      command.provider,
-      command.operation,
-    );
+    const { health: previousHealth, lastQuoteInstrumentId } =
+      await dependencies.repository.readProviderState(command.provider, command.operation);
     const previousAlertOpen = previousHealth?.alertState === "open";
     const nextVersion = (previousHealth?.version ?? 0) + 1;
     const alertIdentity = `provider-health:${dependencies.hash.hash(
@@ -90,10 +88,9 @@ export function createProviderHealthApplication(dependencies: {
       result = { kind: "quote-updated", quote: run.finalResult.quote, health };
       if (previousAlertOpen) alertTransition = "resolved";
     } else {
-      const previousQuote = await dependencies.repository.findQuote(
-        command.provider,
-        command.operation,
-      );
+      const previousQuote = lastQuoteInstrumentId === undefined
+        ? undefined
+        : await dependencies.repository.getQuote(lastQuoteInstrumentId);
       const failure = run.finalResult;
       const normalNoData = failure.kind === "NO_DATA" && !command.expectedData;
       const failedRuns = normalNoData
@@ -161,7 +158,7 @@ export function createProviderHealthApplication(dependencies: {
       return request;
     },
     getQuote: (instrumentId) => dependencies.repository.getQuote(instrumentId),
-    getHealth: (provider, operation) =>
-      dependencies.repository.getHealth(provider, operation),
+    getHealth: async (provider, operation) =>
+      (await dependencies.repository.readProviderState(provider, operation)).health,
   };
 }

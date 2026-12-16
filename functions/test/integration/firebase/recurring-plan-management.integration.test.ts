@@ -144,6 +144,18 @@ withEmulator('[REC-001][REC-006][T-REC-003] 정기 계획 실제 단건 transact
     expect((await events.get()).size).toBe(3);
   });
 
+  it('구형 정기지출과 함께 남은 planId 없는 삭제 문서는 페이지를 넘겨도 다시 실행하지 않는다', async () => {
+    const plan = { householdId: 'old', categoryId: 'fixed', merchant: '상점', creatorMemberId: 'self', firstApplicableMonth: '2026-10' };
+    await db.doc('recurring_expenses/zz-old-a').set(plan);
+    await db.doc('recurring_expenses/zz-old-b').set(plan);
+    await db.doc('households/old/recurringPlans/zz-old-a').set({ lifecycleState: 'deleted' });
+    const store = new FirebaseRecurringFinanceUnitOfWork(db);
+    const first = await store.readPlanPage({ limit: 1, afterPlanId: 'zz-old' });
+    expect(first).toEqual({ plans: [], nextCursor: 'zz-old-a' });
+    const next = await store.readPlanPage({ limit: 1, afterPlanId: first.nextCursor });
+    expect(next.plans.map(item => item.planId)).toEqual(['zz-old-b']);
+  });
+
   it('[REC-002][REC-003] 실제 1건 페이지와 월별 checkpoint를 이어 실행해 거래·Outbox를 한 번씩 저장한다', async () => {
     const f = await fixture('page');
     const created = await f.application.manage({ ...f.create, commandId: 'create2' });

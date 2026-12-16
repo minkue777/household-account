@@ -49,6 +49,45 @@ class MemoryDocumentSnapshot {
   }
 }
 
+function selectFields(value: StoredDocument, fields?: readonly string[]): StoredDocument {
+  if (fields === undefined) return value;
+  const selected: StoredDocument = {};
+  for (const field of fields) {
+    const fieldValue = valueAt(value, field);
+    if (fieldValue === undefined) continue;
+    const parts = field.split('.');
+    let target = selected;
+    for (const part of parts.slice(0, -1)) {
+      target[part] ??= {};
+      target = target[part] as StoredDocument;
+    }
+    target[parts.at(-1)!] = fieldValue;
+  }
+  return selected;
+}
+
+type MemoryReadTarget = MemoryDocumentReference | { fieldMask: readonly string[]; id?: never; path?: never };
+
+export function documentReadPaths(targets: readonly MemoryReadTarget[]): string[] {
+  return targets.flatMap(target => "fieldMask" in target ? [] : [target.path]);
+}
+
+async function readDocuments(
+  targets: readonly MemoryReadTarget[],
+  read: (ref: MemoryDocumentReference) => Promise<MemoryDocumentSnapshot | MemoryQuerySnapshot>,
+): Promise<MemoryDocumentSnapshot[]> {
+  const last = targets.at(-1);
+  const fields = last && "fieldMask" in last ? last.fieldMask : undefined;
+  const refs = fields === undefined ? targets : targets.slice(0, -1);
+  return Promise.all(refs.map(async ref => {
+    if ("fieldMask" in ref) throw new Error("MEMORY_GET_ALL_DOCUMENT_REQUIRED");
+    const snapshot = await read(ref);
+    if (!(snapshot instanceof MemoryDocumentSnapshot)) throw new Error("MEMORY_GET_ALL_DOCUMENT_REQUIRED");
+    if (!snapshot.exists || fields === undefined) return snapshot;
+    return new MemoryDocumentSnapshot(ref, selectFields(snapshot.data()!, fields));
+  }));
+}
+
 class MemoryQuerySnapshot {
   constructor(readonly docs: readonly MemoryDocumentSnapshot[]) {}
 
@@ -76,7 +115,7 @@ class MemoryQuery {
   ) {}
 
   where(field: string, operator: string, value: unknown): MemoryQuery {
-    if (!["==", ">=", "<=", ">", "<", "array-contains"].includes(operator)) throw new Error(`Unsupported operator: ${operator}`);
+    if (!["==", ">=", "<=", ">", "<", "array-contains", "in", "array-contains-any"].includes(operator)) throw new Error(`Unsupported operator: ${operator}`);
     return new MemoryQuery(this.collectionPath, [
       ...this.filters,
       { field, value, operator },
@@ -108,47 +147,45 @@ class MemoryQuery {
   execute(database: InMemoryFirestore): MemoryQuerySnapshot {
     const fieldValue = (document: { path: string; value: StoredDocument }, field: string) =>
       field === "__name__" ? (this.group ? document.path : document.path.split("/").at(-1)) : valueAt(document.value, field);
-    const compare = (a: unknown, b: unknown): number => a === b ? 0 : (a as string | number) < (b as string | number) ? -1 : 1;
+    const compare = (a: unknown, b: unknown, field: string): number => {
+      if (a === b) return 0;
+      if (field === "__name__" && typeof a === "string" && typeof b === "string") {
+        return Buffer.compare(Buffer.from(a), Buffer.from(b));
+      }
+      return (a as string | number) < (b as string | number) ? -1 : 1;
+    };
     let records = (this.group ? database.documentsInGroup(this.collectionPath) : database.documentsInCollection(this.collectionPath))
       .filter((document) => this.filters.every(({ field, operator, value }) => {
         const actual = fieldValue(document, field);
         if (actual === undefined) return false;
+        if (operator === "in") return Array.isArray(value) && value.includes(actual);
+        if (operator === "array-contains-any") {
+          return Array.isArray(actual) && Array.isArray(value) && actual.some(id => value.includes(id));
+        }
         if (operator === "array-contains") return Array.isArray(actual) && actual.includes(value);
-        const order = compare(actual, value);
+        const order = compare(actual, value, field);
         return operator === "==" ? order === 0 : operator === ">=" ? order >= 0 : operator === "<=" ? order <= 0 : operator === ">" ? order > 0 : order < 0;
       }));
     if (this.ordering.length > 0) {
       records = records.filter((document) => this.ordering.every(({ field }) => fieldValue(document, field) !== undefined))
         .sort((left, right) => {
           for (const { field, direction } of this.ordering) {
-            const order = compare(fieldValue(left, field), fieldValue(right, field));
+            const order = compare(fieldValue(left, field), fieldValue(right, field), field);
             if (order !== 0) return direction === "asc" ? order : -order;
           }
-          return compare(left.path, right.path);
+          return compare(left.path, right.path, "__name__");
         });
       if (this.cursor !== undefined) records = records.filter((document) => {
         for (let index = 0; index < this.cursor!.length; index += 1) {
           const { field, direction } = this.ordering[index];
-          const order = compare(fieldValue(document, field), this.cursor![index]);
+          const order = compare(fieldValue(document, field), this.cursor![index], field);
           if (order !== 0) return direction === "asc" ? order > 0 : order < 0;
         }
         return false;
       });
     }
     return new MemoryQuerySnapshot(records.slice(0, this.maximum).map(({ path, value }) => {
-      const selected: StoredDocument = {};
-      for (const field of this.selectedFields ?? []) {
-        const fieldValue = valueAt(value, field);
-        if (fieldValue === undefined) continue;
-        const parts = field.split('.');
-        let target = selected;
-        for (const part of parts.slice(0, -1)) {
-          target[part] ??= {};
-          target = target[part] as StoredDocument;
-        }
-        target[parts.at(-1)!] = fieldValue;
-      }
-      return new MemoryDocumentSnapshot(new MemoryDocumentReference(path, database), this.selectedFields === undefined ? value : selected);
+      return new MemoryDocumentSnapshot(new MemoryDocumentReference(path, database), selectFields(value, this.selectedFields));
     }));
   }
 
@@ -257,17 +294,9 @@ class MemoryTransaction {
   constructor(private readonly database: InMemoryFirestore) {}
 
   async getAll(
-    ...targets: readonly MemoryDocumentReference[]
+    ...targets: readonly MemoryReadTarget[]
   ): Promise<readonly MemoryDocumentSnapshot[]> {
-    return Promise.all(
-      targets.map(async (target) => {
-        const snapshot = await this.get(target);
-        if (!(snapshot instanceof MemoryDocumentSnapshot)) {
-          throw new Error("MEMORY_GET_ALL_DOCUMENT_REQUIRED");
-        }
-        return snapshot;
-      }),
-    );
+    return readDocuments(targets, target => this.get(target));
   }
 
   async get(
@@ -361,6 +390,10 @@ export class InMemoryFirestore {
 
   collection(path: string): MemoryCollectionReference {
     return new MemoryCollectionReference(path, this);
+  }
+
+  async getAll(...references: MemoryReadTarget[]): Promise<MemoryDocumentSnapshot[]> {
+    return readDocuments(references, reference => reference.get());
   }
 
   collectionGroup(name: string): MemoryQuery {

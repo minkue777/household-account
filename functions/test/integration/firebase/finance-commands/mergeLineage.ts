@@ -1,7 +1,26 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { expect } from "vitest";
 import { createLedgerHouseholdCommandHandlers } from "../../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
-import { actor, execute, HOUSEHOLD_ID } from "./commandFixture";
+import { FirebaseTransformationLineageStore } from "../../../../src/adapters/firebase/ledger/firebaseTransformationLineageStore";
+import { actor, execute, HOUSEHOLD_ID, REQUESTED_AT } from "./commandFixture";
+
+export async function readWideMerge(database: Firestore) {
+  const ledger = database.collection("households").doc(HOUSEHOLD_ID).collection("ledgerTransactions");
+  const ids = Array.from({ length: 32 }, (_, i) => "source-" + i);
+  const batch = database.batch();
+  for (const [id, fields] of Object.entries({
+    head: { captureLineageId: ids[0] },
+    tail: { sourceFingerprint: ids[31] },
+    combined: { mergeLeafIds: [ids[1], ids[30]] },
+    unrelated: { mergeLeafIds: ["other"] },
+  })) {
+    batch.set(ledger.doc(id), { householdId: HOUSEHOLD_ID, ...fields });
+  }
+  await batch.commit();
+  const store = new FirebaseTransformationLineageStore(database, actor, REQUESTED_AT);
+  const state = await store.load({ captureLineageIds: ids, mergeLeafIds: ids });
+  expect(state.transactions.map(item => item.transactionId).sort()).toEqual(["combined", "head", "tail"]);
+}
 
 export async function restoreMergeLineage(database: Firestore) {
   const household = database.collection("households").doc(HOUSEHOLD_ID);

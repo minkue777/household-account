@@ -135,8 +135,9 @@ export class FirebaseScheduledJobExecutionRepository
   ): Promise<void> {
     const reference = this.runs.doc(run.runId);
     const resolvedIncidents = await this.database.runTransaction(async (transaction) => {
-      const current = await transaction.get(reference);
-      const summary = await transaction.get(scheduledJobStatusSummaryReference(this.database, run.jobName));
+      const [current, summary] = await transaction.getAll(
+        reference, scheduledJobStatusSummaryReference(this.database, run.jobName),
+      );
       const openIncidents = completion === undefined ? undefined : await transaction.get(
         operationsCollection(this.database, "scheduledJobIncidents").where("state", "==", "OPEN"),
       );

@@ -168,9 +168,7 @@ export class FirebaseShortcutIngressGateAdapter
       const references = counters.map((counter) =>
         this.database.collection("shortcutIngressCounters").doc(counter.id),
       );
-      const snapshots = await Promise.all(
-        references.map((reference) => transaction.get(reference)),
-      );
+      const snapshots = await transaction.getAll(...references);
       for (let index = 0; index < counters.length; index += 1) {
         const count = snapshots[index].data()?.count;
         if (typeof count === "number" && count >= counters[index].limit) {

@@ -9,6 +9,7 @@ import { captureCancellationSearchWindow, matchesCapturedApprovalCancellation } 
 import { planCaptureLineageCancellation } from "../../../contexts/household-finance/ledger/domain/policies/captureLineageCancellationGraph";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { readForeignPayment, type ForeignPayment } from "../../../contexts/household-finance/ledger/public";
+import { lineageQueries } from "../ledger/lineageQueries";
 import { FINGERPRINT_VERSION, hash } from "./captureLedgerIdentity";
 
 function lineageIds(data: FirebaseFirestore.DocumentData): readonly string[] {
@@ -133,30 +134,38 @@ async function loadCancellationGraph(
 ): Promise<Map<string, firestore.DocumentData>> {
   const canonical = household.collection("ledgerTransactions");
   const documents = new Map<string, firestore.DocumentData>();
-  const addLinks = async (id: string, fields: string[], arrayField: string) => {
-    const snapshots = await Promise.all([
-      ...fields.map(field => transaction.get(canonical.where(field, "==", id))),
-      transaction.get(canonical.where(arrayField, "array-contains", id)),
-    ]);
+  const pending: string[] = [];
+  function add(id: string, data: firestore.DocumentData) {
+    if (documents.has(id)) return;
+    documents.set(id, data);
+    pending.push(id);
+  }
+  async function addLinks(ids: readonly string[], fields: string[]) {
+    const queries = fields.flatMap(field => lineageQueries(canonical, field, ids));
+    const snapshots = await Promise.all(queries.map(query => transaction.get(query)));
     for (const snapshot of snapshots) {
-      for (const doc of snapshot.docs) documents.set(doc.id, doc.data());
+      for (const doc of snapshot.docs) add(doc.id, doc.data());
     }
-  };
-  await addLinks(captureLineageId, ["captureLineageId", "sourceFingerprint", "provenance.captureLineageId"], "captureLineageIds");
+  }
+  await addLinks([captureLineageId], [
+    "captureLineageId", "sourceFingerprint", "provenance.captureLineageId", "captureLineageIds",
+  ]);
   const checkedLeaves = new Set<string>();
-  // Map 순회 중 새로 발견한 거래도 뒤이어 방문하며, 이미 읽은 ID는 한 번만 처리합니다.
-  for (const [id, data] of documents) {
-    // 분할/합치기 이전 버전도 부모 링크를 따라 범위를 확장합니다.
-    await addLinks(id, ["derivedFromTransactionId", "splitOriginalId", "splitGroup.originalId"], "mergeLeafIds");
-    const missing = mergeLeafIds(data).filter(leafId => {
+  // 같은 단계의 분할·병합 원본을 함께 읽고, 새로 발견한 거래만 한 번씩 확장합니다.
+  while (pending.length) {
+    const ids = pending.splice(0);
+    await addLinks(ids, ["derivedFromTransactionId", "splitOriginalId", "splitGroup.originalId", "mergeLeafIds"]);
+    const missing = ids.flatMap(id => mergeLeafIds(documents.get(id)!)).filter(leafId => {
       if (documents.has(leafId) || checkedLeaves.has(leafId)) return false;
       checkedLeaves.add(leafId);
       return true;
     });
-    if (missing.length === 0) continue;
-    for (const doc of await transaction.getAll(...missing.map(leafId => canonical.doc(leafId)))) {
-      const leaf = doc.data();
-      if (leaf?.householdId === household.id) documents.set(doc.id, leaf);
+    if (missing.length) {
+      const leaves = await transaction.getAll(...missing.map(id => canonical.doc(id)));
+      for (const doc of leaves) {
+        const data = doc.data();
+        if (data?.householdId === household.id) add(doc.id, data);
+      }
     }
   }
   return documents;

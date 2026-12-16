@@ -12,11 +12,11 @@ export interface ScheduledJobMonitorRepositoryPort {
     readonly openIncident: JobIncident | undefined;
   }[]>;
   getRun(occurrenceId: string): Promise<MonitoredJobRun | undefined>;
-  saveRun(run: MonitoredJobRun): Promise<boolean | void>;
+  saveTransition(run: MonitoredJobRun, opening?: JobIncident): Promise<"stale" | "updated" | "opened">;
   getIncident(occurrenceId: string): Promise<JobIncident | undefined>;
-  saveIncident(incident: JobIncident): Promise<boolean>;
+  resolveIncident(incident: JobIncident): Promise<boolean>;
   getMonitorReceipt(monitorOccurrenceId: string): Promise<JobMonitorResult | undefined>;
-  saveMonitorReceipt(result: JobMonitorResult): Promise<void>;
+  saveMonitorReceipt(result: JobMonitorResult): Promise<JobMonitorResult>;
 }
 
 export interface JobIncidentIdentityPort {

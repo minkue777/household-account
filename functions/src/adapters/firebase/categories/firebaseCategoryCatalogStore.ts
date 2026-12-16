@@ -72,6 +72,7 @@ interface LoadedCategoryCatalog {
 
 export interface FirebaseCategoryCatalogStoreInput {
   readonly requireActiveHousehold?: boolean;
+  readonly includeArchiveProcesses?: boolean;
   readonly householdId: string;
   readonly principalUid: string;
   readonly commandId: string;
@@ -94,16 +95,17 @@ export class FirebaseCategoryCatalogStore implements CategoryCatalogStorePort {
   }
 
   private async load(
-    reader: Pick<firestore.Transaction, "get">,
+    reader: firestore.Transaction,
   ): Promise<LoadedCategoryCatalog> {
     const householdReference = this.database
       .collection("households")
       .doc(this.input.householdId);
     const catalogReference = categoryCatalogReference(this.database, this.input.householdId);
-    const [household, catalog, processes] = await Promise.all([
-      reader.get(householdReference),
-      reader.get(catalogReference),
-      reader.get(householdReference.collection("categoryArchiveProcesses")),
+    const [[household, catalog], processes] = await Promise.all([
+      reader.getAll(householdReference, catalogReference),
+      this.input.includeArchiveProcesses === false
+        ? undefined
+        : reader.get(householdReference.collection("categoryArchiveProcesses")),
     ]);
     const document = readCategoryCatalogDocument(catalog.data(), this.input.householdId);
     return {
@@ -113,7 +115,7 @@ export class FirebaseCategoryCatalogStore implements CategoryCatalogStorePort {
         categories: document.categories,
         defaultCategoryId: document.defaultCategoryId,
         catalogVersion: document.catalogVersion,
-        archiveProcesses: processes.docs.flatMap((snapshot) => {
+        archiveProcesses: (processes?.docs ?? []).flatMap((snapshot) => {
           const mapped = mapProcess(snapshot);
           return mapped === undefined ? [] : [mapped];
         }),

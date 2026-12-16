@@ -8,7 +8,7 @@ export async function readMigratedPositionHistory(
 ): Promise<readonly DividendPositionHistoryView[]> {
   if (input.assetIds.size === 0) return [];
   const plans = await database.collection("operationsMigrationPlans")
-    .where("scope.householdId", "==", input.householdId).get();
+    .where("scope.householdId", "==", input.householdId).where("status", "==", "completed").get();
   const observations: DividendPositionHistoryView[] = [];
   for (const plan of plans.docs) {
     const data = plan.data();
@@ -20,7 +20,9 @@ export async function readMigratedPositionHistory(
     const snapshotDate = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(observedAt));
-    const candidates = await plan.ref.collection("candidates").where("logicalCollection", "==", "position").get();
+    const candidates = await plan.ref.collection("candidates")
+      .where("logicalCollection", "==", "position")
+      .where("targetData.instrumentCode", "==", input.instrumentCode).get();
     for (const candidate of candidates.docs) {
       const value = candidate.data();
       const position = value.targetData;

@@ -39,11 +39,13 @@ interface StoredCatalogBody {
 async function currentManifestGeneration(
   bucket: StorageBucket,
 ): Promise<string | undefined> {
-  const file = bucket.file(LATEST_OBJECT);
-  const [exists] = await file.exists();
-  if (!exists) return undefined;
-  const [metadata] = await file.getMetadata();
-  return String(metadata.generation);
+  try {
+    const [metadata] = await bucket.file(LATEST_OBJECT).getMetadata();
+    return String(metadata.generation);
+  } catch (error) {
+    if ((error as { code?: number } | null)?.code === 404) return undefined;
+    throw error;
+  }
 }
 
 export class RemoteInstrumentCatalogRunSource
@@ -268,19 +270,21 @@ export class FirebaseInstrumentCatalogStorage
       prefix: `${CATALOG_PREFIX}/snapshots/`,
     });
     // Count committed publications, not failed/CAS-conflicted snapshot uploads.
+    const dateField = "result.manifest.asOfDate";
     const receipts = this.database.collection("operations").doc("runtime")
-      .collection(RECEIPTS).orderBy("result.manifest.asOfDate", "desc");
+      .collection(RECEIPTS).orderBy(dateField, "desc").select(dateField);
     const retained = new Set<string>();
-    let cursor: firestore.QueryDocumentSnapshot | undefined;
+    let cursor: unknown;
     while (retained.size < days) {
-      const page = await (cursor ? receipts.startAfter(cursor) : receipts).limit(100).get();
+      const remaining = days - retained.size;
+      const page = await (cursor === undefined ? receipts : receipts.startAfter(cursor)).limit(remaining).get();
       for (const receipt of page.docs) {
-        const date = receipt.get("result.manifest.asOfDate");
+        const date = receipt.get(dateField);
         if (typeof date === "string") retained.add(date);
-        if (retained.size === days) break;
       }
-      if (page.size < 100) break;
-      cursor = page.docs.at(-1);
+      if (page.size < remaining) break;
+      // 문서 경계 대신 마지막 날짜를 넘겨 같은 날의 재발행 영수증을 건너뜁니다.
+      cursor = page.docs.at(-1)!.get(dateField);
     }
     const oldestRetained = [...retained].sort()[0];
     if (oldestRetained === undefined) return;

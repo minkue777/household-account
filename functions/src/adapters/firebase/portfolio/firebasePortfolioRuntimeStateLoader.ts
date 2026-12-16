@@ -28,7 +28,9 @@ export class FirebasePortfolioRuntimeStateLoader {
       scope.assetId === undefined
         ? transaction.get(assetCollection)
         : transaction.get(assetCollection.doc(scope.assetId)).then(document => ({ docs: document.exists ? [document] : [] })),
-      transaction.get(household.collection("assetOwnerProfiles")),
+      scope.ownerProfiles === false
+        ? Promise.resolve({ docs: [] })
+        : transaction.get(household.collection("assetOwnerProfiles")),
       scope.automationPlans === false
         ? Promise.resolve({ docs: [] })
         : transaction.get(scope.assetId === undefined

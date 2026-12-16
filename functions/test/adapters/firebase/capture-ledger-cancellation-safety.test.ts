@@ -418,6 +418,31 @@ describe("Firebase capture cancellation safety", () => {
     ).toMatchObject({ lifecycleState: "active" });
   });
 
+  it("[CAN-007] 32개 파생 거래의 경계를 넘어 연결된 항목을 한 번씩 취소하고 무관한 거래는 보존한다", async () => {
+    const memory = new InMemoryFirestore();
+    const persistence = subject(memory);
+    const command = approval();
+    const created = await persistence.recordApproval(command);
+    if (created.kind !== "recorded") throw new Error("APPROVAL_REQUIRED");
+    const base = "households/house-1/ledgerTransactions";
+    const child = { householdId: "house-1", lifecycleState: "active", aggregateVersion: 1 };
+    const ids = Array.from({ length: 32 }, (_, i) => `split-${String(i).padStart(2, "0")}`);
+    for (const id of ids) {
+      memory.seed(`${base}/${id}`, { ...child, derivedFromTransactionId: created.transactionId });
+    }
+    memory.seed(`${base}/last`, { ...child, splitOriginalId: "split-31" });
+    memory.seed(`${base}/other`, { ...child, splitOriginalId: "unrelated" });
+    memory.clearTransactionReads();
+    const result = await persistence.cancel(cancellationFor(command, "wide-split"));
+    expect(result).toEqual({
+      kind: "cancelled",
+      transactionIds: [created.transactionId, ...ids, "last"].sort((a, b) => a.localeCompare(b, "en")),
+    });
+    expect(memory.document(`${base}/other`)).toEqual({ ...child, splitOriginalId: "unrelated" });
+    // 최초 연결, 원본, 파생 2묶음, 마지막 항목 각각 4개 필드를 조회합니다.
+    expect(memory.transactionReads().filter(r => r.kind === "query" && r.path === base)).toHaveLength(20);
+  });
+
   it("유효한 canonical 병합은 stale legacy projection 누락으로 차단하지 않는다", async () => {
     const memory = new InMemoryFirestore();
     const persistence = subject(memory);

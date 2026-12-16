@@ -77,7 +77,7 @@ export class FirebaseHouseholdCommandMembershipAdapter
     const binding = house.collection("memberships").doc(input.principalUid);
     const [membershipSnapshot, householdSnapshot] = unit
       ? await unit.transaction.getAll(binding, house)
-      : await Promise.all([binding.get(), house.get()]);
+      : await this.database.getAll(binding, house);
     if (!membershipSnapshot.exists || !householdSnapshot.exists) {
       return { kind: "forbidden" };
     }

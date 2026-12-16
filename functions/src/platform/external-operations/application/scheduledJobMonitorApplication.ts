@@ -32,6 +32,8 @@ export function createScheduledJobMonitorApplication(dependencies: {
 
       for (const { expected, run: observed, openIncident: incident } of entries) {
         let run = observed;
+        // 상태를 변경할 수 없고 열린 장애도 없으면 다른 실행의 복구 기록을 찾을 필요가 없습니다.
+        if (!incident && run && run.status !== "EXPECTED" && run.status !== "RUNNING") continue;
 
         if (entries.some(({ run: candidate }) => candidate !== undefined && hasScheduledJobRecovered(
           incident ?? { occurrenceId: expected.occurrenceId, openedAt: expected.startGraceDeadlineAt }, candidate,
@@ -43,7 +45,7 @@ export function createScheduledJobMonitorApplication(dependencies: {
               resolvedAt: input.observedAt,
               alertResolveCount: incident.alertResolveCount + 1,
             };
-            if (await dependencies.repository.saveIncident(resolved)) {
+            if (await dependencies.repository.resolveIncident(resolved)) {
               resolvedIncidentIds.push(resolved.incidentId);
             }
           }
@@ -78,27 +80,24 @@ export function createScheduledJobMonitorApplication(dependencies: {
 
         if (reason === undefined || run === undefined || from === undefined) continue;
 
-        if (await dependencies.repository.saveRun(run) === false) continue;
+        const opening: JobIncident | undefined = incident === undefined ? {
+          incidentId: dependencies.incidentIds.forOccurrence(expected.occurrenceId),
+          occurrenceId: expected.occurrenceId,
+          state: "OPEN",
+          reason,
+          openedAt: input.observedAt,
+          alertOpenCount: 1,
+          alertResolveCount: 0,
+        } : undefined;
+        const saved = await dependencies.repository.saveTransition(run, opening);
+        if (saved === "stale") continue;
         transitions.push({
           occurrenceId: expected.occurrenceId,
           from,
           to: run.status,
           reason,
         });
-        if (incident === undefined) {
-          const opened: JobIncident = {
-            incidentId: dependencies.incidentIds.forOccurrence(expected.occurrenceId),
-            occurrenceId: expected.occurrenceId,
-            state: "OPEN",
-            reason,
-            openedAt: input.observedAt,
-            alertOpenCount: 1,
-            alertResolveCount: 0,
-          };
-          if (await dependencies.repository.saveIncident(opened)) {
-            openedIncidentIds.push(opened.incidentId);
-          }
-        }
+        if (saved === "opened" && opening) openedIncidentIds.push(opening.incidentId);
       }
 
       const result: JobMonitorResult = {
@@ -109,8 +108,7 @@ export function createScheduledJobMonitorApplication(dependencies: {
         openedIncidentIds,
         resolvedIncidentIds,
       };
-      await dependencies.repository.saveMonitorReceipt(result);
-      return result;
+      return dependencies.repository.saveMonitorReceipt(result);
     },
 
     async getRun(occurrenceId) {

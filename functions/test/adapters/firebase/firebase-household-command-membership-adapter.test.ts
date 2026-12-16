@@ -29,6 +29,8 @@ function databaseWith(
   });
   const database = {
     collection,
+    getAll: (...references: firestore.DocumentReference[]) =>
+      Promise.all(references.map(reference => reference.get())),
   } as unknown as firestore.Firestore;
 
   return { database, reads };

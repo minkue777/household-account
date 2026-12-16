@@ -24,6 +24,14 @@ import {
   type AssetOwnerProfileWireView,
 } from '@/platform/functions-api';
 
+function readLatency() {
+  // 기본 정보가 먼저 실패해도 통계 요청의 거절은 즉시 처리합니다.
+  return adminHouseholds.functionLatency().then(
+    value => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+}
+
 export default function AdminPage() {
   const { showConfirm, showPrompt } = useAppDialog();
   const [user, setUser] = useState<User | null>(null);
@@ -44,8 +52,7 @@ export default function AdminPage() {
   const principalUid = useRef<string | null>(null);
   const sessionGeneration = useRef(0);
   const detailRequestGeneration = useRef(0);
-  const dashboardRequestGeneration = useRef(0);
-  const dashboardRequestPending = useRef<number | null>(null);
+  const dashboardRequestPending = useRef<{ latency: ReturnType<typeof readLatency> } | null>(null);
 
   const closeDetails = useCallback(() => {
     detailRequestGeneration.current += 1;
@@ -86,27 +93,24 @@ export default function AdminPage() {
     };
   }, [closeDetails]);
 
-  const loadDashboard = useCallback(async () => {
-    if (principalUid.current === null || dashboardRequestPending.current !== null) return;
+  const loadDashboard = useCallback(async (reason: 'refresh' | 'changed' = 'refresh') => {
+    const pending = dashboardRequestPending.current;
+    if (principalUid.current === null || (pending && reason === 'refresh')) return;
     const session = sessionGeneration.current;
-    const request = ++dashboardRequestGeneration.current;
+    // 변경 전 목록 응답은 폐기하되 같은 세션에서 진행 중인 성능 로그 조회는 공유합니다.
+    const request = { latency: pending?.latency ?? readLatency() };
     const isCurrent = () => sessionGeneration.current === session
       && dashboardRequestPending.current === request;
     dashboardRequestPending.current = request;
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      // Consume either outcome immediately, even if the overview fails first.
-      const latencyRequest = adminHouseholds.functionLatency().then(
-        value => ({ value }),
-        error => ({ error }),
-      );
       const result = await adminHouseholds.dashboard(14);
       if (!isCurrent()) return;
       const unavailable = { status: 'unavailable' as const, windowHours: 24, operations: [] };
       setDashboard(previous => ({ ...result, functionLatency: previous?.functionLatency ?? unavailable }));
       setAccessDenied(false);
-      const latency = await latencyRequest;
+      const latency = await request.latency;
       if (!isCurrent()) return;
       if ('error' in latency && latency.error instanceof AdminAccessError
         && (latency.error.code === 'ADMIN_CAPABILITY_REQUIRED' || latency.error.code === 'AUTH_REQUIRED')) {
@@ -193,8 +197,7 @@ export default function AdminPage() {
       const created = await adminHouseholds.create(name);
       if (session !== sessionGeneration.current) return;
       setNewHouseholdName('');
-      await loadDashboard();
-      if (session !== sessionGeneration.current) return;
+      void loadDashboard('changed');
       await handleCopy(created.householdId);
     } catch {
       if (session !== sessionGeneration.current) return;
@@ -239,7 +242,7 @@ export default function AdminPage() {
       );
       if (session !== sessionGeneration.current) return;
       setPendingDelete(null);
-      await loadDashboard();
+      await loadDashboard('changed');
     } catch {
       if (session !== sessionGeneration.current) return;
       setErrorMessage('가구를 삭제 상태로 전환하지 못했습니다. 최신 상태를 확인해 주세요.');
@@ -262,7 +265,7 @@ export default function AdminPage() {
         reason
       );
       if (session !== sessionGeneration.current) return;
-      await loadDashboard();
+      await loadDashboard('changed');
     } catch {
       if (session !== sessionGeneration.current) return;
       setErrorMessage('가구를 복구하지 못했습니다. 최신 상태를 확인해 주세요.');
@@ -288,7 +291,7 @@ export default function AdminPage() {
         reason
       );
       if (request !== detailRequestGeneration.current) return;
-      await Promise.all([refreshDetails(), loadDashboard()]);
+      await Promise.all([refreshDetails(), loadDashboard('changed')]);
     } catch {
       if (request !== detailRequestGeneration.current) return;
       setErrorMessage('가구원을 제거하지 못했습니다. 최신 상태를 확인해 주세요.');
@@ -311,7 +314,7 @@ export default function AdminPage() {
         member.aggregateVersion
       );
       if (request !== detailRequestGeneration.current) return;
-      await Promise.all([refreshDetails(), loadDashboard()]);
+      await Promise.all([refreshDetails(), loadDashboard('changed')]);
     } catch {
       if (request !== detailRequestGeneration.current) return;
       setErrorMessage('가구원을 복구하지 못했습니다. 다른 가구 가입 여부를 확인해 주세요.');

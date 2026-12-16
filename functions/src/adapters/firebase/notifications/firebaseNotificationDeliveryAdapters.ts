@@ -114,10 +114,11 @@ export class FirebaseDeliveryMembershipQuery
   async status(householdId: string, memberId: string) {
     try {
       const household = this.database.collection("households").doc(householdId);
-      const [member, preference] = await Promise.all([
-        household.collection("members").doc(memberId).get(),
-        household.collection(RECIPIENT_PREFERENCES).doc(memberId).get(),
-      ]);
+      const [member, preference] = await this.database.getAll(
+        household.collection("members").doc(memberId),
+        household.collection(RECIPIENT_PREFERENCES).doc(memberId),
+        { fieldMask: ["status", "lifecycleState", "pushDelivery"] },
+      );
       if (!member.exists) return "removed" as const;
       const data = member.data();
       if (data?.lifecycleState === "removed" || data?.status === "removed") {
@@ -238,8 +239,8 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
     const [snapshot, members] = await Promise.all([
       recipientMemberId === undefined ? devices.get() : devices.where("memberId", "==", recipientMemberId).get(),
       recipientMemberId === undefined
-        ? householdMembers.get().then(result => result.docs)
-        : householdMembers.doc(recipientMemberId).get().then(member => [member]),
+        ? householdMembers.select("removedAt").get().then(result => result.docs)
+        : this.database.getAll(householdMembers.doc(recipientMemberId), { fieldMask: ["removedAt"] }),
     ]);
     const memberById = new Map(members.map((member) => [member.id, member.data()]));
     return snapshot.docs
@@ -275,6 +276,7 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
           const [member, preference] = await transaction.getAll(
             household.collection("members").doc(endpoint.memberId),
             household.collection(RECIPIENT_PREFERENCES).doc(endpoint.memberId),
+              { fieldMask: ["status", "lifecycleState", "removedAt", "pushDelivery"] },
           );
           if (!member.exists || member.get("status") === "removed" || member.get("lifecycleState") === "removed" ||
               pushDeliveryFrom(preference.data()) === "disabled" || !registeredAfterRemoval(endpoint, member.data())) return null;
@@ -374,7 +376,9 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
       .collection(INBOXES)
       .doc(documentId(input.eventId));
     await this.database.runTransaction(async (transaction) => {
-      const [intent, inbox] = await transaction.getAll(intentReference, inboxReference);
+      const [intent, inbox] = await transaction.getAll(intentReference, inboxReference, {
+        fieldMask: ["eventId", "intentId"],
+      });
       if (!intent.exists || intent.data()?.eventId !== input.eventId) {
         throw new Error("NOTIFICATION_INTENT_NOT_FOUND");
       }

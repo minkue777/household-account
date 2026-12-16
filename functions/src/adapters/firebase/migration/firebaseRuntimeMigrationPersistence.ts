@@ -453,11 +453,8 @@ export class FirebaseRuntimeMigrationPersistence
           .doc(receiptId);
         const receiptSnapshot = await transaction.get(receipt);
         if (receiptSnapshot.exists) {
-          const refreshed = mapPlan(await transaction.get(reference));
-          if (refreshed === undefined) {
-            throw new RuntimeMigrationBlockedError("MIGRATION_TARGET_CONFLICT");
-          }
-          return { kind: "page-replayed" as const, plan: refreshed };
+          // 정상 재시도는 위의 nextIndex 비교에서 끝납니다. 영수증과 체크포인트는 함께 커밋되어야 합니다.
+          throw new RuntimeMigrationBlockedError("MIGRATION_TARGET_CONFLICT");
         }
 
         const sourceReferences = candidates.map((candidate) => {
@@ -472,10 +469,9 @@ export class FirebaseRuntimeMigrationPersistence
           }
           return this.database.doc(candidate.targetPath);
         });
-        const [sources, targets] = await Promise.all([
-          transaction.getAll(...sourceReferences),
-          transaction.getAll(...targetReferences),
-        ]);
+        const snapshots = await transaction.getAll(...sourceReferences, ...targetReferences);
+        const sources = snapshots.slice(0, sourceReferences.length);
+        const targets = snapshots.slice(sourceReferences.length);
         for (const [index, candidate] of candidates.entries()) {
           const source = sources[index];
           const householdSourcePath =

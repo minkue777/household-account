@@ -2,13 +2,12 @@ import { createHash } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 
-import { categoryCatalogReference, readCategoryCatalogDocument, resolveCatalogCategoryId } from "../../adapters/firebase/categories/categoryCatalogDocument";
+import { type CategoryCatalogDocument, categoryCatalogReference, readCategoryCatalogDocument, resolveCatalogCategoryId } from "../../adapters/firebase/categories/categoryCatalogDocument";
 import { FirebaseCategoryCatalogStore } from "../../adapters/firebase/categories/firebaseCategoryCatalogStore";
 import { createFirebaseRecurringCategoryRemapper } from "../../adapters/firebase/recurring/firebaseRecurringCategoryRemapper";
 import { createFirebaseMerchantRuleCategoryRemapper } from "../../adapters/firebase/payment-configuration/firebaseMerchantRuleCategoryRemapper";
 import { createCategoryCatalogApplication } from "../../contexts/household-finance/categories-budget/application/categoryCatalogApplication";
 import type { CategoryResult } from "../../contexts/household-finance/categories-budget/application/ports/in/categoryCatalogInputPort";
-import type { CategoryCatalog } from "../../contexts/household-finance/categories-budget/domain/model/categoryCatalog";
 import {
   HouseholdCommandRejection,
   type HouseholdCommandExecutionContext,
@@ -86,55 +85,31 @@ function applicationFor(
     commandId: context.envelope.commandId,
     payloadFingerprint: fingerprint(context.envelope.payload),
     requestedAt: context.requestedAt,
+    includeArchiveProcesses: context.envelope.command === "category.archive.v1",
   });
-  return {
+  return createCategoryCatalogApplication({
     store,
-    application: createCategoryCatalogApplication({
-      store,
-      ids: {
-        nextCategoryId: (commandKey) => stableId("category", commandKey),
-        archiveProcessId: (commandKey) => stableId("category-archive", commandKey),
-      },
-      referenceRemapper: {
-        ...createFirebaseRecurringCategoryRemapper(database, verifiedActor.householdId),
-        ...createFirebaseMerchantRuleCategoryRemapper(database, verifiedActor.householdId),
-      },
-    }),
-  };
+    ids: {
+      nextCategoryId: (commandKey) => stableId("category", commandKey),
+      archiveProcessId: (commandKey) => stableId("category-archive", commandKey),
+    },
+    referenceRemapper: {
+      ...createFirebaseRecurringCategoryRemapper(database, verifiedActor.householdId),
+      ...createFirebaseMerchantRuleCategoryRemapper(database, verifiedActor.householdId),
+    },
+  });
 }
 
-async function currentCategory(
-  database: firestore.Firestore,
-  householdId: string,
-  store: FirebaseCategoryCatalogStore,
-  categoryIdentifier: string,
-) {
-  const catalog = await store.read();
-  const category = await categoryFromIdentifier(
-    database,
-    householdId,
-    catalog,
-    categoryIdentifier,
-  );
-  if (category === undefined) {
-    throw new HouseholdCommandRejection("CATEGORY_NOT_FOUND");
-  }
-  return { catalog, category };
+async function readCatalog(database: firestore.Firestore, householdId: string) {
+  const snapshot = await categoryCatalogReference(database, householdId).get();
+  return readCategoryCatalogDocument(snapshot.data(), householdId);
 }
 
-async function categoryFromIdentifier(
-  database: firestore.Firestore,
-  householdId: string,
-  catalog: CategoryCatalog,
-  categoryIdentifier: string,
-) {
-  const direct = catalog.categories.find(
-    (item) => item.categoryId === categoryIdentifier,
-  );
-  if (direct !== undefined) return direct;
-  const document = readCategoryCatalogDocument((await categoryCatalogReference(database, householdId).get()).data(), householdId);
-  const stableId = resolveCatalogCategoryId(document, categoryIdentifier);
-  return stableId === undefined ? undefined : catalog.categories.find(item => item.categoryId === stableId);
+function resolveCategory(catalog: CategoryCatalogDocument, identifier: string) {
+  const id = resolveCatalogCategoryId(catalog, identifier);
+  const category = catalog.categories.find(item => item.categoryId === id);
+  if (!category) throw new HouseholdCommandRejection("CATEGORY_NOT_FOUND");
+  return category;
 }
 
 export function createCategoryHouseholdCommandHandlers(
@@ -147,7 +122,7 @@ export function createCategoryHouseholdCommandHandlers(
         async execute(context) {
           const payload = record(context.envelope.payload);
           const category = record(payload.category);
-          const { application } = applicationFor(database, context);
+          const application = applicationFor(database, context);
           const result = completedResult(
             await application.createCategory({
               commandKey: context.envelope.commandId,
@@ -167,12 +142,10 @@ export function createCategoryHouseholdCommandHandlers(
         async execute(context) {
           const payload = record(context.envelope.payload);
           const changes = record(payload.changes);
-          const { application, store } = applicationFor(database, context);
+          const application = applicationFor(database, context);
           const householdId = actor(context).householdId;
-          const { category } = await currentCategory(
-            database,
-            householdId,
-            store,
+          const category = resolveCategory(
+            await readCatalog(database, householdId),
             stringValue(payload, "categoryId"),
           );
           const result = completedResult(
@@ -203,12 +176,10 @@ export function createCategoryHouseholdCommandHandlers(
       {
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const { application, store } = applicationFor(database, context);
+          const application = applicationFor(database, context);
           const householdId = actor(context).householdId;
-          const { category } = await currentCategory(
-            database,
-            householdId,
-            store,
+          const category = resolveCategory(
+            await readCatalog(database, householdId),
             stringValue(payload, "categoryId"),
           );
           const archive = await application.archiveCategory({
@@ -217,7 +188,7 @@ export function createCategoryHouseholdCommandHandlers(
               expectedVersion: expectedVersion(payload),
             });
           if (archive.kind === "accepted") {
-            const completion = applicationFor(database, { ...context, envelope: { ...context.envelope, commandId: `${context.envelope.commandId}:complete` } }).application;
+            const completion = applicationFor(database, { ...context, envelope: { ...context.envelope, commandId: `${context.envelope.commandId}:complete` } });
             const result = completedResult(await completion.completeArchive(archive.processId));
             return confirmation(result);
           }
@@ -230,12 +201,10 @@ export function createCategoryHouseholdCommandHandlers(
       {
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const { application, store } = applicationFor(database, context);
+          const application = applicationFor(database, context);
           const householdId = actor(context).householdId;
-          const { category } = await currentCategory(
-            database,
-            householdId,
-            store,
+          const category = resolveCategory(
+            await readCatalog(database, householdId),
             stringValue(payload, "categoryId"),
           );
           const result = completedResult(
@@ -276,23 +245,9 @@ export function createCategoryHouseholdCommandHandlers(
           if (new Set(ordered.map(({ order }) => order)).size !== ordered.length) {
             throw new HouseholdCommandRejection("ORDER_DUPLICATED");
           }
-          const { application, store } = applicationFor(database, context);
-          const catalog = await store.read();
-          const householdId = actor(context).householdId;
-          const orderedCategoryIds = await Promise.all(
-            ordered.map(async ({ categoryId }) => {
-              const category = await categoryFromIdentifier(
-                database,
-                householdId,
-                catalog,
-                categoryId,
-              );
-              if (category === undefined) {
-                throw new HouseholdCommandRejection("CATEGORY_NOT_FOUND");
-              }
-              return category.categoryId;
-            }),
-          );
+          const application = applicationFor(database, context);
+          const catalog = await readCatalog(database, actor(context).householdId);
+          const orderedCategoryIds = ordered.map(({ categoryId }) => resolveCategory(catalog, categoryId).categoryId);
           const result = completedResult(
             await application.reorder({
               commandKey: context.envelope.commandId,
@@ -309,11 +264,9 @@ export function createCategoryHouseholdCommandHandlers(
       {
         async execute(context) {
           const payload = record(context.envelope.payload);
-          const { application, store } = applicationFor(database, context);
-          const { category } = await currentCategory(
-            database,
-            actor(context).householdId,
-            store,
+          const application = applicationFor(database, context);
+          const category = resolveCategory(
+            await readCatalog(database, actor(context).householdId),
             stringValue(payload, "categoryId"),
           );
           const result = completedResult(

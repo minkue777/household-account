@@ -66,8 +66,8 @@ describe('예약 작업 최신 상태의 실제 writer/reader', () => {
     await f.complete(older);
     const before = f.summary();
     expect(before).toMatchObject({ latestRun: { occurrenceId: newer.runId, status: 'FAILED' }, latestSuccessfulRun: { occurrenceId: current.runId } });
-    expect(await f.monitor.saveRun({ occurrenceId: current.runId, jobName, scheduledFor: today,
-      startGraceDeadlineAt: today, executionDeadlineAt: today, status: 'MISSING', completedTargetReceipts: [] })).toBe(false);
+    expect(await f.monitor.saveTransition({ occurrenceId: current.runId, jobName, scheduledFor: today,
+      startGraceDeadlineAt: today, executionDeadlineAt: today, status: 'MISSING', completedTargetReceipts: [] })).toBe('stale');
     expect(f.summary()).toEqual(before);
     await expect(f.execution.completeRun({ ...current, status: 'COMPLETE', lease: undefined }, {
       runId: current.runId, jobName, status: 'COMPLETE', totals, failures: [], startedAt: today, finishedAt: today,
@@ -79,12 +79,12 @@ describe('예약 작업 최신 상태의 실제 writer/reader', () => {
     const f = fixture();
     const occurrenceId = `${jobName}:missing`;
     await f.expectations.ensure({ occurrenceId, definition: scheduledJobDefinition(jobName), scheduledFor: today, executionKeyHash: 'missing' });
-    expect(await f.monitor.saveRun({ occurrenceId, jobName, scheduledFor: today, startGraceDeadlineAt: today,
-      executionDeadlineAt: today, status: 'MISSING', completedTargetReceipts: [] })).toBe(true);
+    expect(await f.monitor.saveTransition({ occurrenceId, jobName, scheduledFor: today, startGraceDeadlineAt: today,
+      executionDeadlineAt: today, status: 'MISSING', completedTargetReceipts: [] })).toBe('updated');
     expect(f.summary()).toMatchObject({ latestRun: { status: 'MISSING' } });
     const run = await f.start('running', '2026-09-18T00:01:00.000Z');
-    expect(await f.monitor.saveRun({ occurrenceId: run.runId, jobName, scheduledFor: '2026-09-18T00:01:00.000Z',
-      startGraceDeadlineAt: today, executionDeadlineAt: today, status: 'OVERDUE', lease: run.lease, lastHeartbeatAt: run.lastHeartbeatAt, completedTargetReceipts: [] })).toBe(true);
+    expect(await f.monitor.saveTransition({ occurrenceId: run.runId, jobName, scheduledFor: '2026-09-18T00:01:00.000Z',
+      startGraceDeadlineAt: today, executionDeadlineAt: today, status: 'OVERDUE', lease: run.lease, lastHeartbeatAt: run.lastHeartbeatAt, completedTargetReceipts: [] })).toBe('updated');
     expect(f.summary()).toMatchObject({ latestRun: { status: 'OVERDUE' } });
     await f.monitor.saveMonitorReceipt({ kind: 'complete', monitorOccurrenceId: 'monitor:one',
       inspectedOccurrenceIds: [], transitions: [], openedIncidentIds: [], resolvedIncidentIds: [] });

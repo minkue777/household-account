@@ -1,5 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, GrpcStatus } from "firebase-admin/firestore";
 
 import { hasScheduledJobRecovered } from "../../../platform/external-operations/application/scheduledJobIncidentRecovery";
 import type {
@@ -38,6 +38,11 @@ function expectedFrom(data: Record<string, unknown>): ExpectedScheduledOccurrenc
     ),
   };
 }
+
+const MONITORED_RUN_FIELDS = [
+  "occurrenceId", "jobName", "scheduledFor", "startGraceDeadlineAt", "executionDeadlineAt",
+  "status", "startedAt", "lastHeartbeatAt", "heartbeatDeadlineAt", "lease", "checkpoint", "completedTargetReceipts",
+];
 
 function toMonitoredRun(
   snapshot: firestore.DocumentSnapshot,
@@ -133,7 +138,8 @@ export class FirebaseScheduledJobMonitorRepository
   async listMonitorEntries() {
     const cutoff = new Date(Date.parse(this.now()) - 48 * 60 * 60 * 1_000).toISOString();
     const [snapshot, open] = await Promise.all([
-      this.runs.where("scheduledFor", ">=", cutoff).orderBy("scheduledFor", "asc").get(),
+      this.runs.where("scheduledFor", ">=", cutoff).orderBy("scheduledFor", "asc")
+        .select(...MONITORED_RUN_FIELDS).get(),
       this.incidents.where("state", "==", "OPEN").get(),
     ]);
     const runs = new Map(snapshot.docs.map(document => [document.id, toMonitoredRun(document)!]));
@@ -148,8 +154,15 @@ export class FirebaseScheduledJobMonitorRepository
       return [incident.occurrenceId, incident] as const;
     }));
     const older = [...incidents.keys()].filter(id => !runs.has(id));
-    const previous = await Promise.all(older.map(id => this.getRun(id)));
-    for (const run of previous) if (run) runs.set(run.occurrenceId, run);
+    if (older.length > 0) {
+      const previous = await this.database.getAll(
+        ...older.map(id => this.runs.doc(id)), { fieldMask: MONITORED_RUN_FIELDS },
+      );
+      for (const snapshot of previous) {
+        const run = toMonitoredRun(snapshot);
+        if (run) runs.set(run.occurrenceId, run);
+      }
+    }
     return [...runs.values()]
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor) || a.occurrenceId.localeCompare(b.occurrenceId))
       .map(run => ({ expected: run, run, openIncident: incidents.get(run.occurrenceId) }));
@@ -159,21 +172,26 @@ export class FirebaseScheduledJobMonitorRepository
     return toMonitoredRun(await this.runs.doc(occurrenceId).get());
   }
 
-  async saveRun(run: MonitoredJobRun): Promise<boolean> {
+  async saveTransition(run: MonitoredJobRun, opening?: JobIncident): Promise<"stale" | "updated" | "opened"> {
+    if (opening && (opening.state !== "OPEN" || opening.occurrenceId !== run.occurrenceId)) {
+      throw new Error("SCHEDULED_JOB_INCIDENT_MISMATCH");
+    }
     const reference = this.runs.doc(run.occurrenceId);
-    return this.database.runTransaction(async transaction => {
-      const snapshot = await transaction.get(reference);
+    const result = await this.database.runTransaction(async transaction => {
+      const [snapshot, summary, previous] = await transaction.getAll(
+        reference, scheduledJobStatusSummaryReference(this.database, run.jobName),
+        ...(opening ? [this.incidents.doc(run.occurrenceId)] : []),
+      );
       const current = snapshot.data();
       if (run.status === "MISSING") {
-        if (snapshot.exists && current?.status !== "EXPECTED") return false;
+        if (snapshot.exists && current?.status !== "EXPECTED") return "stale";
       } else if (run.status === "OVERDUE") {
         if (current?.status !== "RUNNING" || current?.checkpoint !== run.checkpoint
-          || current?.lastHeartbeatAt !== run.lastHeartbeatAt || current?.lease?.token !== run.lease?.token) return false;
+          || current?.lastHeartbeatAt !== run.lastHeartbeatAt || current?.lease?.token !== run.lease?.token) return "stale";
       } else {
         // A monitor cannot manufacture a terminal execution result or clear its lease.
-        return current?.status === run.status;
+        return "stale";
       }
-      const summary = await transaction.get(scheduledJobStatusSummaryReference(this.database, run.jobName));
       transaction.set(reference,
       {
         occurrenceId: run.occurrenceId,
@@ -204,8 +222,17 @@ export class FirebaseScheduledJobMonitorRepository
       { merge: true },
       );
       writeScheduledJobStatusSummary(transaction, summary, { ...current, ...run }, this.now());
-      return true;
+      // 실행만 전환되면 다음 감시에서 누락·지연을 다시 판정할 수 없으므로 장애도 함께 저장합니다.
+      if (!opening || previous.exists) return "updated";
+      const success = readScheduledJobStatusSummary(summary.data())?.latestSuccessfulRun;
+      if (success && hasScheduledJobRecovered(opening, success)) return "updated";
+      transaction.create(previous.ref, {
+        ...opening, schemaVersion: 1, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      });
+      return "opened";
     });
+    if (result === "opened" && opening) logIncident(opening);
+    return result;
   }
 
   async getIncident(occurrenceId: string): Promise<JobIncident | undefined> {
@@ -213,26 +240,15 @@ export class FirebaseScheduledJobMonitorRepository
     return snapshot.exists ? (snapshot.data() as JobIncident) : undefined;
   }
 
-  async saveIncident(incident: JobIncident): Promise<boolean> {
+  async resolveIncident(incident: JobIncident): Promise<boolean> {
+    if (incident.state !== "RESOLVED" || incident.resolvedAt === undefined) return false;
+    const terminalAt = incident.resolvedAt;
     const reference = this.incidents.doc(incident.occurrenceId);
     const saved = await this.database.runTransaction(async transaction => {
-      const previous = await transaction.get(reference);
-      const currentRun = (await transaction.get(this.runs.doc(incident.occurrenceId))).data();
-      const jobName = currentRun?.jobName;
-      const summary = typeof jobName === 'string' ? readScheduledJobStatusSummary(
-        (await transaction.get(scheduledJobStatusSummaryReference(this.database, jobName))).data(),
-      ) : undefined;
-      if (incident.state === "OPEN" && (previous.exists ||
-        hasScheduledJobRecovered(incident, currentRun ?? {}) ||
-        (summary?.latestSuccessfulRun && hasScheduledJobRecovered(incident, summary.latestSuccessfulRun)))) return false;
-      if (incident.state === "RESOLVED" && previous.data()?.state !== "OPEN") return false;
+      if ((await transaction.get(reference)).data()?.state !== "OPEN") return false;
       transaction.set(reference, {
-        ...incident,
-        ...(incident.state === "RESOLVED" && incident.resolvedAt !== undefined
-          ? { terminalAt: incident.resolvedAt, expiresAt: firestoreTtlAfter(incident.resolvedAt) }
-          : { terminalAt: FieldValue.delete(), expiresAt: FieldValue.delete() }),
+        ...incident, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
         schemaVersion: 1, updatedAt: FieldValue.serverTimestamp(),
-        ...(previous.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
       }, { merge: true });
       return true;
     });
@@ -243,19 +259,31 @@ export class FirebaseScheduledJobMonitorRepository
   async getMonitorReceipt(
     monitorOccurrenceId: string,
   ): Promise<JobMonitorResult | undefined> {
-    const snapshot = await this.receipts.doc(monitorOccurrenceId).get();
+    // 최초 실행과 같은 결과만 돌려주고 만료 시각 등 저장 정보는 영수증에만 둡니다.
+    const [snapshot] = await this.database.getAll(this.receipts.doc(monitorOccurrenceId), {
+      fieldMask: ["kind", "monitorOccurrenceId", "inspectedOccurrenceIds", "transitions", "openedIncidentIds", "resolvedIncidentIds"],
+    });
     return snapshot.exists ? (snapshot.data() as JobMonitorResult) : undefined;
   }
 
-  async saveMonitorReceipt(result: JobMonitorResult): Promise<void> {
+  async saveMonitorReceipt(result: JobMonitorResult): Promise<JobMonitorResult> {
     const terminalAt = this.now();
-    await this.database.runTransaction(async transaction => {
-      const summary = await transaction.get(scheduledJobStatusSummaryReference(this.database, 'scheduled-job-monitor'));
-      transaction.set(this.receipts.doc(result.monitorOccurrenceId), {
-        ...result, terminalAt, expiresAt: firestoreTtlAfter(terminalAt), schemaVersion: 1, createdAt: FieldValue.serverTimestamp(),
+    try {
+      await this.database.runTransaction(async transaction => {
+        const summary = await transaction.get(scheduledJobStatusSummaryReference(this.database, 'scheduled-job-monitor'));
+        transaction.create(this.receipts.doc(result.monitorOccurrenceId), {
+          ...result, terminalAt, expiresAt: firestoreTtlAfter(terminalAt), schemaVersion: 1, createdAt: FieldValue.serverTimestamp(),
+        });
+        writeScheduledJobStatusSummary(transaction, summary, { occurrenceId: result.monitorOccurrenceId,
+          jobName: 'scheduled-job-monitor', scheduledFor: terminalAt, status: 'COMPLETE' }, terminalAt);
       });
-      writeScheduledJobStatusSummary(transaction, summary, { occurrenceId: result.monitorOccurrenceId,
-        jobName: 'scheduled-job-monitor', scheduledFor: terminalAt, status: 'COMPLETE' }, terminalAt);
-    });
+      return result;
+    } catch (error) {
+      // 같은 예약을 동시에 검사해도 먼저 확정된 결과와 만료 시각을 유지합니다.
+      if ((error as { code?: number } | null)?.code !== GrpcStatus.ALREADY_EXISTS) throw error;
+      const saved = await this.getMonitorReceipt(result.monitorOccurrenceId);
+      if (!saved) throw error;
+      return saved;
+    }
   }
 }

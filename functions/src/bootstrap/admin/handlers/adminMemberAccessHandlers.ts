@@ -62,8 +62,8 @@ export function createAdminMemberAccessHandlers(
             .collection("households")
             .doc(householdId);
           const [members, memberships] = await Promise.all([
-            household.collection("members").get(),
-            household.collection("memberships").get(),
+            household.collection("members").select("displayName", "lifecycleState", "linkedPrincipalUid").get(),
+            household.collection("memberships").select("memberId", "aggregateVersion").get(),
           ]);
           const membershipVersions = new Map(
             memberships.docs.map((snapshot) => {

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import {
   LedgerReadModelProvider,
   useLedgerReadModel,
@@ -292,6 +293,42 @@ describe('홈 read model 합성 계약', () => {
     expect(screen.getByTestId('ledger')).toHaveAttribute('data-year-total', '');
   });
 
+  it('[LED-001] 월 원장 대기 중 같은 연간 구독은 유지하고 인증 갱신 때는 새 응답을 기다린다', async () => {
+    const stop = jest.fn();
+    subscribeToDateRangeExpenses.mockReturnValue(stop);
+    subscribeToMonthlyTransactions.mockImplementation(() => jest.fn());
+    const home = (month: number) => (
+      <LedgerReadModelProvider>
+        <ReadModelConsumer testId="ledger" month={month} needsYearlyTotal />
+      </LedgerReadModelProvider>
+    );
+    const view = render(home(7));
+    await waitFor(() => expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(1));
+    expect(subscribeToDateRangeExpenses).not.toHaveBeenCalled();
+    act(() => subscribeToMonthlyTransactions.mock.calls[0][2]([]));
+    await waitFor(() => expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(1));
+    const publish = subscribeToDateRangeExpenses.mock.calls[0][2];
+
+    view.rerender(home(10));
+    await waitFor(() => expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-loading', 'true');
+    expect(stop).not.toHaveBeenCalled();
+    act(() => publish([{ amount: 2500 }]));
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-year-total', '2500');
+    await act(async () => subscribeToMonthlyTransactions.mock.calls[1][2]([]));
+    expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(1);
+
+    view.rerender(home(4));
+    await waitFor(() => expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(3));
+    mockRemoteReadEpoch += 1;
+    view.rerender(home(4));
+    await waitFor(() => expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(4));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(1);
+    act(() => subscribeToMonthlyTransactions.mock.calls[3][2]([]));
+    await waitFor(() => expect(subscribeToDateRangeExpenses).toHaveBeenCalledTimes(2));
+  });
+
   it('같은 월의 지출과 수입 전환은 원본 구독을 다시 열지 않고 메모리에서 즉시 파생한다', async () => {
     const unsubscribe = jest.fn();
     subscribeToMonthlyTransactions.mockImplementation(
@@ -416,6 +453,49 @@ describe('홈 read model 합성 계약', () => {
       expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-loading', 'false');
       expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('[LED-001] 탭을 왕복해도 진행 중인 인접 월 조회를 공유하고 인증 갱신 뒤에는 이전 응답을 버린다', async () => {
+    const pending: Array<(rows: unknown[]) => void> = [];
+    readMonthlyTransactionsForPrefetch.mockImplementation(() =>
+      new Promise(resolve => pending.push(resolve)));
+    function Home({ type }: { type: 'expense' | 'income' }) {
+      const { serverSnapshotReady, prefetchAdjacentPeriods, readRefreshKey } =
+        useLedgerReadModel({ year: 2026, month: 7, transactionType: type });
+      useEffect(() => {
+        if (serverSnapshotReady) return prefetchAdjacentPeriods();
+      }, [serverSnapshotReady, prefetchAdjacentPeriods, readRefreshKey]);
+      return null;
+    }
+    const page = (type: 'expense' | 'income') => (
+      <LedgerReadModelProvider><Home key={type} type={type} /></LedgerReadModelProvider>
+    );
+    const view = render(page('expense'));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    jest.useFakeTimers();
+    try {
+      view.rerender(page('income'));
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(readMonthlyTransactionsForPrefetch.mock.calls).toEqual([[2026, 6], [2026, 8]]);
+    mockRemoteReadEpoch += 1;
+    view.rerender(page('income'));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    await act(async () => {
+      pending[3]([{ id: 'fresh-august', transactionType: 'income' }]);
+      pending[1]([{ id: 'stale-august', transactionType: 'income' }]);
+      pending[0]([]);
+      pending[2]([]);
+    });
+    subscribeToMonthlyTransactions.mockImplementation(() => jest.fn());
+    view.rerender(
+      <LedgerReadModelProvider>
+        <ReadModelConsumer testId="ledger" transactionType="income" month={8} />
+      </LedgerReadModelProvider>
+    );
+    expect(screen.getByTestId('ledger')).toHaveAttribute('data-ids', 'fresh-august');
   });
 
   it('인접 월은 일회성 조회해 즉시 표시하고 이동 뒤 바깥쪽 한 달만 보충한다', async () => {

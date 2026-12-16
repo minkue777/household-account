@@ -29,6 +29,22 @@ internal suspend fun enqueueAndSubmitCaptureBatch(
     return queue.flush(scope, client, beforeCommitFollowUps, onFailure)
 }
 
+/**
+ * 동일 원문으로 거래 생성이 확인되면 서버 진단도 파싱 성공으로 저장을 건너뜁니다.
+ * 카톡은 전송 시 제목·시각이 바뀔 수 있고, 긴 원문은 전송 한도에 따라 잘릴 수 있습니다.
+ */
+internal fun CaptureFlushOutcome?.canSkipPaymentDiagnostic(
+    candidate: RawNotificationCandidate,
+    envelope: RawNotificationEnvelopeV1,
+    failure: CaptureDeliveryFailure?
+): Boolean {
+    if (failure != null || this == null || candidate.origin != RawNotificationCandidateOrigin.STANDARD) return false
+    val sent = envelope.notification
+    return sent.title == candidate.title && sent.text == candidate.text &&
+        sent.bigText == candidate.bigText && sent.textLines == candidate.textLines &&
+        followUps.any { it.observationId == envelope.observationId }
+}
+
 internal class CaptureIdempotencyPayloadMismatchException(
     observationId: String
 ) : IllegalStateException("Capture payload does not match observation id: $observationId")

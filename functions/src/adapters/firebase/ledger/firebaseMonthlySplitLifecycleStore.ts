@@ -179,13 +179,8 @@ export class FirebaseMonthlySplitLifecycleStore
           ),
         ),
       ];
-      const originalSnapshots = await Promise.all(
-        originalIds.map((transactionId) =>
-          householdReference
-            .collection("ledgerTransactions")
-            .doc(transactionId)
-            .get(),
-        ),
+      const originalSnapshots = originalIds.length === 0 ? [] : await this.database.getAll(
+        ...originalIds.map(id => householdReference.collection("ledgerTransactions").doc(id)),
       );
       transactions = [...new Map([...parts, ...mappedTransactions(originalSnapshots)]
         .map(value => [value.transactionId, value])).values()];

@@ -3,7 +3,7 @@ import type * as firestore from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import { FirebaseAssetAutomationRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore";
 import { createAdminAssetAccessHandlers } from "../../../src/bootstrap/admin/handlers/adminAssetAccessHandlers";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { InMemoryFirestore, documentReadPaths } from "../../support/in-memory-firestore";
 
 const householdPath = "households/house-1";
 const planPath = `${householdPath}/assetAutomationPlans/plan-1`;
@@ -65,6 +65,35 @@ async function restoreAsset(memory: InMemoryFirestore, restoredOn: string) {
 }
 
 describe("관리자 자산 복원 후 실제 월별 자동 처리", () => {
+  it("자산과 영수증을 함께 읽고 중복 계획 두 건이 확인되면 복원 쓰기를 중단한다", async () => {
+    const memory = fixture();
+    for (const id of ["plan-2", "plan-3"]) {
+      memory.seed(`${householdPath}/assetAutomationPlans/${id}`, { ...memory.document(planPath), planId: id });
+    }
+    const transaction = memory.runTransaction.bind(memory);
+    const batches: string[][] = [];
+    const limits: (number | undefined)[] = [];
+    memory.runTransaction = operation => transaction(async tx => {
+      const getAll = tx.getAll.bind(tx);
+      const get = tx.get.bind(tx);
+      tx.getAll = (...refs) => {
+        batches.push(documentReadPaths(refs));
+        return getAll(...refs);
+      };
+      tx.get = target => {
+        if (target.kind === "query") limits.push(target.maximum);
+        return get(target);
+      };
+      return operation(tx);
+    });
+    const writes = vi.spyOn(memory, "write");
+    await expect(restoreAsset(memory, "2026-05-19")).rejects.toThrow("MULTIPLE_AUTOMATION_PLANS_FOR_ASSET");
+    expect(batches).toEqual([[assetPath, expect.stringMatching(/^commandReceipts\/portfolio-asset-restoration\/receipts\//)]]);
+    expect(limits).toEqual([2]);
+    expect(writes).not.toHaveBeenCalled();
+    expect(memory.document(assetPath)).toMatchObject({ lifecycleState: "deleted", aggregateVersion: 1 });
+  });
+
   it.each(["suspended", "recovering-before-stop", "needs-attention"])(
     "[T-AUTO-003] 자산 복원으로 기존 중지·격리 상태 %s를 해제하지 않는다", async status => {
       const memory = fixture();

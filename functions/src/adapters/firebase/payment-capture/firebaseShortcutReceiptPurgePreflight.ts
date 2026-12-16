@@ -10,23 +10,30 @@ export function withShortcutReceiptOwnershipPreflight(db: Firestore, next: House
       const after = input.checkpoint === 'household-finance:start' ? '' : decodeURIComponent(input.checkpoint.slice(prefix.length));
       try {
         return await db.runTransaction(async tx => {
-          let query = db.collection('shortcutHttpReceipts').orderBy('__name__').limit(pageSize + 1);
+          let query = db.collection('shortcutHttpReceipts').orderBy('__name__').limit(pageSize + 1)
+            .select('householdId', 'result.kind', 'result.transaction.transactionId', 'result.transaction.existingTransactionId', 'result.transaction.transactionIds');
           if (after !== '') query = query.startAfter(after);
           const records = (await tx.get(query)).docs;
           const page = records.slice(0, pageSize);
-          const households = (await tx.get(db.collection('households'))).docs;
-          const updates = [];
-          for (const row of page) {
+          const unresolved = page.filter(row => {
             const data = row.data();
-            if (typeof data.householdId === 'string') continue;
-            // Rejected/unfinished receipts contain only hashes, error codes and TTL, not a transaction/member result.
-            if (data.result?.kind !== 'success') continue;
-            const result = data.result.transaction;
+            return typeof data.householdId !== 'string' && data.result?.kind === 'success';
+          });
+          const households = unresolved.length ? (await tx.get(db.collection('households').select())).docs : [];
+          const verifiedOwners = new Map<string, string>();
+          const updates = [];
+          for (const row of unresolved) {
+            const result = row.data().result.transaction;
             const ids = [...new Set([result?.transactionId, result?.existingTransactionId, ...(Array.isArray(result?.transactionIds) ? result.transactionIds : [])].filter((id): id is string => typeof id === 'string'))];
             if (ids.length === 0) throw new Error('SHORTCUT_RECEIPT_OWNERSHIP_UNRESOLVED');
             const owners = new Set(await Promise.all(ids.map(async id => {
               if (households.length === 0 || id === '' || id.includes('/')) throw new Error('SHORTCUT_RECEIPT_OWNERSHIP_UNRESOLVED');
-              const documents = await tx.getAll(...households.map(household => household.ref.collection('ledgerTransactions').doc(id)));
+              const verified = verifiedOwners.get(id);
+              if (verified !== undefined) return verified;
+              const documents = await tx.getAll(
+                ...households.map(household => household.ref.collection('ledgerTransactions').doc(id)),
+                { fieldMask: ['householdId', 'transactionId'] },
+              );
               const matches = documents.filter(document => document.exists);
               // IDs are household-scoped. Never guess an owner when two households
               // use the same ID or a document's scope disagrees with its path. Older
@@ -40,6 +47,7 @@ export function withShortcutReceiptOwnershipPreflight(db: Firestore, next: House
                 || document.ref.path !== `households/${owner}/ledgerTransactions/${id}`) {
                 throw new Error('SHORTCUT_RECEIPT_OWNERSHIP_UNRESOLVED');
               }
+              verifiedOwners.set(id, owner);
               return owner;
             })));
             if (owners.size !== 1) throw new Error('SHORTCUT_RECEIPT_OWNERSHIP_UNRESOLVED');

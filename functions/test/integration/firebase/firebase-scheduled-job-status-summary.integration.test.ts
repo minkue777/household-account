@@ -1,5 +1,5 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FirebaseScheduledJobExecutionRepository, FirebaseScheduledJobExpectationWriter, FirebaseScheduledJobMonitorRepository, Sha256ScheduledJobIdentity } from '../../../src/adapters/firebase/operations/firebaseScheduledJobStores';
 import { createScheduledJobMonitorApplication } from '../../../src/platform/external-operations/application/scheduledJobMonitorApplication';
@@ -54,10 +54,84 @@ suite('Firebase scheduled job status summary', () => {
     expect(await repository.getIncident(oldId)).toMatchObject({ state: 'RESOLVED', alertResolveCount: 1,
       resolvedAt: now, recoveryOccurrenceId: run.runId });
     expect((await operations().collection('scheduledJobRuns').doc(oldId).get()).get('status')).toBe('MISSING');
-    await repository.saveIncident(incident);
+    expect(await repository.saveTransition((await repository.getRun(oldId))!, incident)).toBe('stale');
     const monitor = createScheduledJobMonitorApplication({ repository, incidentIds: new Sha256ScheduledJobIdentity() });
     expect((await monitor.detectMissingOrOverdueRuns({ monitorOccurrenceId: 'after-recovery', observedAt: now })).resolvedIncidentIds).toEqual([]);
     expect(await repository.getIncident(oldId)).toMatchObject({ state: 'RESOLVED', alertResolveCount: 1 });
+  });
+
+  it.each(['EXPECTED', 'RUNNING'] as const)('장애 저장 실패 시 %s 상태와 요약을 보존하고 재검사 시 한 번만 연다', async status => {
+    const occurrenceId = `${jobName}:interrupted`;
+    const scheduledFor = '2026-09-17T12:00:00.000Z';
+    if (status === 'RUNNING') {
+      await start('interrupted', scheduledFor);
+    } else {
+      await new FirebaseScheduledJobExpectationWriter(database).ensure({
+        occurrenceId, definition: scheduledJobDefinition(jobName), scheduledFor, executionKeyHash: 'interrupted',
+      });
+    }
+    const run = operations().collection('scheduledJobRuns').doc(occurrenceId);
+    const summary = operations().collection('scheduledJobStatuses').doc(jobName);
+    const incident = operations().collection('scheduledJobIncidents').doc(occurrenceId);
+    const before = (await database.getAll(run, summary)).map(doc => doc.data());
+    const input = { monitorOccurrenceId: 'retry-after-incident-error', observedAt: now };
+    const monitor = (db: Firestore) => createScheduledJobMonitorApplication({
+      repository: new FirebaseScheduledJobMonitorRepository(db, () => now),
+      incidentIds: new Sha256ScheduledJobIdentity(),
+    });
+
+    // 실행과 요약 저장은 허용한 채 장애 문서에 쓰는 순간에만 실패시킵니다.
+    const failing = new Proxy(database, { get(target, property) {
+      if (property === 'runTransaction') return (operation: Parameters<Firestore['runTransaction']>[0]) =>
+        target.runTransaction(transaction => operation(new Proxy(transaction, { get(tx, method) {
+          const value = Reflect.get(tx, method);
+          if (method === 'create' || method === 'set' || method === 'update') {
+            return (ref: DocumentReference, ...args: unknown[]) => {
+              if (ref.path === incident.path) throw new Error('INCIDENT_WRITE_FAILED');
+              return value.call(tx, ref, ...args);
+            };
+          }
+          return typeof value === 'function' ? value.bind(tx) : value;
+        } })));
+      const value = Reflect.get(target, property);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    await expect(monitor(failing).detectMissingOrOverdueRuns(input)).rejects.toThrow('INCIDENT_WRITE_FAILED');
+    expect((await database.getAll(run, summary)).map(doc => doc.data())).toEqual(before);
+    expect((await incident.get()).exists).toBe(false);
+    expect((await operations().collection('scheduledJobMonitorReceipts').doc(input.monitorOccurrenceId).get()).exists).toBe(false);
+
+    const result = await monitor(database).detectMissingOrOverdueRuns(input);
+    const next = status === 'EXPECTED' ? 'MISSING' : 'OVERDUE';
+    expect(result.transitions).toMatchObject([{ occurrenceId, from: status, to: next }]);
+    expect(result.openedIncidentIds).toHaveLength(1);
+    expect((await run.get()).get('status')).toBe(next);
+    expect((await summary.get()).get('latestRun.status')).toBe(next);
+    expect(await monitor(database).detectMissingOrOverdueRuns(input)).toEqual(result);
+    expect((await monitor(database).detectMissingOrOverdueRuns({ ...input, monitorOccurrenceId: 'next' })).openedIncidentIds).toEqual([]);
+    expect((await incident.get()).data()).toMatchObject({ state: 'OPEN', incidentId: result.openedIncidentIds[0], alertOpenCount: 1 });
+  });
+
+  it('같은 감시를 늦게 마친 요청이 최초 장애 목록·영수증·요약을 덮어쓰지 않는다', async () => {
+    const occurrenceId = `${jobName}:late`;
+    const input = { monitorOccurrenceId: 'delayed-worker', observedAt: now };
+    await new FirebaseScheduledJobExpectationWriter(database).ensure({
+      occurrenceId, definition: scheduledJobDefinition(jobName), scheduledFor: '2026-09-17T12:00:00.000Z', executionKeyHash: 'late',
+    });
+    const delayed = new FirebaseScheduledJobMonitorRepository(database, () => '2026-09-18T00:06:00.000Z');
+    expect(await delayed.getMonitorReceipt(input.monitorOccurrenceId)).toBeUndefined();
+    const first = await createScheduledJobMonitorApplication({
+      repository: new FirebaseScheduledJobMonitorRepository(database, () => now),
+      incidentIds: new Sha256ScheduledJobIdentity(),
+    }).detectMissingOrOverdueRuns(input);
+    expect(first.openedIncidentIds).toHaveLength(1);
+    const receipt = operations().collection('scheduledJobMonitorReceipts').doc(input.monitorOccurrenceId);
+    const summary = operations().collection('scheduledJobStatuses').doc('scheduled-job-monitor');
+    const before = await database.getAll(receipt, summary);
+    expect(await delayed.saveMonitorReceipt({ ...first, transitions: [], openedIncidentIds: [] })).toEqual(first);
+    const after = await database.getAll(receipt, summary);
+    expect(after.map(doc => doc.updateTime)).toEqual(before.map(doc => doc.updateTime));
+    expect(await delayed.getMonitorReceipt(input.monitorOccurrenceId)).toEqual(first);
   });
 
   it('동시 완료·초기화 경합에도 최신 예약이 유지되며 완료 이력 TTL을 보존한다', async () => {

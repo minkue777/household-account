@@ -11,7 +11,7 @@ import type { HouseholdCommandReceiptPort, ResolveHouseholdActorResult } from ".
 import type { HouseholdCommandExecutionContext } from "../../../src/bootstrap/commands/householdCommand";
 import { createItemSplitRestorationCommands } from "../../../src/contexts/household-finance/ledger/application/commands/itemSplitRestorationService";
 import type { LedgerTransactionView } from "../../../src/contexts/household-finance/ledger/domain/model/ledgerTransaction";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { InMemoryFirestore, documentReadPaths } from "../../support/in-memory-firestore";
 import { seedLedgerWriter } from "../../support/ledger-writer";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 
@@ -29,7 +29,7 @@ class ObservedFirestore extends InMemoryFirestore {
     return super.runTransaction(async (transaction) => {
       const getAll = transaction.getAll.bind(transaction);
       transaction.getAll = async (...references) => {
-        this.readBatches.push(references.map((reference) => reference.path));
+        this.readBatches.push(documentReadPaths(references));
         return getAll(...references);
       };
       return operation(transaction);

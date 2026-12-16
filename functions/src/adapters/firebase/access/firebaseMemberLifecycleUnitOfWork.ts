@@ -39,7 +39,6 @@ interface LoadedMemberLifecycleState {
   readonly memberSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
   readonly membershipSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
   readonly profileSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
-  readonly claimSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
   readonly receiptSnapshot: firestore.DocumentSnapshot;
 }
 
@@ -114,13 +113,6 @@ export class FirebaseMemberLifecycleUnitOfWork
       householdReference.collection("members").doc(this.input.memberId),
       receiptReference,
     );
-    const members = member.exists ? [member] : [];
-    const memberships = await transaction.get(
-      householdReference.collection("memberships").where("memberId", "==", this.input.memberId),
-    );
-    const profiles = await transaction.get(
-      householdReference.collection("assetOwnerProfiles").where("linkedMemberId", "==", this.input.memberId),
-    );
     if (!household.exists) throw new Error("HOUSEHOLD_NOT_FOUND");
     const householdLifecycle =
       stringField(household.data(), "lifecycleState") ??
@@ -129,22 +121,21 @@ export class FirebaseMemberLifecycleUnitOfWork
       throw new Error("HOUSEHOLD_NOT_ACTIVE");
     }
 
+    const members = member.exists ? [member] : [];
+    const [memberships, profiles] = await Promise.all([
+      transaction.get(householdReference.collection("memberships").where("memberId", "==", this.input.memberId)),
+      transaction.get(householdReference.collection("assetOwnerProfiles").where("linkedMemberId", "==", this.input.memberId)),
+    ]);
     const membershipSnapshots = new Map(
       memberships.docs.map((snapshot) => [snapshot.id, snapshot]),
     );
-    const claimSnapshots = new Map<string, firestore.DocumentSnapshot>();
-    await Promise.all(
-      memberships.docs.map(async (membership) => {
-        const principalUid =
-          stringField(membership.data(), "principalUid") ?? membership.id;
-        const claim = await transaction.get(
-          this.database
-            .collection("principalMembershipClaims")
-            .doc(principalClaimId(principalUid)),
-        );
-        claimSnapshots.set(principalUid, claim);
-      }),
+    const principalUids = [...new Set(memberships.docs.map(
+      (membership) => stringField(membership.data(), "principalUid") ?? membership.id,
+    ))];
+    const claimRefs = principalUids.map((uid) =>
+      this.database.collection("principalMembershipClaims").doc(principalClaimId(uid)),
     );
+    const claimSnapshots = claimRefs.length ? await transaction.getAll(...claimRefs) : [];
 
     const receipts: MemberLifecycleReceipt[] = [];
     if (receiptSnapshot.exists) {
@@ -220,15 +211,15 @@ export class FirebaseMemberLifecycleUnitOfWork
             },
           ];
         }),
-        principalClaims: [...claimSnapshots.entries()].flatMap(
-          ([principalUid, snapshot]) => {
+        principalClaims: claimSnapshots.flatMap(
+          (snapshot, index) => {
             const data = snapshot.data();
             const householdId = stringField(data, "householdId");
             const memberId = stringField(data, "memberId");
             return snapshot.exists &&
               householdId !== undefined &&
               memberId !== undefined
-              ? [{ principalUid, householdId, memberId }]
+              ? [{ principalUid: principalUids[index], householdId, memberId }]
               : [];
           },
         ),
@@ -242,7 +233,6 @@ export class FirebaseMemberLifecycleUnitOfWork
       profileSnapshots: new Map(
         profiles.docs.map((snapshot) => [snapshot.id, snapshot]),
       ),
-      claimSnapshots,
       receiptSnapshot,
     };
   }

@@ -192,7 +192,7 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
     const last = snapshot.docs.at(-1)?.data();
     // A target is a household/instrument group. Complete the boundary group so
     // its quantity evidence never loses positions at a database page boundary.
-    const boundary = last === undefined ? [] : (await this.database.collectionGroup("positions")
+    const boundary = last === undefined || snapshot.size < input.limit ? [] : (await this.database.collectionGroup("positions")
       .where("market", "==", "KRX").where("lifecycleState", "==", "active")
       .where("householdId", "==", last.householdId)
       .where("instrumentCode", "==", last.instrumentCode).get()).docs;
@@ -206,13 +206,18 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
         const position = explicitKrxEtfPosition(document, catalogEtfCodes);
         return position === undefined ? [] : [position];
       });
-    const activeParents = new Set<string>();
-    const parents = new Map(positions.map(position => [`${position.householdId}/${position.assetId}`, position]));
-    await Promise.all([...parents].map(async ([key, position]) => {
-      const canonical = await this.database.collection("households").doc(position.householdId).collection("assets").doc(position.assetId).get();
-      if (canonical.data()?.lifecycleState === "active" && canonical.data()?.deletedAt === undefined) activeParents.add(key);
-    }));
-    const targets = groupTargets(positions.filter(position => activeParents.has(`${position.householdId}/${position.assetId}`)));
+    const parentPath = (position: DividendHoldingPositionView) =>
+      `households/${position.householdId}/assets/${position.assetId}`;
+    const paths = new Set(positions.map(parentPath));
+    const parents = paths.size === 0 ? [] : await this.database.getAll(
+      ...Array.from(paths, path => this.database.doc(path)),
+      { fieldMask: ["lifecycleState", "deletedAt"] },
+    );
+    const activeParents = new Set(parents.filter(snapshot => {
+      const asset = snapshot.data();
+      return asset?.lifecycleState === "active" && asset.deletedAt === undefined;
+    }).map(snapshot => snapshot.ref.path));
+    const targets = groupTargets(positions.filter(position => activeParents.has(parentPath(position))));
     return {
       items: targets,
       ...(last !== undefined && snapshot.size === input.limit

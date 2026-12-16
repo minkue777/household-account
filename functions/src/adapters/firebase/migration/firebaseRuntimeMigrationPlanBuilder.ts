@@ -155,8 +155,8 @@ export class FirebaseRuntimeMigrationPlanBuilder
       homePreferences,
     ] = await Promise.all([
       household.get(),
-      household.collection("members").get(),
-      household.collection("assetOwnerProfiles").get(),
+      household.collection("members").select("memberId").get(),
+      household.collection("assetOwnerProfiles").select("profileType", "lifecycleState").get(),
       this.database
         .collection("expenses")
         .where("householdId", "==", input.scope.householdId)
@@ -196,7 +196,7 @@ export class FirebaseRuntimeMigrationPlanBuilder
       household.collection("ledgerTransactions").get(),
       household.collection("assets").get(),
       household.collection("categories").get(),
-      household.collection("categorySettings").get(),
+      household.collection("categorySettings").limit(1).select().get(),
       household.collection("recurringPlans").get(),
       household.collection("assetAutomationPlans").get(),
       household.collection("assetAutomationPlanRevisions").get(),
@@ -205,7 +205,7 @@ export class FirebaseRuntimeMigrationPlanBuilder
       household.collection("merchantRules").get(),
       household.collection("merchantRuleClaims").get(),
       household.collection("localCurrencyBalances").get(),
-      household.collection("homePreferences").get(),
+      household.collection("homePreferences").where("__name__", "==", "home").get(),
     ]);
     if (!householdSnapshot.exists) {
       throw new Error("MIGRATION_HOUSEHOLD_NOT_FOUND");
@@ -271,15 +271,15 @@ export class FirebaseRuntimeMigrationPlanBuilder
         legacyStocks: legacyStocks.docs,
         legacyCrypto: legacyCrypto.docs,
         canonicalAssets: canonicalAssetMap,
-        loadExistingPosition: async (assetId, positionId) =>
-          (
-            await household
-              .collection("assets")
-              .doc(assetId)
-              .collection("positions")
-              .doc(positionId)
-              .get()
-          ).data(),
+        loadExistingPositionPaths: async paths => {
+          const existing = new Set<string>();
+          for (let offset = 0; offset < paths.length; offset += 400) {
+            const refs = paths.slice(offset, offset + 400).map(path => this.database.doc(path));
+            const snapshots = await this.database.getAll(...refs, { fieldMask: [] });
+            for (const snapshot of snapshots) if (snapshot.exists) existing.add(snapshot.ref.path);
+          }
+          return existing;
+        },
       }),
       Promise.resolve(
         collectPaymentConfigurationRuntimeMigration({
@@ -299,7 +299,7 @@ export class FirebaseRuntimeMigrationPlanBuilder
           householdSnapshot,
           legacyBalances: legacyBalances.docs,
           canonicalBalances: documentMap(canonicalBalances),
-          homePreference: homePreferences.docs.find(({ id }) => id === "home"),
+          homePreference: homePreferences.docs[0],
         }),
       ),
     ]);

@@ -150,39 +150,27 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
     const claimReference = this.database
       .collection("principalMembershipClaims")
       .doc(principalClaimId(this.input.principalUid));
-    const claimSnapshot = await transaction.get(claimReference);
     const households: OnboardingHousehold[] = [];
     const members: OnboardingMember[] = [];
     const memberships: OnboardingMembership[] = [];
     const householdSnapshots = new Map<string, firestore.DocumentSnapshot>();
     const memberSnapshots = new Map<string, firestore.DocumentSnapshot>();
-    let invitationSnapshot: firestore.DocumentSnapshot | undefined;
+    const mode = this.input.mode;
+    const invitationSnapshot = mode.kind === "join"
+      ? await transaction.get(this.database.collection("householdInvitations").doc(mode.invitationHash))
+      : undefined;
+    const invite = invitationSnapshot && invitation(invitationSnapshot);
+    const householdId = mode.kind === "join" ? invite?.householdId : mode.householdId;
+    const memberId = mode.kind === "issue-invitation" ? undefined : mode.memberId;
 
-    let householdId: string | undefined;
-    let memberId: string | undefined;
-    if (this.input.mode.kind === "create") {
-      householdId = this.input.mode.householdId;
-      memberId = this.input.mode.memberId;
-    } else if (this.input.mode.kind === "issue-invitation") {
-      householdId = this.input.mode.householdId;
-    } else {
-      memberId = this.input.mode.memberId;
-      invitationSnapshot = await transaction.get(
-        this.database
-          .collection("householdInvitations")
-          .doc(this.input.mode.invitationHash),
-      );
-      householdId = invitation(invitationSnapshot)?.householdId;
-    }
-
+    const references = [claimReference];
     if (householdId !== undefined) {
-      const householdReference = this.database.collection("households").doc(householdId);
-      const [householdSnapshot, membershipSnapshot] = await Promise.all([
-        transaction.get(householdReference),
-        transaction.get(
-          householdReference.collection("memberships").doc(this.input.principalUid),
-        ),
-      ]);
+      const household = this.database.collection("households").doc(householdId);
+      references.push(household, household.collection("memberships").doc(this.input.principalUid));
+      if (memberId !== undefined) references.push(household.collection("members").doc(memberId));
+    }
+    const [claimSnapshot, householdSnapshot, membershipSnapshot, memberSnapshot] = await transaction.getAll(...references);
+    if (householdId !== undefined) {
       householdSnapshots.set(householdId, householdSnapshot);
       const mappedHousehold = activeHousehold(householdSnapshot);
       if (mappedHousehold !== undefined) households.push(mappedHousehold);
@@ -193,10 +181,7 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
       );
       if (mappedMembership !== undefined) memberships.push(mappedMembership);
 
-      if (memberId !== undefined) {
-        const memberSnapshot = await transaction.get(
-          householdReference.collection("members").doc(memberId),
-        );
+      if (memberId !== undefined && memberSnapshot) {
         memberSnapshots.set(`${householdId}\u0000${memberId}`, memberSnapshot);
         const mappedMember = canonicalMember(householdId, memberSnapshot);
         if (mappedMember !== undefined) members.push(mappedMember);
@@ -235,10 +220,7 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
                 ? "failed"
                 : "pending",
         })),
-        invitations:
-          invitationSnapshot === undefined || invitation(invitationSnapshot) === undefined
-            ? []
-            : [invitation(invitationSnapshot) as HouseholdInvitation],
+        invitations: invite ? [invite] : [],
         events: [],
       },
       householdSnapshots,

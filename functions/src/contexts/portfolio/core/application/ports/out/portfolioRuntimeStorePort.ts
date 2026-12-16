@@ -187,6 +187,7 @@ export interface PortfolioRuntimeReadScope {
   readonly assetId?: string;
   readonly positions?: boolean;
   readonly automationPlans?: boolean;
+  readonly ownerProfiles?: boolean;
 }
 
 export interface PortfolioMarketTarget {

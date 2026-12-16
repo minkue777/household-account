@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readExpenseTags } from "../../../contexts/household-finance/ledger/domain/policies/expenseTags";
 
 import type * as firestore from "firebase-admin/firestore";
+import { lineageQueries } from "./lineageQueries";
 import { FieldValue } from "firebase-admin/firestore";
 import type { HouseholdCommandActor } from "../../../bootstrap/commands/householdCommand";
 
@@ -371,10 +372,10 @@ export class FirebaseTransformationLineageStore
     const [direct, lineage, fingerprints, leaves, claims] = await Promise.all([
       references.length === 0 ? Promise.resolve([]) : unitOfWork
         ? unitOfWork.getAll(...references) : this.database.getAll(...references),
-      Promise.all(captureLineageIds.map(id => readQuery(this.canonicalTransactions().where("captureLineageId", "==", id)))),
-      Promise.all(captureLineageIds.map(id => readQuery(this.canonicalTransactions().where("sourceFingerprint", "==", id)))),
-      Promise.all(mergeLeafIds.map(id => readQuery(this.canonicalTransactions().where("mergeLeafIds", "array-contains", id)))),
-      Promise.all(captureLineageIds.map(id => readQuery(this.dedupClaims().where("captureLineageId", "==", id)))),
+      Promise.all(lineageQueries(this.canonicalTransactions(), "captureLineageId", captureLineageIds).map(readQuery)),
+      Promise.all(lineageQueries(this.canonicalTransactions(), "sourceFingerprint", captureLineageIds).map(readQuery)),
+      Promise.all(lineageQueries(this.canonicalTransactions(), "mergeLeafIds", mergeLeafIds).map(readQuery)),
+      Promise.all(lineageQueries(this.dedupClaims(), "captureLineageId", captureLineageIds).map(readQuery)),
     ]);
     return {
       canonical: [...direct, ...lineage.flatMap(snapshot => snapshot.docs),

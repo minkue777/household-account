@@ -137,20 +137,29 @@ export class FirebaseRecurringFinanceUnitOfWork
       legacyQuery = legacyQuery.startAfter(input.afterPlanId);
     }
     const [canonical, legacy] = await Promise.all([canonicalQuery.get(), legacyQuery.get()]);
-    const documents = new Map(canonical.docs.map(document => [text(document.data(), "planId") ?? document.id, document as firestore.DocumentSnapshot]));
-    await Promise.all(legacy.docs.map(async document => {
-      if (documents.has(document.id)) return;
-      const householdId = text(document.data(), "householdId");
-      const current = householdId === undefined ? undefined : await this.database.collection("households").doc(householdId).collection("recurringPlans").doc(document.id).get();
-      documents.set(document.id, current?.exists ? current : document);
-    }));
-    // Firestore startAfter와 같은 UTF-8 순서로 두 페이지를 합칩니다.
-    const page = [...documents]
-      .sort(([left], [right]) => Buffer.compare(Buffer.from(left), Buffer.from(right)))
+    const documents = new Map<string, firestore.DocumentSnapshot>();
+    for (const doc of canonical.docs) documents.set(text(doc.data(), "planId") ?? doc.id, doc);
+    const page = [...new Set([...documents.keys(), ...legacy.docs.map(doc => doc.id)])]
+      .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
       .slice(0, input.limit);
+
+    // planId가 없는 삭제 기록은 정렬 쿼리에 없을 수 있어 현재 페이지의 구형 계획만 원본과 대조합니다.
+    const selected = new Set(page);
+    const checks: firestore.DocumentReference[] = [];
+    for (const doc of legacy.docs) {
+      if (!selected.has(doc.id) || documents.has(doc.id)) continue;
+      documents.set(doc.id, doc);
+      const householdId = text(doc.data(), "householdId");
+      if (householdId) checks.push(this.database.collection("households").doc(householdId).collection("recurringPlans").doc(doc.id));
+    }
+    if (checks.length) {
+      for (const doc of await this.database.getAll(...checks)) {
+        if (doc.exists) documents.set(doc.id, doc);
+      }
+    }
     return {
-      plans: page.flatMap(([, document]) => { const plan = mapPlan(document); return plan === undefined ? [] : [plan]; }),
-      ...(page.length === input.limit ? { nextCursor: page.at(-1)![0] } : {}),
+      plans: page.flatMap(id => mapPlan(documents.get(id)!) ?? []),
+      ...(page.length === input.limit ? { nextCursor: page.at(-1)! } : {}),
     };
   }
 

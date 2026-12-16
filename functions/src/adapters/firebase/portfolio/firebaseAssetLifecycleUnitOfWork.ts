@@ -143,12 +143,11 @@ export class FirebaseAssetLifecycleUnitOfWork
       this.input.administratorPrincipalRef,
       this.input.idempotencyKey,
     );
-    const [canonical, plans, receipt] = await Promise.all([
-      transaction.get(canonicalReference),
+    const [[canonical, receipt], plans] = await Promise.all([
+      transaction.getAll(canonicalReference, receiptReference),
       transaction.get(
-        household.collection("assetAutomationPlans").where("assetId", "==", assetId),
+        household.collection("assetAutomationPlans").where("assetId", "==", assetId).limit(2),
       ),
-      transaction.get(receiptReference),
     ]);
     if (plans.size > 1) throw new Error("MULTIPLE_AUTOMATION_PLANS_FOR_ASSET");
     const plan = plans.docs[0];
@@ -183,7 +182,8 @@ export class FirebaseAssetLifecycleUnitOfWork
   ): Promise<readonly AssetLifecycleRecord[]> {
     if (householdId !== this.input.householdId) return [];
     const household = this.database.collection("households").doc(householdId);
-    const snapshot = await household.collection("assets").get();
+    const snapshot = await household.collection("assets")
+      .select("householdId", "name", "lifecycleState", "aggregateVersion", "deletedAt").get();
     return snapshot.docs.flatMap(document => {
       const asset = mapAsset(householdId, document.id, document.data());
       return asset === undefined

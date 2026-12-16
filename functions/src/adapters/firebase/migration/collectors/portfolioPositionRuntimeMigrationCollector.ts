@@ -28,10 +28,7 @@ export interface PortfolioPositionRuntimeMigrationCollectorInput
   readonly legacyStocks: readonly firestore.QueryDocumentSnapshot[];
   readonly legacyCrypto: readonly firestore.QueryDocumentSnapshot[];
   readonly canonicalAssets: ReadonlyMap<string, MigrationDocumentData>;
-  readonly loadExistingPosition: (
-    assetId: string,
-    positionId: string,
-  ) => Promise<MigrationDocumentData | undefined>;
+  readonly loadExistingPositionPaths: (paths: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 export async function collectPortfolioPositionRuntimeMigration(
@@ -39,33 +36,25 @@ export async function collectPortfolioPositionRuntimeMigration(
 ): Promise<RuntimeMigrationCollectorResult> {
   const drafts: RuntimeMigrationCandidateDraft[] = [];
   const unresolved: RuntimeMigrationCollectorIssue[] = [];
+  const assetIds = new Set([...input.canonicalAssets.keys(), ...input.legacyAssets.map(asset => asset.id)]);
+  const paths = new Set<string>();
   const sources = [
     ...input.legacyStocks.map((snapshot) => ({ snapshot, kind: "stock" as const })),
     ...input.legacyCrypto.map((snapshot) => ({ snapshot, kind: "crypto" as const })),
-  ];
-  const targets = await Promise.all(
-    sources.map(async ({ snapshot }) => {
-      const assetId =
-        text(snapshot.data(), "assetId") ||
-        input.mappings.positionAssets?.[snapshot.id] ||
-        "";
-      return {
-        sourcePath: snapshot.ref.path,
-        assetId,
-        existing:
-          assetId === ""
-            ? undefined
-            : await input.loadExistingPosition(assetId, snapshot.id),
-      };
-    }),
-  );
-  const targetBySourcePath = new Map(
-    targets.map((target) => [target.sourcePath, target]),
-  );
-
-  for (const { snapshot, kind } of sources) {
+  ].map(({ snapshot, kind }) => {
     const data = snapshot.data();
-    if (!legacySchemaInScope(data)) {
+    const inScope = legacySchemaInScope(data);
+    const assetId = text(data, "assetId") || input.mappings.positionAssets?.[snapshot.id] || "";
+    const targetPath = inScope && assetId !== "" && assetIds.has(assetId)
+      ? `${input.householdPath}/assets/${assetId}/positions/${snapshot.id}` : undefined;
+    if (targetPath) paths.add(targetPath);
+    return { snapshot, kind, data, inScope, assetId, targetPath };
+  });
+  const existing = paths.size ? await input.loadExistingPositionPaths([...paths]) : new Set<string>();
+
+  // 조회 경로만 합치고 오류와 후보는 주식·코인 원본 순서대로 판정합니다.
+  for (const { snapshot, kind, data, inScope, assetId, targetPath } of sources) {
+    if (!inScope) {
       unresolved.push(
         migrationIssue({
           code: "SOURCE_DOCUMENT_INVALID",
@@ -76,8 +65,7 @@ export async function collectPortfolioPositionRuntimeMigration(
       );
       continue;
     }
-    const target = targetBySourcePath.get(snapshot.ref.path)!;
-    if (target.assetId === "") {
+    if (assetId === "") {
       unresolved.push(
         migrationIssue({
           code: "POSITION_ASSET_MAPPING_REQUIRED",
@@ -88,10 +76,7 @@ export async function collectPortfolioPositionRuntimeMigration(
       );
       continue;
     }
-    if (
-      !input.canonicalAssets.has(target.assetId) &&
-      !input.legacyAssets.some(({ id }) => id === target.assetId)
-    ) {
+    if (targetPath === undefined) {
       unresolved.push(
         migrationIssue({
           code: "POSITION_ASSET_MAPPING_REQUIRED",
@@ -103,7 +88,7 @@ export async function collectPortfolioPositionRuntimeMigration(
       );
       continue;
     }
-    if (target.existing !== undefined) continue;
+    if (existing.has(targetPath)) continue;
     const rawMarket = text(data, "market");
     const market =
       kind === "crypto"
@@ -171,11 +156,11 @@ export async function collectPortfolioPositionRuntimeMigration(
           : "stock";
     drafts.push(
       candidateDraft(snapshot, {
-        targetPath: `${input.householdPath}/assets/${target.assetId}/positions/${snapshot.id}`,
+        targetPath,
         targetData: {
           positionId: snapshot.id,
           householdId: input.scope.householdId,
-          assetId: target.assetId,
+          assetId,
           positionKind: kind,
           instrumentCode: code,
           instrumentName: name,
@@ -221,9 +206,9 @@ export async function collectPortfolioPositionRuntimeMigration(
     );
     const snapshotId = rawSha256(`migration-initial\u0000${input.scope.migrationId}\u0000${snapshot.ref.path}`);
     drafts.push(candidateDraft(snapshot, {
-      targetPath: `${input.householdPath}/assets/${target.assetId}/positionHistory/${snapshotId}`,
+      targetPath: `${input.householdPath}/assets/${assetId}/positionHistory/${snapshotId}`,
       targetData: {
-        snapshotId, householdId: input.scope.householdId, assetId: target.assetId, positionId: snapshot.id,
+        snapshotId, householdId: input.scope.householdId, assetId, positionId: snapshot.id,
         instrument: { market, instrumentType: instrumentType.toUpperCase(), code, currency },
         snapshotDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(input.plannedAt)),
         observedAt: input.plannedAt, quantity: lifecycle(data) === "deleted" ? 0 : quantity,

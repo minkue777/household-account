@@ -27,10 +27,14 @@ export interface ProviderRefreshRunnerPort {
   run(command: RefreshProviderCommand): Promise<ProviderRun>;
 }
 
+export interface ProviderHealthSnapshot {
+  readonly health?: ProviderHealth;
+  readonly lastQuoteInstrumentId?: string;
+}
+
 export interface ProviderHealthRepositoryPort {
   getQuote(instrumentId: string): Promise<ProviderQuote | undefined>;
-  findQuote(provider: string, operation: string): Promise<ProviderQuote | undefined>;
-  getHealth(provider: string, operation: string): Promise<ProviderHealth | undefined>;
+  readProviderState(provider: string, operation: string): Promise<ProviderHealthSnapshot>;
   getReceipt(executionKey: string): Promise<RefreshProviderResult | undefined>;
   commit(input: {
     readonly executionKey: string;

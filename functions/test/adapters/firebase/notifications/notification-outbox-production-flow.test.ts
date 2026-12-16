@@ -209,6 +209,29 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     },
   );
 
+  it("[PUSH-013] 같은 소유 근거는 페이지당 한 번만 읽고 이벤트 우선순위와 가구 경계를 지킨다", async () => {
+    const { database, memory } = setup();
+    const intentPath = "notificationIntents/" + createHash("sha256").update("shared").digest("hex");
+    memory.seed(intentPath, { householdId: "house" });
+    memory.seed("outboxEvents/foreign", { householdId: "other" });
+    memory.seed("notificationInboxes/a", { eventId: "foreign", intentId: "shared" });
+    memory.seed("notificationInboxes/b", { eventId: "foreign", intentId: "shared" });
+    memory.seed("notificationInboxes/c", { eventId: "missing", intentId: "shared" });
+    memory.seed("notificationInboxes/d", { householdId: "other", eventId: "skip" });
+    memory.seed("notificationInboxes/e", { intentId: "shared" });
+    const actor = { systemRef: "purge", capabilities: ["householdLifecycle:purge" as const] };
+    const command = { householdId: "house", processId: "purge", checkpoint: "START" };
+    const application = createFirebaseNotificationHouseholdPurgeApplication(database, 4);
+    const page = await application.purgeHouseholdData(actor, command);
+    expect(await application.purgeHouseholdData(actor, command)).toEqual(page);
+    const paths = memory.transactionReads().map(read => read.path);
+    expect(paths.filter(path => path === intentPath)).toHaveLength(1);
+    expect(paths.filter(path => path.startsWith("outboxEvents/")).sort()).toEqual(["outboxEvents/foreign", "outboxEvents/missing"]);
+    expect(memory.document("notificationInboxes/c")?.householdId).toBe("house");
+    expect(memory.document("notificationInboxes/d")?.householdId).toBe("other");
+    for (const id of ["a", "b", "e"]) expect(memory.document("notificationInboxes/" + id)?.householdId).toBeUndefined();
+  });
+
   it("[PUSH-013] legacy Inbox 소유를 durable page로 보완하고 근거가 없는 Inbox는 삭제 전에 실패한다", async () => {
     const subject = setup();
     subject.memory.seed("notificationInboxes/legacy", { eventId: "legacy-event", status: "terminal" });
@@ -247,6 +270,34 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     expect(await subject.store.listEndpoints("house")).toHaveLength(1);
   });
 
+  it("[PUSH-011] 중단된 여러 기기는 함께 확인하고 최근 시도까지 끝나야 알림을 한 번 마감한다", async () => {
+    const subject = setup();
+    for (const fid of ["second", "third"]) subject.memory.seed("notificationEndpoints/" + fid, { ...subject.endpoint, fid });
+    await subject.delivery.accept({ ...event(), eventType: "TransactionRecorded.v1", producer: "payment-capture.shortcut-ingestion", transactionId: "transaction", creatorMemberId: "member", originChannel: "ios-shortcut" });
+    const deliveries = subject.memory.documentsInCollection("notificationDeliveries");
+    expect(deliveries).toHaveLength(3);
+    const old = "2026-09-06T00:55:00.000Z";
+    deliveries.forEach((row, index) => subject.memory.seed(row.path, {
+      ...row.value, status: "sending", createdAt: new Date(old), providerAttemptStartedAt: index === 2 ? now : old,
+    }));
+    const siblings = vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "listIntentDeliveries");
+    const complete = vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "completeIntent");
+    try {
+      expect(await reconcileInterruptedNotificationDeliveries(subject.database, now)).toBe(2);
+      expect(siblings).toHaveBeenCalledTimes(1);
+      expect(complete).not.toHaveBeenCalled();
+      expect(await reconcileInterruptedNotificationDeliveries(subject.database, "2026-09-06T01:04:00.000Z")).toBe(1);
+      expect(siblings).toHaveBeenCalledTimes(2);
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect((await subject.store.readInbox(event().eventId))?.status).toBe("terminal");
+      expect(subject.memory.documentsInCollection("outboxEvents")).toHaveLength(3);
+      expect(subject.send).not.toHaveBeenCalled();
+    } finally {
+      siblings.mockRestore();
+      complete.mockRestore();
+    }
+  });
+
   it("[PUSH-011] 중단 sending을 terminal과 유한 TTL로 마감하고 runner 재실행에도 provider를 호출하지 않는다", async () => {
     const subject = setup();
     const accepted = await subject.delivery.accept({ ...event(), eventType: "TransactionRecorded.v1", producer: "payment-capture.shortcut-ingestion", transactionId: "transaction", creatorMemberId: "member", originChannel: "ios-shortcut" });
@@ -258,6 +309,29 @@ describe("Notifications 실제 Outbox dispatch와 Firebase 전달 저장소", ()
     expect(subject.memory.document(row.path)).toMatchObject({ status: "unknown-provider-outcome", providerAttemptCount: 1, expiresAt: expect.any(Date) });
     expect((await subject.store.readInbox(event().eventId))?.status).toBe("terminal");
     expect(subject.memory.documentsInCollection("outboxEvents")).toHaveLength(1);
+    expect(subject.send).not.toHaveBeenCalled();
+  });
+
+  it("[PUSH-011] 구형 알림의 누락된 가구만 일괄 대조하고 원 이벤트가 없으면 보존한다", async () => {
+    const subject = setup();
+    const path = (id: string) => "shortcutNotificationInboxes/" + createHash("sha256").update(id).digest("hex");
+    for (const eventId of ["a", "b", "c", "missing"]) {
+      subject.memory.seed(path(eventId), {
+        eventId, status: "in-progress", createdAt: new Date("2026-09-06T00:55:00.000Z"),
+        ...(eventId === "c" ? { householdId: "own" } : {}),
+      });
+    }
+    for (const id of ["a", "b"]) subject.memory.seed("outboxEvents/" + id, { householdId: id });
+    const reads = vi.spyOn(subject.memory, "getAll");
+    expect(await reconcileInterruptedNotificationDeliveries(subject.database, now)).toBe(3);
+    expect(reads).toHaveBeenCalledTimes(1);
+    const args = reads.mock.calls[0];
+    expect(args.at(-1)).toEqual({ fieldMask: ["householdId"] });
+    expect(args.slice(0, -1).map(ref => ref.id).sort()).toEqual(["a", "b", "missing"]);
+    for (const id of ["a", "b", "c"]) expect(subject.memory.document(path(id))).toMatchObject({
+      householdId: id === "c" ? "own" : id, status: "completed",
+    });
+    expect(subject.memory.document(path("missing"))?.status).toBe("in-progress");
     expect(subject.send).not.toHaveBeenCalled();
   });
 

@@ -32,8 +32,10 @@ export class FirebaseMemberRenameStore implements MemberRenameStorePort {
         householdRef, memberRef, householdRef.collection("memberships").doc(this.scope.principalUid), receiptRef,
       );
       if (!household.exists) throw new Error("Household not found");
-      const collisions = await transaction.get(householdRef.collection("members").where("displayName", "==", displayName));
-      const profiles = await transaction.get(householdRef.collection("assetOwnerProfiles").where("linkedMemberId", "==", this.scope.memberId));
+      const [collisions, profiles] = await Promise.all([
+        transaction.get(householdRef.collection("members").where("displayName", "==", displayName)),
+        transaction.get(householdRef.collection("assetOwnerProfiles").where("linkedMemberId", "==", this.scope.memberId)),
+      ]);
       const legacy: Record<string, unknown>[] = Array.isArray(household.get("members"))
         ? household.get("members").filter((value: unknown) => typeof value === "object" && value !== null) : [];
       const legacySelf = legacy.find(value => value.id === this.scope.memberId);

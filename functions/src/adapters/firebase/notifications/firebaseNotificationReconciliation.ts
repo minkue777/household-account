@@ -61,20 +61,29 @@ export async function reconcileInterruptedNotificationDeliveries(database: fires
   const cutoff = new Date(Date.parse(now) - STUCK_AFTER_MS);
   const [deliveries, legacy] = await Promise.all([
     database.collection("notificationDeliveries").where("status", "==", "sending")
-      .where("createdAt", "<=", cutoff).limit(limit).get(),
+      .where("createdAt", "<=", cutoff).limit(limit)
+      .select("deliveryId", "intentId", "eventId", "providerAttemptStartedAt", "createdAt").get(),
     database.collection("shortcutNotificationInboxes").where("status", "==", "in-progress")
-      .where("createdAt", "<=", cutoff).limit(limit).get(),
+      .where("createdAt", "<=", cutoff).limit(limit).select("eventId", "householdId").get(),
   ]);
   const application = createDeliveryReconciliationApplication(new FirebaseDeliveryReconciliationStore(database));
   const store = new FirebaseDeliveryAssuranceStore(database);
-  let completed = 0;
-  for (const document of deliveries.docs) {
+  // 같은 알림은 이 페이지에서 복구할 마지막 기기 직후에 전체 기기의 최신 상태를 확인합니다.
+  const lastDelivery = new Map<string, string>();
+  const interrupted = deliveries.docs.flatMap((document) => {
     const data = document.data();
-    if (typeof data.deliveryId !== "string") continue;
+    if (typeof data.deliveryId !== "string") return [];
     const started = firestoreInstantAsIso(data.providerAttemptStartedAt ?? data.createdAt);
-    if (started !== undefined && Date.parse(started) > cutoff.getTime()) continue;
+    if (started !== undefined && Date.parse(started) > cutoff.getTime()) return [];
+    const key = typeof data.intentId === "string" && typeof data.eventId === "string"
+      ? JSON.stringify([data.intentId, data.eventId]) : undefined;
+    if (key !== undefined) lastDelivery.set(key, document.id);
+    return [{ data, key, id: document.id }];
+  });
+  let completed = 0;
+  for (const { data, key, id } of interrupted) {
     await application.reconcileStuckDelivery(data.deliveryId, now);
-    if (typeof data.intentId === "string" && typeof data.eventId === "string") {
+    if (key !== undefined && lastDelivery.get(key) === id) {
       const siblings = await store.listIntentDeliveries(data.intentId);
       if (siblings.every((delivery) => delivery.status !== "queued" && delivery.status !== "sending")) {
         await store.completeIntent({ intentId: data.intentId, eventId: data.eventId, terminalAt: now, expiresAt: new Date(Date.parse(now) + 30 * 86400000).toISOString() });
@@ -83,11 +92,18 @@ export async function reconcileInterruptedNotificationDeliveries(database: fires
     completed += 1;
   }
   const guard = new FirebaseLegacyShortcutNotificationGuard(database);
-  for (const document of legacy.docs) {
-    const data = document.data();
+  const inboxes = legacy.docs.map(document => document.data());
+  const missing = new Set(inboxes.flatMap(data =>
+    data.householdId == null && typeof data.eventId === "string" ? [data.eventId] : [],
+  ));
+  const events = missing.size === 0 ? [] : await database.getAll(
+    ...Array.from(missing, id => database.collection("outboxEvents").doc(id)),
+    { fieldMask: ["householdId"] },
+  );
+  const owners = new Map(events.map(event => [event.id, event.data()?.householdId]));
+  for (const data of inboxes) {
     if (typeof data.eventId !== "string") continue;
-    const householdId = data.householdId ??
-      (await database.collection("outboxEvents").doc(data.eventId).get()).data()?.householdId;
+    const householdId = data.householdId ?? owners.get(data.eventId);
     if (typeof householdId === "string") { await guard.completion(data.eventId, householdId, now); completed += 1; }
   }
   return completed;

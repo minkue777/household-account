@@ -2,7 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FirebaseMemberAccessStore } from '../../../src/adapters/firebase/operations/firebaseMemberAccessStore';
-import { InMemoryFirestore } from '../../support/in-memory-firestore';
+import { InMemoryFirestore, documentReadPaths } from '../../support/in-memory-firestore';
 
 type MemoryTransaction = Parameters<Parameters<InMemoryFirestore['runTransaction']>[0]>[0];
 
@@ -33,7 +33,7 @@ describe('Firebase 접속 집계의 지속적인 방문 멱등성', () => {
         memory.runTransaction(async transaction => {
           const getAll = transaction.getAll.bind(transaction);
           transaction.getAll = async (...references) => {
-            batches.push(references.map(reference => reference.path));
+            batches.push(documentReadPaths(references));
             await new Promise(resolve => setTimeout(resolve, 100));
             return getAll(...references);
           };

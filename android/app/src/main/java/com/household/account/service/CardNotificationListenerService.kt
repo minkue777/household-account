@@ -20,6 +20,7 @@ import com.household.account.paymentcapture.RawNotificationGroupSummaryPolicy
 import com.household.account.paymentcapture.RawNotificationObservationId
 import com.household.account.paymentcapture.RawNotificationSnapshot
 import com.household.account.paymentcapture.RegisteredNotificationSource
+import com.household.account.paymentcapture.canSkipPaymentDiagnostic
 import com.household.account.util.HouseholdPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -122,7 +123,7 @@ class CardNotificationListenerService : NotificationListenerService() {
             serviceScope.launch {
                 val journaled = mutableSetOf<String>()
                 val failures = mutableMapOf<String, CaptureDeliveryFailure>()
-                AndroidCaptureDelivery.enqueueBatchAndFlush(
+                val outcome = AndroidCaptureDelivery.enqueueBatchAndFlush(
                     applicationContext,
                     deliveries.map { (_, envelope) -> envelope },
                     recentKeys = recentKeys,
@@ -138,10 +139,12 @@ class CardNotificationListenerService : NotificationListenerService() {
                 )
                 if (journaled.isEmpty() && failures.isEmpty()) trace?.update("중복 또는 전송 대상 없음")
                 deliveries.forEach { (candidate, envelope) ->
-                    // 임시 parser 진단은 QuickEdit 표시가 끝난 뒤 보내 네트워크와
-                    // App Check token을 결제 저장의 빠른 경로와 경쟁시키지 않습니다.
-                    if (envelope.observationId in journaled || envelope.observationId in failures) {
-                        saveDiagnostic(receivedBy, packageName, candidate, failures[envelope.observationId], trace)
+                    val failure = failures[envelope.observationId]
+                    if (failure == null && envelope.observationId !in journaled) return@forEach
+                    if (outcome.canSkipPaymentDiagnostic(candidate, envelope, failure)) {
+                        trace?.update("지출 등록 완료")
+                    } else {
+                        saveDiagnostic(receivedBy, packageName, candidate, failure, trace)
                     }
                 }
             }

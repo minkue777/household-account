@@ -3,11 +3,12 @@ import AdminPage from '@/app/admin/page';
 import type { AdminOperationsDashboardWireView } from '@/platform/functions-api';
 
 const mockDashboard = jest.fn();
+const mockLatency = jest.fn();
 const mockCreate = jest.fn();
 const mockShareKey = jest.fn();
 const mockWriteText = jest.fn();
 jest.mock('@/features/access-household/application/adminHouseholds', () => ({
-  adminHouseholds: { dashboard: (...args: unknown[]) => mockDashboard(...args), functionLatency: async () => ({ status: 'available', windowHours: 24, operations: [] }), create: (...args: unknown[]) => mockCreate(...args), getLegacyShareKey: (...args: unknown[]) => mockShareKey(...args) },
+  adminHouseholds: { dashboard: (...args: unknown[]) => mockDashboard(...args), functionLatency: () => mockLatency(), create: (...args: unknown[]) => mockCreate(...args), getLegacyShareKey: (...args: unknown[]) => mockShareKey(...args) },
 }));
 jest.mock('@/lib/authService', () => ({
   onAuthChange: (callback: (user: unknown) => void) => { callback({ uid: 'admin', email: 'admin@example.test' }); return () => {}; },
@@ -16,7 +17,11 @@ jest.mock('@/lib/authService', () => ({
 jest.mock('@/contexts/AppDialogContext', () => ({ useAppDialog: () => ({ showConfirm: jest.fn(), showPrompt: jest.fn() }) }));
 jest.mock('@/features/access-household/application/assetOwnerProfiles', () => ({ assetOwnerProfiles: {} }));
 jest.mock('@/platform/functions-api', () => ({ AdminAccessError: class extends Error {} }));
-jest.mock('@/components/admin/AdminOperationsOverview', () => ({ AdminOperationsOverview: () => <div>대시보드</div> }));
+jest.mock('@/components/admin/AdminOperationsOverview', () => ({
+  AdminOperationsOverview: ({ dashboard }: { dashboard: AdminOperationsDashboardWireView }) => (
+    <div><span>대시보드</span><span>{dashboard.service.revision} · {dashboard.functionLatency.status}</span></div>
+  ),
+}));
 jest.mock('@/components/admin/AdminHouseholdList', () => ({ AdminHouseholdList: ({ copiedKey }: { copiedKey?: string }) => <div>{copiedKey ? '복사 완료' : ''}</div> }));
 
 const dashboardFixture = (): AdminOperationsDashboardWireView => ({
@@ -31,6 +36,7 @@ describe('관리자 가구 생성 후 키 복사', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockDashboard.mockResolvedValue(dashboardFixture());
+    mockLatency.mockResolvedValue(dashboardFixture().functionLatency);
     mockCreate.mockResolvedValue({ householdId: 'new-household' });
     mockShareKey.mockResolvedValue({ legacyShareKey: 'generated-share-key' });
     mockWriteText.mockResolvedValue(undefined);
@@ -52,6 +58,29 @@ describe('관리자 가구 생성 후 키 복사', () => {
     expect(await screen.findByText(failure ? '가구 키를 복사하지 못했습니다.' : '복사 완료')).toBeInTheDocument();
     expect(screen.queryByText('가구를 생성하지 못했습니다.')).not.toBeInTheDocument();
   });
+  it('[ADM-001] 최초 통계가 늦어도 생성 후 목록을 다시 읽고 목록과 통계를 기다리지 않고 키를 복사한다', async () => {
+    const original = dashboardFixture();
+    const fresh = { ...original, service: { ...original.service, revision: 'created' } };
+    let finishOverview!: (data: AdminOperationsDashboardWireView) => void;
+    let finishLatency!: (data: AdminOperationsDashboardWireView['functionLatency']) => void;
+    mockDashboard.mockResolvedValueOnce(dashboardFixture())
+      .mockReturnValueOnce(new Promise(resolve => { finishOverview = resolve; }));
+    mockLatency.mockReturnValueOnce(new Promise(resolve => { finishLatency = resolve; }));
+    render(<AdminPage />);
+    await screen.findByText('대시보드');
+    fireEvent.change(screen.getByPlaceholderText('가구 이름'), { target: { value: '새 가구' } });
+    fireEvent.click(screen.getByRole('button', { name: '생성' }));
+    await screen.findByText('복사 완료');
+    expect(mockDashboard).toHaveBeenCalledTimes(2);
+    expect(mockLatency).toHaveBeenCalledTimes(1);
+    expect(mockWriteText).toHaveBeenCalledWith('generated-share-key');
+    await act(async () => finishOverview(fresh));
+    expect(screen.getByText('created · unavailable')).toBeInTheDocument();
+    await act(async () => finishLatency(fresh.functionLatency));
+    expect(screen.getByText('created · available')).toBeInTheDocument();
+    expect(screen.queryByText('test · available')).not.toBeInTheDocument();
+  });
+
   it('열린 장애를 빠르게 갱신하되 중복 요청을 막고 복구 후 정상 갱신 주기로 돌아간다', async () => {
     jest.useFakeTimers();
     const healthy = dashboardFixture();

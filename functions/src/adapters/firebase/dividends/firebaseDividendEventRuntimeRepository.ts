@@ -283,10 +283,7 @@ export class FirebaseDividendEventRuntimeRepository
     const outbox = new FirebaseTransactionalOutbox(this.database);
 
     return this.database.runTransaction(async (transaction) => {
-      const [receiptSnapshot, currentSnapshot] = await Promise.all([
-        transaction.get(receipt),
-        transaction.get(reference),
-      ]);
+      const [receiptSnapshot, currentSnapshot] = await transaction.getAll(receipt, reference);
       const replay = resultFromReceipt<DividendAnnouncementUpsertResult>(receiptSnapshot);
       if (replay !== undefined) return replay;
       const current = currentSnapshot.exists ? currentSnapshot.data() : undefined;
@@ -453,10 +450,7 @@ export class FirebaseDividendEventRuntimeRepository
     const receipt = receiptReference(this.database, input.idempotencyKey);
     const outbox = new FirebaseTransactionalOutbox(this.database);
     return this.database.runTransaction(async (transaction) => {
-      const [receiptSnapshot, currentSnapshot] = await Promise.all([
-        transaction.get(receipt),
-        transaction.get(reference),
-      ]);
+      const [receiptSnapshot, currentSnapshot] = await transaction.getAll(receipt, reference);
       const replay = resultFromReceipt<DividendTransitionResult>(receiptSnapshot);
       if (replay !== undefined) return replay;
       if (!currentSnapshot.exists) {
@@ -565,8 +559,11 @@ export class FirebaseDividendEventRuntimeRepository
     readonly observedAt: string;
   }): Promise<{ readonly projectionCount: number }> {
     const [eventSnapshot, projectionSnapshot] = await Promise.all([
-      this.database.collection(EVENTS).get(),
-      this.database.collection(PROJECTIONS).get(),
+      this.database.collection(EVENTS).select(
+        "eventId", "householdId", "status", "instrumentCode", "stockCode", "instrumentName", "stockName",
+        "recordDate", "paymentDate", "perShareAmount", "eligibleQuantity", "totalAmount", "aggregateVersion",
+      ).get(),
+      this.database.collection(PROJECTIONS).select("householdId", "year").get(),
     ]);
     const grouped = new Map<
       string,

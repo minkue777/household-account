@@ -216,7 +216,8 @@ export class FirebaseAdminDashboardReader {
   }): Promise<Omit<AdminOperationsDashboard, "functionLatency">> {
     const definitions = loadScheduledJobDefinitions();
     const [
-      [householdSnapshot, memberSnapshots],
+      householdSnapshot,
+      memberSnapshot,
       statsSnapshot,
       jobStatusSnapshot,
       providerSnapshot,
@@ -225,22 +226,22 @@ export class FirebaseAdminDashboardReader {
       androidEndpointsSnapshot,
     ] =
       await Promise.all([
-        // Member reads depend only on households, not on other dashboard sections.
-        this.database.collection("households").get().then(async (households) => [
-          households,
-          await Promise.all(households.docs.map((household) =>
-            household.ref.collection("members").get(),
-          )),
-        ] as const),
-        operationsCollection(this.database, "memberAccessStats").get(),
+        this.database.collection("households")
+          .select("name", "createdAt", "lifecycleState", "deletedAt", "aggregateVersion").get(),
+        this.database.collectionGroup("members")
+          .select("displayName", "lifecycleState", "linkedPrincipalUid").get(),
+        operationsCollection(this.database, "memberAccessStats")
+          .select("householdId", "memberId", "dailyAccessCounts", "totalAccessCount", "lastAccessAt").get(),
         operationsCollection(this.database, "scheduledJobStatuses").get(),
         operationsCollection(this.database, "providerHealth").get(),
         operationsCollection(this.database, "scheduledJobIncidents")
           .where("state", "==", "OPEN")
+          .select("incidentId", "occurrenceId", "reason", "openedAt")
           .get(),
         this.database.doc(BILLING_COST_SNAPSHOT_PATH).get(),
         this.database.collection("notificationEndpoints")
           .where("platform", "==", "android")
+          .where("status", "==", "active")
           .select("householdId", "memberId", "status", "deviceInfo.appVersion", "lastConfirmedAt", "expiresAt")
           .get(),
       ]);
@@ -282,13 +283,22 @@ export class FirebaseAdminDashboardReader {
       }),
     );
 
+    // 전체 경로로 연결해야 다른 위치의 동명 컬렉션이나 삭제된 부모의 멤버가 섞이지 않습니다.
+    const membersByParent = new Map<string, firestore.QueryDocumentSnapshot[]>();
+    for (const member of memberSnapshot.docs) {
+      const parent = member.ref.parent.parent;
+      if (!parent) continue;
+      const members = membersByParent.get(parent.path) ?? [];
+      members.push(member);
+      membersByParent.set(parent.path, members);
+    }
     const households: AdminDashboardHouseholdActivity[] =
-      householdSnapshot.docs.flatMap((household, householdIndex) => {
+      householdSnapshot.docs.flatMap((household) => {
         const data = household.data();
         const name = string(data.name);
         if (name === undefined) return [];
         const members: AdminDashboardMemberActivity[] =
-          memberSnapshots[householdIndex].docs.flatMap((member) => {
+          (membersByParent.get(household.ref.path) ?? []).flatMap((member) => {
             const memberData = member.data();
             const displayName = string(memberData.displayName);
             if (displayName === undefined) return [];
@@ -446,13 +456,17 @@ export class FirebaseAdminDashboardReader {
     });
     // A historical occurrence may terminate after a newer one started. Read only
     // still-open incident owners, preserving exact recovery without scanning history.
-    const incidentRuns = await Promise.all(pendingIncidents.map(incident =>
-      operationsCollection(this.database, 'scheduledJobRuns').doc(incident.occurrenceId).get(),
-    ));
-    const incidents = pendingIncidents.filter((incident, index) => !hasScheduledJobRecovered(incident,
-      { ...incidentRuns[index].data(), occurrenceId: incident.occurrenceId }));
+    const ids = new Set(pendingIncidents.map(incident => incident.occurrenceId));
+    const runs = operationsCollection(this.database, "scheduledJobRuns");
+    const incidentRuns = ids.size === 0 ? [] : await this.database.getAll(
+      ...Array.from(ids, id => runs.doc(id)), { fieldMask: ["status"] },
+    );
+    const runStatus = new Map(incidentRuns.map(run => [run.id, run.data()?.status]));
+    const incidents = pendingIncidents.filter(incident => !hasScheduledJobRecovered(incident, {
+      occurrenceId: incident.occurrenceId, status: runStatus.get(incident.occurrenceId),
+    }));
 
-    const dailyAccess: AdminDashboardDailyAccess[] = dates.map((date) => ({
+    const dailyAccess: AdminDashboardDailyAccess[] = dates.map((date, index) => ({
       date,
       count: households.reduce(
         (householdSum, household) =>
@@ -460,7 +474,7 @@ export class FirebaseAdminDashboardReader {
           household.members.reduce(
             (memberSum, member) =>
               memberSum +
-              (member.dailyAccess.find((daily) => daily.date === date)?.count ?? 0),
+              member.dailyAccess[index].count,
             0,
           ),
         0,

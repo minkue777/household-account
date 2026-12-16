@@ -128,7 +128,8 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
   const balanceHouseholdRef = useRef<string | null>(null);
   const activePeriodRef = useRef(activePeriod);
   const periodCacheRef = useRef(new Map<string, Expense[]>());
-  const prefetchingPeriodKeysRef = useRef(new Set<string>());
+  const pendingPeriodsRef = useRef(new Map<string, Promise<Expense[]>>());
+  const readRefreshKey = `${remoteReadEpoch}:${nativeResumeEpoch}`;
   activePeriodRef.current = activePeriod;
 
   const selectPeriod = useCallback((nextPeriod: LedgerPeriod) => {
@@ -163,17 +164,8 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     const candidates = [
       shiftPeriod(activePeriod, -1),
       shiftPeriod(activePeriod, 1),
-    ].filter((period) => {
-      const key = periodCacheKey(targetHouseholdId, period);
-      return !periodCacheRef.current.has(key)
-        && !prefetchingPeriodKeysRef.current.has(key);
-    });
+    ].filter(period => !periodCacheRef.current.has(periodCacheKey(targetHouseholdId, period)));
     if (candidates.length === 0) return () => {};
-
-    const candidateKeys = candidates.map((period) =>
-      periodCacheKey(targetHouseholdId, period)
-    );
-    candidateKeys.forEach((key) => prefetchingPeriodKeysRef.current.add(key));
 
     let cancelled = false;
     let idleCallbackId: number | undefined;
@@ -182,38 +174,38 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     const run = () => {
       void import('@/lib/expenseService')
         .then(async ({ readMonthlyTransactionsForPrefetch }) => {
-          await Promise.all(candidates.map(async (period, index) => {
-            const key = candidateKeys[index];
+          await Promise.all(candidates.map(async period => {
+            const key = periodCacheKey(targetHouseholdId, period);
             if (
               cancelled
               || sourceHouseholdRef.current !== targetHouseholdId
               || samePeriod(activePeriodRef.current, period)
-            ) {
-              prefetchingPeriodKeysRef.current.delete(key);
-              return;
-            }
+              || periodCacheRef.current.has(key)
+            ) return;
+            // 탭 전환으로 소비자가 바뀌어도 같은 인증·갱신 범위의 진행 중인 조회를 공유합니다.
+            const pending = pendingPeriodsRef.current;
+            const requestKey = `${readRefreshKey}\u0000${key}`;
+            const request = pending.get(requestKey)
+              ?? readMonthlyTransactionsForPrefetch(period.year, period.month);
+            pending.set(requestKey, request);
             try {
-              const prefetchedTransactions =
-                await readMonthlyTransactionsForPrefetch(period.year, period.month);
+              const prefetchedTransactions = await request;
               if (
                 !cancelled
                 && sourceHouseholdRef.current === targetHouseholdId
                 && !samePeriod(activePeriodRef.current, period)
+                && !periodCacheRef.current.has(key)
               ) {
                 periodCacheRef.current.set(key, prefetchedTransactions);
               }
             } catch {
               // 선택 월의 권위 read와 무관한 선택적 최적화이므로 조용히 건너뜁니다.
             } finally {
-              prefetchingPeriodKeysRef.current.delete(key);
+              if (pending.get(requestKey) === request) pending.delete(requestKey);
             }
           }));
         })
-        .catch(() => {
-          candidateKeys.forEach((key) =>
-            prefetchingPeriodKeysRef.current.delete(key)
-          );
-        });
+        .catch(() => {}); // 모듈 준비 실패도 실제 월 선택을 막지 않습니다.
     };
 
     if (typeof window.requestIdleCallback === 'function') {
@@ -224,9 +216,6 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
-      candidateKeys.forEach((key) =>
-        prefetchingPeriodKeysRef.current.delete(key)
-      );
       if (
         idleCallbackId !== undefined
         && typeof window.cancelIdleCallback === 'function'
@@ -241,6 +230,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     activePeriod,
     householdKey,
     isSessionVerified,
+    readRefreshKey,
     status,
   ]);
 
@@ -259,8 +249,6 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     };
   }, [householdKey, isSessionVerified]);
 
-  const readRefreshKey = `${remoteReadEpoch}:${nativeResumeEpoch}`;
-
   // 홈에서 요청한 연간 카드 한 개만 월 원장과 같은 수명으로 유지합니다.
   const [yearlyRequest, setYearlyRequest] = useState<{ householdKey: string; type: TransactionType } | null>(null);
   const selectYearlyType = useCallback((type: TransactionType | null) => {
@@ -271,12 +259,14 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     });
   }, [householdKey, isSessionVerified]);
   const yearlyType = yearlyRequest?.householdKey === householdKey ? yearlyRequest.type : null;
+  const sameLedgerSession = isSessionVerified && sourceHouseholdId === householdKey;
   const yearSummary = useLedgerYearSummary({
     year: activePeriod.year,
     householdKey,
     transactionType: yearlyType ?? 'expense',
     enabled: yearlyType !== null,
-    ready: isSessionVerified && sourceHouseholdId === householdKey && status === 'ready',
+    ready: sameLedgerSession && status === 'ready',
+    retainWhileLoading: sameLedgerSession && status === 'loading',
     readRefreshKey,
   });
 
@@ -288,7 +278,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
       sourceHouseholdRef.current = null;
       readyQueryRef.current = null;
       periodCacheRef.current.clear();
-      prefetchingPeriodKeysRef.current.clear();
+      pendingPeriodsRef.current.clear();
       setSourceHouseholdId(null);
       setDisplayedHousehold(null);
       setYearlyRequest(null);
@@ -306,7 +296,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     if (householdChanged) {
       setDisplayedHousehold(null);
       periodCacheRef.current.clear();
-      prefetchingPeriodKeysRef.current.clear();
+      pendingPeriodsRef.current.clear();
     }
     sourceHouseholdRef.current = householdKey;
     setSourceHouseholdId(householdKey);
@@ -348,8 +338,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
       unsubscribe?.();
     };
   }, [
-    activePeriod.month,
-    activePeriod.year,
+    activePeriod,
     householdKey,
     isSessionVerified,
     readRefreshKey,
@@ -453,7 +442,7 @@ export function useLedgerReadModel(query: LedgerQuery): LedgerReadModelView {
   const { selectPeriod, selectYearlyType } = context;
   const yearlyType = query.needsYearlyTotal ? query.transactionType : null;
   useLayoutEffect(() => {
-    selectPeriod(query);
+    selectPeriod({ year: query.year, month: query.month });
     selectYearlyType(yearlyType);
   }, [query.month, query.year, selectPeriod, selectYearlyType, yearlyType]);
 

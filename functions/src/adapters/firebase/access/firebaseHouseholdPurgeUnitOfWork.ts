@@ -24,8 +24,9 @@ export class FirebaseHouseholdPurgeUnitOfWork implements HouseholdPurgeUnitOfWor
   private process() { return this.db.collection('householdPurgeProcesses').doc(this.processId); }
 
   private async load(tx: Transaction): Promise<HouseholdPurgeAggregateState> {
-    const household = await tx.get(this.db.collection('households').doc(this.householdId));
-    const document = await tx.get(this.process());
+    const [household, document] = await tx.getAll(
+      this.db.collection('households').doc(this.householdId), this.process(),
+    );
     if (!household.exists) throw new Error('HOUSEHOLD_NOT_FOUND');
     const data = document.data();
     if (this.leaseToken && data?.leaseToken !== this.leaseToken) throw new Error('PURGE_LEASE_LOST');
@@ -50,8 +51,11 @@ export class FirebaseHouseholdPurgeUnitOfWork implements HouseholdPurgeUnitOfWor
     } else if (process?.phase === 'claim-finalization') {
       const offset = process.claimFinalizationCheckpoint === 'finalization:start' ? 0 : Number(process.claimFinalizationCheckpoint.split(':')[1]);
       const relativeOffset = offset - (process.claimSnapshotPageOffset ?? 0);
-      for (const entry of process.claimSnapshotEntries.slice(relativeOffset, relativeOffset + process.claimPageSize)) {
-        const parsed = claim(await tx.get(this.db.collection('principalMembershipClaims').doc(entry.claimRef)));
+      const references = process.claimSnapshotEntries.slice(relativeOffset, relativeOffset + process.claimPageSize)
+        .map(entry => this.db.collection('principalMembershipClaims').doc(entry.claimRef));
+      const snapshots = references.length ? await tx.getAll(...references) : [];
+      for (const item of snapshots) {
+        const parsed = claim(item);
         if (parsed) claims.push(parsed);
       }
     }
