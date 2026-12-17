@@ -1,5 +1,6 @@
-// 저장소 루트에서 Functions를 빌드한 뒤 실행합니다. 결제 접수와 진단 저장은 호출하지 않습니다.
+// --delete-reviewed는 완료한 --trace의 진단 문서 버전만 삭제합니다. 결제 접수는 호출하지 않습니다.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,7 +11,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { readProjectConfig, requireOperationsProject } = require('./scripts/project-config.cjs');
 const capture = './lib/contexts/payment-capture/';
 const android = capture + 'android-payment-ingestion/';
-const { createAndroidProviderParser, containsSensitiveNotificationContent } = require(android + 'public.js');
+const { createAndroidProviderParser, containsSensitiveNotificationContent, isKbPayUsageNotification } = require(android + 'public.js');
 const { resolveActivePaymentSource } = require(android + 'domain/model/defaultPaymentSourceRegistry.js');
 const { createDiagnosticRetentionApplication } = require(android + 'application/diagnosticRetentionApplication.js');
 const { createShortcutCardMessageParser } = require(capture + 'shortcut-ingestion/public.js');
@@ -45,6 +46,7 @@ async function replay(row) {
     if (containsSensitiveNotificationContent([row.fullText, message].join('\n'))) return excluded;
     const result = shortcut.parse({ message, receivedAt: row.requestedAt, zoneId: 'Asia/Seoul' });
     if (result.kind !== 'Rejected') return { status: 'parsed', source: 'ios-shortcut' };
+    if (isKbPayUsageNotification(message)) return excluded;
     return { status: 'review', source: 'ios-shortcut', code: result.code, message: shape(message) };
   }
   const source = resolveActivePaymentSource(row.packageName);
@@ -74,13 +76,37 @@ function dayStart(day) {
   return utc - 9 * 3600000;
 }
 
+function sampleOf(doc) {
+  return createHash('sha256').update(doc.id).update(doc.updateTime.valueOf()).digest('hex').slice(0, 20);
+}
+
+function emptyCounts() {
+  return { review: 0, parsed: 0, excluded: 0, incomplete: 0, 'unknown-source': 0 };
+}
+
+function reviewedSamples() {
+  if (process.stdin.isTTY) throw new Error('TRACE_REQUIRED');
+  const rows = readFileSync(0, 'utf8').trim().split(/\r?\n/u).map(line => JSON.parse(line));
+  const summary = rows.pop()?.counts;
+  const counts = emptyCounts();
+  const samples = new Set();
+  for (const { sample, status } of rows) {
+    if (typeof sample !== 'string' || !/^[0-9a-f]{20}$/u.test(sample) || samples.has(sample) ||
+        typeof status !== 'string' || !Object.hasOwn(counts, status)) throw new Error('INVALID_TRACE');
+    samples.add(sample);
+    counts[status]++;
+  }
+  if (!summary || Object.keys(counts).some(key => counts[key] !== summary[key])) throw new Error('INCOMPLETE_TRACE');
+  return samples;
+}
+
 async function main() {
-  const { values: { live, emulator, household, from, to, trace } } = parseArgs({ options: {
+  const { values: { live, emulator, household, from, to, trace, 'delete-reviewed': cleanup } } = parseArgs({ options: {
     live: { type: 'boolean' }, emulator: { type: 'boolean' },
-    trace: { type: 'boolean' },
+    trace: { type: 'boolean' }, 'delete-reviewed': { type: 'boolean' },
     household: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
   } });
-  if (!!live === !!emulator || (household !== undefined && !household.trim())) throw new Error('INVALID_SCOPE');
+  if (!!live === !!emulator || (trace && cleanup) || (household !== undefined && !household.trim())) throw new Error('INVALID_SCOPE');
   const start = from === undefined ? -Infinity : dayStart(from);
   const end = to === undefined ? Infinity : dayStart(to) + 86400000;
   if (start >= end) throw new Error('INVALID_DATE');
@@ -89,14 +115,13 @@ async function main() {
   }
   const projectId = live ? readProjectConfig().projectId : 'demo-household-parser-review';
   requireOperationsProject(projectId);
+  const reviewed = cleanup ? reviewedSamples() : undefined;
   const app = initializeApp(live ? { projectId, credential: applicationDefault() } : { projectId });
   try {
     let query = getFirestore(app).collection('notification_debug_logs');
     const dated = from !== undefined || to !== undefined;
     if (household !== undefined) {
       query = query.where('householdId', '==', household);
-      // 가구+시각 복합 인덱스 없이 범위 밖 원문은 가져오지 않습니다.
-      if (dated) query = query.select('createdAt', 'parserOutcome');
     } else if (dated) {
       if (from !== undefined) query = query.where('createdAt', '>=', new Date(start));
       if (to !== undefined) query = query.where('createdAt', '<', new Date(end));
@@ -105,23 +130,41 @@ async function main() {
     }
     function inScope(data) {
       if (data?.parserOutcome !== 'rejected') return false;
+      if (household !== undefined && data.householdId !== household) return false;
+      if (!reviewed && data.privacyExpiresAt != null && !(data.privacyExpiresAt.toMillis?.() > Date.now())) return false;
       if (!dated) return true;
       const created = data.createdAt?.toMillis?.();
       return created >= start && created < end;
     }
+    // 만료되거나 범위를 벗어난 원문을 읽지 않습니다. 정리할 때는 본문이 필요 없습니다.
+    const metadata = query.select('householdId', 'parserOutcome', 'createdAt', 'privacyExpiresAt');
+    if (reviewed) {
+      let deleted = 0;
+      for await (const doc of metadata.stream()) {
+        if (!inScope(doc.data()) || !reviewed.has(sampleOf(doc))) continue;
+        try {
+          // 조회 직후 같은 ID에 다시 도착한 단축어 알림도 보존합니다.
+          await doc.ref.delete({ lastUpdateTime: doc.updateTime });
+          deleted++;
+        } catch (error) {
+          if (error.code !== 5 && error.code !== 9) throw error; // NOT_FOUND, FAILED_PRECONDITION
+        }
+      }
+      console.log(JSON.stringify({ reviewed: reviewed.size, deleted, skipped: reviewed.size - deleted }));
+      return;
+    }
     const groups = new Map();
-    const counts = { review: 0, parsed: 0, excluded: 0, incomplete: 0, 'unknown-source': 0 };
-    for await (const row of query.stream()) {
+    const counts = emptyCounts();
+    for await (const row of metadata.stream()) {
       if (!inScope(row.data())) continue;
-      const doc = household !== undefined && dated ? await row.ref.get() : row;
+      const doc = await row.ref.get();
       const data = doc.data();
-      if (!inScope(data) || (household !== undefined && data.householdId !== household)) continue;
+      if (!inScope(data) || !row.updateTime.isEqual(doc.updateTime)) continue;
       const item = await replay(data);
       counts[item.status]++;
       if (trace) {
         // 같은 문서가 다시 수신돼 덮어써지면 별도 표본으로 구분합니다.
-        const sample = createHash('sha256').update(doc.id).update(doc.updateTime.valueOf()).digest('hex').slice(0, 20);
-        console.log(JSON.stringify({ sample, ...item }));
+        console.log(JSON.stringify({ sample: sampleOf(doc), ...item }));
         continue;
       }
       if (item.status !== 'review') continue;
@@ -138,6 +181,6 @@ async function main() {
 // SDK 오류에 문서 경로, 인증 정보 또는 원문이 포함될 수 있습니다.
 main().catch(error => {
   const code = String(error.code ?? error.message?.split(':')[0]);
-  console.error('진단 조회가 완료되지 않았습니다.', /^[A-Z0-9_]{1,64}$/u.test(code) ? code : 'CHECK_BUILD_PROJECT_ADC');
+  console.error('진단 작업이 완료되지 않았습니다.', /^[A-Z0-9_]{1,64}$/u.test(code) ? code : 'CHECK_BUILD_PROJECT_ADC');
   process.exitCode = 1;
 });

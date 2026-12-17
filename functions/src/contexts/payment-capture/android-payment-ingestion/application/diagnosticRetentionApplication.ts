@@ -1,6 +1,7 @@
 import { resolveActivePaymentSource } from "../domain/model/defaultPaymentSourceRegistry";
 import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
 import { containsSensitiveNotificationContent } from "../domain/policies/containsSensitiveNotificationContent";
+import { isKbPayUsageNotification } from "../domain/policies/isKbPayUsageNotification";
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import type { AndroidProviderParserInputPort } from "./ports/in/androidProviderParserInputPort";
 import type {
@@ -83,6 +84,7 @@ class DefaultDiagnosticRetentionApplication
       return { kind: "Skipped", reason: "PARSED", businessOutcome };
     }
     if (parsed.notice || source.sourceType === "bank-notice" ||
+        source.packageName === "com.kbcard.cxh.appcard" || isKbPayUsageNotification(selectedBody) ||
         parsed.code === "PREAUTHORIZATION" || parsed.code === "PROMOTION") {
       return { kind: "Skipped", reason: "EXCLUDED", parserCode: parsed.code, businessOutcome };
     }

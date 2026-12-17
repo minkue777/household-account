@@ -414,7 +414,7 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 
 ### 9.2 개인정보와 진단
 
-[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. 광고·단순 금액 대화·걸음 수 알림은 제외하고, 결제 후보로 확인된 원문에서 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
+[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. KB Pay 알림·광고·단순 금액 대화·걸음 수 알림은 제외하고, 결제 후보로 확인된 원문에서 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
 
 관측 항목은 observation ID hash, command/correlation ID, source type, parser ID/version, queue age·attempt, 거래·잔액 branch별 receipt stage, fingerprint version, lineage 존재 여부, typed result code, downstream latency입니다. `created`, `duplicate`, `ignored`, `rejected`, `needs-review`, `retryable`, balance-only와 branch 부분 실패를 별도 metric으로 집계합니다.
 
@@ -516,6 +516,6 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 다음은 Policy·Port로 격리했으며 구현 활성화 전 Human in the loop가 필요합니다.
 
 - 수정·분할·합치기 파생 거래 자동 취소 범위는 [DEC-041](../../../../governance/decisions.md#dec-041)로 확정되었습니다. `CancellationLineagePolicy`는 유일한 완전 일치 lineage를 자동 선택하고 실제 전체 삭제·다른 lineage 복원은 Ledger에 위임합니다.
-- 서버 terminal receipt는 [DEC-046](../../../../governance/decisions.md#dec-046)에 따라 30일 보존하고 업무 중복 방지 claim·tombstone은 Aggregate 수명주기를 따릅니다. 임시 진단 문서는 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기능 제거 전까지 TTL 없이 전부 보존합니다. Android 로컬 Queue는 DEC-032, 취소 선도착은 DEC-031, 연도 추론은 DEC-029, timezone은 DEC-023으로 확정되었습니다.
+- 서버 terminal receipt는 [DEC-046](../../../../governance/decisions.md#dec-046)에 따라 30일 보존하고 업무 중복 방지 claim·tombstone은 Aggregate 수명주기를 따릅니다. 임시 진단 문서의 보존과 삭제는 [DEC-047](../../../../governance/decisions.md#dec-047)을 따릅니다. Android 로컬 Queue는 DEC-032, 취소 선도착은 DEC-031, 연도 추론은 DEC-029, timezone은 DEC-023으로 확정되었습니다.
 
 DEC-066 전환은 (1) Functions raw 계약·서버 parser·내부 Capture 변환, (2) 새 raw callable 배포, (3) Android raw DTO·암호화 Queue·contract router, (4) Kotlin parser 운영 호출과 중복 구현 제거, (5) 새 APK 배포, (6) 전환 전 Queue가 소진되고 지원 최소 버전이 올라간 뒤 레거시 callable 제거 검토, (7) DEC-002 진단 Adapter 제거 순입니다.

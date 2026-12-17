@@ -81,7 +81,7 @@ test('[IOS-001][IOS-003][IOS-004][IOS-006][IOS-007][IOS-009][IOS-011][IOS-014] �
     '모바일 지출 수정창에 결제 일시와 카드번호가 한 줄로 보여야 합니다.').toBe(true);
 });
 
-test('[IOS-016][IOS-015][PARSE-KB-001][ING-SAVE-004] iOS 카드 승인·취소와 Android 카톡·문자 중복을 처리하고 민감정보가 없는 파싱 실패만 진단에 남긴다', async ({ page, request }) => {
+test('[IOS-014][IOS-016][IOS-015][PARSE-KB-001][ING-SAVE-004] iOS 카드 승인·취소와 Android 중복을 처리하고 KB Pay와 민감정보는 실패 진단에서 제외한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '국민', '1234');
   await registerCard(request, actor, '삼성', '1234');
@@ -98,10 +98,14 @@ test('[IOS-016][IOS-015][PARSE-KB-001][ING-SAVE-004] iOS 카드 승인·취소�
     [kb.replace('1234', '5678'), 'CARD_NOT_REGISTERED_FOR_ACTOR', 'unregistered'],
     [chat.replace('1234', '5678'), 'CARD_NOT_REGISTERED_FOR_ACTOR', 'unregistered'],
     ['[카드알림]\nKB국민카드 혜택\n포인트 이벤트 안내', 'UNSUPPORTED_MESSAGE', 'unsupported'],
+    ['[카드알림]\nKB Pay\n포인트 이벤트 안내', 'UNSUPPORTED_MESSAGE', 'unsupported'],
   ]) {
     expect(await send(message)).toMatchObject({ status: 422, body: { error: { code, retryable: false } } });
     expect((await shortcutCredential(request, actor)).cardNotificationStatus).toBe(status);
   }
+  expect(await send('[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인')).toMatchObject({
+    status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE', retryable: false } },
+  });
   expect(await ledgerRecords(request)).toHaveLength(0);
 
   const approved = await send(kb);
@@ -109,6 +113,7 @@ test('[IOS-016][IOS-015][PARSE-KB-001][ING-SAVE-004] iOS 카드 승인·취소�
   expect((await shortcutCredential(request, actor)).cardNotificationStatus).toBe('recorded');
   const kbId = approved.body.transaction.transactionId;
   const duplicate = { kind: 'duplicate', existingTransactionId: kbId };
+  expect(await send('[카드알림]\nKB Pay\n' + kbBody)).toMatchObject({ status: 200, body: { transaction: duplicate } });
   expect(await send(chat)).toMatchObject({ status: 200, body: { transaction: duplicate } });
   const android = await submitRaw(request, actor, {
     contractVersion: 'android-raw-notification.v1', observationId: randomUUID(), packageName: 'com.kakao.talk',

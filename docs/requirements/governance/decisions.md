@@ -1095,13 +1095,15 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 > 정책 소유 Context: [Payment Capture](../contexts/payment-capture/requirements.md)  
 > 영향 기능: Android·Shortcut 진단 원문 수집 및 보존
 
-2026-12-14 변경 결정
+2026-12-17 변경 결정
 
-- 정책 전환 시 `notification_debug_logs`의 기존 문서를 한 번 모두 삭제한다. 지출과 처리 기록은 유지한다. 이후 수집한 진단 문서에는 시간 기반 TTL이나 자동 개별 삭제를 적용하지 않는다.
 - 인증과 가구원·입력 검증을 통과한 앱 알림·문자 중 서버 파서가 거부하거나 결과를 내지 못한 원문만 저장한다. Android의 등록 출처와 기기 전송 조건은 유지한다. 인증번호 등 민감정보가 감지된 입력과 연결 확인 요청은 제외한다.
+- KB Pay의 파싱 실패 원문은 보관하지 않는다. Android는 앱 패키지 `com.kbcard.cxh.appcard`, 아이폰 단축어는 `[카드알림]` 다음 제목 `KB Pay`로 구분한다. 본문에 `[KB Pay 사용 알림]` 머리말이 있는 경우도 두 경로에서 제외한다. 국민카드 일반 문자와 다른 앱의 진단, 정상 승인·취소·후불교통 합계 처리는 유지한다.
 - 파싱에 성공하면 카드 미등록·중복·후속 처리 장애로 지출이 생기지 않아도 원문을 저장하지 않는다. 진단 문서는 관리자·진단 역할만 읽고 인증 token, FCM FID, 가구 접근 자격을 추가하지 않는다.
 - 진단 저장 실패는 결제·잔액·QuickEdit·HTTP 결과를 바꾸지 않는다. 진단 원문은 Domain, Queue, receipt, Outbox, 영구 감사 모델에 전달하지 않는다.
-- 파서가 안정되어 [DEC-002](#dec-002)의 제거 조건이 충족되면 Android·Shortcut Writer, Rules, index와 `notification_debug_logs` 컬렉션 전체를 한 제거 작업 범위로 정리한다. 일부 문서만 먼저 TTL 삭제하는 중간 단계는 두지 않는다.
+- [파서 점검](../../../.agents/skills/household-payment-parser/SKILL.md)을 마치면 분류 결과와 관계없이 검토한 `notification_debug_logs` 문서를 모두 삭제한다. 삭제 시점에 문서와 갱신 시각이 검토 당시와 일치해야 한다. 새로 들어오거나 갱신된 문서, 검토하지 않은 문서, 지출과 처리 기록은 유지한다.
+- [가구별 금융 정보 보호](../../operations/household-privacy-2026-12-17.md)를 적용한 가구는 최초 수신 72시간 뒤 원문 접근을 차단하고 Firestore TTL로 삭제한다. 다른 가구에는 시간 기반 만료를 적용하지 않는다.
+- 파서가 안정되어 [DEC-002](#dec-002)의 제거 조건이 충족되면 Android·Shortcut Writer, Rules, index와 남은 진단 데이터를 함께 제거한다.
 - 이 기록은 DEC-046의 일반 terminal 운영 기록 30일 TTL에 포함되지 않는 임시 기능 단위 예외다. 장기 제품 데이터로 승격된다는 뜻은 아니다.
 
 의도:

@@ -85,7 +85,10 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
       now: () => "2026-07-21T01:02:03.000Z",
     });
 
-    const unknown = { ...payload(), title: "승인", text: "12,000원", bigText: "", textLines: [] };
+    const kbPay = { ...payload(), title: "승인", text: "12,000원", bigText: "", textLines: [] };
+    const excluded = await handler.handle({ principalUid, data: kbPay });
+    expect(excluded.result).toMatchObject({ kind: "Skipped", reason: "EXCLUDED" });
+    const unknown = { ...kbPay, packageName: "com.kbcard.kbkookmincard" };
     const first = await handler.handle({ principalUid, data: unknown });
     const captureFailure = { observationId: "observation.android.failure-1", stage: "SUBMIT", code: "CALLABLE_UNAVAILABLE" };
     const second = await handler.handle({ principalUid, data: { ...unknown, captureFailure } });
@@ -104,7 +107,7 @@ describeWithFirestoreEmulator("Firebase notification diagnostic adapter", () => 
       expect(document.data()).toMatchObject({
         householdId,
         memberId,
-        packageName: "com.kbcard.cxh.appcard",
+        packageName: "com.kbcard.kbkookmincard",
         source: "kb-card",
         sourceType: "kb-card",
         parserOutcome: "rejected",

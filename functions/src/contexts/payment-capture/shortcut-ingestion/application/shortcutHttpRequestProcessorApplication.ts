@@ -9,7 +9,7 @@ import type {
   ShortcutMessageDiagnosticPort,
 } from "./ports/out/shortcutHttpInboundPorts";
 import type { ShortcutHttpRequestProcessingResult } from "../domain/model/shortcutHttpInbound";
-import { containsSensitiveNotificationContent } from "../../android-payment-ingestion/public";
+import { containsSensitiveNotificationContent, isKbPayUsageNotification } from "../../android-payment-ingestion/public";
 import { isShortcutNotification } from "../domain/policies/shortcutNotification";
 import type { CardNotificationStatus } from "../domain/model/shortcutCredentialLifecycle";
 
@@ -87,7 +87,8 @@ export function createShortcutHttpRequestProcessorApplication(
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           if (containsSensitiveNotificationContent(input.diagnosticRawMessage) ||
-              containsSensitiveNotificationContent(input.normalizedMessage)) return;
+              containsSensitiveNotificationContent(input.normalizedMessage) ||
+              isKbPayUsageNotification(input.normalizedMessage)) return;
           const write = dependencies.messageDiagnostics.retain({
             actor: authorization.credential.actor,
             credentialIdHash: dependencies.hashes.hash(

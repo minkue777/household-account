@@ -61,7 +61,7 @@ export function createSubject(): DiagnosticRetentionContractSubject {
 }
 
 const notification = (): DiagnosticNotificationFixture => ({
-  packageName: "com.kbcard.cxh.appcard",
+  packageName: "com.kbcard.kbkookmincard",
   sourceType: "kb-card",
   title: "KB국민카드",
   text: "새 형식 승인",
@@ -78,6 +78,18 @@ const member = (): DiagnosticActorFixture => ({
 });
 
 describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
+  it("[ING-005] KB Pay 사용 알림 표지는 선택한 본문에서만 확인한다", async () => {
+    const subject = createSubject();
+    const kbPay = "[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인";
+    const sms = { ...notification(), packageName: "com.android.mms", title: "발신자", text: kbPay, bigText: "" };
+    const collect = (textLines: string[]) => subject.collect({
+      actor: member(), notification: { ...sms, textLines }, businessOutcome: "Ignored",
+    });
+    expect(await collect([])).toMatchObject({ kind: "Skipped", reason: "EXCLUDED" });
+    expect(await collect(["새 형식 승인 4,200원"])).toMatchObject({ kind: "Collected" });
+    expect((await subject.state(sms.collectedAt)).documents).toMatchObject([{ fullText: "발신자\n새 형식 승인 4,200원" }]);
+  });
+
   it("[T-DIAG-001][ING-005] 삼성 후불교통 합계를 읽으면 실패 진단에 문자를 남기지 않는다", async () => {
     const subject = createSubject();
     const title = "삼성카드 승인안내";

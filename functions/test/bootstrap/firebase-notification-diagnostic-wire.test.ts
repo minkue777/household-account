@@ -29,7 +29,7 @@ function activeMembership(): CaptureMembershipResolver {
   };
 }
 
-function payload(packageName = "com.kbcard.cxh.appcard") {
+function payload(packageName = "com.kbcard.kbkookmincard") {
   return {
     packageName,
     title: "KB국민카드",
@@ -125,7 +125,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
           memberId: "server-member",
         },
         notification: expect.objectContaining({
-          packageName: "com.kbcard.cxh.appcard",
+          packageName: "com.kbcard.kbkookmincard",
           sourceType: "kb-card",
           parserRejectionCode: "PARSE_FAILED",
           fullText: "KB국민카드\n새 형식 승인\n30,550원",
@@ -201,6 +201,9 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["com.kakao.talk", "도시가스", "요금 청구 안내", "EXCLUDED"],
     ["com.android.mms", "친구", "일반 문자", "EXCLUDED"],
     ["com.kbcard.cxh.appcard", "", "", "EXCLUDED"],
+    ["com.kbcard.cxh.appcard", "KB Pay", "[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인 ", "EXCLUDED"],
+    ["com.kbcard.cxh.appcard", "승인", "12,000원", "EXCLUDED"],
+    ["com.android.mms", "국민카드", "[Web발신]\n[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인", "EXCLUDED"],
   ])("진단 대상이 아닌 %s %s는 전송 실패가 있어도 저장하지 않는다", async (packageName, title, text, reason) => {
     const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({
@@ -234,7 +237,9 @@ describe("submitNotificationDiagnostic callable wire", () => {
   });
 
   it.each([
-    ["com.kbcard.cxh.appcard", "승인", "12,000원", "PARSE_FAILED"],
+    ["com.kbcard.kbkookmincard", "승인", "12,000원", "PARSE_FAILED"],
+    ["com.android.mms", "KB Pay", "새 형식 승인 12,000원", "NOT_COMPLETED_PAYMENT"],
+    ["com.android.mms", "국민카드", "새 형식 승인 12,000원 [KB Pay 사용 알림]", "NOT_COMPLETED_PAYMENT"],
     ["com.android.mms", "새 카드", "승인 12,000원", "NOT_COMPLETED_PAYMENT"],
     ["com.kakao.talk", "도시가스", "도시가스 청구 12,000원", "PARSE_FAILED"],
     ["com.kakao.talk", "대화방", "하나(4*7*) 김*준님\n일시불 12,340원\n08/08 09:37\n누적 89,000원", "PARSE_FAILED"],

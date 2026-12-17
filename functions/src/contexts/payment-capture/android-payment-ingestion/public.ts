@@ -7,6 +7,7 @@ export { parsePaymentNotification } from "./domain/parsers/paymentNotification";
 export type { FinancialNotice } from "./domain/parsers/financialNotice";
 export { type PaymentOccurrenceYearResolver } from "./domain/parsers/providerParsingSupport";
 export { containsSensitiveNotificationContent } from "./domain/policies/containsSensitiveNotificationContent";
+export { isKbPayUsageNotification } from "./domain/policies/isKbPayUsageNotification";
 
 export {
   createAndroidRawNotificationSubmissionApplication,

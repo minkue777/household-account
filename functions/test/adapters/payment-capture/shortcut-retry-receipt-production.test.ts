@@ -24,6 +24,22 @@ function setup() {
 
 describe("[IOS-004][IOS-005] actual Shortcut parser and durable receipt replay", () => {
   it.each([
+    ["[카드알림]\u2028KB Pay\u2029새 형식 12,000원", false],
+    ["[카드알림]\r\nKBPay\r\n미지원 형식", false],
+    ["[Web발신] [KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인", false],
+    ["[카드알림]\n테스트 대화방\n[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인", false],
+    ["[카드알림]\nKB국민카드\n새 형식 12,000원", true],
+    ["[카드알림]\n친구\n이건 [KB Pay 사용 알림] 문구야", true],
+    ["[카드알림]\nKB Pay 안내\n새 형식 12,000원", true],
+  ] as const)("[IOS-014] KB Pay 실패 진단만 제외하고 기존 거부 응답을 유지한다 (%#)", async (raw, keep) => {
+    const subject = setup();
+    const result = await subject.application.process({ ...subject.request, normalizedMessage: raw, diagnosticRawMessage: raw });
+    expect(result).toEqual({ kind: "error", code: "UNSUPPORTED_MESSAGE", retryable: false });
+    expect(subject.submit).not.toHaveBeenCalled();
+    expect(subject.retain).toHaveBeenCalledTimes(keep ? 1 : 0);
+  });
+
+  it.each([
     ["[Web발신] OTP 123456", false],
     ["[카드알림]\n인\u200b증번호 123456", true],
   ] as const)("[IOS-016] 민감한 내용은 진단에서 제외하고 카드 알림에만 수신 상태를 기록한다 (%#)", async (raw, notification) => {

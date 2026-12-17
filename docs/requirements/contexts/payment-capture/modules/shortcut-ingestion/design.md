@@ -253,7 +253,7 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 
 ### 5.2.1 앱 알림·문자 파싱 실패 원문 진단
 
-[DEC-002](../../../../governance/decisions.md#dec-002)와 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 자격과 현재 가구원을 검증한 뒤 `[카드알림]` 앱 알림 또는 문자 파서가 거부 사유를 반환한 경우에만 진단을 시도합니다. 민감정보가 감지된 입력, 연결 확인, 인증·인가 실패, 파싱 전 요청 형식 오류는 제외합니다. 파서가 성공하면 카드 미등록·중복·후속 처리 장애로 지출이 생성되지 않아도 진단을 호출하지 않습니다.
+[DEC-002](../../../../governance/decisions.md#dec-002)와 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 자격과 현재 가구원을 검증한 뒤 `[카드알림]` 앱 알림 또는 문자 파서가 거부 사유를 반환한 경우에만 진단을 시도합니다. KB Pay 알림, 민감정보가 감지된 입력, 연결 확인, 인증·인가 실패, 파싱 전 요청 형식 오류는 제외합니다. 파서가 성공하면 카드 미등록·중복·후속 처리 장애로 지출이 생성되지 않아도 진단을 호출하지 않습니다.
 
 `notification_debug_logs` 문서는 다음 최소 schema를 가집니다.
 
@@ -273,7 +273,7 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 
 진단 실패·지연은 HTTP status나 typed 결과를 바꾸지 않고 거래 재시도나 추가 알림을 일으키지 않습니다. [시간 경계 검사](../../../../../../functions/test/adapters/payment-capture/shortcut-retry-receipt-production.test.ts)와 [HTTP·Firestore 통합 검사](../../../../../../functions/test/integration/firebase/capture-financial-flow.integration.test.ts)는 승인·거부와 재전송의 결과, 완료 기록, 원장 및 이벤트 수를 확인합니다.
 
-같은 자격으로 같은 원문을 다시 보내면 한 문서에 병합합니다. 문서 ID는 `ios-shortcut-parser-rejection`, `credentialIdHash`, `rawMessageHash`를 NUL로 구분해 SHA-256으로 계산합니다. Cloud Logging에는 결과 code와 비민감 correlation만 남기고 `fullText`·`normalizedText`·Actor 원문을 기록하지 않습니다. 문서는 관리자·진단 역할만 읽을 수 있고 시간 기반 TTL은 두지 않습니다. 진단 기능을 제거할 때 Shortcut Writer와 Android Writer, Rules, index, `notification_debug_logs` 데이터 전체를 같은 제거 범위로 정리합니다.
+같은 자격으로 같은 원문을 다시 보내면 한 문서에 병합합니다. 문서 ID는 `ios-shortcut-parser-rejection`, `credentialIdHash`, `rawMessageHash`를 NUL로 구분해 SHA-256으로 계산합니다. Cloud Logging에는 결과 code와 비민감 correlation만 남기고 `fullText`·`normalizedText`·Actor 원문을 기록하지 않습니다. 문서는 관리자·진단 역할만 읽을 수 있습니다. 재전송으로 같은 문서가 갱신되면 기존 검토 결과로 삭제하지 않습니다.
 
 ### 5.3 신규·중복 알림 결과
 
@@ -311,7 +311,7 @@ Shortcut 모듈 자체에는 Canonical 영속 Aggregate가 없습니다. 요청�
 - 같은 idempotency key·payload hash는 저장된 typed 결과와 같은 downstream key를 재생합니다.
 - Credential 발급 receipt는 `Issued`의 credentialId·credentialVersion·결과 code만 저장합니다. 같은 발급 key 재전송은 `AlreadyIssued`로 매핑하고 원문을 재생하거나 새 자격을 만들지 않습니다. 사용자가 새 key로 재발급할 때만 새 hash 저장과 기존 활성 credential 폐기를 한 transaction으로 수행합니다.
 - 앱 알림의 HTTP receipt를 마칠 때 같은 트랜잭션에서 활성 키의 최신 수신 시각(`cardNotificationAt`)과 `cardNotificationStatus`를 갱신합니다. 생성·중복·취소와 잔액 단독 처리는 `recorded`, 본인 카드 불일치는 `unregistered`, 미지원 형식은 `unsupported`, 취소 대상 확인이나 재시도가 필요하면 `review`입니다. 이전 요청의 늦은 완료와 문자·연결 확인은 최신 알림 상태를 덮어쓰지 않습니다.
-- `notification_debug_logs`의 파싱 실패 진단 문서는 업무 transaction·멱등 receipt와 분리합니다. 자동 TTL은 없고 DEC-002·047의 기능 제거 시 Writer·Rules·index·데이터를 함께 제거합니다.
+- `notification_debug_logs`의 파싱 실패 진단 문서는 업무 transaction·멱등 receipt와 분리합니다. 보존과 삭제는 DEC-002·047을 따릅니다.
 - 같은 key의 다른 payload는 parse 이후라도 Ledger와 Notifications를 호출하지 않습니다.
 - 같은 DEC-003 tuple의 Android·Shortcut 동시 요청은 Ledger fingerprint claim 경합으로 거래 한 건이 됩니다.
 - 알림 요청은 transaction 안에서 FCM을 호출하지 않습니다. duplicate 호환 Event ID와 Outbox append는 Payment Intake가 `captureReceiptId:duplicate-notification:targetMemberId`에서 결정적으로 만들고 receipt Unit of Work에 포함합니다.
