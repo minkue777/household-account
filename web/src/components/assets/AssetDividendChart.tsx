@@ -393,7 +393,7 @@ function AssetDividendChart({
                           </div>
                         </div>
                         <div className="ml-auto text-right">
-                          <p className={`font-bold tracking-tight ${isPaidDividend(event, today) ? 'text-[#ce1f2d]' : 'text-[#d0575f]'}`}>
+                          <p className={`font-semibold normal-nums tracking-tight ${isPaidDividend(event, today) ? 'text-[#ce1f2d]' : 'text-[#d0575f]'}`}>
                             {event.totalAmount.toLocaleString()}원
                           </p>
                           <p className="mt-1 text-xs text-[#586b7c]">
