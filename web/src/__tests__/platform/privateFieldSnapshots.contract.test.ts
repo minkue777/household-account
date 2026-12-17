@@ -1,10 +1,12 @@
 /** @jest-environment node */
+import { createHash } from 'node:crypto';
 import * as sdk from 'firebase/firestore';
 import * as lite from 'firebase/firestore/lite';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
 import * as live from '@/platform/read-model/firestoreReadModel';
 import * as server from '@/platform/read-model/firestoreServerReadModel';
+import type { InitialLedgerRows } from '@/platform/read-model/privateFieldSnapshots';
 import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
 const mockExecute = jest.fn();
@@ -39,13 +41,34 @@ type Row = ReturnType<typeof row>;
 function event(docs: Row[], changes: Array<{ doc: Row; type: string }> = []) {
   return { docs, size: docs.length, docChanges: jest.fn(() => changes), metadata: { fromCache: false } };
 }
-function subscribe(kind: 'document' | 'query' = 'query', initial?: server.QuerySnapshot) {
+function subscribe(kind: 'document' | 'query' = 'query', initial?: server.QuerySnapshot | InitialLedgerRows) {
   const next = jest.fn(), error = jest.fn();
   const unsubscribe = kind === 'query'
     ? live.onSnapshot(source, { includeMetadataChanges: true }, next, error, initial)
     : live.onDocumentSnapshot(live.doc(source, 'one'), {}, next, error);
   const [, , emit, fail] = (sdk.onSnapshot as jest.Mock).mock.calls.at(-1)!;
   return { next, error, emit, fail, unsubscribe };
+}
+
+function ledgerRows(docs: Row[]): InitialLedgerRows {
+  return docs.map(doc => {
+    const fields = doc.data().privateFieldsV1 as Record<string, string>;
+    const pairs = Object.entries(fields).sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1);
+    return {
+      id: doc.id,
+      digest: createHash('sha256').update(JSON.stringify(pairs)).digest('hex'),
+      data: { householdId: member.householdId, accountingDate: '2026-12-17', merchant: '초기-' + doc.id, amount: 1 },
+    };
+  });
+}
+
+function watchLedger(initial: InitialLedgerRows) {
+  const watch = subscribe('query', initial);
+  const delivered = new Promise<void>(resolve => {
+    watch.next.mockImplementationOnce(() => resolve());
+    watch.error.mockImplementationOnce(() => resolve());
+  });
+  return { ...watch, delivered };
 }
 
 async function readInitial(docs: Row[]) {
@@ -142,6 +165,112 @@ it('Lite 직후 기기 캐시는 건너뛰고 첫 서버 응답의 동일 암호
   expect(mockExecute.mock.calls[0][1].items).toHaveLength(1);
   expect(next.mock.calls[0][0].docs[100].data()).toEqual({ merchant: '가게-c100', amount: 900 });
   unsubscribe();
+});
+
+it('월 원장 첫 서버 응답은 암호문 전체가 같은 경우 한 필드로 권한을 확인하고 공개 필드는 최신 값을 쓴다', async () => {
+  const docs = Array.from({ length: 101 }, (_, i) => row(String(i), '암호-' + i, 900));
+  for (const doc of docs) Object.assign(doc.data().privateFieldsV1!, { original: '원문', evidence: '근거' });
+  const watch = watchLedger(ledgerRows(docs));
+  watch.emit({ ...event(docs), metadata: { fromCache: true } });
+  expect(watch.next).not.toHaveBeenCalled();
+  expect(mockExecute).not.toHaveBeenCalled();
+  watch.emit(event(docs));
+  await watch.delivered;
+  expect(watch.error).not.toHaveBeenCalled();
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  expect(mockExecute.mock.calls[0][1].items).toEqual([{ path: docs[0].ref.path, fields: { merchant: '암호-0' } }]);
+  const opened = watch.next.mock.calls[0][0].docs;
+  for (const i of [0, 100]) {
+    expect(opened[i].data()).toEqual({ merchant: '초기-' + i, amount: 900 });
+    expect(opened[i].get('original')).toBeUndefined();
+    expect(opened[i].get('privateFieldsV1')).toBeUndefined();
+  }
+  watch.unsubscribe();
+});
+
+it('월 원장의 경로·소속·미표시 필드 암호문이 다르면 다시 열고 대기 중인 삭제도 순서대로 처리한다', async () => {
+  const a = row('a', 'one'), b = row('b', 'two'), c = row('c', 'three'), d = row('d', 'four');
+  Object.assign(b.data().privateFieldsV1!, { original: '이전' });
+  const rows = ledgerRows([a, b, c, d]);
+  rows[2].data.householdId = 'another';
+  const moved = row('new', 'four');
+  const changed = row('b', 'two');
+  const watch = watchLedger(rows);
+  watch.emit(event([a, changed, c, moved]));
+  watch.emit(event([changed, c, moved], [{ type: 'removed', doc: a }]));
+  await watch.delivered;
+  await tick();
+  expect(watch.error).not.toHaveBeenCalled();
+  expect(mockExecute.mock.calls[0][1].items.map((item: { path: string }) => item.path))
+    .toEqual([b.ref.path, c.ref.path, moved.ref.path]);
+  expect(watch.next.mock.calls[0][0].docs.map((doc: Row) => doc.data().merchant))
+    .toEqual(['초기-a', '가게-two', '가게-three', '가게-four']);
+  expect(watch.next.mock.calls[1][0].docChanges()[0].doc.data().merchant).toBe('초기-a');
+  watch.unsubscribe();
+});
+
+it('권한을 잃은 월 원장은 초기 값을 내보내지 않고 같은 결과로 재구독해도 전부 다시 확인한다', async () => {
+  const docs = [row('a', 'one'), row('b', 'two')];
+  const initial = ledgerRows(docs);
+  const first = watchLedger(initial);
+  mockExecute.mockRejectedValueOnce({ code: 'HOUSEHOLD_FORBIDDEN' });
+  first.emit(event(docs));
+  await first.delivered;
+  expect(first.next).not.toHaveBeenCalled();
+  expect(first.error).toHaveBeenCalledWith(expect.objectContaining({ code: 'permission-denied' }));
+  const retry = watchLedger(initial);
+  retry.emit(event(docs));
+  await retry.delivered;
+  expect(mockExecute.mock.calls.map(([, payload]) => payload.items.length)).toEqual([1, 2]);
+  retry.unsubscribe();
+});
+
+it.each(['cancel', 'session'])('암호문 대조 중 %s이면 월 원장의 권한 요청과 응답을 버린다', async mode => {
+  const docs = [row('a', 'one'), row('b', 'two')];
+  const digest = jest.spyOn(crypto.subtle, 'digest');
+  const watch = subscribe('query', ledgerRows(docs));
+  watch.emit(event(docs));
+  expect(digest).toHaveBeenCalledTimes(2);
+  if (mode === 'cancel') watch.unsubscribe();
+  else setClientSessionScope({ ...member, sessionGeneration: 2 });
+  await Promise.all(digest.mock.results.map(result => result.value));
+  await tick();
+  expect(mockExecute).not.toHaveBeenCalled();
+  expect(watch.next).not.toHaveBeenCalled();
+  expect(watch.error).not.toHaveBeenCalled();
+  watch.unsubscribe();
+});
+
+it.each(['expired', 'no-crypto', 'pending-write'])('월 원장 초기 결과를 사용할 수 없는 %s이면 서버에서 다시 연다', async mode => {
+  const docs = [row('a', 'one'), row('b', 'two')];
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+  if (mode === 'expired') jest.useFakeTimers();
+  if (mode === 'no-crypto') Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+  try {
+    const watch = watchLedger(ledgerRows(docs));
+    if (mode === 'expired') jest.advanceTimersByTime(5_001);
+    watch.emit({ ...event(docs), metadata: { fromCache: false, hasPendingWrites: mode === 'pending-write' } });
+    await watch.delivered;
+    expect(mockExecute.mock.calls[0][1].items).toHaveLength(2);
+    expect(watch.next.mock.calls[0][0].docs[1].data().merchant).toBe('가게-two');
+    watch.unsubscribe();
+  } finally {
+    if (mode === 'expired') jest.useRealTimers();
+    if (mode === 'no-crypto') Object.defineProperty(globalThis, 'crypto', original);
+  }
+});
+
+it('초기 조회가 성공한 문서 구독은 첫 서버 응답 전의 캐시를 복호화하지 않는다', async () => {
+  const next = jest.fn();
+  const stopWatch = live.onDocumentSnapshot(live.doc(source, 'one'), { includeMetadataChanges: true }, next, jest.fn(), true);
+  const emit = (sdk.onSnapshot as jest.Mock).mock.calls[0][2];
+  emit({ ...row('one', 'old'), metadata: { fromCache: true } });
+  expect(mockExecute).not.toHaveBeenCalled();
+  emit({ ...row('one', 'new'), metadata: { fromCache: false } });
+  await tick();
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  expect(next.mock.calls[0][0].get('merchant')).toBe('가게-new');
+  stopWatch();
 });
 
 it('첫 서버 응답에서 경로·암호문이 바뀐 행은 다시 열고, 이후에는 해당 구독의 변경분만 연다', async () => {

@@ -2,6 +2,8 @@ import { getClientSessionScope, type ClientSessionScope } from '@/composition/cl
 import { isClientStartupInProgress, recordClientStartupTiming } from '@/platform/performance/clientStartupDiagnostics';
 import { Platform } from '@/lib/utils/platform';
 import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
+import type { ProtectedHomeMonth } from '@/platform/functions-api/householdQueryContract';
+import { readProtectedHome } from './protectedHome';
 
 type Source = 'ledger' | 'categories' | 'currencyPreferences' | 'currencyBalances';
 const attempted = new Set<Source>();
@@ -10,7 +12,7 @@ const attempted = new Set<Source>();
 export function subscribeWithInitialHomeRead<T>(options: {
   source: Source;
   scope: Readonly<ClientSessionScope> | undefined;
-  read: () => Promise<T>;
+  read: (home?: ProtectedHomeMonth) => Promise<T>;
   publish: (value: T) => void;
   listen: (initial?: T) => () => void;
 }): () => void {
@@ -33,7 +35,11 @@ export function subscribeWithInitialHomeRead<T>(options: {
   };
   recordClientStartupTiming(`${source}InitialReadStarted`);
   // The SDK cannot abort this read. Cancellation permanently ignores its result.
-  void Promise.resolve().then(() => current() ? options.read() : undefined).then(value => {
+  void Promise.resolve().then(() => {
+    if (!current()) return;
+    const home = source === 'currencyPreferences' ? undefined : readProtectedHome(scope);
+    return home ? home.then(result => current() ? options.read(result) : undefined) : options.read();
+  }).then(value => {
     if (!current() || value === undefined) return;
     recordClientStartupTiming(`${source}InitialReadCompleted`);
     try {

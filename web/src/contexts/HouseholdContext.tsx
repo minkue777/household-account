@@ -34,6 +34,7 @@ import {
 } from '@/composition/clientSessionScope';
 import { resetClientOptimisticProjections } from '@/composition/resetClientOptimisticProjections';
 import { clearPwaRuntimeCaches } from '@/platform/pwa/sessionCache';
+import { setHomeProtectionHint } from '@/platform/read-model/protectedHome';
 import {
   OperationDeadlineExceededError,
   withinDeadline,
@@ -47,7 +48,9 @@ import {
   writeSignedInMembershipCache,
 } from '@/features/access-household/application/signedInMembershipCache';
 import type { SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
+import { readStartupHouseholdName } from '@/features/access-household/application/startupHouseholdName';
 import { requestAuthoritativeMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
+import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 import {
   markWebBootstrapStarted,
   markWebHouseholdCompleted,
@@ -406,11 +409,18 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       );
 
       const needsBackgroundHouseholdRefresh = restoredFromCache || resolvedHousehold === undefined;
-      if (!needsBackgroundHouseholdRefresh) return;
+      if (!needsBackgroundHouseholdRefresh) {
+        setHomeProtectionHint(scope, initialHousehold.protectedHome === true);
+        return;
+      }
 
       // 저장된 scope로 원장 읽기를 즉시 시작하고, 표시용 가구 메타데이터만 병렬 갱신합니다.
       markWebHouseholdStarted();
-      void loadInitializedHousehold(scope, isCurrentAttempt)
+      const refresh = loadInitializedHousehold(scope, isCurrentAttempt);
+      // 이전 버전이 남긴 캐시에 표시가 없을 때만 이미 시작한 가구 조회 결과를 함께 씁니다.
+      setHomeProtectionHint(scope, initialHousehold.protectedHome
+        ?? refresh.then(house => house?.protectedHome === true, () => false));
+      void refresh
         .then((initialized) => {
           if (!initialized || !current()) return;
           markWebHouseholdCompleted(true);
@@ -500,6 +510,16 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         );
       },
     });
+
+    // 저장된 가구명은 재방문 여부만 알려 줍니다. 구독과 실패한 모듈의 재요청은 세션 확인 뒤에 합니다.
+    if (window.location.pathname === '/' && readStartupHouseholdName()) {
+      void Promise.allSettled([
+        import('@/lib/expenseService'),
+        import('@/features/category-budget/application/categoryCatalog'),
+        import('@/lib/balanceService'),
+        isClientStartupInProgress() && import('@/platform/read-model/firestoreServerReadModel'),
+      ]);
+    }
 
     return () => {
       resolutionGenerationRef.current += 1;

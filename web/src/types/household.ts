@@ -25,6 +25,7 @@ export interface Household {
   id: string;
   name: string;
   createdAt: Date;
+  protectedHome?: boolean;
   defaultCategoryKey?: string;
   categoryCatalogVersion?: number;
   initializationStatus?: 'pending' | 'failed' | 'completed';

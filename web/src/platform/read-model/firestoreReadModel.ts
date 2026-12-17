@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
-import { listenWithPrivateFields, readWithPrivateFields } from './privateFieldSnapshots';
+import { listenWithPrivateFields, readWithPrivateFields, type InitialLedgerRows } from './privateFieldSnapshots';
 import type { QuerySnapshot as ServerQuerySnapshot } from './firestoreServerReadModel';
 
 export {
@@ -58,7 +58,7 @@ export function onSnapshot<App extends DocumentData, Stored extends DocumentData
   options: SnapshotListenOptions,
   next: (snapshot: QuerySnapshot<App, Stored>) => void,
   onError?: (error: FirestoreError) => void,
-  initial?: ServerQuerySnapshot,
+  initial?: ServerQuerySnapshot | InitialLedgerRows | 'server-first',
 ): () => void {
   return listenWithPrivateFields(
     (emit, fail) => firebaseOnSnapshot(query, options, emit, fail),
@@ -71,10 +71,11 @@ export function onDocumentSnapshot<App extends DocumentData, Stored extends Docu
   options: SnapshotListenOptions,
   next: (snapshot: DocumentSnapshot<App, Stored>) => void,
   onError?: (error: FirestoreError) => void,
+  ignoreInitialCache = false,
 ): () => void {
   return listenWithPrivateFields(
     (emit, fail) => firebaseOnSnapshot(document, options, emit, fail),
-    Timestamp, next, listenerError(onError),
+    Timestamp, next, listenerError(onError), ignoreInitialCache ? 'server-first' : undefined,
   );
 }
 

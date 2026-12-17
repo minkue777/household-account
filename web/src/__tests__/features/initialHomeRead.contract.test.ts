@@ -1,5 +1,9 @@
 const mockRead = jest.fn();
 const mockListen = jest.fn();
+const mockHome = jest.fn();
+jest.mock('@/composition/webQueryRuntime', () => ({
+  getHouseholdQueryClient: () => ({ execute: mockHome }),
+}));
 jest.mock('@/platform/read-model/firestoreReadModel', () => ({
   db: {}, doc: (...path: unknown[]) => path, collection: (...path: unknown[]) => path,
   query: (...parts: unknown[]) => parts, where: (...parts: unknown[]) => parts,
@@ -16,7 +20,7 @@ jest.mock('@/platform/read-model/firestoreServerReadModel', () => ({
 jest.mock('@/lib/utils/platform', () => ({ Platform: { isIOSPWA: jest.fn(() => true) } }));
 jest.mock('@/platform/android-host/androidHostBridge', () => ({ isAndroidHostAvailable: jest.fn(() => false) }));
 
-const identity = { sessionGeneration: 1, householdId: 'house-1', memberId: 'member-1', principalUid: 'user-1' };
+const identity = { sessionGeneration: 1, householdId: 'house-1', memberId: 'member-1', principalUid: 'user-1', accessMode: 'member' as const };
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -42,6 +46,7 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
   beforeEach(() => {
     jest.resetModules(); jest.useFakeTimers();
     mockRead.mockReset(); mockListen.mockReset().mockReturnValue(jest.fn());
+    mockHome.mockReset();
     const platform = require('@/lib/utils/platform') as typeof import('@/lib/utils/platform');
     const bridge = require('@/platform/android-host/androidHostBridge') as typeof import('@/platform/android-host/androidHostBridge');
     jest.mocked(platform.Platform.isIOSPWA).mockReturnValue(runtime === 'iPhone');
@@ -52,6 +57,70 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     const diagnostics = require('@/platform/performance/clientStartupDiagnostics') as typeof import('@/platform/performance/clientStartupDiagnostics');
     diagnostics.completeClientStartupDiagnostics();
     jest.useRealTimers();
+  });
+
+  it('보호 가구에서 서울 기준 월 거래·분류·잔액을 함께 요청하고 홈 설정만 별도로 읽는다', async () => {
+    jest.setSystemTime(new Date('2026-09-30T15:15:00Z'));
+    const { scope } = setup();
+    require('@/platform/read-model/protectedHome').setHomeProtectionHint(scope, Promise.resolve(true));
+    const ledger = require('@/lib/expenseService') as typeof import('@/lib/expenseService');
+    const catalog = require('@/features/category-budget/application/categoryCatalog') as typeof import('@/features/category-budget/application/categoryCatalog');
+    const currency = require('@/lib/balanceService') as typeof import('@/lib/balanceService');
+    const items = jest.fn(), categories = jest.fn(), balance = jest.fn();
+    mockRead.mockResolvedValue({ data: () => ({ selectedLocalCurrencyType: 'local' }) });
+    mockHome.mockResolvedValue({
+      kind: 'ready', month: '2026-10',
+      transactions: [{ id: 'row-1', digest: 'a'.repeat(64), data: { ...rows(2750).docs[0].data(), accountingDate: '2026-10-04' } }],
+      catalog: { schemaVersion: 1, householdId: scope.householdId, catalogVersion: 3, defaultCategoryId: 'etc',
+        categories: [{ categoryId: 'etc', name: '기타', color: '#445566', version: 3, sortOrder: 0, budgetInWon: null, state: 'active' }] },
+      balances: [{ id: 'local', data: { balanceInWon: 4530 } }],
+    });
+    const stops = [ledger.subscribeToMonthlyTransactions(2026, 10, items),
+      catalog.subscribeToCategoryCatalog(scope.householdId, categories), currency.subscribeToLocalCurrencyBalance(balance)];
+    await flush();
+    expect(mockHome).toHaveBeenCalledTimes(1);
+    expect(mockHome).toHaveBeenCalledWith('ledger.get-home-month.v1', { month: '2026-10' }, { householdId: scope.householdId });
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(items).toHaveBeenLastCalledWith([expect.objectContaining({ amount: 2750 })]);
+    expect(categories).toHaveBeenCalledWith(expect.objectContaining({ catalogVersion: 3 }));
+    expect(balance).toHaveBeenCalledWith(expect.objectContaining({ balance: 4530 }));
+    expect(mockListen).toHaveBeenCalledTimes(4);
+    stops.forEach(stop => stop());
+  });
+
+  it.each(['plain', 'fallback', 'invalid', 'logout'] as const)('%s일 때 보호 가구 월 응답을 잘못 표시하지 않는다', async mode => {
+    const value = setup(), pending = deferred<unknown>();
+    require('@/platform/read-model/protectedHome').setHomeProtectionHint(value.scope, mode !== 'plain');
+    mockHome.mockReturnValue(pending.promise);
+    const read = jest.fn(async home => home ?? '기존 조회'), publish = jest.fn(), listen = jest.fn(() => jest.fn());
+    const stop = value.subscribeWithInitialHomeRead({ source: 'ledger', scope: value.scope, read, publish, listen });
+    await flush();
+    if (mode === 'logout') value.session.clearClientSessionScope();
+    pending.resolve(mode === 'fallback' ? { kind: 'fallback' } : { kind: 'ready', month: '1999-01' });
+    await flush();
+    expect(mockHome).toHaveBeenCalledTimes(mode === 'plain' ? 0 : 1);
+    if (mode === 'invalid' || mode === 'logout') {
+      expect(read).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    } else expect(publish).toHaveBeenCalledWith('기존 조회');
+    expect(listen).toHaveBeenCalledTimes(mode === 'logout' ? 0 : 1);
+    stop();
+  });
+
+  it('이전 캐시의 보호 여부 확인이 지연되면 기존 조회로 진행하고 늦은 결과로 재요청하지 않는다', async () => {
+    const value = setup(), hint = deferred<boolean>();
+    require('@/platform/read-model/protectedHome').setHomeProtectionHint(value.scope, hint.promise);
+    const read = jest.fn(async () => '기존 조회'), publish = jest.fn(), listen = jest.fn(() => jest.fn());
+    const stop = value.subscribeWithInitialHomeRead({ source: 'ledger', scope: value.scope, read, publish, listen });
+    await flush();
+    jest.advanceTimersByTime(400);
+    await flush();
+    expect(publish).toHaveBeenCalledWith('기존 조회');
+    hint.resolve(true);
+    await flush();
+    expect(mockHome).not.toHaveBeenCalled();
+    expect(listen).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('일반 브라우저에서는 초기 Lite 조회 없이 기존 구독을 즉시 시작한다', () => {

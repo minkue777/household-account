@@ -218,6 +218,7 @@ export interface HouseholdCommandResults {
           createdAt: string;
           defaultCategoryKey?: string;
           categoryCatalogVersion?: number;
+          protectedHome?: boolean;
           initializationStatus?: 'pending' | 'failed' | 'completed';
           homeSummaryConfig?: {
             leftCard: string;

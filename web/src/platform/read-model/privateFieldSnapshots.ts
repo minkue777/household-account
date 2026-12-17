@@ -7,6 +7,9 @@ type Item = HouseholdQueryPayloads['privacy.open-fields.v1']['items'][number];
 type TimestampClass = new (seconds: number, nanoseconds: number) => unknown;
 type Fields = Record<string, unknown>;
 type Opened = Map<string, { fields: Item['fields']; value: Fields }>;
+export type InitialLedgerRows = ReadonlyArray<{ id: string; data: Record<string, unknown>; digest: string }>;
+type Initial = { expiresAt: number } & ({ opened: Opened } | { rows: InitialLedgerRows });
+const INITIAL_TTL_MS = 5_000;
 
 // Lite와 실시간 SDK의 공통 읽기 API만 사용합니다.
 interface ReadDocument {
@@ -114,13 +117,67 @@ function withOpenedFields<S extends Snapshot>(snapshot: S, opened: Opened, previ
   });
 }
 
-// 성공한 Lite 응답 자체를 식별자로 사용합니다. 다른 조회나 새 구독은 경로만으로 찾을 수 없습니다.
+// 성공한 응답 자체를 식별자로 사용합니다. 다른 조회나 새 구독은 경로만으로 찾을 수 없습니다.
 const initialResults = new WeakMap<ReadQuery, { marker: object; opened: Opened; expiresAt: number }>();
+const consumedRows = new WeakSet<InitialLedgerRows>();
+
+function takeInitial(initial: ReadQuery | InitialLedgerRows | 'server-first' | undefined): Initial | undefined {
+  if (!initial || initial === 'server-first') return;
+  if ('docs' in initial) {
+    const seed = initialResults.get(initial);
+    initialResults.delete(initial);
+    if (seed?.marker === getClientSessionMarker() && seed.expiresAt > Date.now()) return seed;
+    return;
+  }
+  if (consumedRows.has(initial)) return;
+  consumedRows.add(initial);
+  if (initial.length && globalThis.crypto?.subtle) return { rows: initial, expiresAt: Date.now() + INITIAL_TTL_MS };
+}
+
+async function openInitialLedger(
+  items: Item[], opened: Opened, current: () => boolean, rows: InitialLedgerRows, expiresAt: number,
+) {
+  const scope = getClientSessionScope();
+  if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
+  const byPath = new Map<string, InitialLedgerRows[number]>();
+  for (const row of rows) {
+    if (row.data.householdId !== scope.householdId || !row.id || row.id.includes('/')) continue;
+    byPath.set('households/' + scope.householdId + '/ledgerTransactions/' + row.id, row);
+  }
+  const encoder = new TextEncoder();
+  const matched = await Promise.all(items.map(async ({ path, fields }) => {
+    const row = byPath.get(path);
+    if (!row) return;
+    const names = Object.keys(fields).sort();
+    const bytes = encoder.encode(JSON.stringify(names.map(key => [key, fields[key]])));
+    try {
+      const hash = await crypto.subtle.digest('SHA-256', bytes);
+      const hex = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+      if (hex !== row.digest) return;
+    } catch { return; } // WebCrypto 사용이 제한된 기기는 기존 서버 조회로 복구합니다.
+    // 공개 필드는 구독에서 읽고, 최초 조회가 반환하지 않은 보호 필드는 복원하지 않습니다.
+    return Object.fromEntries(names.filter(key => Object.hasOwn(row.data, key)).map(key => [key, row.data[key]]));
+  }));
+  if (!current()) throw new Error('SESSION_CHANGED');
+  if (Date.now() >= expiresAt) return openFields(items, opened, current);
+  const changed = items.filter(({ path, fields }, index) => {
+    const value = matched[index];
+    if (!value) return true;
+    opened.set(path, { fields, value });
+    return false;
+  });
+  if (changed.length) return openFields(changed, opened, current);
+
+  // 모두 같아도 서버의 소속·회원 확인을 거칩니다. 응답은 권한 검증에만 씁니다.
+  const { path, fields } = items[0];
+  const key = Object.keys(matched[0]!)[0] ?? Object.keys(fields)[0];
+  await openFields([{ path, fields: { [key]: fields[key] } }], new Map(), current);
+}
 
 /** 구독별로 직전 암호문과 결과만 보유합니다. 미변경 문서는 다시 요청하지 않습니다. */
 function snapshotReader(Timestamp: TimestampClass, current: () => boolean, source?: 'lite-query') {
   let cache: Opened | undefined;
-  return <S extends Snapshot>(snapshot: S, initial?: Opened): S | Promise<S> => {
+  return <S extends Snapshot>(snapshot: S, initial?: Initial): S | Promise<S> => {
     if (!current()) throw new Error('SESSION_CHANGED');
     const previous: Opened = cache ?? new Map();
     const changes = cache && 'docs' in snapshot ? snapshot.docChanges?.() : undefined;
@@ -139,7 +196,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
         throw readError('data-loss');
       }
       const path = doc.ref.path;
-      const prior = previous.get(path) ?? initial?.get(path);
+      const prior = previous.get(path) ?? (initial && 'opened' in initial ? initial.opened.get(path) : undefined);
       if (prior && Object.keys(prior.fields).length === Object.keys(fields).length
         && Object.keys(fields).every(key => prior.fields[key] === fields[key])) {
         opened.set(path, prior);
@@ -167,11 +224,15 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
         ? withOpenedFields(snapshot, opened, previous, Timestamp)
         : snapshot;
       if (source === 'lite-query' && 'docs' in result && opened.size > 1) {
-        initialResults.set(result, { marker: getClientSessionMarker(), opened, expiresAt: Date.now() + 5_000 });
+        initialResults.set(result, { marker: getClientSessionMarker(), opened, expiresAt: Date.now() + INITIAL_TTL_MS });
       }
       return result;
     };
-    return items.length ? openFields(items, opened, current).then(finish) : finish();
+    if (!items.length) return finish();
+    const request = initial && 'rows' in initial
+      ? openInitialLedger(items, opened, current, initial.rows, initial.expiresAt)
+      : openFields(items, opened, current);
+    return request.then(finish);
   };
 }
 
@@ -190,13 +251,11 @@ export function listenWithPrivateFields<S extends Snapshot>(
   Timestamp: TimestampClass,
   next: (snapshot: S) => void,
   onError: (error: FirestoreError) => void,
-  initial?: ReadQuery,
+  initial?: ReadQuery | InitialLedgerRows | 'server-first',
 ) {
   const marker = getClientSessionMarker();
   let waitingForServer = initial !== undefined;
-  let seed = initial && initialResults.get(initial);
-  if (initial) initialResults.delete(initial);
-  if (seed && (seed.marker !== marker || seed.expiresAt <= Date.now())) seed = undefined;
+  let seed = takeInitial(initial);
   // 연결이 끊긴 상태로 대기해도 첫 조회의 결과를 계속 붙들지 않습니다.
   const expiry = seed && setTimeout(() => { seed = undefined; }, seed.expiresAt - Date.now());
   let active = true;
@@ -219,12 +278,12 @@ export function listenWithPrivateFields<S extends Snapshot>(
   let pending: Promise<void> | undefined;
   unsubscribe = listen(snapshot => {
     if (!current()) return;
-    let first: Opened | undefined;
+    let first: Initial | undefined;
     if (waitingForServer) {
       const metadata = 'metadata' in snapshot && isRecord(snapshot.metadata) ? snapshot.metadata : undefined;
       if (metadata?.fromCache === true) return;
       if (metadata?.fromCache === false && !metadata.hasPendingWrites && seed && seed.expiresAt > Date.now()) {
-        first = seed.opened;
+        first = seed;
       }
       waitingForServer = false;
       seed = undefined;

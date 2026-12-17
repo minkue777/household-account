@@ -26,6 +26,7 @@ const household = {
   initializationStatus: 'completed' as const, selectedLocalCurrencyType: 'gyeonggi',
   categoryCatalogVersion: 7, homeSummaryConfigVersion: 8,
 };
+const unprotectedHousehold = { ...household, protectedHome: false };
 const found = {
   kind: 'membership-found' as const,
   membership: {
@@ -43,8 +44,11 @@ let observe: (user: User | null) => void;
 let initialUser: User | null;
 let resolution: unknown;
 
-function snapshot(status: string) {
-  return { exists: () => true, id: household.id, data: () => ({ ...household, initializationStatus: status }) };
+function snapshot(status: string, encrypted = false) {
+  return {
+    exists: () => true, id: household.id,
+    data: () => ({ ...household, initializationStatus: status, ...(encrypted ? { encryptionVersion: 1 } : {}) }),
+  };
 }
 
 function deferred<T>() {
@@ -79,7 +83,7 @@ function Probe() {
     <button onClick={() => void createHouseholdForSelf('가구', '본인')}>가구 생성</button>
   </>;
 }
-function mount() { render(<HouseholdProvider><Probe /></HouseholdProvider>); }
+function mount() { return render(<HouseholdProvider><Probe /></HouseholdProvider>); }
 const state = () => screen.getByTestId('state').textContent;
 const current = () => JSON.parse(screen.getByTestId('household').textContent!);
 const sent = () => mockSend.mock.calls.map(([envelope]) => envelope.command);
@@ -115,8 +119,9 @@ it.each(['web', 'cache', 'android'])('[HH-005] %s 로그인 결과와 캐시는 
   if (path === 'cache') writeSignedInMembershipCache(uid, found);
   mount();
   await waitFor(() => expect(state()).toBe('ready'));
-  expect(current()).toEqual(household);
-  expect(readSignedInMembershipCache(uid)).toEqual(found);
+  const expected = path === 'cache' ? unprotectedHousehold : household;
+  await waitFor(() => expect(current()).toEqual(expected));
+  expect(readSignedInMembershipCache(uid)).toEqual({ ...found, household: expected });
   expect(sent()).toEqual(path === 'web' ? [resolveCommand] : []);
   expect(mockRead).toHaveBeenCalledTimes(path === 'cache' ? 1 : 0);
 });
@@ -128,8 +133,8 @@ it.each(['web', 'android'])('[HH-007] %s 초기화 실패는 한 번 재시도�
   await waitFor(() => expect(state()).toBe('ready'));
   expect(sent()).toEqual(path === 'web' ? [resolveCommand, retryCommand] : [retryCommand]);
   expect(mockRead).toHaveBeenCalledTimes(1);
-  expect(current()).toEqual(household);
-  expect(readSignedInMembershipCache(uid)).toEqual(found);
+  expect(current()).toEqual(unprotectedHousehold);
+  expect(readSignedInMembershipCache(uid)).toEqual({ ...found, household: unprotectedHousehold });
 });
 
 it.each(['web', 'android'])('[HH-003] %s 기존 계정 연결이 꺼져 있으면 저장된 후보를 확인 화면에 열지 않는다', async path => {
@@ -165,11 +170,33 @@ async function restoreCache() {
   writeSignedInMembershipCache(uid, found);
   const read = deferred<ReturnType<typeof snapshot>>();
   mockRead.mockReturnValueOnce(read.promise);
-  mount();
+  const { unmount } = mount();
   await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
   expect(state()).toBe('ready');
-  return read;
+  return { ...read, unmount };
 }
+
+it.each([true, false])('[HH-005] 이전 캐시에 없던 보호 여부를 서버에서 확인하고 다음 복원에도 유지한다 (보호=%s)', async encrypted => {
+  const first = await restoreCache();
+  expect(current()).toEqual(household);
+  expect(readSignedInMembershipCache(uid)).toEqual(found);
+  await act(async () => first.resolve(snapshot('completed', encrypted)));
+  const expected = { ...household, protectedHome: encrypted };
+  expect(current()).toEqual(expected);
+  expect(readSignedInMembershipCache(uid)).toEqual({ ...found, household: expected });
+  first.unmount();
+
+  // 다음 로그인은 새 가구 문서가 도착하기 전에도 저장된 보호 여부를 구분합니다.
+  const refresh = deferred<ReturnType<typeof snapshot>>();
+  mockRead.mockReturnValueOnce(refresh.promise);
+  mount();
+  await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(2));
+  expect(state()).toBe('ready');
+  expect(current()).toEqual(expected);
+  expect(sent()).toEqual([]);
+  await act(async () => refresh.resolve(snapshot('completed', encrypted)));
+  expect(readSignedInMembershipCache(uid)).toEqual({ ...found, household: expected });
+});
 
 async function switchUser(householdId = 'house-2') {
   resolution = {

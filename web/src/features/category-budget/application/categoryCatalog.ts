@@ -60,18 +60,19 @@ export function subscribeToCategoryCatalog(
   const publish = (data: Record<string, unknown> | undefined) => callback(readCategoryCatalog(data, householdId));
   const unsubscribe = subscribeWithInitialHomeRead({
     source: 'categories', scope: scope?.householdId === householdId ? scope : undefined,
-    read: async () => {
+    read: async home => {
+      if (home) return { data: () => home.catalog ?? undefined };
       const server = await import('@/platform/read-model/firestoreServerReadModel');
       return server.getDocFromServer(server.doc(server.db, 'households', householdId, 'categoryCatalog', 'current'));
     },
     publish: snapshot => publish(snapshot.data()),
-    listen: () => {
+    listen: initial => {
       if (scope?.householdId === householdId) recordClientStartupTiming('categoriesListenStarted');
       return onSnapshot(reference, { includeMetadataChanges: true }, snapshot => {
         if (!active || getClientSessionScope() !== scope || snapshot.metadata.fromCache) return;
         if (scope?.householdId === householdId) recordClientStartupTiming('categoriesServerSnapshotReceived');
         try { publish(snapshot.data()); } catch (error) { onError?.(error); }
-      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); });
+      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); }, initial !== undefined);
     },
   });
   return () => { active = false; unsubscribe(); };

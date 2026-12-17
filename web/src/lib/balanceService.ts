@@ -101,11 +101,16 @@ export function subscribeToLocalCurrencyBalance(
   let hasLiveServerSnapshot = false;
   const unsubscribeBalances = subscribeWithInitialHomeRead({
     source: 'currencyBalances', scope,
-    read: async () => {
+    read: async home => {
+      if (home) return home.balances;
       const server = await import('@/platform/read-model/firestoreServerReadModel');
       return server.getDocsFromServer(server.collection(server.db, 'households', scope.householdId, 'localCurrencyBalances'));
     },
-    publish: snapshot => publish(snapshot.docs),
+    publish: snapshot => publish(Array.isArray(snapshot)
+      ? snapshot.map(({ id, data }) => ({ id, data: () => ({
+        ...data, updatedAt: typeof data.updatedAtMs === 'number' ? new Date(data.updatedAtMs) : undefined,
+      }) }))
+      : snapshot.docs),
     listen: initial => {
       recordClientStartupTiming('currencyBalancesListenStarted');
       return onSnapshot(balancesReference, { includeMetadataChanges: true }, snapshot => {
@@ -114,7 +119,8 @@ export function subscribeToLocalCurrencyBalance(
         if (!hasLiveServerSnapshot && snapshot.metadata.fromCache) return;
         hasLiveServerSnapshot = true;
         publish(snapshot.docs);
-      }, error => { if (active && getClientSessionScope() === scope) options.onError?.(error); }, initial);
+      }, error => { if (active && getClientSessionScope() === scope) options.onError?.(error); },
+      Array.isArray(initial) ? 'server-first' : initial);
     },
   });
 

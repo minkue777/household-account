@@ -37,6 +37,7 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
   }
   return {
     id: docSnap.id,
+    protectedHome: data.encryptionVersion === 1,
     name: data.name,
     createdAt: timestampToDate(data.createdAt) || new Date(),
     defaultCategoryKey: data.defaultCategoryKey,

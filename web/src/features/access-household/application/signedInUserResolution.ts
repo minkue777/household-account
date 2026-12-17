@@ -62,6 +62,7 @@ function decodeHousehold(
     id: householdId,
     name: value.name,
     createdAt: value.createdAt,
+    ...(typeof value.protectedHome === 'boolean' ? { protectedHome: value.protectedHome } : {}),
     ...(typeof value.defaultCategoryKey === 'string'
       ? { defaultCategoryKey: value.defaultCategoryKey }
       : {}),

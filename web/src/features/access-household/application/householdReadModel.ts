@@ -11,6 +11,7 @@ export function householdFromResolution(
     id: value.id,
     name: value.name,
     createdAt: new Date(value.createdAt),
+    protectedHome: value.protectedHome,
     categoryCatalogVersion: value.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: value.homeSummaryConfigVersion ?? 0,
     selectedLocalCurrencyType: value.selectedLocalCurrencyType,
@@ -32,6 +33,7 @@ export function householdToResolutionView(
     id: household.id,
     name: household.name,
     createdAt: household.createdAt.toISOString(),
+    protectedHome: household.protectedHome,
     categoryCatalogVersion: household.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: household.homeSummaryConfigVersion ?? 0,
     selectedLocalCurrencyType: household.selectedLocalCurrencyType,
@@ -50,6 +52,7 @@ export function sameHousehold(left: Household | null, right: Household): boolean
   if (
     left === null
     || left.id !== right.id
+    || left.protectedHome !== right.protectedHome
     || left.name !== right.name
     || left.createdAt.getTime() !== right.createdAt.getTime()
     || left.defaultCategoryKey !== right.defaultCategoryKey

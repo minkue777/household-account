@@ -1,14 +1,54 @@
 import { expect, test, type Page, type Request, type Response } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { createHouseholdThroughUi, observeIndexedDbOpens, readFirestoreCollection, readIndexedDbOpens, resetTestAccount, writeFirestoreFixture } from './emulator';
-import { createFinanceHousehold, addCategoryThroughUi, addExpenseThroughUi, seoulDate } from './finance-helpers';
+import { commitFixture, createHouseholdThroughUi, observeIndexedDbOpens, readExpenseDocuments, readFirestoreCollection, readIndexedDbOpens, resetTestAccount, writeFirestoreFixture } from './emulator';
+import { createFinanceHousehold, addCategoryThroughUi, addExpenseThroughUi, openAddTransaction, seoulDate } from './finance-helpers';
 
 const COMPLETE_PAINT = 'household-account:startup:home:first-complete-paint';
 
 test.describe('첫 홈의 사용 시점 코드 로드', () => {
   // Service Worker precache와 별개로 문서가 실제 요청하는 chunk를 검사합니다.
   test.use({ serviceWorkers: 'block' });
+
+  test('[T-WEBVIEW-004][T-SYS-008] 보호 가구 첫 화면은 월 조회 한 번으로 표시하고 이후 수정도 반영한다', async ({ page, request }) => {
+    await resetTestAccount();
+    await commitFixture(request, [{ path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } }]);
+    await observeIndexedDbOpens(page, true);
+    await createHouseholdThroughUi(page);
+    const today = seoulDate();
+    const add = await openAddTransaction(page);
+    await add.getByPlaceholder('가맹점명을 입력하세요').fill('가상서점');
+    await add.locator('input[type="number"]').fill('20900');
+    await add.locator('input[type="date"]').fill(today);
+    await add.getByRole('button', { name: '식비', exact: true }).click();
+    await add.getByRole('button', { name: '추가', exact: true }).click();
+    await expect.poll(() => readExpenseDocuments(request)).toHaveLength(1);
+    const [stored] = await readExpenseDocuments(request);
+    expect(stored.fields?.privateFieldsV1).toBeDefined();
+    await page.goto('about:blank');
+    const isHomeRead = (req: Request) => req.url().endsWith('/executeHouseholdQuery')
+      && req.method() === 'POST' && req.postDataJSON().data.query === 'ledger.get-home-month.v1';
+    const reads: Request[] = [];
+    page.on('request', req => { if (isHomeRead(req)) reads.push(req); });
+    const opened = page.waitForResponse(response => isHomeRead(response.request()));
+    await page.goto('/');
+    const result = (await (await opened).json()).result.result;
+    expect(result.kind).toBe('succeeded');
+    expect(JSON.stringify(result)).toContain('가상서점');
+    expect(JSON.stringify(result)).not.toContain('privateFieldsV1');
+    await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+    await page.getByTestId('calendar-day-' + today).click();
+    const item = page.getByTestId('expense-item').filter({ hasText: '가상서점' });
+    await expect(item).toContainText('20,900원');
+    // 편집 딥링크는 새 문서를 엽니다. 현재 홈의 실시간 구독은 목록에서 직접 편집해 검사합니다.
+    await item.click();
+    const edit = page.getByRole('dialog', { name: '지출 수정', exact: true });
+    await edit.getByPlaceholder('메모를 입력하세요').fill('수정한 기록');
+    await edit.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(item).toContainText('수정한 기록');
+    await expect.poll(async () => (await readExpenseDocuments(request))[0].fields?.aggregateVersion?.integerValue).toBe('2');
+    expect(reads.map(req => req.postDataJSON().data.payload)).toEqual([{ month: today.slice(0, 7) }]);
+  });
 
   test('[T-WEBVIEW-004][T-SYS-008][AND-012][SYS-008] iPhone은 첫 홈 뒤 날짜별 내역을 준비하고 반복 날짜 선택·추가·검색·편집과 코드 재시도를 지원한다', async ({ page, request }, testInfo) => {
     await observeIndexedDbOpens(page, true);

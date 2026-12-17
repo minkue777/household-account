@@ -138,7 +138,7 @@ function ledgerRangeQuery(householdId: string, startDate: string, endDate: strin
 }
 
 // 일반 SDK의 일회성 쿼리도 임시 Listen을 열어 홈 설정과 같은 구독 흐름에 참여합니다.
-// 첫 조회와 인접 월 준비는 모두 Lite로 읽고 선택한 달만 실시간으로 구독합니다.
+// 통합 조회를 쓰지 않는 첫 화면과 인접 월은 Lite로 읽고 선택한 달만 실시간으로 구독합니다.
 async function readMonthlyLedger(householdId: string, startDate: string, endDate: string) {
   const server = await import('@/platform/read-model/firestoreServerReadModel');
   return server.getDocsFromServer(server.query(
@@ -184,8 +184,12 @@ export function subscribeToMonthlyTransactions(
   let hasServerSnapshot = false;
   const unsubscribe = subscribeWithInitialHomeRead({
     source: 'ledger', scope,
-    read: () => readMonthlyLedger(householdId, startDate, endDate),
-    publish: snapshot => projection.publish(visibleTransactions(snapshot), 'server'),
+    read: async home => home && home.month === startDate.slice(0, 7)
+      ? home.transactions
+      : readMonthlyLedger(householdId, startDate, endDate),
+    publish: snapshot => projection.publish(Array.isArray(snapshot)
+      ? snapshot.map(row => mapExpenseReadData(row.id, row.data))
+      : visibleTransactions(snapshot), 'server'),
     listen: initial => {
       recordClientStartupTiming('ledgerListenStarted');
       return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
