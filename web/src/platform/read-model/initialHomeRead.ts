@@ -12,7 +12,7 @@ export function subscribeWithInitialHomeRead<T>(options: {
   scope: Readonly<ClientSessionScope> | undefined;
   read: () => Promise<T>;
   publish: (value: T) => void;
-  listen: () => () => void;
+  listen: (initial?: T) => () => void;
 }): () => void {
   const { source, scope } = options;
   const isAndroid = isAndroidHostAvailable();
@@ -23,8 +23,8 @@ export function subscribeWithInitialHomeRead<T>(options: {
   let active = true;
   let unsubscribe: (() => void) | undefined;
   const current = () => active && getClientSessionScope() === scope;
-  const startLive = () => {
-    if (current()) unsubscribe = options.listen();
+  const startLive = (initial?: T) => {
+    if (current()) unsubscribe = options.listen(initial);
   };
   const fallback = () => {
     if (!current()) return;
@@ -43,7 +43,7 @@ export function subscribeWithInitialHomeRead<T>(options: {
       fallback();
       return;
     }
-    startLive();
+    startLive(value);
   }, () => {
     if (!current()) return;
     recordClientStartupTiming(`${source}InitialReadFailed`);

@@ -58,12 +58,32 @@ export class HouseholdKeys {
     return this.createMetadata(id);
   }
 
-  async get(id: string): Promise<Buffer | undefined> {
+  async forMember(id: string, uid: string, memberId: string): Promise<Buffer | undefined> {
+    // 매 요청에서 가구와 회원을 함께 확인합니다. 여기서 읽은 키 메타데이터는 서버 안에서만 씁니다.
+    const root = this.raw.collection("households").doc(id);
+    const [house, member] = await this.raw.getAll(root, root.collection("memberships").doc(uid));
+    const record = house.data();
+    const membership = member.data();
+    if (!record || record.deletedAt != null || (record.lifecycleState ?? "active") !== "active" ||
+        membership?.lifecycleState !== "active" || membership.memberId !== memberId ||
+        membership.householdId !== id || (membership.status !== undefined && membership.status !== "active") ||
+        (membership.principalUid !== undefined && membership.principalUid !== uid)) {
+      return undefined;
+    }
+    if (!protectedMetadata(record)) throw new Error("PRIVATE_KEY_MISSING");
+    return this.getOrLoad(id, record);
+  }
+
+  get(id: string): Promise<Buffer | undefined> {
+    return this.getOrLoad(id);
+  }
+
+  private async getOrLoad(id: string, record?: DocumentData): Promise<Buffer | undefined> {
     const cached = this.cache.get(id);
     if (cached && cached.until > Date.now()) return cached.key;
     const pending = this.pending.get(id);
     if (pending) return pending;
-    const load = this.load(id).finally(() => this.pending.delete(id));
+    const load = this.load(id, record).finally(() => this.pending.delete(id));
     this.pending.set(id, load);
     return load;
   }
@@ -76,10 +96,9 @@ export class HouseholdKeys {
     return { privacyExpiresAt: Timestamp.fromMillis(first + 72 * 3600_000) };
   }
 
-  private async load(id: string) {
-    const doc = await this.raw.collection("households").doc(id).get();
-    if (!doc.exists) throw new Error("PRIVATE_HOUSEHOLD_MISSING");
-    const metadata = doc.data();
+  private async load(id: string, record?: DocumentData) {
+    const metadata = record ?? (await this.raw.collection("households").doc(id).get()).data();
+    if (!metadata) throw new Error("PRIVATE_HOUSEHOLD_MISSING");
     if (!protectedMetadata(metadata)) return undefined;
     const key = await this.kms.unwrap(id, metadata!.encryptedHouseholdKey);
     if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");

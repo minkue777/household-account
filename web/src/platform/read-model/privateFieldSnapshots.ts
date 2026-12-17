@@ -1,5 +1,5 @@
 import { getClientSessionMarker, getClientSessionScope } from '@/composition/clientSessionScope';
-import { getHouseholdQueryClient } from '@/composition/webQueryRuntime';
+import { MAX_BYTES, MAX_ITEMS, requestPrivateFields } from './privateFieldRequests';
 import type { HouseholdQueryPayloads } from '@/platform/functions-api/householdQueryContract';
 import type { FirestoreError, SnapshotOptions } from './firestoreReadModel';
 
@@ -52,15 +52,14 @@ async function openFields(items: Item[], opened: Opened, current: () => boolean)
     if (!current()) throw new Error('SESSION_CHANGED');
     const batch: Item[] = [];
     let size = 0;
-    while (index < items.length && batch.length < 100) {
-      size += utf8.encode(JSON.stringify(items[index])).length;
-      if (size > 8_000_000) break;
+    while (index < items.length && batch.length < MAX_ITEMS) {
+      const bytes = utf8.encode(JSON.stringify(items[index])).length;
+      if (size + bytes > MAX_BYTES) break;
+      size += bytes;
       batch.push(items[index++]);
     }
     if (!batch.length) throw readError('data-loss');
-    const result = await getHouseholdQueryClient().execute(
-      'privacy.open-fields.v1', { items: batch }, { householdId },
-    ).catch(error => {
+    const result = await requestPrivateFields(scope, batch, size, current).catch(error => {
       if (!current()) throw new Error('SESSION_CHANGED');
       if (['FORBIDDEN', 'HOUSEHOLD_FORBIDDEN', 'functions/permission-denied'].includes(error?.code)) {
         throw readError('permission-denied');
@@ -115,10 +114,13 @@ function withOpenedFields<S extends Snapshot>(snapshot: S, opened: Opened, previ
   });
 }
 
+// 성공한 Lite 응답 자체를 식별자로 사용합니다. 다른 조회나 새 구독은 경로만으로 찾을 수 없습니다.
+const initialResults = new WeakMap<ReadQuery, { marker: object; opened: Opened; expiresAt: number }>();
+
 /** 구독별로 직전 암호문과 결과만 보유합니다. 미변경 문서는 다시 요청하지 않습니다. */
-function snapshotReader(Timestamp: TimestampClass, current: () => boolean) {
+function snapshotReader(Timestamp: TimestampClass, current: () => boolean, source?: 'lite-query') {
   let cache: Opened | undefined;
-  return <S extends Snapshot>(snapshot: S): S | Promise<S> => {
+  return <S extends Snapshot>(snapshot: S, initial?: Opened): S | Promise<S> => {
     if (!current()) throw new Error('SESSION_CHANGED');
     const previous: Opened = cache ?? new Map();
     const changes = cache && 'docs' in snapshot ? snapshot.docChanges?.() : undefined;
@@ -137,7 +139,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean) {
         throw readError('data-loss');
       }
       const path = doc.ref.path;
-      const prior = previous.get(path);
+      const prior = previous.get(path) ?? initial?.get(path);
       if (prior && Object.keys(prior.fields).length === Object.keys(fields).length
         && Object.keys(fields).every(key => prior.fields[key] === fields[key])) {
         opened.set(path, prior);
@@ -153,23 +155,32 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean) {
     } else if ('docs' in snapshot) snapshot.docs.forEach(inspect);
     else inspect(snapshot);
 
+    // Rules 외에 가구원·계정 연결도 다시 확인합니다. 모두 같아도 한 건은 서버에 요청합니다.
+    if (initial && items.length === 0 && opened.size) {
+      const [path, entry] = opened.entries().next().value!;
+      items.push({ path, fields: entry.fields });
+    }
     const finish = () => {
       if (!current()) throw new Error('SESSION_CHANGED');
       cache = opened;
-      return opened.size || previous.size
+      const result = opened.size || previous.size
         ? withOpenedFields(snapshot, opened, previous, Timestamp)
         : snapshot;
+      if (source === 'lite-query' && 'docs' in result && opened.size > 1) {
+        initialResults.set(result, { marker: getClientSessionMarker(), opened, expiresAt: Date.now() + 5_000 });
+      }
+      return result;
     };
     return items.length ? openFields(items, opened, current).then(finish) : finish();
   };
 }
 
 export function readWithPrivateFields<A, S extends Snapshot>(
-  read: (source: A) => Promise<S>, Timestamp: TimestampClass,
+  read: (source: A) => Promise<S>, Timestamp: TimestampClass, kind?: 'lite-query',
 ) {
   return async (source: A): Promise<S> => {
     const marker = getClientSessionMarker();
-    const open = snapshotReader(Timestamp, () => marker === getClientSessionMarker());
+    const open = snapshotReader(Timestamp, () => marker === getClientSessionMarker(), kind);
     return open(await read(source));
   };
 }
@@ -179,14 +190,23 @@ export function listenWithPrivateFields<S extends Snapshot>(
   Timestamp: TimestampClass,
   next: (snapshot: S) => void,
   onError: (error: FirestoreError) => void,
+  initial?: ReadQuery,
 ) {
   const marker = getClientSessionMarker();
+  let waitingForServer = initial !== undefined;
+  let seed = initial && initialResults.get(initial);
+  if (initial) initialResults.delete(initial);
+  if (seed && (seed.marker !== marker || seed.expiresAt <= Date.now())) seed = undefined;
+  // 연결이 끊긴 상태로 대기해도 첫 조회의 결과를 계속 붙들지 않습니다.
+  const expiry = seed && setTimeout(() => { seed = undefined; }, seed.expiresAt - Date.now());
   let active = true;
   const current = () => active && marker === getClientSessionMarker();
   const open = snapshotReader(Timestamp, current);
   let unsubscribe: (() => void) | undefined;
   function stop() {
     active = false;
+    clearTimeout(expiry);
+    seed = undefined;
     unsubscribe?.();
     unsubscribe = undefined;
   }
@@ -198,10 +218,22 @@ export function listenWithPrivateFields<S extends Snapshot>(
   }
   let pending: Promise<void> | undefined;
   unsubscribe = listen(snapshot => {
+    if (!current()) return;
+    let first: Opened | undefined;
+    if (waitingForServer) {
+      const metadata = 'metadata' in snapshot && isRecord(snapshot.metadata) ? snapshot.metadata : undefined;
+      if (metadata?.fromCache === true) return;
+      if (metadata?.fromCache === false && !metadata.hasPendingWrites && seed && seed.expiresAt > Date.now()) {
+        first = seed.opened;
+      }
+      waitingForServer = false;
+      seed = undefined;
+      clearTimeout(expiry);
+    }
     const deliver = () => {
       if (!current()) return;
       let result;
-      try { result = open(snapshot); }
+      try { result = open(snapshot, first); }
       catch (error) { return fail(error as FirestoreError); }
       if (result instanceof Promise) {
         return result.then(value => { if (current()) next(value); }, fail);

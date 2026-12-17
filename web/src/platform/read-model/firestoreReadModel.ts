@@ -14,6 +14,7 @@ import {
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import { listenWithPrivateFields, readWithPrivateFields } from './privateFieldSnapshots';
+import type { QuerySnapshot as ServerQuerySnapshot } from './firestoreServerReadModel';
 
 export {
   Timestamp,
@@ -57,10 +58,11 @@ export function onSnapshot<App extends DocumentData, Stored extends DocumentData
   options: SnapshotListenOptions,
   next: (snapshot: QuerySnapshot<App, Stored>) => void,
   onError?: (error: FirestoreError) => void,
+  initial?: ServerQuerySnapshot,
 ): () => void {
   return listenWithPrivateFields(
     (emit, fail) => firebaseOnSnapshot(query, options, emit, fail),
-    Timestamp, next, listenerError(onError),
+    Timestamp, next, listenerError(onError), initial,
   );
 }
 

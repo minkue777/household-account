@@ -128,6 +128,7 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     if (kind === 'failure') pending.reject(new Error('unavailable'));
     else pending.resolve(1);
     await flush(); expect(listen).toHaveBeenCalledTimes(1);
+    expect(listen.mock.calls[0]).not.toContain(1);
     pending.resolve(2); await flush();
     expect(publish).toHaveBeenCalledTimes(kind === 'decode' ? 1 : 0);
     expect(value.diagnostics.completeClientStartupDiagnostics()?.timingsMs).toHaveProperty('ledgerInitialReadFallback');
@@ -180,11 +181,12 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
   });
 
   it('실제 원장 projection은 Lite 뒤 오래된 watch cache를 무시하고 수정·삭제·rollback을 유지한다', async () => {
-    setup(); mockRead.mockResolvedValue(rows(100));
+    setup(); const initial = rows(100); mockRead.mockResolvedValue(initial);
     const ledger = require('@/lib/expenseService') as typeof import('@/lib/expenseService');
     const { ledgerOptimisticProjection: projection } = require('@/features/ledger/application/ledgerOptimisticProjection') as typeof import('@/features/ledger/application/ledgerOptimisticProjection');
     const callback = jest.fn(); const stop = ledger.subscribeToMonthlyTransactions(2026, 10, callback);
     await flush(); expect(callback).toHaveBeenLastCalledWith([expect.objectContaining({ amount: 100 })]);
+    expect(mockListen.mock.calls[0][4]).toBe(initial);
     const next = mockListen.mock.calls[0][2];
     const count = callback.mock.calls.length; next(rows(1, 0, true)); expect(callback).toHaveBeenCalledTimes(count);
     const update = projection.beginUpdate('row-1', { amount: 200 }, 'house-1');
@@ -196,6 +198,21 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     projection.rollback(deletion); expect(callback).toHaveBeenLastCalledWith([expect.objectContaining({ amount: 300 })]);
     next({ metadata: { fromCache: false }, docs: [], docChanges: () => [{ type: 'removed', doc: rows(300).docs[0] }] });
     expect(callback).toHaveBeenLastCalledWith([]); stop();
+  });
+
+  it('지역화폐 구독에도 성공한 잔액 목록만 연결한다', async () => {
+    setup();
+    const balances = { docs: [{ id: 'local', data: () => ({ balanceInWon: 100 }) }] };
+    mockRead.mockImplementation(ref => ref.includes('localCurrencyBalances')
+      ? balances : { data: () => ({ selectedLocalCurrencyType: 'local' }) });
+    const { subscribeToLocalCurrencyBalance } = require('@/lib/balanceService') as typeof import('@/lib/balanceService');
+    const next = jest.fn();
+    const stop = subscribeToLocalCurrencyBalance(next);
+    await flush();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ currencyType: 'local', balance: 100 }));
+    const listen = mockListen.mock.calls.find(([ref]) => ref.includes('localCurrencyBalances'));
+    expect(listen?.[4]).toBe(balances);
+    stop();
   });
 
   it('홈 카드와 지역화폐 선택은 하나의 조회·구독을 공유하고 마지막 해제 때 종료한다', async () => {

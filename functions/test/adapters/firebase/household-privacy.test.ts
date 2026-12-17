@@ -104,6 +104,33 @@ describe("가구별 보호 저장", () => {
     expect(await codec.encode("households/beta/categoryCatalog/current", plain, "set")).toEqual(plain);
   });
 
+  it("첫 조회에서 가구를 두 번 읽지 않고 키를 재사용해도 회원 상태는 항상 확인한다", async () => {
+    const { raw, sdk, kms, key } = setup();
+    const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const fields = { amount: sealField(key, "alpha", path, "amount", 2000) };
+    const request = () => handler.execute({ principalUid: "uid", actor, envelope: {
+      contractVersion: "household-query.v1", queryId: "op", query: "privacy.open-fields.v1",
+      householdId: "alpha", payload: { items: [{ path, fields }] },
+    } });
+    const memberPath = "households/alpha/memberships/uid";
+    raw.seed(memberPath, { ...active, memberId: "member" });
+    const reads = vi.spyOn(raw, "document");
+    await expect(request()).resolves.toEqual({ items: [{ amount: 2000 }] });
+    expect(reads.mock.calls.map(([doc]) => doc).sort()).toEqual(["households/alpha", memberPath]);
+    expect(kms.unwrap).toHaveBeenCalledTimes(1);
+    await expect(request()).resolves.toEqual({ items: [{ amount: 2000 }] });
+    for (const patch of [{ memberId: "other" }, { principalUid: "other" }, { status: "removed" },
+      { householdId: "beta" }, { lifecycleState: "removed" }]) {
+      raw.seed(memberPath, { ...active, memberId: "member", ...patch });
+      await expect(request()).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    }
+    raw.seed(memberPath, { ...active, memberId: "member" });
+    raw.seed("households/alpha", { ...metadata, ...active, deletedAt: 1 });
+    await expect(request()).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    expect(kms.unwrap).toHaveBeenCalledTimes(1);
+  });
+
   it("탈퇴·관리자 대리·교차 가구·서버 전용 경로에는 복호화 응답을 주지 않는다", async () => {
     const { raw, sdk, kms, codec } = setup();
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));

@@ -23,21 +23,11 @@ export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
         size += Buffer.byteLength(JSON.stringify(item));
         if (size > 8_000_000) throw new HouseholdQueryRejection("INVALID_PAYLOAD");
       }
-      const root = db.collection("households").doc(householdId);
-      const [house, member] = await db.getAll(root, root.collection("memberships").doc(context.principalUid));
-      const record = house.data();
-      const membership = member.data();
-      if (!record || record.deletedAt != null || (record.lifecycleState ?? "active") !== "active" ||
-          membership?.lifecycleState !== "active" || membership.memberId !== actingMemberId ||
-          membership.householdId !== householdId || (membership.status !== undefined && membership.status !== "active") ||
-          (membership.principalUid !== undefined && membership.principalUid !== context.principalUid)) {
-        throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
-      }
-      try {
-        return { items: await openMemberFields(db, householdId, items) };
-      } catch {
+      const opened = await openMemberFields(db, householdId, context.principalUid, actingMemberId, items).catch(() => {
         throw new HouseholdQueryRejection("PRIVATE_DATA_UNAVAILABLE", true);
-      }
+      });
+      if (!opened) throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
+      return { items: opened };
     },
   };
 }

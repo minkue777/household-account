@@ -8,6 +8,7 @@ import startupNight from '@/assets/startup-night.webp'
 import startupTablet from '@/assets/startup-tablet.webp'
 import startupWide from '@/assets/startup-wide.webp'
 import { isFirebaseEmulatorSuiteConfigured } from '@/platform/firebase/firebaseEmulatorConfig'
+import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig'
 
 const startupFont = localFont({
   src: '../assets/fonts/Jua-Regular.woff2',
@@ -70,6 +71,7 @@ export default function RootLayout({
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />
           <link rel="preconnect" href="https://firestore.googleapis.com" />
+          <link rel="preconnect" href={`https://asia-northeast3-${firebaseConfig.projectId}.cloudfunctions.net`} crossOrigin="anonymous" />
         </>}
       </head>
       <body className="min-h-screen">

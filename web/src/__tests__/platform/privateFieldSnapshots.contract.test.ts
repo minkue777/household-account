@@ -5,8 +5,13 @@ import { clearClientSessionScope, setClientSessionScope } from '@/composition/cl
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
 import * as live from '@/platform/read-model/firestoreReadModel';
 import * as server from '@/platform/read-model/firestoreServerReadModel';
+import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
 const mockExecute = jest.fn();
+jest.mock('@/platform/performance/clientStartupDiagnostics', () => ({
+  ...jest.requireActual('@/platform/performance/clientStartupDiagnostics'),
+  isClientStartupInProgress: jest.fn(),
+}));
 jest.mock('@/composition/webQueryRuntime', () => ({
   getHouseholdQueryClient: () => ({ execute: mockExecute }),
 }));
@@ -34,16 +39,29 @@ type Row = ReturnType<typeof row>;
 function event(docs: Row[], changes: Array<{ doc: Row; type: string }> = []) {
   return { docs, size: docs.length, docChanges: jest.fn(() => changes), metadata: { fromCache: false } };
 }
-function subscribe(kind: 'document' | 'query' = 'query') {
+function subscribe(kind: 'document' | 'query' = 'query', initial?: server.QuerySnapshot) {
   const next = jest.fn(), error = jest.fn();
   const unsubscribe = kind === 'query'
-    ? live.onSnapshot(source, { includeMetadataChanges: true }, next, error)
+    ? live.onSnapshot(source, { includeMetadataChanges: true }, next, error, initial)
     : live.onDocumentSnapshot(live.doc(source, 'one'), {}, next, error);
-  const [, , emit, fail] = (sdk.onSnapshot as jest.Mock).mock.calls[0];
+  const [, , emit, fail] = (sdk.onSnapshot as jest.Mock).mock.calls.at(-1)!;
   return { next, error, emit, fail, unsubscribe };
 }
 
+async function readInitial(docs: Row[]) {
+  const values = docs.map(doc => ({ document: {
+    name: 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents/' + doc.ref.path,
+    fields: { privateFieldsV1: { mapValue: { fields: {
+      merchant: { stringValue: (doc.data().privateFieldsV1 as { merchant: string }).merchant },
+    } } } },
+    createTime: '2026-12-01T00:00:00Z', updateTime: '2026-12-01T00:00:00Z',
+  } }));
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(values)));
+  return server.getDocsFromServer(server.collection(server.db, prefix));
+}
+
 beforeEach(() => {
+  jest.mocked(isClientStartupInProgress).mockReturnValue(false);
   setClientSessionScope(member);
   jest.clearAllMocks();
   (sdk.onSnapshot as jest.Mock).mockReturnValue(stop);
@@ -105,6 +123,142 @@ it('하나의 가구에서 100개씩 암호문만 전송하며 일반 문서와 
   result.forEach(function (this: string[], doc) { this.push(doc.data().merchant); }, names);
   expect(names).toEqual(['일반', ...encrypted.map((_, i) => '가게-e' + i)]);
   expect(encrypted[0].data()).toEqual({ amount: 500, privateFieldsV1: { merchant: 'e0' } });
+});
+
+it('Lite 직후 기기 캐시는 건너뛰고 첫 서버 응답의 동일 암호문은 한 건으로 권한을 재확인한다', async () => {
+  const docs = Array.from({ length: 101 }, (_, i) => row(String(i), 'c' + i));
+  const initial = await readInitial(docs);
+  expect(mockExecute.mock.calls.map(([, payload]) => payload.items.length)).toEqual([100, 1]);
+  mockExecute.mockClear();
+  const { emit, next, unsubscribe } = subscribe('query', initial);
+  emit({ ...event([row('0', 'stale')]), metadata: { fromCache: true } });
+  expect(mockExecute).not.toHaveBeenCalled();
+  expect(next).not.toHaveBeenCalled();
+  const fresh = [...docs.slice(0, 100), row('100', 'c100', 900)];
+  emit(event(fresh));
+  expect(next).not.toHaveBeenCalled();
+  await tick();
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  expect(mockExecute.mock.calls[0][1].items).toHaveLength(1);
+  expect(next.mock.calls[0][0].docs[100].data()).toEqual({ merchant: '가게-c100', amount: 900 });
+  unsubscribe();
+});
+
+it('첫 서버 응답에서 경로·암호문이 바뀐 행은 다시 열고, 이후에는 해당 구독의 변경분만 연다', async () => {
+  const a = row('a', 'one'), b = row('b', 'two'), c = row('c', 'three');
+  const initial = await readInitial([a, b, c]);
+  const { emit, next, unsubscribe } = subscribe('query', initial);
+  const updated = row('b', 'changed'), moved = row('new', 'three');
+  emit(event([a, updated, moved]));
+  emit(event([a, b, moved], [{ type: 'modified', doc: b }]));
+  await tick();
+  expect(mockExecute.mock.calls.map(([, payload]) => payload.items.map((item: { path: string }) => item.path)))
+    .toEqual([[a.ref.path, b.ref.path, c.ref.path], [b.ref.path, moved.ref.path], [b.ref.path]]);
+  expect(next.mock.calls[0][0].docs[1].data().merchant).toBe('가게-changed');
+  expect(next.mock.calls[1][0].docs[1].data().merchant).toBe('가게-two');
+  unsubscribe();
+});
+
+it('초기 조회와 다른 가구의 문서는 열거나 이전 결과와 합치지 않는다', async () => {
+  const docs = [row('a', 'one'), row('b', 'two')];
+  const initial = await readInitial(docs);
+  const { emit, next, error, unsubscribe } = subscribe('query', initial);
+  emit(event([docs[0], { ...docs[1], ref: { path: 'households/other/ledgerTransactions/b' } }]));
+  await tick();
+  expect(next).not.toHaveBeenCalled();
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ code: 'permission-denied' }));
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  unsubscribe();
+});
+
+it.each(['member', 'logout', 'cancel', 'denied', 'retry', 'expired', 'late'])(
+  'Lite 성공 뒤 %s 상태에서는 초기 평문으로 새 구독의 권한 검증을 건너뛰지 않는다', async mode => {
+    const docs = [row('a', 'one'), row('b', 'two')];
+    const initial = await readInitial(docs);
+    if (mode === 'member') setClientSessionScope({ ...member, memberId: 'changed' });
+    if (mode === 'logout') { clearClientSessionScope(); setClientSessionScope(member); }
+    if (mode === 'expired' || mode === 'late') jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    try {
+      if (mode === 'late') jest.advanceTimersByTime(5_001);
+      let watch = subscribe('query', initial);
+      if (mode === 'expired') jest.advanceTimersByTime(5_001);
+      if (['cancel', 'denied', 'retry'].includes(mode)) {
+        if (mode === 'denied') mockExecute.mockRejectedValueOnce({ code: 'HOUSEHOLD_FORBIDDEN' });
+        watch.emit(event(docs));
+        if (mode === 'cancel') watch.unsubscribe();
+        await tick();
+        if (mode === 'denied') expect(watch.error).toHaveBeenCalledWith(expect.objectContaining({ code: 'permission-denied' }));
+        if (mode !== 'retry') expect(watch.next).not.toHaveBeenCalled();
+        watch.unsubscribe();
+        watch = subscribe('query', initial);
+      }
+      watch.emit(event(docs));
+      await tick();
+      expect(mockExecute.mock.calls.at(-1)![1].items).toHaveLength(2);
+      expect(watch.next).toHaveBeenCalledTimes(1);
+      watch.unsubscribe();
+    } finally { jest.useRealTimers(); }
+  });
+
+it('홈에서만 첫 요청 중 도착한 목록을 묶고 응답을 원래 문서 순서로 나눈다', async () => {
+  jest.mocked(isClientStartupInProgress).mockReturnValue(true);
+  let release!: () => void;
+  mockExecute.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ items: [{ merchant: '처음' }] });
+  }));
+  const first = subscribe(), second = subscribe(), third = subscribe(), cancelled = subscribe();
+  first.emit(event([row('a', 'first')]));
+  second.emit(event([row('b', 'second'), row('c', 'third')]));
+  cancelled.emit(event([row('d', 'skip')]));
+  third.emit(event([row('e', 'fourth')]));
+  cancelled.unsubscribe();
+  expect(mockExecute).toHaveBeenCalledTimes(1);
+  release();
+  await tick();
+  expect(mockExecute.mock.calls.map(([, p]) => p.items.length)).toEqual([1, 3]);
+  expect(first.next.mock.calls[0][0].docs[0].get('merchant')).toBe('처음');
+  expect(second.next.mock.calls[0][0].docs.map((doc: Row) => doc.get('merchant')))
+    .toEqual(['가게-second', '가게-third']);
+  expect(third.next.mock.calls[0][0].docs[0].get('merchant')).toBe('가게-fourth');
+  expect(cancelled.next).not.toHaveBeenCalled();
+  first.unsubscribe(); second.unsubscribe(); third.unsubscribe();
+});
+
+it('이전 가구의 대기 중 요청과 응답은 폐기하고 새 세션은 즉시 시작한다', async () => {
+  jest.mocked(isClientStartupInProgress).mockReturnValue(true);
+  const first = subscribe(), waiting = subscribe();
+  first.emit(event([row('1', 'first')]));
+  waiting.emit(event([row('2', 'secret')]));
+  setClientSessionScope({ ...member, sessionGeneration: 2 });
+  const fresh = subscribe();
+  fresh.emit(event([row('3', 'new')]));
+  expect(mockExecute).toHaveBeenCalledTimes(2);
+  await tick();
+  expect(mockExecute.mock.calls.map(([, p]) => p.items[0].fields.merchant)).toEqual(['first', 'new']);
+  expect(first.next).not.toHaveBeenCalled();
+  expect(waiting.next).not.toHaveBeenCalled();
+  expect(fresh.next).toHaveBeenCalledTimes(1);
+  first.unsubscribe(); waiting.unsubscribe(); fresh.unsubscribe();
+});
+
+it('시작 요청을 합칠 때도 100건 한도와 응답 건수를 지킨다', async () => {
+  jest.mocked(isClientStartupInProgress).mockReturnValue(true);
+  const first = subscribe(), full = subscribe(), a = subscribe(), b = subscribe();
+  mockExecute.mockImplementationOnce(async () => ({ items: [{ merchant: '첫째' }] }))
+    .mockImplementationOnce(async () => ({ items: Array(100).fill({ merchant: '전체' }) }))
+    .mockImplementationOnce(async () => ({ items: [{ merchant: '누락' }] }));
+  first.emit(event([row('start', '1')]));
+  full.emit(event(Array.from({ length: 100 }, (_, i) => row(String(i), 'x'))));
+  a.emit(event([row('a', '2')]));
+  b.emit(event([row('b', '3')]));
+  await tick();
+  expect(mockExecute.mock.calls.map(([, p]) => p.items.length)).toEqual([1, 100, 2]);
+  expect(full.next.mock.calls[0][0].docs).toHaveLength(100);
+  for (const listener of [a, b]) {
+    expect(listener.next).not.toHaveBeenCalled();
+    expect(listener.error.mock.calls[0][0].code).toBe('data-loss');
+  }
+  first.unsubscribe(); full.unsubscribe(); a.unsubscribe(); b.unsubscribe();
 });
 
 it('큰 문서는 100개보다 적어도 서버의 8MB 한도 안에서 나누어 요청한다', async () => {

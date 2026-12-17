@@ -21,10 +21,13 @@ export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
 }
 
 export async function openMemberFields(
-  db: Firestore, id: string, items: Array<{ path: string; fields: Record<string, string> }>,
-): Promise<DocumentData[]> {
-  const key = await keyStores.get(db)?.get(id);
-  if (!key) throw new Error("PRIVATE_KEY_MISSING");
+  db: Firestore, id: string, uid: string, memberId: string,
+  items: Array<{ path: string; fields: Record<string, string> }>,
+): Promise<DocumentData[] | undefined> {
+  const keys = keyStores.get(db);
+  if (!keys) throw new Error("PRIVATE_KEY_MISSING");
+  const key = await keys.forMember(id, uid, memberId);
+  if (!key) return undefined;
   return items.map(({ path, fields }) => openMap(key, id, path, fields, true));
 }
 

@@ -186,7 +186,7 @@ export function subscribeToMonthlyTransactions(
     source: 'ledger', scope,
     read: () => readMonthlyLedger(householdId, startDate, endDate),
     publish: snapshot => projection.publish(visibleTransactions(snapshot), 'server'),
-    listen: () => {
+    listen: initial => {
       recordClientStartupTiming('ledgerListenStarted');
       return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
         if (!active || getClientSessionScope() !== scope) return;
@@ -195,7 +195,7 @@ export function subscribeToMonthlyTransactions(
         if (!hasServerSnapshot && snapshot.metadata.fromCache) return;
         hasServerSnapshot = true;
         projection.publish(readSnapshot(snapshot), snapshot.metadata?.fromCache === false ? 'server' : 'cache');
-      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); });
+      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); }, initial);
     },
   });
 

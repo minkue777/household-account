@@ -106,7 +106,7 @@ export function subscribeToLocalCurrencyBalance(
       return server.getDocsFromServer(server.collection(server.db, 'households', scope.householdId, 'localCurrencyBalances'));
     },
     publish: snapshot => publish(snapshot.docs),
-    listen: () => {
+    listen: initial => {
       recordClientStartupTiming('currencyBalancesListenStarted');
       return onSnapshot(balancesReference, { includeMetadataChanges: true }, snapshot => {
         if (!active || getClientSessionScope() !== scope) return;
@@ -114,7 +114,7 @@ export function subscribeToLocalCurrencyBalance(
         if (!hasLiveServerSnapshot && snapshot.metadata.fromCache) return;
         hasLiveServerSnapshot = true;
         publish(snapshot.docs);
-      }, error => { if (active && getClientSessionScope() === scope) options.onError?.(error); });
+      }, error => { if (active && getClientSessionScope() === scope) options.onError?.(error); }, initial);
     },
   });
 

@@ -25,7 +25,7 @@ export {
 } from 'firebase/firestore/lite';
 
 export const getDocFromServer = readWithPrivateFields(getDoc, Timestamp);
-export const getDocsFromServer = readWithPrivateFields(getDocs, Timestamp);
+export const getDocsFromServer = readWithPrivateFields(getDocs, Timestamp, 'lite-query');
 
 // The same FirebaseApp provides the existing Auth session. Lite registers a
 // separate Firestore service and does not alter the realtime instance's cache.
