@@ -16,6 +16,7 @@ const cards: Record<string, { name?: string; paper: string; ink?: string }> = {
   우리: { name: '우리카드', paper: 'linear-gradient(112deg,#015293,#008dce)' },
   신한: { name: '신한카드', paper: 'linear-gradient(115deg,#163997,#3835bb)' },
   하나: { name: '하나카드', paper: 'linear-gradient(120deg,#00665d,#008f7f)' },
+  IBK기업카드: { paper: 'linear-gradient(115deg,#00356c,#0068af)' },
   대전사랑카드: { paper: '#fff3ef', ink: '#912335' },
   온누리상품권: { paper: '#fff1d5', ink: '#843e13' },
   경기지역화폐: { paper: '#e6f5ff', ink: '#114674' },
@@ -77,6 +78,12 @@ function CardPattern({ label }: { label: string }) {
         <path fill="#64d6b3" d="M96 72Q111 10 171 8Q159 65 96 72" />
         <path fill="#23ae99" d="M96 72Q145 29 188 51Q148 92 96 72" />
         <path fill="none" stroke="#defef9" d="M82 84L153 24" />
+      </>;
+    case 'IBK기업카드':
+      return <>
+        <path fill="#008fd3" d="M74 113 148 51 180 61 113 113Z" />
+        <path fill="#68d4ee" d="m148 51 32-27v37Z" />
+        <path fill="#ed525a" d="m155 45 25-21V11Z" />
       </>;
     case '대전사랑카드':
       return <g stroke="#cf4556" fill="none" transform="translate(13 23) scale(.94 .7)">

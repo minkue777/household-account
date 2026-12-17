@@ -52,6 +52,31 @@ test('[CARD-001][CARD-002][CARD-005] 카드 등록·중복 안내·끝 번호 �
   expect(retired.transactionResult.kind).toBe('rejected');
 });
 
+test('[CARD-001] IBK기업카드 등록 후 끝 번호가 유지되고 같은 페이북 결제와 연결된다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await page.goto('/settings');
+  const open = () => page.getByRole('button', { name: /^카드 등록/ }).click();
+  await open();
+  await page.getByRole('button', { name: '카드 등록', exact: true }).click();
+  const ibk = page.getByRole('button', { name: 'IBK기업카드', exact: true });
+  await ibk.click();
+  await page.getByLabel('카드번호 끝 4자리').fill('0234');
+  await expect(ibk).toContainText('0234');
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  const registered = page.getByRole('button', { name: 'IBK기업카드 (0234) 수정' });
+  await expect(registered).toBeVisible();
+  await page.reload();
+  await open();
+  await registered.click();
+  await expect(page.getByLabel('카드번호 끝 4자리')).toHaveValue('0234');
+
+  const raw = rawNotification();
+  raw.packageName = 'kvp.jjy.MispAndroid320';
+  raw.notification.title = '페이북';
+  raw.notification.textLines = ['IBK기업카드(0234)', '테스트 문구점에서 7,900원 사용'];
+  expect((await submitRaw(request, actor, raw)).transactionResult.kind).toBe('created');
+});
+
 test('[CARD-001] 간편결제 로고와 지역화폐 끝 번호가 등록과 재진입 때 일치한다', async ({ page }) => {
   await createHouseholdThroughUi(page);
   await page.goto('/settings');

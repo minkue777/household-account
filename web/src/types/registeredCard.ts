@@ -31,6 +31,7 @@ export const REGISTERED_CARD_LABELS = [
   '우리',
   '신한',
   '하나',
+  'IBK기업카드',
   '네이버페이',
   '카카오페이',
   '토스',
