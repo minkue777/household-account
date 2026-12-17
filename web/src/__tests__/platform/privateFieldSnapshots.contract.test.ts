@@ -7,6 +7,7 @@ import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
 import * as live from '@/platform/read-model/firestoreReadModel';
 import * as server from '@/platform/read-model/firestoreServerReadModel';
 import type { InitialLedgerRows } from '@/platform/read-model/privateFieldSnapshots';
+import { getDividendEventsByYear, getDividendSnapshot } from '@/platform/reporting/dividendRecords';
 import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
 const mockExecute = jest.fn();
@@ -125,6 +126,52 @@ it('Lite 실제 SDK의 문서, 쿼리, cursor를 유지하며 중첩된 Timestam
   await server.getDocsFromServer(server.query(collection, server.startAfter(first)));
   expect(JSON.parse(String(fetch.mock.calls[2][1]?.body)).structuredQuery.startAt)
     .toEqual({ before: false, values: [{ referenceValue: document.name }] });
+});
+
+function encryptedDividend(path: string, owner: Record<string, string>, field: string) {
+  return { document: {
+    name: 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents/' + path,
+    fields: {
+      ...Object.fromEntries(Object.entries(owner).map(([key, stringValue]) => [key, { stringValue }])),
+      paymentDate: { stringValue: '2026-01-15' },
+      privateFieldsV1: { mapValue: { fields: { [field]: { stringValue: 'cipher' } } } },
+    },
+    createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z',
+  } };
+}
+
+it('Lite 배당 통계 조회는 소속 가구의 루트 연간 집계와 지급 내역을 원래 경로로 복호화한다', async () => {
+  const annual = 'dividend_snapshots/home_2026', payment = 'dividend_events/dividend-event:v3:abc';
+  const owner = { householdId: 'home', privateHouseholdIdV1: 'home' };
+  jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(JSON.stringify([encryptedDividend(annual, owner, 'monthlyData')])))
+    .mockResolvedValueOnce(new Response(JSON.stringify([encryptedDividend(payment, { householdId: 'home' }, 'totalAmount')])));
+  mockExecute.mockResolvedValueOnce({ items: [{ monthlyData: [1200] }] })
+    .mockResolvedValueOnce({ items: [{ totalAmount: 1200 }] });
+
+  expect((await getDividendSnapshot(2026))?.monthlyData[0]).toBe(1200);
+  expect(await getDividendEventsByYear(2026)).toMatchObject([{ householdId: 'home', totalAmount: 1200 }]);
+  expect(mockExecute.mock.calls).toEqual([
+    ['privacy.open-fields.v1', { items: [{ path: annual, fields: { monthlyData: 'cipher' } }] }, { householdId: 'home' }],
+    ['privacy.open-fields.v1', { items: [{ path: payment, fields: { totalAmount: 'cipher' } }] }, { householdId: 'home' }],
+  ]);
+});
+
+it.each([
+  ['다른 가구', 'dividend_events/other', { householdId: 'other' }],
+  ['소속 누락', 'dividend_snapshots/home_2026', { privateHouseholdIdV1: 'home' }],
+  ['소유자 불일치', 'dividend_events/other', { householdId: 'home', privateHouseholdIdV1: 'other' }],
+  ['하위 경로', 'dividend_events/a/details/b', { householdId: 'home' }],
+  ['다른 루트', 'expenses/a', { householdId: 'home' }],
+  ['관리자 대리', 'dividend_events/a', { householdId: 'home' }],
+] as const)('루트 문서가 %s인 경우 암호문을 전송하지 않는다', async (reason, path, owner) => {
+  if (reason === '관리자 대리') setClientSessionScope({ ...member, accessMode: 'administrator-readonly' });
+  const docs = [encryptedDividend(path, owner, 'totalAmount')];
+  if (reason === '다른 가구') docs.unshift(encryptedDividend('dividend_events/first', { householdId: 'home' }, 'totalAmount'));
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify(docs)));
+  await expect(server.getDocsFromServer(server.doc(server.db, path).parent))
+    .rejects.toMatchObject({ code: 'permission-denied' });
+  expect(mockExecute).not.toHaveBeenCalled();
 });
 
 it('하나의 가구에서 100개씩 암호문만 전송하며 일반 문서와 원본 snapshot을 변경하지 않는다', async () => {

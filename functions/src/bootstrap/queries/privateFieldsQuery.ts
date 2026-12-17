@@ -3,6 +3,12 @@ import { webReadablePrivatePath } from "../../adapters/firebase/privacy/fieldPol
 import { openMemberFields } from "../../adapters/firebase/privacy/householdPrivacy";
 import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
+function memberReadPath(path: string, householdId: string): boolean {
+  // 최상위 배당 문서의 소속은 openMemberFields가 회원의 가구 키와 원래 문서 경로로 검증합니다.
+  return webReadablePrivatePath(path) && (path.startsWith("households/" + householdId + "/")
+    || /^dividend_(events|snapshots)\/[^/]+$/.test(path));
+}
+
 export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
   return {
     async execute(context) {
@@ -14,8 +20,8 @@ export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
       }
       let size = 0;
       for (const item of items) {
-        if (!item || typeof item.path !== "string" || !item.path.startsWith("households/" + householdId + "/") ||
-            !webReadablePrivatePath(item.path) || !item.fields || typeof item.fields !== "object" ||
+        if (!item || typeof item.path !== "string" || !memberReadPath(item.path, householdId) ||
+            !item.fields || typeof item.fields !== "object" ||
             Array.isArray(item.fields) || Object.keys(item.fields).length > 128 ||
             Object.values(item.fields).some(field => typeof field !== "string")) {
           throw new HouseholdQueryRejection("INVALID_PAYLOAD");

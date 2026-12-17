@@ -14,6 +14,7 @@ import { privacyFirestore } from "../../../src/adapters/firebase/privacy/househo
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
 import { createPortfolioHouseholdCommandHandlers } from "../../../src/bootstrap/commands/portfolioHouseholdCommandHandlers";
 import { homeMonthQuery } from "../../../src/bootstrap/queries/homeMonthQuery";
+import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
 import { createBalanceObservationIntakeApplication } from "../../../src/contexts/household-finance/local-currency/application/balanceObservationIntakeApplication";
 import { createLocalCurrencyBalanceApplication } from "../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication";
 import { createCaptureBranchSubmissionApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
@@ -231,10 +232,23 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
       evidence: [{ ...evidence.find(row => row.quantity === 11)!, selectionKind: "exact" }], idempotencyKey: "fix",
     });
     expect(fixed.kind).toBe("changed");
-    expectSealed((await raw.doc("dividend_events/event").get()).data()!, "eligibleQuantity", "totalAmount", "eligibilityContributions");
     await dividends.rebuildAllAnnualProjections({ observedAt: REQUESTED_AT, sourceCheckpoint: "checkpoint" });
     const annual = `dividend_snapshots/${HOUSEHOLD_ID}_2026`;
-    expectSealed((await raw.doc(annual).get()).data()!, "events", "monthlyData", "monthlyAmounts");
+    const [notice, summary] = await raw.getAll(raw.doc("dividend_events/event"), raw.doc(annual));
+    expectSealed(notice.data()!, "eligibleQuantity", "totalAmount", "eligibilityContributions");
+    expectSealed(summary.data()!, "events", "monthlyData", "monthlyAmounts");
     expect((await db.doc(annual).get()).get("monthlyAmounts")[6]).toBe(550);
+
+    await db.doc(`${household}/memberships/${actor.principalUid}`).set({
+      principalUid: actor.principalUid, memberId: actor.actingMemberId, lifecycleState: "active", householdId: HOUSEHOLD_ID,
+    });
+    const items = [notice, summary].map(doc => ({ path: doc.ref.path, fields: doc.get("privateFieldsV1") }));
+    await expect(privateFieldsQuery(db).execute({ principalUid: actor.principalUid, actor, envelope: {
+      contractVersion: "household-query.v1", queryId: "dividends", query: "privacy.open-fields.v1",
+      householdId: HOUSEHOLD_ID, payload: { items },
+    } })).resolves.toMatchObject({ items: [
+      { eligibleQuantity: 11, totalAmount: 550 },
+      { monthlyData: [0, 0, 0, 0, 0, 0, 550, 0, 0, 0, 0, 0], events: { event: { quantity: 11, totalAmount: 550 } } },
+    ] });
   }, 30_000);
 });

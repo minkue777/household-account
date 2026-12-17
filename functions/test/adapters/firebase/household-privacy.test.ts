@@ -104,6 +104,40 @@ describe("가구별 보호 저장", () => {
     expect(await codec.encode("households/beta/categoryCatalog/current", plain, "set")).toEqual(plain);
   });
 
+  it("가구원은 같은 가구의 배당 공시와 연간 집계를 함께 열 수 있고 경로와 소유 가구를 바꿀 수 없다", async () => {
+    const { raw, sdk, kms, codec, key } = setup();
+    raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
+    const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const request = (...items: { path: string; fields: Record<string, string> }[]) => ({
+      principalUid: "uid", actor, envelope: {
+        contractVersion: "household-query.v1" as const, queryId: "dividends", query: "privacy.open-fields.v1",
+        householdId: "alpha", payload: { items },
+      },
+    });
+    const eventPath = "dividend_events/legacy-event";
+    const annualPath = "dividend_snapshots/alpha_2026";
+    const event = { eligibleQuantity: 11, totalAmount: 550 };
+    const annual = { monthlyData: [550], events: { "legacy-event": event } };
+    const item = async (path: string, data: Record<string, unknown>) => ({
+      path, fields: (await codec.encode(path, { householdId: "alpha", ...data }, "set")).privateFieldsV1,
+    });
+    const notice = await item(eventPath, event);
+    const summary = await item(annualPath, annual);
+    await expect(handler.execute(request(notice, summary))).resolves.toEqual({ items: [event, annual] });
+    await expect(handler.execute({
+      ...request(notice), actor: undefined, administrator: { principalRef: "uid", capabilities: ["admin.household-data.read"] },
+    })).rejects.toThrow("FORBIDDEN");
+    const other = { path: eventPath, fields: { totalAmount: sealField(key, "beta", eventPath, "totalAmount", 550) } };
+    for (const invalid of [other, { ...notice, path: "dividend_events/other" }, { ...summary, path: "dividend_snapshots/alpha_2025" }]) {
+      await expect(handler.execute(request(notice, invalid))).rejects.toThrow("PRIVATE_DATA_UNAVAILABLE");
+    }
+    for (const path of ["assets/account", "asset_snapshots/alpha_2026", "dividend_events/one/nested/two", "dividend_snapshots/"]) {
+      const fields = { totalAmount: sealField(key, "alpha", path, "totalAmount", 550) };
+      await expect(handler.execute(request({ path, fields }))).rejects.toThrow("INVALID_PAYLOAD");
+    }
+  });
+
   it("첫 조회에서 가구를 두 번 읽지 않고 키를 재사용해도 회원 상태는 항상 확인한다", async () => {
     const { raw, sdk, kms, key } = setup();
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));

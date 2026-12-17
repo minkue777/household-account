@@ -5,6 +5,43 @@ import {
 } from './emulator';
 import { documentId, openAddTransaction, openExpenseEdit, seoulDate } from './finance-helpers';
 import { rawNotification, samsungMessage, submitRaw } from './payment-helpers';
+import { documents, runScheduled } from './portfolio-helpers';
+
+test('보호 가구는 예약 작업에서 확정한 배당금과 연간 집계를 자산 통계에서 읽는다', async ({ page, request }) => {
+  await resetTestAccount();
+  await commitFixture(request, [
+    { path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } },
+  ]);
+  const { householdId } = await createHouseholdThroughUi(page);
+  const year = seoulDate().slice(0, 4);
+  const recordDate = `${year}-01-02`;
+  const paymentDate = `${year}-01-09`;
+  // 과거 공시와 기준일 보유 이력만 제공하고 금액 산정과 암호화는 실제 예약 함수에 맡깁니다.
+  await commitFixture(request, [
+    { path: 'dividend_events/archived-etf', value: {
+      householdId, eventId: 'archived-etf', sourceAssetIds: ['archived'], status: 'announced', aggregateVersion: 1,
+      stockCode: '069500', stockName: '배당 ETF', recordDate, paymentDate, perShareAmount: 120,
+    } },
+    { path: `households/${householdId}/assets/archived/positionHistory/record`, value: {
+      householdId, assetId: 'archived', positionId: 'etf', instrument: { code: '069500', market: 'KRX' },
+      snapshotDate: recordDate, observedAt: `${recordDate}T00:00:00Z`, sourceVersion: '1', quantity: 11,
+    } },
+  ]);
+  await runScheduled('dividendHourly', `${paymentDate}T19:00:00+09:00`);
+  const [event] = await documents(request, 'dividend_events');
+  const [annual] = await documents(request, 'dividend_snapshots');
+  expect(event).toMatchObject({ status: 'paid', privateFieldsV1: { totalAmount: expect.any(String) } });
+  expect(annual).toMatchObject({ privateFieldsV1: { monthlyData: expect.any(String), events: expect.any(String) } });
+  expect(event).not.toHaveProperty('totalAmount');
+  expect(annual).not.toHaveProperty('monthlyData');
+  await page.goto('/assets/stats');
+  const total = page.getByTestId('annual-dividend');
+  await expect(total).toHaveText('1,320원');
+  await page.getByRole('button', { name: '이전 배당 연도' }).click();
+  await expect(total).toHaveText('데이터 없음');
+  await page.getByRole('button', { name: '다음 배당 연도' }).click();
+  await expect(total).toHaveText('1,320원');
+});
 
 test('신규 보호 가구의 지출을 암호문으로 저장하고 가구원만 다시 읽고 수정할 수 있다', async ({ page, request }) => {
   await resetTestAccount();

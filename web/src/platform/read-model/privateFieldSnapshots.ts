@@ -41,13 +41,23 @@ function restore(value: unknown, Timestamp: TimestampClass): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, restore(entry, Timestamp)]));
 }
 
+function assertPrivateDocumentScope(doc: ReadDocument) {
+  const scope = getClientSessionScope();
+  if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
+  const path = doc.ref.path;
+  if (path.startsWith('households/' + scope.householdId + '/')) return;
+
+  // 배당은 최상위 컬렉션에 저장하므로 문서 ID에서 가구를 추론할 수 없습니다.
+  if (/^dividend_(events|snapshots)\/[^/]+$/.test(path) && doc.get('householdId') === scope.householdId) {
+    const owner = doc.get('privateHouseholdIdV1');
+    if (owner === undefined || owner === scope.householdId) return;
+  }
+  throw readError('permission-denied');
+}
+
 async function openFields(items: Item[], opened: Opened, current: () => boolean) {
   const scope = getClientSessionScope();
-  const householdId = items[0].path.split('/')[1];
-  if (!scope || scope.accessMode === 'administrator-readonly' || scope.householdId !== householdId
-    || items.some(item => !item.path.startsWith('households/' + householdId + '/'))) {
-    throw readError('permission-denied');
-  }
+  if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
 
   const utf8 = new TextEncoder();
   let index = 0;
@@ -195,6 +205,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
       if (!isRecord(fields) || Object.values(fields).some(field => typeof field !== 'string' || !field)) {
         throw readError('data-loss');
       }
+      assertPrivateDocumentScope(doc);
       const path = doc.ref.path;
       const prior = previous.get(path) ?? (initial && 'opened' in initial ? initial.opened.get(path) : undefined);
       if (prior && Object.keys(prior.fields).length === Object.keys(fields).length
