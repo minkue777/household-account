@@ -233,6 +233,7 @@ describeWithFirestoreEmulator("Firebase dividend hourly vertical slice", () => {
 
     const queryReads = vi.spyOn(Query.prototype, "get");
     const documentReads = vi.spyOn(DocumentReference.prototype, "get");
+    const maskedReads = vi.spyOn(database, "getAll");
     try {
       const found = await events.findAnnouncement(input);
       const result = await events.upsertAnnouncement({ ...input, idempotencyKey: "lookup-next-hour" });
@@ -240,10 +241,23 @@ describeWithFirestoreEmulator("Firebase dividend hourly vertical slice", () => {
       expect(result).toMatchObject({ kind: "unchanged", eventId: first.eventId });
       // Existing transactional receipt/event reads remain in addition to these lookup reads.
       expect(queryReads).not.toHaveBeenCalled();
-      expect(documentReads).toHaveBeenCalledTimes(2);
+      expect(documentReads).not.toHaveBeenCalled();
+      expect(maskedReads).toHaveBeenCalledTimes(2);
+      for (const read of maskedReads.mock.calls) {
+        expect(read).toEqual([
+          expect.objectContaining({ path: `dividend_events/${found?.documentId}` }),
+          { fieldMask: expect.arrayContaining(["householdId", "sourceDisclosureId"]) },
+        ]);
+      }
+      const identity = maskedReads.mock.calls[1][1];
+      if (!("fieldMask" in identity)) throw new Error("공시 식별 필드 누락");
+      for (const field of ["eligibleQuantity", "totalAmount", "sourceAssetIds", "eligibilityContributions"]) {
+        expect(identity.fieldMask).not.toContain(field);
+      }
     } finally {
       queryReads.mockRestore();
       documentReads.mockRestore();
+      maskedReads.mockRestore();
     }
     expect((await database.collection("dividend_events").get()).size).toBe(194);
   });

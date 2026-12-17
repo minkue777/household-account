@@ -15,7 +15,7 @@ describe("FirebasePortfolioDividendProjectionReader", () => {
         d: { stockCode: "000002", paymentDate: "2026-01-02", perShareAmount: 60 },
       } }) },
     ] }));
-    const where = vi.fn(() => ({ get }));
+    const where = vi.fn(() => ({ select: () => ({ get }) }));
     const db = { collection: () => ({ where }) } as unknown as firestore.Firestore;
     const reader = new FirebasePortfolioDividendProjectionReader(db);
     await expect(reader.readMany({
@@ -62,7 +62,7 @@ describe("FirebasePortfolioDividendProjectionReader", () => {
         },
       ],
     }));
-    const where = vi.fn(() => ({ get }));
+    const where = vi.fn(() => ({ select: () => ({ get }) }));
     const database = {
       collection: vi.fn(() => ({ where })),
     } as unknown as firestore.Firestore;
@@ -94,7 +94,7 @@ describe("FirebasePortfolioDividendProjectionReader", () => {
   it("returns an explicit empty projection instead of fabricating dividend data", async () => {
     const database = {
       collection: () => ({
-        where: () => ({ get: async () => ({ docs: [] }) }),
+        where: () => ({ select: () => ({ get: async () => ({ docs: [] }) }) }),
       }),
     } as unknown as firestore.Firestore;
     const subject = new FirebasePortfolioDividendProjectionReader(database);

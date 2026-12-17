@@ -81,6 +81,7 @@ export class FirebasePortfolioDividendProjectionReader {
     const snapshots = await this.database
       .collection("dividend_snapshots")
       .where("householdId", "==", input.householdId)
+      .select("householdId", "events")
       .get();
     const codes = input.instrumentCodes.map(code => code.trim().toUpperCase());
     const byCode = new Map(codes.map(code => [code, new Map<string, ProjectedDividendEvent>()]));

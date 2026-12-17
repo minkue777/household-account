@@ -6,7 +6,12 @@ import type {
   DividendHoldingTargetView,
   DividendPositionHistoryView,
 } from "../../../contexts/portfolio/holdings/public";
-import { readMigratedPositionHistory } from "./firebaseMigratedPositionHistoryReader";
+import { createMigratedPositionHistoryReader } from "./firebaseMigratedPositionHistoryReader";
+
+const positionFields = [
+  "householdId", "assetId", "instrumentCode", "instrumentType", "instrumentName", "market",
+  "lifecycleState", "quantity", "aggregateVersion", "updatedAt",
+];
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== ""
@@ -171,10 +176,14 @@ function historyView(
  * canonical Position과 보존된 Position history를 읽습니다.
  */
 export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
+  private readonly readMigratedPositionHistory: ReturnType<typeof createMigratedPositionHistoryReader>;
+
   constructor(
     private readonly database: firestore.Firestore,
     private readonly resolveKrxEtfCodes?: () => Promise<ReadonlySet<string>>,
-  ) {}
+  ) {
+    this.readMigratedPositionHistory = createMigratedPositionHistoryReader(database);
+  }
 
   async listActiveKrxEtfTargets(input: {
     readonly cursor?: string;
@@ -188,14 +197,14 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
       if (separator < 1) throw new Error("INVALID_DIVIDEND_CURSOR");
       query = query.startAfter(input.cursor.slice(0, separator), input.cursor.slice(separator + 1));
     }
-    const snapshot = await query.limit(input.limit).get();
+    const snapshot = await query.limit(input.limit).select(...positionFields).get();
     const last = snapshot.docs.at(-1)?.data();
     // A target is a household/instrument group. Complete the boundary group so
     // its quantity evidence never loses positions at a database page boundary.
     const boundary = last === undefined || snapshot.size < input.limit ? [] : (await this.database.collectionGroup("positions")
       .where("market", "==", "KRX").where("lifecycleState", "==", "active")
       .where("householdId", "==", last.householdId)
-      .where("instrumentCode", "==", last.instrumentCode).get()).docs;
+      .where("instrumentCode", "==", last.instrumentCode).select(...positionFields).get()).docs;
     const documents = [...new Map([...snapshot.docs, ...boundary].map(document => [document.ref.path, document])).values()];
     const catalogEtfCodes =
       this.resolveKrxEtfCodes !== undefined &&
@@ -232,10 +241,12 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
     readonly instrumentCode: string;
   }): Promise<readonly DividendPositionHistoryView[]> {
     if (input.sourceAssetIds.length === 0) return [];
+    const instrumentCode = input.instrumentCode.toLocaleUpperCase("en-US");
     const snapshot = await this.database
       .collectionGroup("positionHistory")
       .where("householdId", "==", input.householdId)
-      .where("instrument.code", "==", input.instrumentCode.toLocaleUpperCase("en-US"))
+      .where("instrument.code", "==", instrumentCode)
+      .select("householdId", "assetId", "positionId", "instrument", "snapshotDate", "observedAt", "quantity", "sourceVersion")
       .get();
     const assetIds = new Set(input.sourceAssetIds);
     const observations = snapshot.docs
@@ -243,16 +254,12 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
         const observation = historyView(document);
         return observation === undefined ? [] : [observation];
       })
-      .filter(
-        ({ assetId, instrumentCode }) =>
-          assetIds.has(assetId) &&
-          instrumentCode === input.instrumentCode.toLocaleUpperCase("en-US"),
-      );
+      .filter(row => assetIds.has(row.assetId) && row.instrumentCode === instrumentCode);
     const observedAssets = new Set(observations.map(item => item.assetId));
-    const migrated = await readMigratedPositionHistory(this.database, {
+    const migrated = await this.readMigratedPositionHistory({
       householdId: input.householdId,
       assetIds: new Set(input.sourceAssetIds.filter(assetId => !observedAssets.has(assetId))),
-      instrumentCode: input.instrumentCode.toLocaleUpperCase("en-US"),
+      instrumentCode,
     });
     return [...observations, ...migrated].sort(
         (left, right) =>

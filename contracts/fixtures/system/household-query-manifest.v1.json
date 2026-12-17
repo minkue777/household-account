@@ -26,8 +26,26 @@
       "clients": ["web"]
     },
     {
+      "name": "ledger.get-range-page.v1",
+      "owner": "household-finance.ledger",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
       "name": "shortcut.get-credential-status.v1",
       "owner": "payment-capture.shortcut-ingestion",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
+      "name": "reporting.get-asset-history.v1",
+      "owner": "portfolio.core",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
+      "name": "reporting.get-dividend-year.v1",
+      "owner": "portfolio.dividends",
       "scope": "household",
       "clients": ["web"]
     },

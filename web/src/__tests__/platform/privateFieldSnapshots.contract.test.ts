@@ -6,7 +6,7 @@ import { clearClientSessionScope, setClientSessionScope } from '@/composition/cl
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
 import * as live from '@/platform/read-model/firestoreReadModel';
 import * as server from '@/platform/read-model/firestoreServerReadModel';
-import type { InitialLedgerRows } from '@/platform/read-model/privateFieldSnapshots';
+import { initialLedgerDeadline, type InitialLedgerRows } from '@/platform/read-model/privateFieldSnapshots';
 import { getDividendEventsByYear, getDividendSnapshot } from '@/platform/reporting/dividendRecords';
 import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
@@ -286,6 +286,22 @@ it.each(['cancel', 'session'])('암호문 대조 중 %s이면 월 원장의 권�
   expect(watch.next).not.toHaveBeenCalled();
   expect(watch.error).not.toHaveBeenCalled();
   watch.unsubscribe();
+});
+
+it('미리 읽은 지 4초 뒤 구독하고 최초 조회에서 5초가 지나면 모든 항목을 다시 연다', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+  try {
+    const docs = [row('a', 'one'), row('b', 'two')];
+    const rows = ledgerRows(docs);
+    initialLedgerDeadline(rows);
+    jest.advanceTimersByTime(4000);
+    const watch = watchLedger(rows);
+    jest.advanceTimersByTime(1001);
+    watch.emit(event(docs));
+    await watch.delivered;
+    expect(mockExecute.mock.calls[0][1].items).toHaveLength(2);
+    watch.unsubscribe();
+  } finally { jest.useRealTimers(); }
 });
 
 it.each(['expired', 'no-crypto', 'pending-write'])('월 원장 초기 결과를 사용할 수 없는 %s이면 서버에서 다시 연다', async mode => {

@@ -59,6 +59,30 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     jest.useRealTimers();
   });
 
+  it.each([0, 5001])('보호 가구 인접 월을 한 번 조회하고 %dms 뒤 첫 구독에서만 유효한 대조 자료를 쓴다', async delay => {
+    const { scope, diagnostics } = setup();
+    diagnostics.completeClientStartupDiagnostics();
+    require('@/platform/read-model/protectedHome').setHomeProtectionHint(scope, true);
+    const ledger = require('@/lib/expenseService') as typeof import('@/lib/expenseService');
+    const transactions = [{ id: 'row-1', digest: 'a'.repeat(64), data: {
+      ...rows(2750).docs[0].data(), accountingDate: '2026-10-04', amountInWon: 2750,
+    } }];
+    mockHome.mockResolvedValue({ kind: 'ready', transactions, scanned: 1, nextAfterId: null, nextAfterDate: null });
+    const prefetched = await ledger.readMonthlyTransactionsForPrefetch(2026, 10);
+    expect(mockHome).toHaveBeenCalledWith('ledger.get-range-page.v1',
+      { startDate: '2026-10-01', endDate: '2026-10-31', transactionType: 'all' }, { householdId: scope.householdId });
+    expect(prefetched).toEqual([expect.objectContaining({ id: 'row-1', amount: 2750 })]);
+    jest.advanceTimersByTime(delay);
+    for (const expected of [delay === 0 ? transactions : 'server-first', 'server-first']) {
+      const stop = ledger.subscribeToMonthlyTransactions(2026, 10, jest.fn(), { prefetched });
+      await flush();
+      expect(mockListen.mock.calls.at(-1)?.[4]).toEqual(expected);
+      stop();
+    }
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockHome).toHaveBeenCalledTimes(1);
+  });
+
   it('보호 가구에서 서울 기준 월 거래·분류·잔액을 함께 요청하고 홈 설정만 별도로 읽는다', async () => {
     jest.setSystemTime(new Date('2026-09-30T15:15:00Z'));
     const { scope } = setup();

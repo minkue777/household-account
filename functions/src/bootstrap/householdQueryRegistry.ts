@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { assetStatisticsQuery } from "./queries/assetStatisticsQuery";
 import { getStorage } from "firebase-admin/storage";
 import { FirebaseLedgerTransactionReader } from "../adapters/firebase/ledger/firebaseLedgerCommandRepository";
 import {
@@ -52,6 +53,7 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
     ["privacy.open-fields.v1", privateFieldsQuery(db)],
     ["ledger.get-home-month.v1", homeMonthQuery(db)],
     ["ledger.get-search-page.v1", searchPageQuery(db)],
+    ["ledger.get-range-page.v1", searchPageQuery(db, "range")],
     [
       "ledger.get-transaction.v1",
       {
@@ -84,6 +86,8 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
     ...createShortcutCredentialHouseholdQueryHandlers(
       createFirebaseShortcutCredentialLifecycle(db),
     ),
+    ["reporting.get-asset-history.v1", assetStatisticsQuery(db, "history")],
+    ["reporting.get-dividend-year.v1", assetStatisticsQuery(db, "dividends")],
     ...createPortfolioMarketHouseholdQueryHandlers({
       search: {
         search: (input) => getPortfolioInstrumentSearch().search(input),

@@ -88,9 +88,10 @@ interface CancellationCandidate {
 }
 
 function candidate(
-  document: firestore.QueryDocumentSnapshot,
+  document: firestore.DocumentSnapshot,
 ): CancellationCandidate | undefined {
   const data = document.data();
+  if (!data) return undefined;
   const approvalAmountInWon = data.approvalAmountInWon === undefined
     ? data.amountInWon
     : data.approvalAmountInWon;
@@ -128,6 +129,41 @@ function candidate(
       ? { canonicalCardId: data.canonicalCardId }
       : {}),
   };
+}
+
+const approvalEvidence = [
+  "householdId", "observationType", "lifecycleState", "transactionId", "captureLineageId",
+  "fingerprintHash", "approvalDate", "amountInWon", "approvalAmountInWon", "foreignPayment",
+  "merchant", "originalMerchant", "cardEvidence", "canonicalCardId",
+];
+
+async function readApprovals(
+  database: firestore.Firestore,
+  transaction: firestore.Transaction,
+  { householdId, branch }: CaptureCancellationPersistenceCommand,
+): Promise<readonly firestore.DocumentSnapshot[]> {
+  const window = captureCancellationSearchWindow(branch.cancellationDate);
+  const period = database.collection("households").doc(householdId).collection("captureRecords")
+    .where("approvalDate", ">=", window.startDate)
+    .where("approvalDate", "<=", window.endDate);
+  if (await isProtectedHousehold(database, householdId)) {
+    // 암호화된 금액은 DB에서 비교할 수 없으므로 같은 트랜잭션에서 금액 후보의 증빙만 추가로 엽니다.
+    const foreign = branch.foreignPayment;
+    const amounts = await transaction.get(foreign
+      ? period.select("householdId", "foreignPayment")
+      : period.select("householdId", "approvalAmountInWon", "amountInWon"));
+    const matches = amounts.docs.filter(doc => foreign
+      ? doc.get("foreignPayment")?.amount === foreign.amount
+      : (doc.get("approvalAmountInWon") ?? doc.get("amountInWon")) === branch.amountInWon);
+    if (!matches.length) return [];
+    return transaction.getAll(...matches.map(doc => doc.ref), { fieldMask: approvalEvidence });
+  }
+  // 과거 원화 승인은 총액 필드가 없고, 외화 승인과 취소의 환율은 다를 수 있습니다.
+  const queries = branch.foreignPayment
+    ? [period.where("foreignPayment.amount", "==", branch.foreignPayment.amount)]
+    : [period.where("amountInWon", "==", branch.amountInWon), period.where("approvalAmountInWon", "==", branch.amountInWon)];
+  const rows = await Promise.all(queries.map(query => transaction.get(query.select(...approvalEvidence))));
+  return rows.flatMap(snapshot => snapshot.docs);
 }
 
 async function loadCancellationGraph(
@@ -182,22 +218,10 @@ export async function writeCaptureCancellation(
 ): Promise<CaptureTransactionBranchResult> {
   const { householdId, branch } = command;
   const household = database.collection("households").doc(householdId);
-  const window = captureCancellationSearchWindow(branch.cancellationDate);
-  const period = household.collection("captureRecords")
-    .where("approvalDate", ">=", window.startDate)
-    .where("approvalDate", "<=", window.endDate);
-  // 과거 원화 승인은 총액 필드가 없고, 외화 승인과 취소의 환율은 다를 수 있습니다.
-  // 보호 가구의 금액은 날짜 범위 안에서 복호화한 뒤 아래 공통 판정기로 비교합니다.
-  const queries = await isProtectedHousehold(database, householdId) ? [period] : branch.foreignPayment
-    ? [period.where("foreignPayment.amount", "==", branch.foreignPayment.amount)]
-    : [period.where("amountInWon", "==", branch.amountInWon), period.where("approvalAmountInWon", "==", branch.amountInWon)];
-  const snapshots = await Promise.all(queries.map(query => transaction.get(query)));
   const byId = new Map<string, CancellationCandidate>();
-  for (const snapshot of snapshots) {
-    for (const doc of snapshot.docs) {
-      const value = candidate(doc);
-      if (value && matchesCapturedApprovalCancellation(branch, value)) byId.set(doc.id, value);
-    }
+  for (const doc of await readApprovals(database, transaction, command)) {
+    const value = candidate(doc);
+    if (value && matchesCapturedApprovalCancellation(branch, value)) byId.set(doc.id, value);
   }
   // 두 금액 조건을 합친 뒤에도 기존 날짜·문서 순서로 대표 승인을 선택합니다.
   const matches = [...byId.values()].sort((a, b) =>

@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { measureCurrentInteractiveLatency } from "../../../observability/interactiveLatency";
 
 import type {
   CaptureConfigurationCard,
@@ -154,7 +155,7 @@ export class FirebaseCaptureConfigurationQuery
         return { kind: "available" as const, value: projected };
       }
 
-      const value = await this.database.runTransaction(
+      const value = await measureCurrentInteractiveLatency("capture-configuration-rebuild", () => this.database.runTransaction(
         async (transaction): Promise<CaptureConfigurationSnapshot> => {
           const concurrentProjection = decodeCaptureConfigurationProjection(
             input.householdId,
@@ -197,7 +198,7 @@ export class FirebaseCaptureConfigurationQuery
           );
           return rebuilt;
         },
-      );
+      ));
       return { kind: "available" as const, value };
     } catch (error) {
       if (error instanceof CaptureConfigurationContractError) return { kind: "contract-failure" as const, code: error.message };

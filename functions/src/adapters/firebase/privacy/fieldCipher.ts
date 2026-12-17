@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
+import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
 
 const timestamp = "__privateTimestamp";
 
@@ -55,12 +56,12 @@ export function openField(key: Buffer, householdId: string, path: string, name: 
 
 export function openMap(key: Buffer, id: string, path: string, fields: DocumentData, wire = false) {
   if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("PRIVATE_FIELDS_INVALID");
-  return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
+  return measurePrivateFieldWork("privacy-field-open", () => Object.fromEntries(Object.entries(fields).map(([name, value]) => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || typeof value !== "string") {
       throw new Error("PRIVATE_FIELD_INVALID");
     }
     return [name, openField(key, id, path, name, value, wire)];
-  }));
+  })));
 }
 
 /** 보호 가구의 표시용 조회는 이관 전 평문, 혼합 저장, 미인증 필드를 허용하지 않습니다. */

@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FirebaseDividendHoldingQuery } from "../../../src/adapters/firebase/portfolio/firebaseDividendHoldingQuery";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
 
@@ -20,6 +20,30 @@ function fixture() {
   return { db, query: new FirebaseDividendHoldingQuery(db as unknown as Firestore) };
 }
 describe("T-DIV-008 DIV-005 완료 이관의 최초 수량 근거", () => {
+  it("암호화 가구는 한 작업에서 이관 후보를 한 번만 읽고 종목과 계좌별로 분리한다", async () => {
+    const { db, query } = fixture();
+    const plan = "operationsMigrationPlans/plan";
+    const candidates = plan + "/candidates";
+    db.seed("households/house", { encryptionVersion: 1 });
+    db.seed(plan, { ...db.document(plan), nextIndex: 2, candidateCount: 2 });
+    const original = db.document(candidates + "/position")!;
+    const other = { ...original.targetData as object, instrumentCode: "123456", assetId: "other", quantity: 100 };
+    db.seed(candidates + "/other", {
+      ...original, targetPath: "households/house/assets/other/positions/holding", targetData: other,
+    });
+    const reads = vi.spyOn(db, "documentsInCollection");
+    const otherInput = { ...input, sourceAssetIds: ["other"], instrumentCode: "123456" };
+    const [pension, second] = await Promise.all([
+      query.listPositionHistory(input), query.listPositionHistory(otherInput),
+    ]);
+    expect(pension).toMatchObject([{ assetId: "pension", quantity: 855 }]);
+    expect(second).toMatchObject([{ assetId: "other", quantity: 100 }]);
+    expect(await query.listPositionHistory({ ...otherInput, sourceAssetIds: ["pension"] })).toEqual([]);
+    expect(reads.mock.calls.filter(([path]) => path === candidates)).toHaveLength(1);
+    const next = new FirebaseDividendHoldingQuery(db as unknown as Firestore);
+    expect(await next.listPositionHistory(input)).toEqual(pension);
+    expect(reads.mock.calls.filter(([path]) => path === candidates)).toHaveLength(2);
+  });
   it("계획 관측 시각의 서울 날짜와 855주를 쓰고 현재 수량·운영 문서를 변경하지 않는다", async () => {
     const { db, query } = fixture();
     const before = db.paths().map(path => [path, db.document(path)]);

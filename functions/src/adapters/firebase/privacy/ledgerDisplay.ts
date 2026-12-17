@@ -1,4 +1,11 @@
+import { createHash } from "node:crypto";
 import type { DocumentData } from "firebase-admin/firestore";
+
+/** 서버 최초 응답과 실시간 구독의 암호문이 일치하는지 확인하는 값입니다. */
+export function ledgerDigest(fields: Record<string, string>) {
+  return createHash("sha256")
+    .update(JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]))).digest("hex");
+}
 
 // 홈과 검색은 같은 원장 표시 필드만 제공합니다. 암호문, 수집 원문과 내부 이력은 보내지 않습니다.
 const transactionFields = [

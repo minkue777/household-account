@@ -17,6 +17,15 @@ import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutb
 
 const EVENTS = "dividend_events";
 const PROJECTIONS = "dividend_snapshots";
+const annualEventFields = [
+  "eventId", "householdId", "status", "instrumentCode", "stockCode", "instrumentName", "stockName",
+  "recordDate", "paymentDate", "perShareAmount", "eligibleQuantity", "totalAmount", "aggregateVersion",
+];
+const scheduledEventFields = [...annualEventFields, "sourceDisclosureId", "sourceAssetIds", "eligibilityContributions"];
+const announcementIdentity = [
+  "householdId", "instrumentCode", "stockCode", "sourceDisclosureId", "disclosureAliases",
+  "recordDate", "paymentDate", "perShareAmount",
+];
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -226,12 +235,15 @@ export class FirebaseDividendEventRuntimeRepository
 {
   constructor(private readonly database: firestore.Firestore) {}
 
-  private async matchingAnnouncement(input: { readonly target: DividendHoldingTargetView; readonly disclosure: KindDividendDisclosure }) {
+  private async matchingAnnouncement(
+    input: { readonly target: DividendHoldingTargetView; readonly disclosure: KindDividendDisclosure },
+    fieldMask: string[],
+  ) {
     const { target, disclosure } = input;
     const events = this.database.collection(EVENTS);
-    const canonical = await events.doc(hash(stableEventId(
+    const [canonical] = await this.database.getAll(events.doc(hash(stableEventId(
       target.householdId, disclosure.sourceDisclosureId, disclosure.instrumentCode,
-    ))).get();
+    ))), { fieldMask });
     const canonicalData = canonical.data();
     if (canonicalData?.householdId === target.householdId
       && currentSourceMatches(canonicalData, disclosure.sourceDisclosureId, disclosure.instrumentCode)) return canonical;
@@ -240,8 +252,8 @@ export class FirebaseDividendEventRuntimeRepository
     // original event. Narrow by identity rather than rereading a household's history.
     const [bySource, byAlias] = await Promise.all([
       events.where("householdId", "==", target.householdId)
-        .where("sourceDisclosureId", "==", disclosure.sourceDisclosureId).get(),
-      events.where("disclosureAliases", "array-contains", disclosure.sourceDisclosureId).get(),
+        .where("sourceDisclosureId", "==", disclosure.sourceDisclosureId).select(...fieldMask).get(),
+      events.where("disclosureAliases", "array-contains", disclosure.sourceDisclosureId).select(...fieldMask).get(),
     ]);
     const matching = [...bySource.docs, ...byAlias.docs]
       .filter(document => document.data().householdId === target.householdId
@@ -253,13 +265,13 @@ export class FirebaseDividendEventRuntimeRepository
     const legacy = await events.where("householdId", "==", target.householdId)
       .where("recordDate", "==", disclosure.recordDate)
       .where("paymentDate", "==", disclosure.paymentDate)
-      .where("perShareAmount", "==", disclosure.perShareAmount).get();
+      .where("perShareAmount", "==", disclosure.perShareAmount).select(...fieldMask).get();
     return legacy.docs.find(document => text(document.data().sourceDisclosureId) === undefined
       && sameDisclosureFact(document.data(), disclosure));
   }
 
   async findAnnouncement(input: { readonly target: DividendHoldingTargetView; readonly disclosure: KindDividendDisclosure }) {
-    const matching = await this.matchingAnnouncement(input);
+    const matching = await this.matchingAnnouncement(input, [...scheduledEventFields, "disclosureAliases"]);
     return matching === undefined ? undefined : scheduledEvent(matching);
   }
 
@@ -272,7 +284,8 @@ export class FirebaseDividendEventRuntimeRepository
     readonly correction?: { readonly expectedVersion: number; readonly eligibleQuantity: number; readonly evidence: readonly DividendLifecycleEvidence[] };
   }): Promise<DividendAnnouncementUpsertResult> {
     const receipt = receiptReference(this.database, input.idempotencyKey);
-    const matching = await this.matchingAnnouncement(input);
+    // 실제 수량과 지급 내역은 아래 트랜잭션에서 검증하므로 여기서는 공개된 식별 정보만 읽습니다.
+    const matching = await this.matchingAnnouncement(input, announcementIdentity);
     const canonicalEventId = stableEventId(
       input.target.householdId,
       input.disclosure.sourceDisclosureId,
@@ -418,11 +431,16 @@ export class FirebaseDividendEventRuntimeRepository
   async listNonterminal(input: { readonly cursor?: string; readonly limit: number }) {
     let query = this.database.collection(EVENTS).orderBy("__name__").limit(input.limit);
     if (input.cursor !== undefined) query = query.startAfter(input.cursor);
-    const snapshot = await query.get();
-    const items = snapshot.docs.flatMap((document) => {
-        const event = scheduledEvent(document);
-        return event === undefined ? [] : [event];
-      });
+    // 지급 완료 건은 상태만 읽습니다. status가 없는 구형 문서도 있어 커서는 전체 페이지 기준입니다.
+    const snapshot = await query.select("householdId", "status").get();
+    const pending = snapshot.docs.filter(doc => doc.get("status") !== "paid");
+    const documents = pending.length ? await this.database.getAll(...pending.map(doc => doc.ref), {
+      fieldMask: scheduledEventFields,
+    }) : [];
+    const items = documents.flatMap(document => {
+      const event = scheduledEvent(document);
+      return event === undefined ? [] : [event];
+    });
     return {
       items,
       ...(snapshot.size === input.limit
@@ -562,10 +580,7 @@ export class FirebaseDividendEventRuntimeRepository
     readonly observedAt: string;
   }): Promise<{ readonly projectionCount: number }> {
     const [eventSnapshot, projectionSnapshot] = await Promise.all([
-      this.database.collection(EVENTS).select(
-        "eventId", "householdId", "status", "instrumentCode", "stockCode", "instrumentName", "stockName",
-        "recordDate", "paymentDate", "perShareAmount", "eligibleQuantity", "totalAmount", "aggregateVersion",
-      ).get(),
+      this.database.collection(EVENTS).select(...annualEventFields).get(),
       this.database.collection(PROJECTIONS).select("householdId", "year").get(),
     ]);
     const grouped = new Map<

@@ -13,11 +13,13 @@ import {
   db,
 } from '@/platform/read-model/firestoreReadModel';
 import type { QuerySnapshot as ServerQuerySnapshot } from '@/platform/read-model/firestoreServerReadModel';
+import { initialLedgerDeadline, type InitialLedgerRows } from '@/platform/read-model/privateFieldSnapshots';
 import type { Expense, TransactionType } from '@/types/expense';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 import { isVisibleLedgerReadDocument } from '@/features/ledger/application/ledgerReadVisibility';
 import { getClientSessionScope, requireClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { recordClientStartupTiming } from '@/platform/performance/clientStartupDiagnostics';
+import { readProtectedLedgerRange } from './ledgerRangeRead';
 import { mapDocToExpense, mapExpenseReadData } from './ledgerExpenseMapping';
 
 export const LEDGER_COLLECTION = 'ledgerTransactions';
@@ -156,6 +158,16 @@ function visibleTransactions(snapshot: ServerQuerySnapshot): Expense[] {
   });
 }
 
+// 같은 세션에서 방금 미리 읽은 월만 첫 서버 구독과 대조합니다. 월 이름만으로는 재사용하지 않습니다.
+const prefetchedRows = new WeakMap<Expense[], { scope: ClientSessionScope; rows: InitialLedgerRows }>();
+
+function consumePrefetch(scope: ClientSessionScope, transactions?: Expense[]) {
+  if (!transactions) return;
+  const saved = prefetchedRows.get(transactions);
+  prefetchedRows.delete(transactions);
+  if (saved?.scope === scope && initialLedgerDeadline(saved.rows) > Date.now()) return saved.rows;
+}
+
 /**
  * 특정 월의 지출과 수입을 하나의 실시간 원본으로 구독합니다.
  *
@@ -165,7 +177,7 @@ export function subscribeToMonthlyTransactions(
   year: number,
   month: number,
   callback: (transactions: Expense[]) => void,
-  options: Pick<ExpenseQueryOptions, 'onError'> = {}
+  options: Pick<ExpenseQueryOptions, 'onError'> & { prefetched?: Expense[] } = {}
 ): () => void {
   const { onError } = options;
   const scope = requireClientSessionScope();
@@ -199,7 +211,8 @@ export function subscribeToMonthlyTransactions(
         if (!hasServerSnapshot && snapshot.metadata.fromCache) return;
         hasServerSnapshot = true;
         projection.publish(readSnapshot(snapshot), snapshot.metadata?.fromCache === false ? 'server' : 'cache');
-      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); }, initial);
+      }, error => { if (active && getClientSessionScope() === scope) onError?.(error); },
+        initial ?? consumePrefetch(scope, options.prefetched) ?? 'server-first');
     },
   });
 
@@ -222,7 +235,15 @@ export async function readMonthlyTransactionsForPrefetch(
   month: number
 ): Promise<Expense[]> {
   const { startDate, endDate } = monthRange(year, month);
-  return visibleTransactions(await readMonthlyLedger(getHouseholdId(), startDate, endDate));
+  const scope = requireClientSessionScope();
+  const rows = await readProtectedLedgerRange(scope, startDate, endDate, 'all');
+  if (!rows) return visibleTransactions(await readMonthlyLedger(getHouseholdId(scope), startDate, endDate));
+  const transactions = rows.map(row => mapExpenseReadData(row.id, row.data));
+  if (rows.length) {
+    prefetchedRows.set(transactions, { scope, rows });
+    setTimeout(() => prefetchedRows.delete(transactions), initialLedgerDeadline(rows) - Date.now());
+  }
+  return transactions;
 }
 
 /**
@@ -251,23 +272,40 @@ export function subscribeToDateRangeExpenses(
   const q = ledgerRangeQuery(householdId, startDate, endDate, transactionType);
   const readSnapshot = createExpenseSnapshotReader();
   let waitingForServer = options.serverFirst;
-  recordClientStartupTiming('yearSummaryListenStarted');
-  const unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
-    if (!active || getClientSessionScope() !== scope) return;
-    recordClientStartupTiming('yearSummaryFirstSnapshotReceived');
-    if (!snapshot.metadata.fromCache) recordClientStartupTiming('yearSummaryServerSnapshotReceived');
-    // 월 원장의 일부 문서만 있는 초기 캐시로 연간 합계를 확정하지 않습니다.
-    // 첫 서버 응답부터 전체 문서로 시작하고 재연결 중의 변경은 계속 반영합니다.
-    if (waitingForServer && snapshot.metadata.fromCache) return;
-    waitingForServer = false;
-    projection.publish(readSnapshot(snapshot), snapshot.metadata?.fromCache === false ? 'server' : 'cache');
-  }, (error) => {
-    if (active && getClientSessionScope() === scope) options.onError?.(error);
-  });
+  const current = () => active && getClientSessionScope() === scope;
+  const fail = (error: unknown) => { if (current()) options.onError?.(error); };
+  let unsubscribe: (() => void) | undefined;
+  function listen(rows?: InitialLedgerRows) {
+    if (!current()) return;
+    recordClientStartupTiming('yearSummaryListenStarted');
+    unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      if (!current()) return;
+      recordClientStartupTiming('yearSummaryFirstSnapshotReceived');
+      if (!snapshot.metadata.fromCache) recordClientStartupTiming('yearSummaryServerSnapshotReceived');
+      // 월 원장의 일부 문서만 있는 초기 캐시로 연간 합계를 확정하지 않습니다.
+      if (waitingForServer && snapshot.metadata.fromCache) return;
+      waitingForServer = false;
+      projection.publish(readSnapshot(snapshot), snapshot.metadata?.fromCache === false ? 'server' : 'cache');
+    }, fail, rows ?? (options.serverFirst ? 'server-first' : undefined));
+  }
+
+  // 지출 구독에는 유형 없는 구형 거래와 수입도 포함됩니다. 같은 범위의 암호문을 모두 대조하고
+  // 화면에는 기존 projection이 요청한 유형만 전달합니다.
+  const initial = options.serverFirst && readProtectedLedgerRange(
+    scope, startDate, endDate, transactionType === 'income' ? 'income' : 'all',
+    () => { if (!current()) throw new Error('SESSION_CHANGED'); },
+  );
+  if (initial) {
+    void initial.then(rows => {
+      if (!current()) return;
+      if (rows) projection.publish(rows.map(row => mapExpenseReadData(row.id, row.data)), 'server');
+      listen(rows);
+    }).catch(fail);
+  } else listen();
 
   return () => {
     active = false;
-    unsubscribe();
+    unsubscribe?.();
     projection.dispose();
   };
 }

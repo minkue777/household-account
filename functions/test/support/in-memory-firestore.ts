@@ -221,6 +221,10 @@ class MemoryCollectionReference extends MemoryQuery {
 class MemoryDocumentReference {
   readonly kind = "document";
 
+  get firestore(): InMemoryFirestore | undefined {
+    return this.database;
+  }
+
   constructor(
     readonly path: string,
     private readonly database?: InMemoryFirestore,

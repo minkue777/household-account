@@ -1,10 +1,12 @@
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { decodeProtectedDocument, openMap, sealField } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
-import { readProtectedSearchPage } from "./searchPage";
+import { readProtectedAssetStatistics, type AssetStatisticsRequest } from "./assetStatistics";
+import { readProtectedLedgerPage, type LedgerRange } from "./searchPage";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
 import { protectedFirestore, type FirestoreCodec } from "./protectedFirestore";
+import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
 
 const keyStores = new WeakMap<Firestore, HouseholdKeys>();
 const root = /^households\/([^/]+)$/;
@@ -47,13 +49,23 @@ export async function readMemberHomeMonth(db: Firestore, id: string, uid: string
   return readProtectedHomeMonth(access.root, month, access.key);
 }
 
-export async function readMemberSearchPage(
-  db: Firestore, id: string, uid: string, memberId: string, transactionType: "expense" | "income", afterId?: string,
+export async function readMemberLedgerPage(
+  db: Firestore, id: string, uid: string, memberId: string,
+  transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange,
 ) {
   const access = await memberAccess(db, id, uid, memberId);
   if (!access) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedSearchPage(access.root, access.key, transactionType, afterId);
+  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range);
+}
+
+export async function readMemberAssetStatistics(
+  db: Firestore, id: string, uid: string, memberId: string, request: AssetStatisticsRequest,
+) {
+  const access = await memberAccess(db, id, uid, memberId);
+  if (!access) return undefined;
+  if (access.kind === "plain") return { kind: "fallback" as const };
+  return readProtectedAssetStatistics(access.root, access.key, request);
 }
 
 export async function openMemberFields(
@@ -98,7 +110,8 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         const value = data[name];
         const remove = value instanceof FieldValue && value.isEqual(FieldValue.delete());
         if (!partial && remove) throw new Error("PRIVATE_INVALID_TRANSFORM");
-        const encrypted = remove ? FieldValue.delete() : sealField(key, id, path, name, value);
+        const encrypted = remove ? FieldValue.delete()
+          : measurePrivateFieldWork("privacy-field-seal", () => sealField(key, id, path, name, value));
         // 평문 문서의 필드만 삭제하면 Firestore는 빈 암호문 map을 만들지 않습니다.
         // 이때 소유자 표시만 새로 생기면 이후 복호화할 수 없습니다.
         if (!remove && !path.startsWith("households/")) output.privateHouseholdIdV1 = id;
@@ -110,7 +123,7 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
       if (mode !== "update") output.privateFieldsV1 = fields;
       return output;
     },
-    async decode(path, data) {
+    async decode(path, data, projected) {
       if (root.test(path)) {
         const { encryptedHouseholdKey: _wrapped, ...metadata } = data;
         return metadata;
@@ -118,9 +131,15 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
       if (!("privateFieldsV1" in data) && !("privateHouseholdIdV1" in data)) return data;
       const id = privacyHouseholdId(path, data);
       if (!id) throw new Error("PRIVATE_OWNER_MISSING");
+      const { privateFieldsV1, privateHouseholdIdV1: _id, ...clear } = data;
+      // 최상위 컬렉션에서 공개 필드만 조회하면 소유자 표시만 남을 수 있습니다.
+      // 평문으로 노출된 보호 필드나 손상된 전체 문서는 허용하지 않습니다.
+      if (projected && privateFieldsV1 === undefined) {
+        if (privateFieldNames(path, clear).length) throw new Error("PRIVATE_FIELD_CONFLICT");
+        return clear;
+      }
       const key = await keys.get(id);
       if (!key) throw new Error("PRIVATE_KEY_MISSING");
-      const { privateFieldsV1, privateHouseholdIdV1: _id, ...clear } = data;
       const values = openMap(key, id, path, privateFieldsV1);
       if (Object.keys(values).some(name => Object.prototype.hasOwnProperty.call(clear, name))) throw new Error("PRIVATE_FIELD_CONFLICT");
       return { ...clear, ...values };

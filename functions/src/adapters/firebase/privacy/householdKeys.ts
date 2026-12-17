@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { measureCurrentInteractiveLatency } from "../../../observability/interactiveLatency";
 
 export interface KeyService {
   wrap(householdId: string, key: Buffer): Promise<string>;
@@ -102,7 +103,8 @@ export class HouseholdKeys {
     const metadata = record ?? (await this.raw.collection("households").doc(id).get()).data();
     if (!metadata) throw new Error("PRIVATE_HOUSEHOLD_MISSING");
     if (!protectedMetadata(metadata)) return undefined;
-    const key = await this.kms.unwrap(id, metadata!.encryptedHouseholdKey);
+    const key = await measureCurrentInteractiveLatency("privacy-key-open",
+      () => this.kms.unwrap(id, metadata.encryptedHouseholdKey));
     if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");
     const now = Date.now();
     for (const [owner, entry] of this.cache) {

@@ -6,6 +6,7 @@ import { createHouseholdCodec, privacyFirestore } from "../../../src/adapters/fi
 import { openField, sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
 import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { startInteractiveLatencyInvocation, type InteractiveLatencyLogEntry } from "../../../src/observability/interactiveLatency";
 
 const path = "households/alpha/ledgerTransactions/txn";
 const active = { lifecycleState: "active", householdId: "alpha" };
@@ -22,6 +23,59 @@ function setup() {
 }
 
 describe("가구별 보호 저장", () => {
+  it("결제 한 건에서 여러 필드를 처리해도 암복호화 시간만 요청별로 합산한다", async () => {
+    const { codec } = setup();
+    const entries: InteractiveLatencyLogEntry[] = [];
+    let tick = 0;
+    const trace = startInteractiveLatencyInvocation("addExpenseFromMessage", {
+      clock: { now: () => ++tick }, sink: { write: entry => entries.push(entry) },
+    });
+    await trace.run(async () => {
+      const data = await codec.encode(path, { merchant: "테스트 상호", amountInWon: 67891 }, "set");
+      await codec.decode(path, data);
+      await codec.decode(path, data);
+    });
+    trace.complete("succeeded");
+    expect(entries.filter(e => e.stage === "privacy-field-open").map(e => e.elapsedMs)).toEqual([2]);
+    expect(entries.filter(e => e.stage === "privacy-field-seal").map(e => e.elapsedMs)).toEqual([2]);
+    expect(JSON.stringify(entries)).not.toMatch(/테스트 상호|:67891\b|merchant|amountInWon/);
+  });
+
+  it("실제로 키를 연 요청만 대기 시간을 한 번 기록하고 키나 가구를 로그에 남기지 않는다", async () => {
+    const { keys } = setup();
+    const entries: InteractiveLatencyLogEntry[] = [];
+    for (const endpoint of ["submitAndroidRawNotification", "addExpenseFromMessage"] as const) {
+      const trace = startInteractiveLatencyInvocation(endpoint, { sink: { write: entry => entries.push(entry) } });
+      await trace.run(() => Promise.all([keys.get("alpha"), keys.get("alpha")]));
+      trace.complete("succeeded");
+    }
+    expect(entries.map(entry => entry.stage)).toEqual(["privacy-key-open", "total", "total"]);
+    expect(JSON.stringify(entries)).not.toMatch(/alpha|wrapped/);
+  });
+
+  it("부분 조회는 요청한 최상위 암호문만 열고 손상된 다른 필드를 반환하지 않는다", async () => {
+    const { raw, sdk, key, kms } = setup();
+    const db = privacyFirestore(sdk, kms);
+    const doc = db.doc("dividend_snapshots/alpha_2026");
+    raw.seed(doc.path, { householdId: "alpha", year: 2026, privateHouseholdIdV1: "alpha", privateFieldsV1: {
+      events: sealField(key, "alpha", doc.path, "events", { first: { amount: 100, quantity: 2 } }),
+      monthlyData: "damaged",
+    } });
+    expect((await doc.parent.select("householdId", "year").get()).docs[0].data())
+      .toEqual({ householdId: "alpha", year: 2026 });
+    expect(kms.unwrap).not.toHaveBeenCalled();
+    const [selected] = await db.getAll(doc, { fieldMask: ["events.first.amount", "events.first.quantity"] });
+    expect(selected.data()).toEqual({ events: { first: { amount: 100, quantity: 2 } } });
+    expect((await doc.parent.select("events.first.amount").get()).docs[0].data())
+      .toEqual({ events: { first: { amount: 100 } } });
+    await expect(doc.parent.select("monthlyData").get()).rejects.toThrow();
+    await expect(doc.get()).rejects.toThrow();
+    raw.seed(doc.path, { privateHouseholdIdV1: "alpha", events: { first: { amount: 100 } } });
+    await expect(doc.parent.select("events").get()).rejects.toThrow("PRIVATE_FIELD_CONFLICT");
+    raw.seed(doc.path, { householdId: "beta", privateHouseholdIdV1: "alpha" });
+    await expect(doc.parent.select("householdId").get()).rejects.toThrow("PRIVACY_HOUSEHOLD_MISMATCH");
+  });
+
   it("같은 값도 매번 다르게 보호하며 다른 키, 가구, 경로, 필드, 변조된 값으로 열 수 없다", () => {
     const key = randomBytes(32);
     const box = sealField(key, "alpha", path, "amount", 12345);

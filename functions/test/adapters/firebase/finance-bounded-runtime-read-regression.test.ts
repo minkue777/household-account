@@ -1,12 +1,12 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FirebaseRecurringFinanceUnitOfWork } from "../../../src/adapters/firebase/recurring/firebaseRecurringFinanceUnitOfWork";
 import { createRecurringSchedulerWorkflowApplication } from "../../../src/contexts/household-finance/recurring/application/recurringSchedulerWorkflowApplication";
 import { FirebaseDividendHoldingQuery } from "../../../src/adapters/firebase/portfolio/firebaseDividendHoldingQuery";
 import { FirebaseDividendEventRuntimeRepository } from "../../../src/adapters/firebase/dividends/firebaseDividendEventRuntimeRepository";
 import { createPortfolioHouseholdCommandHandlers } from "../../../src/bootstrap/commands/portfolioHouseholdCommandHandlers";
 import type { HouseholdCommandExecutionContext } from "../../../src/bootstrap/commands/householdCommand";
-import { InMemoryFirestore } from "../../support/in-memory-firestore";
+import { documentReadPaths, InMemoryFirestore } from "../../support/in-memory-firestore";
 
 describe("Finance production query boundaries", () => {
   it("updates one Asset name without loading other Assets, Positions, or Automation plans", async () => {
@@ -65,5 +65,25 @@ describe("Finance production query boundaries", () => {
     const events = new FirebaseDividendEventRuntimeRepository(memory as unknown as Firestore);
     expect(await events.listNonterminal({ limit: 1 })).toEqual({ items: [], nextCursor: "a-paid" });
     expect((await events.listNonterminal({ limit: 1, cursor: "a-paid" })).items).toHaveLength(1);
+  });
+
+  it("지급 완료 배당의 상세 조회를 건너뛰되 구형 상태 누락 건과 확정 근거는 유지한다", async () => {
+    const memory = new InMemoryFirestore();
+    const base = {
+      householdId: "house", stockCode: "ETF1", stockName: "ETF1", sourceAssetIds: ["a"],
+      recordDate: "2026-09-01", paymentDate: "2026-09-20", perShareAmount: 100,
+      eligibleQuantity: 2, totalAmount: 200, eligibilityContributions: [{ assetId: "a", quantity: 2 }],
+    };
+    memory.seed("dividend_events/a-paid", { ...base, status: "paid" });
+    memory.seed("dividend_events/b-legacy", base);
+    const reads = vi.spyOn(memory, "getAll");
+    const events = new FirebaseDividendEventRuntimeRepository(memory as unknown as Firestore);
+    const page = await events.listNonterminal({ limit: 2 });
+    expect(page.nextCursor).toBe("b-legacy");
+    expect(page.items).toMatchObject([{
+      documentId: "b-legacy", status: "fixed", instrumentCode: "ETF1", totalAmount: 200,
+      sourceAssetIds: ["a"], eligibilityAssetIds: ["a"],
+    }]);
+    expect(reads.mock.calls.flatMap(documentReadPaths)).toEqual(["dividend_events/b-legacy"]);
   });
 });

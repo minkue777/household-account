@@ -150,4 +150,19 @@ test('신규 보호 가구의 지출을 암호문으로 저장하고 가구원�
   expect(result.value.transactions.map((row: { id: string }) => row.id).sort())
     .toEqual([id, capture.transactionResult.transactionId].sort());
   expect(JSON.stringify(result)).not.toContain('privateFieldsV1');
+
+  const period = page.waitForResponse(response => {
+    if (!response.url().endsWith('/executeHouseholdQuery') || response.request().method() !== 'POST') return false;
+    const query = response.request().postDataJSON().data;
+    return query.query === 'ledger.get-range-page.v1' && query.payload.transactionType === 'expense';
+  });
+  await page.goto('/stats');
+  await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('127,921원');
+  const rangeResponse = await period;
+  expect((await rangeResponse.json()).result.result).toMatchObject({
+    kind: 'succeeded', value: { kind: 'ready', nextAfterDate: null, nextAfterId: null, scanned: 2 },
+  });
+  const outsideRange = await callEmulatorFunction(request, 'executeHouseholdQuery',
+    rangeResponse.request().postDataJSON().data, outsider.idToken);
+  expect(outsideRange).toMatchObject({ result: { kind: 'rejected', error: { code: 'FORBIDDEN' } } });
 });

@@ -7,7 +7,13 @@ export const HOUSEHOLD_QUERY_RESPONSE_CONTRACT_VERSION =
 export interface HouseholdQueryPayloads {
   'ledger.get-home-month.v1': { month: string };
   'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string };
+  'ledger.get-range-page.v1': {
+    startDate: string; endDate: string; transactionType: 'expense' | 'income' | 'all';
+    afterDate?: string; afterId?: string;
+  };
   'shortcut.get-credential-status.v1': Record<string, never>;
+  'reporting.get-asset-history.v1': { endDate: string; afterDate?: string; afterId?: string };
+  'reporting.get-dividend-year.v1': { year: number; afterId?: string };
   'portfolio.search-instruments.v1': {
     assetClass: 'stock' | 'crypto';
     query: string;
@@ -86,6 +92,28 @@ export interface HouseholdQueryResults {
   'ledger.get-search-page.v1': {
     kind: 'ready';
     transactions: Array<{ id: string; data: Record<string, unknown> }>;
+    nextAfterId: string | null;
+  } | { kind: 'fallback' };
+  'ledger.get-range-page.v1': {
+    kind: 'ready';
+    transactions: ProtectedHomeMonth['transactions'];
+    scanned: number;
+    nextAfterId: string | null;
+    nextAfterDate: string | null;
+  } | { kind: 'fallback' };
+  'reporting.get-asset-history.v1': {
+    kind: 'ready';
+    householdId: string;
+    rows: Array<{ id: string; data: Record<string, unknown> }>;
+    nextAfterId: string | null;
+    nextAfterDate: string | null;
+  } | { kind: 'fallback' };
+  'reporting.get-dividend-year.v1': {
+    kind: 'ready';
+    householdId: string;
+    year: number;
+    snapshot: Record<string, unknown> | null;
+    events: Array<{ id: string; data: Record<string, unknown> }>;
     nextAfterId: string | null;
   } | { kind: 'fallback' };
   'shortcut.get-credential-status.v1':

@@ -7,7 +7,7 @@ import {
 
 export interface FirestoreCodec {
   encode(path: string, data: DocumentData, mode: "set" | "merge" | "update" | "create"): Promise<DocumentData>;
-  decode(path: string, data: DocumentData): Promise<DocumentData>;
+  decode(path: string, data: DocumentData, projected?: boolean): Promise<DocumentData>;
 }
 
 const privateFields = "privateFieldsV1";
@@ -49,7 +49,7 @@ function valueAt(data: DocumentData, path: string[]): unknown {
     isMap(value) && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined, data);
 }
 
-// 암호문 map 전체를 읽더라도 select/getAll이 요청한 필드만 반환합니다.
+// 복호화한 객체에서도 select/getAll이 지정한 하위 필드만 반환합니다.
 function project(data: DocumentData, fields?: Mask): DocumentData {
   if (!fields) return data;
   const result: DocumentData = Object.create(null);
@@ -66,7 +66,16 @@ function project(data: DocumentData, fields?: Mask): DocumentData {
 }
 
 function readMask(fields: Mask): Field[] {
-  return fields.length ? [...fields, privateFields, "privateHouseholdIdV1"] : [];
+  if (!fields.length) return [];
+  // 객체는 최상위 필드 단위로 암호화합니다. SDK FieldPath의 내부 표현은 해석하지 않습니다.
+  const roots = new Set<string>();
+  for (const field of fields) {
+    if (typeof field !== "string" || field.startsWith(privateFields)) {
+      return [...fields, privateFields, "privateHouseholdIdV1"];
+    }
+    roots.add(privateFields + "." + field.split(".")[0]);
+  }
+  return [...fields, ...roots, "privateHouseholdIdV1"];
 }
 
 /** Admin SDK의 동기 참조/쓰기 API를 유지하고 실제 I/O 경계에서만 코덱을 기다립니다. */
@@ -96,7 +105,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
 
   async function snapshot<T extends DocumentSnapshot>(source: T, mask?: Mask): Promise<T> {
     const stored = source.data();
-    const data = stored === undefined ? undefined : project(await codec.decode(source.ref.path, stored), mask);
+    const data = stored === undefined ? undefined : project(await codec.decode(source.ref.path, stored, !!mask), mask);
     return wrap(source, {
       ref: document(source.ref),
       data: () => copy(data, document),

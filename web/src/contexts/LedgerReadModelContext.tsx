@@ -323,7 +323,7 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
             setStatus('ready');
             setError(null);
           },
-          { onError }
+          { onError, prefetched: periodCacheRef.current.get(readQueryKey) }
         );
       })
       .catch(onError);

@@ -17,6 +17,8 @@ const request = {
   contractVersion: "household-query.v1", queryId: "search", householdId, query: "ledger.get-search-page.v1",
   payload: { transactionType: "expense" },
 };
+const range = { startDate: "2026-12-01", endDate: "2026-12-31", transactionType: "expense" };
+const rangeRequest = { ...request, query: "ledger.get-range-page.v1", payload: range };
 
 function setup() {
   // 메모리 Firestore는 문서 ID를 예약 필드 이름으로 비교합니다.
@@ -26,14 +28,74 @@ function setup() {
   const unwrap = vi.fn(async () => key);
   const db = privacyFirestore(raw as unknown as Firestore, { wrap: async () => "wrapped", unwrap });
   const memberships = new FirebaseHouseholdCommandMembershipAdapter(db);
-  const router = createHouseholdQueryRouter({ handlers: new Map([[request.query, searchPageQuery(db)]]), memberships });
+  const router = createHouseholdQueryRouter({ handlers: new Map([
+    [request.query, searchPageQuery(db)], [rangeRequest.query, searchPageQuery(db, "range")],
+  ]), memberships });
   raw.seed(home, metadata);
   raw.seed(memberships.claimReference("user").path, member);
   raw.seed(home + "/memberships/user", member);
   const read = (payload: Record<string, unknown> = request.payload) =>
     router.execute({ principalUid: "user", request: { ...request, payload } });
-  return { db, raw, router, read, unwrap };
+  const readRange = (payload: Record<string, unknown> = range) =>
+    router.execute({ principalUid: "user", request: { ...rangeRequest, payload } });
+  return { db, raw, router, read, readRange, unwrap };
 }
+
+describe("보호 가구의 기간별 거래 조회", () => {
+  it("통계 지출에는 구형 거래를 남기고 연간 지출 구독에는 수입까지 대조할 수 있는 값을 제공한다", async () => {
+    const { db, raw, readRange } = setup();
+    const legacy = { householdId, accountingDate: range.startDate, amount: 100 };
+    const income = { ...expense, accountingDate: range.endDate, transactionType: "income" };
+    await db.doc(ledger + "legacy").set({ ...legacy, rawText: "제외" });
+    await db.doc(ledger + "income").set(income);
+    // 기간 밖의 문서는 복호화하지 않습니다.
+    raw.seed(ledger + "before", { ...expense, accountingDate: "2026-11-30" });
+    raw.seed(ledger + "after", { ...expense, accountingDate: "2027-01-01" });
+    const digest = expect.stringMatching(/^[a-f0-9]{64}$/);
+    for (const [transactionType, transactions, scanned] of [
+      ["expense", [{ id: "legacy", data: legacy, digest }], 2],
+      ["income", [{ id: "income", data: income, digest }], 1],
+      ["all", [{ id: "legacy", data: legacy, digest }, { id: "income", data: income, digest }], 2],
+    ] as const) {
+      await expect(readRange({ ...range, transactionType })).resolves.toEqual({
+        kind: "success", queryId: request.queryId,
+        data: { kind: "ready", transactions, nextAfterId: null, nextAfterDate: null, scanned },
+      });
+    }
+  });
+
+  it("빈 페이지 뒤에 같은 날짜의 나머지 거래와 다음 날짜의 작은 ID도 순서대로 읽는다", async () => {
+    const { raw, db, readRange } = setup();
+    for (let i = 0; i < 5_000; i++) {
+      raw.seed(ledger + "d" + String(i).padStart(4, "0"), { ...expense, lifecycleState: "deleted" });
+    }
+    await db.doc(ledger + "z").set(expense);
+    await db.doc(ledger + "a").set({ ...expense, accountingDate: "2026-12-02" });
+    const cursor = { afterId: "d4999", afterDate: range.startDate };
+    await expect(readRange()).resolves.toMatchObject({
+      kind: "success", data: { transactions: [], nextAfterId: cursor.afterId, nextAfterDate: cursor.afterDate, scanned: 5_000 },
+    });
+    await expect(readRange({ ...range, ...cursor })).resolves.toMatchObject({
+      kind: "success", data: { transactions: [{ id: "z" }, { id: "a" }], nextAfterId: null, nextAfterDate: null, scanned: 2 },
+    });
+  });
+
+  it("잘못된 기간·커서와 대리 조회를 거부하고 다음 페이지에서도 회원 자격을 다시 확인한다", async () => {
+    const { router, raw, readRange, unwrap } = setup();
+    for (const patch of [{ startDate: "2026-00-01" }, { endDate: "2026-11-30" }, { afterId: "a" },
+      { afterDate: range.startDate }, { afterDate: "2026-11-30", afterId: "a" }, { transactionType: "unknown" }, { path: "a" }]) {
+      await expect(readRange({ ...range, ...patch })).resolves.toMatchObject({ kind: "error", code: "INVALID_PAYLOAD" });
+    }
+    await expect(router.execute({ principalUid: "admin", request: rangeRequest, administrator: {
+      principalRef: "admin", capabilities: ["admin.household-data.read"],
+    } })).resolves.toMatchObject({ kind: "error", code: "FORBIDDEN" });
+    expect(unwrap).not.toHaveBeenCalled();
+    await expect(readRange()).resolves.toMatchObject({ kind: "success", data: { transactions: [], scanned: 0 } });
+    raw.seed(home + "/memberships/user", { ...member, lifecycleState: "removed" });
+    await expect(readRange({ ...range, afterId: "a", afterDate: range.startDate }))
+      .resolves.toMatchObject({ kind: "error", code: "HOUSEHOLD_FORBIDDEN" });
+  });
+});
 
 describe("보호 가구의 전 기간 거래 검색", () => {
   it("평문 가구는 키나 원장을 읽지 않고 기존 검색으로 넘기며 보호 가구의 빈 원장은 정상 종료한다", async () => {

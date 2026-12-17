@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { Timestamp, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
 import { decodeProtectedDocument } from "./fieldCipher";
-import { pick, transactionData } from "./ledgerDisplay";
+import { ledgerDigest, pick, transactionData } from "./ledgerDisplay";
 
 const MAX_ROWS = 500;
 const MAX_BYTES = 8_000_000;
@@ -50,10 +49,7 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
     const stored = doc.data();
     if (stored.deletedAt !== undefined || stored.lifecycleState === "deleted" || stored.lifecycleState === "superseded") continue;
     const data = transactionData(decodeProtectedDocument(key, root.id, doc.ref.path, stored));
-    const fields = stored.privateFieldsV1;
-    const digest = createHash("sha256")
-      .update(JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]))).digest("hex");
-    const row = { id: doc.id, data, digest };
+    const row = { id: doc.id, data, digest: ledgerDigest(stored.privateFieldsV1) };
     bytes += Buffer.byteLength(JSON.stringify(row)) + (transactions.length ? 1 : 0);
     if (bytes > MAX_BYTES) return fallback;
     transactions.push(row);

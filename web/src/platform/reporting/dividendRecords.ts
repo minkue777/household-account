@@ -1,5 +1,5 @@
 import { requireClientSessionScope } from '@/composition/clientSessionScope';
-import { collection, db, getDocsFromServer, query, where, type DocumentData, type QueryDocumentSnapshot } from '@/platform/read-model/firestoreServerReadModel';
+import { collection, db, getDocsFromServer, query, where, type DocumentData } from '@/platform/read-model/firestoreServerReadModel';
 
 const DIVIDEND_COLLECTION = 'dividend_snapshots';
 const DIVIDEND_EVENTS_COLLECTION = 'dividend_events';
@@ -54,16 +54,16 @@ function normalizeDividendSnapshotData(data?: DocumentData | null): DividendSnap
   };
 }
 
-function mapDocToDividendEvent(docSnap: QueryDocumentSnapshot<DocumentData>): DividendEventRecord {
-  const data = docSnap.data();
+function mapDocToDividendEvent(id: string, data: DocumentData): DividendEventRecord {
   const paymentDate = String(data.paymentDate || '');
+  const stockCode = String(data.stockCode || data.instrumentCode || '').trim().toUpperCase();
 
   return {
-    id: docSnap.id,
-    eventId: typeof data.eventId === 'string' ? data.eventId : `legacy-dividend:${docSnap.id}`,
+    id,
+    eventId: typeof data.eventId === 'string' ? data.eventId : 'legacy-dividend:' + id,
     householdId: data.householdId,
-    stockCode: String(data.stockCode || '').trim().toUpperCase(),
-    stockName: data.stockName || data.stockCode || '',
+    stockCode,
+    stockName: data.stockName || data.instrumentName || stockCode,
     recordDate: String(data.recordDate || ''),
     paymentDate,
     paymentYear:
@@ -104,13 +104,48 @@ export async function getDividendEventsByYear(year: number): Promise<DividendEve
   const snapshot = await getDocsFromServer(q);
 
   return snapshot.docs
-    .map(mapDocToDividendEvent)
+    .map(doc => mapDocToDividendEvent(doc.id, doc.data()))
     .filter((event) => event.paymentYear === year)
-    .sort((left, right) => {
-      if (left.paymentDate !== right.paymentDate) {
-        return right.paymentDate.localeCompare(left.paymentDate);
-      }
+    .sort(compareDividends);
+}
 
-      return left.stockName.localeCompare(right.stockName, 'ko');
-    });
+function compareDividends(left: DividendEventRecord, right: DividendEventRecord) {
+  return right.paymentDate.localeCompare(left.paymentDate) || left.stockName.localeCompare(right.stockName, 'ko');
+}
+
+export async function getProtectedDividendYear(householdId: string, year: number, assertCurrent: () => void) {
+  const { getHouseholdQueryClient } = await import('@/composition/webQueryRuntime');
+  let snapshot: DividendSnapshotData | null = null;
+  const events: DividendEventRecord[] = [];
+  const seen = new Set<string>();
+  const cursors = new Set<string>();
+  let afterId: string | undefined;
+  while (true) {
+    assertCurrent();
+    const page = await getHouseholdQueryClient().execute('reporting.get-dividend-year.v1',
+      afterId ? { year, afterId } : { year }, { householdId });
+    assertCurrent();
+    if (page.kind === 'fallback' && !afterId) return;
+    if (page.kind !== 'ready' || page.householdId !== householdId || page.year !== year
+      || !Array.isArray(page.events) || page.events.length > 5_000
+      || (page.snapshot !== null && (afterId || !page.snapshot || !Array.isArray(page.snapshot.monthlyData)))) {
+      throw new Error('STATISTICS_DIVIDEND_INVALID');
+    }
+    if (page.snapshot) snapshot = normalizeDividendSnapshotData(page.snapshot);
+    for (const { id, data } of page.events) {
+      const event = mapDocToDividendEvent(id, data);
+      if (!id || id.includes('/') || event.householdId !== householdId || event.paymentYear !== year) {
+        throw new Error('STATISTICS_DIVIDEND_INVALID');
+      }
+      if (seen.has(id)) throw new Error('STATISTICS_CURSOR_REPEATED');
+      seen.add(id);
+      events.push(event);
+    }
+    if (page.nextAfterId === null) return { snapshot, events: events.sort(compareDividends) };
+    if (!page.nextAfterId || page.nextAfterId.includes('/') || cursors.has(page.nextAfterId)) {
+      throw new Error('STATISTICS_CURSOR_INVALID');
+    }
+    cursors.add(page.nextAfterId);
+    afterId = page.nextAfterId;
+  }
 }

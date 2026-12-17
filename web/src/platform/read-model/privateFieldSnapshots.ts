@@ -129,7 +129,15 @@ function withOpenedFields<S extends Snapshot>(snapshot: S, opened: Opened, previ
 
 // 성공한 응답 자체를 식별자로 사용합니다. 다른 조회나 새 구독은 경로만으로 찾을 수 없습니다.
 const initialResults = new WeakMap<ReadQuery, { marker: object; opened: Opened; expiresAt: number }>();
-const consumedRows = new WeakSet<InitialLedgerRows>();
+// 0은 이미 구독에 전달한 결과입니다. 미리 읽은 달은 구독 시점에 유효 시간을 연장하지 않습니다.
+const ledgerDeadlines = new WeakMap<InitialLedgerRows, number>();
+export function initialLedgerDeadline(rows: InitialLedgerRows) {
+  const existing = ledgerDeadlines.get(rows);
+  if (existing !== undefined) return existing;
+  const expiresAt = Date.now() + INITIAL_TTL_MS;
+  ledgerDeadlines.set(rows, expiresAt);
+  return expiresAt;
+}
 
 function takeInitial(initial: ReadQuery | InitialLedgerRows | 'server-first' | undefined): Initial | undefined {
   if (!initial || initial === 'server-first') return;
@@ -139,9 +147,9 @@ function takeInitial(initial: ReadQuery | InitialLedgerRows | 'server-first' | u
     if (seed?.marker === getClientSessionMarker() && seed.expiresAt > Date.now()) return seed;
     return;
   }
-  if (consumedRows.has(initial)) return;
-  consumedRows.add(initial);
-  if (initial.length && globalThis.crypto?.subtle) return { rows: initial, expiresAt: Date.now() + INITIAL_TTL_MS };
+  const expiresAt = initialLedgerDeadline(initial);
+  ledgerDeadlines.set(initial, 0);
+  if (initial.length && globalThis.crypto?.subtle && expiresAt > Date.now()) return { rows: initial, expiresAt };
 }
 
 async function openInitialLedger(

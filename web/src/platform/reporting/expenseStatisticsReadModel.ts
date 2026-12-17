@@ -2,6 +2,7 @@ import { collection, db, orderBy, where } from '@/platform/read-model/firestoreS
 import { readStatisticsPages } from './readStatisticsPages';
 import { getClientSessionScope, requireClientSessionScope } from '@/composition/clientSessionScope';
 import { mapExpenseReadData } from '@/features/ledger/application/ledgerExpenseMapping';
+import { readProtectedLedgerRange } from '@/features/ledger/application/ledgerRangeRead';
 import { isVisibleLedgerReadDocument } from '@/features/ledger/application/ledgerReadVisibility';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
@@ -10,7 +11,7 @@ import type { Expense } from '@/types/expense';
 /** A total is published only after the last page for the captured session. */
 export async function readExpenseStatistics(startDate: string, endDate: string, options: { assertCurrent?: () => void } = {}): Promise<Expense[]> {
   if (startDate > endDate) throw new Error('STATISTICS_PERIOD_INVALID');
-  const scope = { ...requireClientSessionScope() };
+  const scope = requireClientSessionScope();
   const assertCurrent = () => {
     const active = getClientSessionScope();
     if (!active || active.principalUid !== scope.principalUid || active.memberId !== scope.memberId
@@ -19,20 +20,29 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
     options.assertCurrent?.();
   };
   const expenses: Expense[] = [];
+  const add = (id: string, data: Record<string, unknown>) => {
+    if (!isVisibleLedgerReadDocument(data) || (data.transactionType ?? 'expense') !== 'expense') return;
+    if (!Number.isSafeInteger(data.amountInWon) || typeof data.accountingDate !== 'string'
+      || data.accountingDate < startDate || data.accountingDate > endDate) {
+      throw new Error('STATISTICS_SOURCE_INVALID');
+    }
+    expenses.push(mapExpenseReadData(id, data));
+  };
+  const protectedRead = readProtectedLedgerRange(scope, startDate, endDate, 'expense', assertCurrent);
+  if (protectedRead) {
+    const rows = await protectedRead;
+    assertCurrent();
+    if (rows) {
+      for (const row of rows) add(row.id, row.data);
+      return expenses;
+    }
+  }
   await readStatisticsPages(
     collection(db, 'households', scope.householdId, 'ledgerTransactions'),
     [where('householdId', '==', scope.householdId), where('accountingDate', '>=', startDate),
       where('accountingDate', '<=', endDate), orderBy('accountingDate', 'asc')],
     assertCurrent,
-    document => {
-      const data = document.data();
-      if (!isVisibleLedgerReadDocument(data) || (data.transactionType ?? 'expense') !== 'expense') return;
-      if (!Number.isSafeInteger(data.amountInWon) || typeof data.accountingDate !== 'string'
-        || data.accountingDate < startDate || data.accountingDate > endDate) {
-        throw new Error('STATISTICS_SOURCE_INVALID');
-      }
-      expenses.push(mapExpenseReadData(document.id, data));
-    },
+    document => add(document.id, document.data()),
     error => {
       if (!requestMembershipResolution(error)) requestRemoteSessionRecovery();
     },

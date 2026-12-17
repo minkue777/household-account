@@ -104,8 +104,12 @@ describe("Firebase capture cancellation safety", () => {
       }
     });
 
-  it.each(["기존 원화", "캐시백", "엔화"])("[CAN-003] %s 취소는 30일 전 승인까지 원금으로 좁히고 다른 금액과 기간은 읽지 않는다", async (type) => {
+  it.each([
+    ["기존 원화", false], ["캐시백", false], ["엔화", false],
+    ["기존 원화", true], ["캐시백", true], ["엔화", true],
+  ] as const)("[CAN-003] %s 취소는 30일 이내 승인 중 원금이 맞는 증빙만 읽는다 (암호화 %s)", async (type, encrypted) => {
     const memory = new InMemoryFirestore();
+    if (encrypted) memory.seed("households/house-1", { encryptionVersion: 1 });
     const persistence = subject(memory);
     const base = approval("A", 9_500);
     const foreign = { currency: "JPY", amount: 1_000, rateDate: "2026-07-21", rateInWon: 9.5, provider: "frankfurter-ecb" } as const;
@@ -117,7 +121,7 @@ describe("Firebase capture cancellation safety", () => {
     const recorded = await persistence.recordApproval(approved);
     if (recorded.kind !== "recorded") throw new Error("승인 누락");
     const path = "households/house-1/captureRecords";
-    const original = memory.documentsInCollection(path)[0].value;
+    const { path: approvalPath, value: original } = memory.documentsInCollection(path)[0];
     memory.seed(path + "/expired", { ...original, approvalDate: "2026-07-20", captureLineageId: "expired" });
     memory.seed(path + "/later", { ...original, approvalDate: "2026-08-21", captureLineageId: "later" });
     for (let i = 1; i <= 40; i++) {
@@ -131,6 +135,9 @@ describe("Firebase capture cancellation safety", () => {
       tx.get = async target => {
         const result = await get(target);
         if ("docs" in result && "collectionPath" in target && target.collectionPath === path) {
+          if (encrypted) {
+            expect(result.docs.every(doc => doc.get("merchant") === undefined && doc.get("cardEvidence") === undefined)).toBe(true);
+          }
           reads.push(...result.docs.map(doc => doc.ref.path));
         }
         return result;
@@ -138,17 +145,25 @@ describe("Firebase capture cancellation safety", () => {
       return operation(tx);
     });
     const cancellation = cancellationFor(approved, "boundary");
+    memory.clearTransactionReads();
     const result = await persistence.cancel({ ...cancellation, branch: {
       ...cancellation.branch, cancellationDate: "2026-08-20", observedAt: "2026-08-20T09:00:00+09:00",
       amountInWon: type === "캐시백" ? 10_000 : type === "엔화" ? 9_000 : 9_500,
       ...(type === "엔화" ? { foreignPayment: { ...foreign, rateInWon: 9, rateDate: "2026-08-20" } } : {}),
     } });
     expect(result).toEqual({ kind: "cancelled", transactionIds: [recorded.transactionId] });
-    expect(reads).toHaveLength(1);
+    if (encrypted) {
+      expect(reads).toHaveLength(41);
+      const evidence = memory.transactionReads().filter(read => read.kind === "document" && read.path.startsWith(path + "/"));
+      expect(evidence.map(read => read.path)).toEqual([approvalPath]);
+    } else {
+      expect(reads).toHaveLength(1);
+    }
   });
 
-  it.each([0, 500])("[T-CAN-LINEAGE-001][CAN-003] 같은 카드·매장·승인금액의 두 건은 모두 보존한다 (캐시백 %i원)", async cashback => {
+  it.each([[0, false], [500, false], [0, true], [500, true]] as const)("[T-CAN-LINEAGE-001][CAN-003] 같은 카드·매장·승인금액의 두 건은 모두 보존한다 (캐시백 %i원, 암호화 %s)", async (cashback, encrypted) => {
     const memory = new InMemoryFirestore();
+    if (encrypted) memory.seed("households/house-1", { encryptionVersion: 1 });
     const persistence = subject(memory);
     const first = approval("A");
     const second = approval("B");

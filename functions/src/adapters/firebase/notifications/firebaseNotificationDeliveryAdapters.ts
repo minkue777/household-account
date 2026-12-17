@@ -138,8 +138,11 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
 
   async readExpensePreview(householdId: string, expenseId: string): Promise<ExpenseNotificationPreview | null> {
     if (!householdId || !expenseId || householdId.includes("/") || expenseId.includes("/")) return null;
-    const expense = await this.database.collection("households").doc(householdId)
-      .collection("ledgerTransactions").doc(expenseId).get().catch(() => null);
+    const ref = this.database.collection("households").doc(householdId)
+      .collection("ledgerTransactions").doc(expenseId);
+    const [expense] = await this.database.getAll(ref, {
+      fieldMask: ["householdId", "transactionType", "lifecycleState", "deletedAt", "merchant", "amountInWon", "amount"],
+    }).catch(() => []);
     const data = expense?.data();
     if (!data || data.householdId !== householdId || data.transactionType !== "expense" ||
         data.lifecycleState !== "active" || data.deletedAt !== undefined) return null;

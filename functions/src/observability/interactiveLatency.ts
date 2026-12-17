@@ -28,7 +28,11 @@ export type InteractiveLatencyStage =
   | "capture-receipt-claim"
   | "capture-receipt-save"
   | "capture-configuration"
+  | "capture-configuration-rebuild"
   | "capture-persistence"
+  | "privacy-key-open"
+  | "privacy-field-open"
+  | "privacy-field-seal"
   | "portfolio-lease-acquire"
   | "portfolio-state-read"
   | "portfolio-quote"
@@ -64,6 +68,7 @@ interface MonotonicClock {
 }
 
 interface InteractiveLatencyContext {
+  readonly fieldWork: Map<"privacy-field-open" | "privacy-field-seal", { ms: number; failed: boolean }>;
   readonly correlationId: string;
   readonly endpoint: InteractiveLatencyEndpoint;
   readonly revision: string;
@@ -173,7 +178,7 @@ function elapsedMilliseconds(context: InteractiveLatencyContext, start: number) 
 function emit(
   context: InteractiveLatencyContext,
   stage: InteractiveLatencyStage | "total",
-  start: number,
+  elapsed: number,
   status: InteractiveLatencyStatus,
 ): void {
   const entry: InteractiveLatencyLogEntry = {
@@ -186,7 +191,7 @@ function emit(
     invocationSequence: context.invocationSequence,
     stage,
     elapsedMs:
-      elapsedMilliseconds(context, start) +
+      elapsed +
       (stage === "total" ? context.elapsedBeforeInvocationMs : 0),
     status,
   };
@@ -218,6 +223,7 @@ export function startInteractiveLatencyInvocation(
       ? Math.round(options.elapsedBeforeInvocationMs * 1_000) / 1_000
       : 0;
   const context: InteractiveLatencyContext = {
+    fieldWork: new Map(),
     correlationId:
       options.correlationId !== undefined &&
       CORRELATION_HASH_PATTERN.test(options.correlationId)
@@ -240,9 +246,32 @@ export function startInteractiveLatencyInvocation(
     complete(status) {
       if (context.completed) return;
       context.completed = true;
-      emit(context, "total", context.startedAt, status);
+      emit(context, "total", elapsedMilliseconds(context, context.startedAt), status);
+      for (const [stage, work] of context.fieldWork) {
+        emit(context, stage, Math.round(work.ms * 1000) / 1000, work.failed ? "failed" : "succeeded");
+      }
     },
   };
+}
+
+// 필드별 로그를 남기지 않고 동기 암호화·복호화 시간만 각각 한 번 합산합니다.
+export function measurePrivateFieldWork<T>(stage: "privacy-field-open" | "privacy-field-seal", task: () => T): T {
+  const context = contexts.getStore();
+  if (!context || context.completed) return task();
+  let work = context.fieldWork.get(stage);
+  if (!work) {
+    work = { ms: 0, failed: false };
+    context.fieldWork.set(stage, work);
+  }
+  const start = context.clock.now();
+  try {
+    return task();
+  } catch (error) {
+    work.failed = true;
+    throw error;
+  } finally {
+    work.ms += Math.max(0, context.clock.now() - start);
+  }
 }
 
 export function correlationIdFromOpaqueValue(value: string): string {
@@ -273,10 +302,10 @@ export async function measureCurrentInteractiveLatency<T>(
   const startedAt = context.clock.now();
   try {
     const value = await task();
-    emit(context, stage, startedAt, "succeeded");
+    emit(context, stage, elapsedMilliseconds(context, startedAt), "succeeded");
     return value;
   } catch (error) {
-    emit(context, stage, startedAt, "failed");
+    emit(context, stage, elapsedMilliseconds(context, startedAt), "failed");
     throw error;
   }
 }
@@ -291,10 +320,10 @@ export function measureCurrentInteractiveLatencySync<T>(
   const startedAt = context.clock.now();
   try {
     const value = task();
-    emit(context, stage, startedAt, "succeeded");
+    emit(context, stage, elapsedMilliseconds(context, startedAt), "succeeded");
     return value;
   } catch (error) {
-    emit(context, stage, startedAt, "failed");
+    emit(context, stage, elapsedMilliseconds(context, startedAt), "failed");
     throw error;
   }
 }
