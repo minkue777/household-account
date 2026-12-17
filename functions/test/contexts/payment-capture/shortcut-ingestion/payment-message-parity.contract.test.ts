@@ -17,6 +17,37 @@ const receipt = "결제 완료 3,500원\n테스트약국\n" + wallet;
 const merchant = "테스트약국";
 
 describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경우", () => {
+  const transit = "[삼성카드]3210\r\n09월접수 후불교통\r\n(버스+지하철+통행료)\r\n합계 23,400원";
+  it("[PARSE-SAMSUNG-001] 후불교통 합계는 접수 월을 보존하고 수신일에 한 건으로 해석한다", () => {
+    const expected = {
+      amountInWon: 23400, merchant: "9월접수 후불교통", occurredLocalDate: "2026-12-15", occurredLocalTime: "17:04",
+    };
+    expect(android(transit, false)).toEqual({
+      kind: "Parsed", payment: { ...expected, type: "approval", cardCompany: "삼성", maskedCardToken: "3210", timeSource: "postedAt" },
+    });
+    for (const prefix of ["", "[Web발신]\n", "[카드알림]\n삼성카드 승인안내\n"]) {
+      expect(shortcut(prefix + transit.replace("09월", "9월"))).toEqual({
+        kind: "Parsed", ...expected, observationType: "approval", cardEvidence: { companyLabel: "삼성", maskedToken: "3210" },
+      });
+    }
+  });
+
+  it.each([
+    transit.replace("3210", "****"), transit.replace("3210", "32100"),
+    transit.replace("09월", "00월"), transit.replace("09월", "13월"),
+    transit.replace("접수", "예정"), transit.replace("통행료", "기타"),
+    transit.replace("23,400", "0"), transit.replace("23,400", "-100"),
+    transit.replace("23,400", "23,40"), transit.replace("23,400", "2,147,483,648"),
+    transit.replace("합계", "잔액"), transit + "\n취소", transit + "\n" + transit,
+  ])("불완전하거나 잘못된 삼성 후불교통 합계를 등록하지 않는다 (%#)", body => {
+    expect(android(body, false).kind).toBe("Ignored");
+    expect(shortcut(body).kind).toBe("Rejected");
+  });
+
+  it.each(["결제예정", "승인취소", "광고", "카드대금 30,000원"])("후불교통 본문과 충돌하는 제목을 무시하지 않는다 (%s)", title => {
+    expect(shortcut("[카드알림]\n" + title + "\n" + transit).kind).toBe("Rejected");
+  });
+
   const kb = "KB국민카드3210 승인\n3,500원 일시불\n12/15 17:04\n테스트약국";
   it.each(["approval", "cancellation"] as const)("국민카드 %s의 카드·금액·거래 시각은 수신 경로와 무관하다", type => {
     const body = type === "approval" ? kb : kb.replace("승인", "승인취소");

@@ -98,6 +98,38 @@ test('[T-PARSE-001][PARSE-KB-001][CARD-004][ING-SAVE-004] 국민 후불교통 �
   })]);
 });
 
+test('[T-PARSE-001][PARSE-SAMSUNG-001][CARD-004][ING-SAVE-004] 삼성 후불교통 문자는 카드 끝번호를 확인하고 접수 월 합계를 서울 수신일에 한 번만 저장한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  const raw = {
+    contractVersion: 'android-raw-notification.v1', observationId: randomUUID(),
+    packageName: 'com.samsung.android.messaging', notification: {
+      postedAt: '2026-09-30T15:05:20Z', title: '\u2068삼성카드 승인안내\u2069',
+      text: '[삼성카드]3210\r\n09월접수 후불교통\r\n(버스+지하철+통행료)\r\n합계 23,400원',
+    },
+  };
+  await registerCard(request, actor, '삼성', '9876');
+  const rejected = await submitRaw(request, actor, { ...raw, observationId: randomUUID() });
+  expect(rejected.transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
+  expect(await ledgerRecords(request)).toHaveLength(0);
+
+  await registerCard(request, actor, '삼성', '3210');
+  const first = await submitRaw(request, actor, raw);
+  expect(first.transactionResult.kind).toBe('created');
+  const { transactionId } = first.transactionResult;
+  const expense = { merchant: '9월접수 후불교통', amountInWon: 23400, accountingDate: '2026-10-01', localTime: '00:05' };
+  expect(first.transactionResult.quickEditSnapshot).toMatchObject(expense);
+  expect(await submitRaw(request, actor, raw)).toEqual(first);
+  const duplicate = await submitRaw(request, actor, { ...raw, observationId: randomUUID() });
+  expect(duplicate.transactionResult).toMatchObject({ kind: 'duplicate', existingTransactionId: transactionId });
+
+  const ledger = await ledgerRecords(request);
+  expect(ledger).toMatchObject([{ ...expense, id: transactionId, creatorMemberId: actor.memberId, cardDisplay: '삼성(3210)' }]);
+  const captures = await records(request, `households/${actor.householdId}/captureRecords`);
+  expect(captures).toMatchObject([{ transactionId, cardEvidence: { companyLabel: '삼성', lastFour: '3210' } }]);
+  expect(JSON.stringify([ledger, captures])).not.toContain('(버스+지하철+통행료)');
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+});
+
 test('[T-PARSE-002][PARSE-KB-001][CAN-003][CAN-007] 국민 매출취소는 가맹점 완전 일치를 유지하고 분리 원결제를 취소한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '국민', '1234');

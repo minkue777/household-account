@@ -5,6 +5,7 @@ import {
   bodyLines,
   embeddedOccurrence,
   ignoredParseFailure,
+  paymentAtReceivedTime,
   type ProviderParserContext,
 } from "../providerParsingSupport";
 
@@ -13,6 +14,8 @@ const SAMSUNG_AMOUNT_LINE_PATTERN =
   /^(-?[\d,]+)원(?:\s*(?:일시불|체크|(?:\d{1,2}개월\s*)?할부))?$/u;
 const SAMSUNG_DATE_MERCHANT_PATTERN =
   /^(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})\s+(.+)$/u;
+const SAMSUNG_POSTPAID_TRANSIT =
+  /^(?:삼성카드 승인안내\n)?\[삼성카드\](\d{4})\n(0?[1-9]|1[0-2])월접수 +후불교통\n\(버스\+지하철\+통행료\)\n합계 +([\d,]+)원$/u;
 
 function validTail(lines: readonly string[]): boolean {
   const tail = CARD_SUMMARY.test(lines[0] ?? "") ? lines.slice(1) : lines;
@@ -27,6 +30,18 @@ export function parseSamsung(
   const { body, title } = context;
   if (!body.includes("삼성") || /광\s*고|거절|거부|실패|예정|미승인|부분\s*취소/u.test(body)) {
     return ignoredParseFailure();
+  }
+  const transit = SAMSUNG_POSTPAID_TRANSIT.exec(body);
+  if (transit) {
+    if (/예정|취소|보류|신청|요청|광\s*고|\d\s*원/u.test(title)) return ignoredParseFailure();
+    const [, cardToken, month, total] = transit;
+    const amount = amountInWon(total);
+    if (!amount) return ignoredParseFailure("INVALID_AMOUNT");
+    // 접수 월만 표시되므로 실제 승차일을 추정하지 않고 수신일에 합계를 기록합니다.
+    return paymentAtReceivedTime({ context, payment: {
+      type: "approval", amountInWon: amount, merchant: `${Number(month)}월접수 후불교통`,
+      cardCompany: "삼성", maskedCardToken: cardToken,
+    } });
   }
   const lines = bodyLines(body);
   const index = lines.findIndex(line => SAMSUNG_CARD_PATTERN.test(line));

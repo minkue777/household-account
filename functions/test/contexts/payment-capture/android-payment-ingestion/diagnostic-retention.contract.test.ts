@@ -78,6 +78,23 @@ const member = (): DiagnosticActorFixture => ({
 });
 
 describe("임시 알림 원문 진단 Adapter 공개 계약", () => {
+  it("[T-DIAG-001][ING-005] 삼성 후불교통 합계를 읽으면 실패 진단에 문자를 남기지 않는다", async () => {
+    const subject = createSubject();
+    const title = "삼성카드 승인안내";
+    const text = "[삼성카드]3210\r\n09월접수 후불교통\r\n(버스+지하철+통행료)\r\n합계 23,400원";
+    const collectedAt = "2026-10-01T09:00:00+09:00";
+    const result = await subject.collect({
+      actor: member(), businessOutcome: "Accepted",
+      notification: {
+        packageName: "com.samsung.android.messaging", sourceType: "sms-card-message",
+        title, text, bigText: "", textLines: [], fullText: title + "\n" + text,
+        postedAtMillis: Date.parse(collectedAt), collectedAt,
+      },
+    });
+    expect(result).toEqual({ kind: "Skipped", reason: "PARSED", businessOutcome: "Accepted" });
+    expect((await subject.state(collectedAt)).documents).toEqual([]);
+  });
+
   it.each([
     { name: "actor 없음", actor: undefined, reason: "ACTOR_REQUIRED" },
     {
