@@ -8,7 +8,9 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.Source
 import com.household.account.data.CategoryRepository
+import com.household.account.server.AuthenticatedCallableGateway
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -23,6 +25,7 @@ class CategoryRepositoryInstrumentationTest {
     @Test
     fun actualSdkCatalogPreservesCaseSensitiveIdsAndDefaultSelection() = runBlocking {
         withIsolatedRepository { repository, firestore ->
+            firestore.document("households/house-categories").set(mapOf("lifecycleState" to "active"))
             val reference = firestore.collection("households").document("house-categories")
                 .collection("categoryCatalog").document("current")
             val entries = listOf(
@@ -45,6 +48,58 @@ class CategoryRepositoryInstrumentationTest {
             assertEquals(listOf(true, false), categories.map { it.isDefault })
             assertEquals(listOf("간식/디저트/커피", "다른 카테고리"), categories.map { it.label })
             assertTrue(categories.all { it.id == it.key && it.householdId == "house-categories" })
+        }
+    }
+
+    @Test
+    fun protectedCatalogUsesTheCurrentMemberQueryAndDoesNotCacheOpenedFields() = runBlocking {
+        withIsolatedRepository { _, firestore ->
+            val ref = firestore.document("households/alpha/categoryCatalog/current")
+            val doc = mapOf("schemaVersion" to 1, "householdId" to "alpha", "defaultCategoryId" to "Food-A",
+                "privateFieldsV1" to mapOf("categories" to "ciphertext"))
+            ref.set(doc)
+            val entries = listOf(
+                mapOf("categoryId" to "retired", "state" to "archived", "name" to "이전",
+                    "color" to "#AAAAAA", "sortOrder" to 0),
+                mapOf("categoryId" to "Food-A", "state" to "active", "name" to "식비/장보기",
+                    "color" to "#123456", "budgetInWon" to 100000, "sortOrder" to 1)
+            )
+            var calls = 0
+            var mismatch = false
+            val gateway = object : AuthenticatedCallableGateway {
+                override suspend fun call(functionName: String, payload: Map<String, Any?>): Map<String, Any?> {
+                    calls++
+                    assertEquals("executeHouseholdQuery", functionName)
+                    assertEquals("household-query.v1", payload["contractVersion"])
+                    assertEquals("alpha", payload["householdId"])
+                    assertEquals("privacy.open-fields.v1", payload["query"])
+                    assertEquals(mapOf("items" to listOf(mapOf("path" to ref.path,
+                        "fields" to mapOf("categories" to "ciphertext")))), payload["payload"])
+                    val value = mapOf("items" to listOf(mapOf("categories" to entries)))
+                    return mapOf("contractVersion" to "household-query-response.v1",
+                        "queryId" to if (mismatch) "different" else payload["queryId"],
+                        "result" to mapOf("kind" to "succeeded", "value" to value))
+                }
+            }
+            val repository = CategoryRepository(firestore, gateway, Source.CACHE)
+            assertTrue(repository.getActiveCategories("alpha") { false }.isEmpty())
+            assertEquals(0, calls)
+            val food = repository.getActiveCategories("alpha").single()
+            assertEquals("Food-A", food.key)
+            assertEquals("식비/장보기", food.label)
+            assertEquals("#123456", food.color)
+            assertEquals(100000L, food.budget)
+            assertTrue(food.isDefault)
+            assertTrue(!ref.get().await().contains("categories"))
+
+            mismatch = true
+            assertTrue(repository.getActiveCategories("alpha").isEmpty())
+            ref.set(doc + ("categories" to entries))
+            assertTrue(repository.getActiveCategories("alpha").isEmpty())
+            firestore.document("households/alpha").set(mapOf("encryptionVersion" to 1))
+            ref.set(doc.minus("privateFieldsV1") + ("categories" to entries))
+            assertTrue(repository.getActiveCategories("alpha").isEmpty())
+            assertEquals(2, calls)
         }
     }
 
@@ -71,7 +126,7 @@ class CategoryRepositoryInstrumentationTest {
             .setPersistenceEnabled(false)
             .build()
         firestore.disableNetwork().await()
-        val repository = CategoryRepository(firestore)
+        val repository = CategoryRepository(firestore, source = Source.CACHE)
         try {
             test(repository, firestore)
         } finally {
@@ -86,6 +141,7 @@ class CategoryRepositoryInstrumentationTest {
     @Test
     fun emptySdkCatalogUsesExactlyFiveDisplayOnlyFallbackCategories() = runBlocking {
         withIsolatedRepository { repository, firestore ->
+            firestore.document("households/house-empty").set(mapOf("lifecycleState" to "active"))
             val reference = firestore.collection("households").document("house-empty")
                 .collection("categoryCatalog").document("current")
             // Fixture is cached locally; no network or production data is used.

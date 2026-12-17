@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.google.android.flexbox.FlexboxLayout
 import com.household.account.data.CategoryData
 import com.household.account.data.CategoryRepository
@@ -42,6 +43,7 @@ import com.household.account.quickedit.validateQuickEditTags
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -86,7 +88,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
     // 현재 선택된 값들
     private var selectedCategoryKey: String = ""
-    private var categories: List<CategoryData> = emptyList()
+    private val categories = MutableStateFlow<List<CategoryData>>(emptyList())
     private var selectedTags: List<String> = emptyList()
 
     // UI 요소
@@ -232,33 +234,25 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     private fun loadCategories() {
-        activityScope.launch {
-            try {
-                val householdId = editingScope.householdId
-                val loaded = withContext(Dispatchers.IO) {
-                    categoryRepository.getActiveCategories(householdId)
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                categoryRepository.getActiveCategories(editingScope.householdId) {
+                    QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)
                 }
-                if (!QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
-                    finish()
-                    return@launch
-                }
-                showCategories(loaded)
-            } catch (e: Exception) {
-                if (!QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
-                    finish()
-                    return@launch
-                }
-                // 기본 카테고리 사용
-                showCategories(CategoryRepository.DEFAULT_CATEGORIES)
             }
+            if (!QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
+                finish()
+                return@launch
+            }
+            showCategories(loaded)
         }
     }
 
     internal fun showCategories(loaded: List<CategoryData>) {
         // 조회 실패로 같은 기본 목록이 돌아와도 누르는 중인 버튼을 교체하지 않습니다.
-        if (loaded == categories) return
-        categories = loaded
-        categoryContainer.showQuickEditCategories(categories, selectedCategoryKey) { selectedCategoryKey = it }
+        if (loaded == categories.value) return
+        categories.value = loaded
+        categoryContainer.showQuickEditCategories(loaded, selectedCategoryKey) { selectedCategoryKey = it }
     }
 
     private fun setupButtons() {

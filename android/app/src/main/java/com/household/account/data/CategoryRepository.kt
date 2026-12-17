@@ -3,6 +3,11 @@ package com.household.account.data
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Source
+import com.household.account.server.AuthenticatedCallableGateway
+import com.household.account.server.FirebaseAuthenticatedCallableGateway
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -23,16 +28,46 @@ data class CategoryData(
 /**
  * Firebase Firestore를 통한 카테고리 데이터 관리
  */
-class CategoryRepository(private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()) {
-    private fun catalogReference(householdId: String) = firestore.collection("households")
-        .document(householdId).collection("categoryCatalog").document("current")
+class CategoryRepository(
+    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val gateway: AuthenticatedCallableGateway = FirebaseAuthenticatedCallableGateway(),
+    private val source: Source = Source.SERVER
+) {
+    private suspend fun openCategories(householdId: String, path: String, ciphertext: String): List<*> {
+        val queryId = "android:${UUID.randomUUID()}"
+        val item = mapOf("path" to path, "fields" to mapOf("categories" to ciphertext))
+        val response = gateway.call("executeHouseholdQuery", mapOf(
+            "contractVersion" to "household-query.v1",
+            "queryId" to queryId,
+            "householdId" to householdId,
+            "query" to "privacy.open-fields.v1",
+            "payload" to mapOf("items" to listOf(item))
+        ))
+        require(response["contractVersion"] == "household-query-response.v1" && response["queryId"] == queryId)
+        val result = response["result"] as? Map<*, *>
+        require(result != null && result["kind"] == "succeeded")
+        val value = result["value"] as? Map<*, *>
+        val opened = (value?.get("items") as? List<*>)?.singleOrNull() as? Map<*, *>
+        return opened?.get("categories") as? List<*> ?: error("CATEGORY_CATALOG_INVALID")
+    }
 
-    private fun readCategories(snapshot: DocumentSnapshot, householdId: String): List<CategoryData> {
+    private suspend fun readCategories(
+        snapshot: DocumentSnapshot,
+        householdId: String,
+        isCurrentSession: () -> Boolean
+    ): List<CategoryData> {
         if (!snapshot.exists()) return emptyList()
         require(snapshot.getLong("schemaVersion") == 1L && snapshot.getString("householdId") == householdId) {
             "CATEGORY_CATALOG_INVALID"
         }
-        val entries = snapshot.get("categories") as? List<*> ?: error("CATEGORY_CATALOG_INVALID")
+        val entries = if (snapshot.contains("privateFieldsV1")) {
+            val ciphertext = snapshot.getString("privateFieldsV1.categories")
+            require(!snapshot.contains("categories") && !ciphertext.isNullOrBlank())
+            check(isCurrentSession())
+            openCategories(householdId, snapshot.reference.path, ciphertext)
+        } else {
+            snapshot.get("categories") as? List<*> ?: error("CATEGORY_CATALOG_INVALID")
+        }
         val defaultCategoryId = snapshot.getString("defaultCategoryId")
         val categories = entries.map { entry ->
             val fields = entry as? Map<*, *> ?: error("CATEGORY_CATALOG_INVALID")
@@ -69,25 +104,38 @@ class CategoryRepository(private val firestore: FirebaseFirestore = FirebaseFire
     /**
      * 모든 활성 카테고리 조회 (일회성, householdId 필터링)
      */
-    suspend fun getActiveCategories(householdId: String): List<CategoryData> {
+    suspend fun getActiveCategories(householdId: String, isCurrentSession: () -> Boolean = { true }): List<CategoryData> {
         if (householdId.isEmpty()) {
             Log.w(TAG, "CATEGORY_SCOPE_MISSING")
             return DEFAULT_CATEGORIES
         }
 
+        var fallback = DEFAULT_CATEGORIES
         return try {
-            val snapshot = catalogReference(householdId).get().await()
-            val categories = readCategories(snapshot, householdId)
+            val house = firestore.collection("households").document(householdId)
+            val snapshot = house.collection("categoryCatalog").document("current").get(source).await()
+            if (snapshot.contains("privateFieldsV1")) {
+                fallback = emptyList()
+            } else {
+                // 이관 중이거나 암호문이 누락된 가구에서 이전 평문을 대신 사용하지 않습니다.
+                val policy = house.get(source).await()
+                if (!policy.exists() || policy.contains("encryptionVersion") || policy.contains("encryptedHouseholdKey")) {
+                    return emptyList()
+                }
+            }
+            val categories = readCategories(snapshot, householdId, isCurrentSession)
 
             if (categories.isEmpty()) {
                 Log.w(TAG, "CATEGORY_RESULT_EMPTY")
-                DEFAULT_CATEGORIES
+                fallback
             } else {
                 categories
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "CATEGORY_READ_FAILED")
-            DEFAULT_CATEGORIES
+            fallback
         }
     }
 

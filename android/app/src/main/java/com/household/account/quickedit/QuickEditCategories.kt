@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.view.children
 import com.google.android.flexbox.FlexboxLayout
 import com.household.account.BuildConfig
+import com.household.account.R
 import com.household.account.data.CategoryData
 import org.json.JSONObject
 import kotlin.math.cbrt
@@ -121,6 +122,13 @@ internal fun FlexboxLayout.showQuickEditCategories(
     }
 
     removeAllViews()
+    if (categories.isEmpty()) {
+        addView(TextView(context).apply {
+            setText(R.string.quick_edit_categories_unavailable)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+        })
+        return
+    }
     for (category in categories) {
         val button = LinearLayout(context).apply {
             gravity = Gravity.CENTER

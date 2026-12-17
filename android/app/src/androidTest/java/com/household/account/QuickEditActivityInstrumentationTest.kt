@@ -385,6 +385,36 @@ class QuickEditActivityInstrumentationTest {
     }
 
     @Test
+    fun lateCatalogRefreshesAllSplitRowsWithoutReplacingTheAmountInput() {
+        prepareLocalCommandSession()
+        launchQuickEdit("Family-A").use { scenario ->
+            scenario.onActivity { it.findViewById<Button>(R.id.btnSplit).performClick() }
+            lateinit var editing: EditText
+            editSplitRows { rows ->
+                editing = rows.amount(0)
+                editing.requestFocus()
+                editing.setText("7500")
+                editing.setSelection(2)
+            }
+            scenario.onActivity { it.showCategories(listOf(
+                CategoryData(key = "Family-A", label = "가족 장보기", color = "#FBBF24")
+            )) }
+            editSplitRows { rows ->
+                assertSame(editing, rows.amount(0))
+                assertEquals("7500", editing.text.toString())
+                assertEquals(2, editing.selectionStart)
+                rows.children.forEach { row ->
+                    val choices = row.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                    val shown = choices.children.single()
+                    assertTrue("가족 장보기" in shown.descendantTexts())
+                    assertTrue(shown.isSelected)
+                }
+            }
+            onView(withId(R.id.btnCancelSplit)).inRoot(isDialog()).perform(click())
+        }
+    }
+
+    @Test
     fun quickEditAndSplitDistinguishSamePrefixCategoriesAndSaveTheirIds() {
         prepareLocalCommandSession()
         launchQuickEdit("food").use { scenario ->

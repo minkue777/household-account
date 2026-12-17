@@ -1,6 +1,5 @@
 package com.household.account.quickedit
 
-import android.app.Activity
 import android.app.Dialog
 import android.view.LayoutInflater
 import android.view.View
@@ -10,16 +9,21 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.google.android.flexbox.FlexboxLayout
 import com.household.account.R
 import com.household.account.data.CategoryData
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
-internal fun Activity.showQuickEditSplitDialog(
+internal fun ComponentActivity.showQuickEditSplitDialog(
     draft: QuickEditDraft,
-    categories: List<CategoryData>,
+    categories: StateFlow<List<CategoryData>>,
     onSubmit: (items: List<Map<String, Any>>, dismiss: () -> Unit) -> Unit
 ) {
     val dialog = Dialog(this)
@@ -39,6 +43,14 @@ internal fun Activity.showQuickEditSplitDialog(
     val amountEditTexts = mutableListOf<EditText>()
     var isAutoAdjusting = false  // 재귀 호출 방지 플래그
 
+    fun renderCategories(loaded: List<CategoryData>) {
+        splits.items.forEachIndexed { index, split ->
+            val row = splitItemsContainer.getChildAt(index)
+            row.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                .showQuickEditCategories(loaded, split.category, compact = true) { split.category = it }
+        }
+    }
+
     fun renderSplitItems() {
         splitItemsContainer.removeAllViews()
         amountEditTexts.clear()
@@ -52,7 +64,6 @@ internal fun Activity.showQuickEditSplitDialog(
             val amountField = itemView.findViewById<EditText>(R.id.etAmount)
             val memoField = itemView.findViewById<EditText>(R.id.etMemo)
             val btnRemove = itemView.findViewById<ImageButton>(R.id.btnRemove)
-            val categoryContainer = itemView.findViewById<FlexboxLayout>(R.id.categoryContainer)
 
             merchantField.setText(split.merchant)
             amountField.setText(split.amount.toString())
@@ -67,9 +78,6 @@ internal fun Activity.showQuickEditSplitDialog(
                 renderSplitItems()
             }
 
-            categoryContainer.showQuickEditCategories(categories, split.category, compact = true) {
-                split.category = it
-            }
             merchantField.doAfterTextChanged { split.merchant = it.toString() }
             memoField.doAfterTextChanged { split.memo = it.toString() }
             amountField.doAfterTextChanged { value ->
@@ -85,6 +93,7 @@ internal fun Activity.showQuickEditSplitDialog(
 
             splitItemsContainer.addView(itemView)
         }
+        renderCategories(categories.value)
     }
 
     // 항목 추가 버튼
@@ -109,6 +118,10 @@ internal fun Activity.showQuickEditSplitDialog(
     }
 
     renderSplitItems()
+
+    // 목록이 늦게 도착해도 금액·메모 입력창과 커서는 그대로 둡니다.
+    val categoryUpdates = lifecycleScope.launch { categories.drop(1).collect { renderCategories(it) } }
+    dialog.setOnDismissListener { categoryUpdates.cancel() }
 
     dialog.show()
 

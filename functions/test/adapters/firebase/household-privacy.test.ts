@@ -84,6 +84,26 @@ describe("가구별 보호 저장", () => {
       .rejects.toThrow("DIAGNOSTIC");
   });
 
+  it("퀵에딧은 보호 가구의 카테고리 배열만 열고 일반 가구의 목록은 그대로 읽는다", async () => {
+    const { raw, sdk, kms, codec } = setup();
+    const catalog = "households/alpha/categoryCatalog/current";
+    const categories = [{ categoryId: "Food-A", name: "식비", state: "active", color: "#123456",
+      sortOrder: 1, budgetInWon: 100000 }];
+    const data = { householdId: "alpha", schemaVersion: 1, defaultCategoryId: "Food-A", categories };
+    const saved = await codec.encode(catalog, data, "set");
+    expect(saved).not.toHaveProperty("categories");
+    expect(saved).toMatchObject({ defaultCategoryId: "Food-A", privateFieldsV1: { categories: expect.any(String) } });
+    raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
+    const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    expect(await handler.execute({ principalUid: "uid", actor, envelope: {
+      contractVersion: "household-query.v1", queryId: "android:catalog", query: "privacy.open-fields.v1",
+      householdId: "alpha", payload: { items: [{ path: catalog, fields: saved.privateFieldsV1 }] },
+    } })).toEqual({ items: [{ categories }] });
+    const plain = { ...data, householdId: "beta" };
+    expect(await codec.encode("households/beta/categoryCatalog/current", plain, "set")).toEqual(plain);
+  });
+
   it("탈퇴·관리자 대리·교차 가구·서버 전용 경로에는 복호화 응답을 주지 않는다", async () => {
     const { raw, sdk, kms, codec } = setup();
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));

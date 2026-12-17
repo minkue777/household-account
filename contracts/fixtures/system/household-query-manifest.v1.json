@@ -5,7 +5,7 @@
       "name": "privacy.open-fields.v1",
       "owner": "access",
       "scope": "household",
-      "clients": ["web"]
+      "clients": ["web", "android"]
     },
     {
       "name": "ledger.get-transaction.v1",
