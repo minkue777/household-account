@@ -64,7 +64,7 @@ describe("Household Query 공개 wire 계약", () => {
     }
   });
 
-  it("[T-QE-003][QE-009] Android가 사용하는 Query 이름은 단일 manifest에 선언한다", () => {
+  it("[T-QE-003][QE-009] Web과 Android가 사용하는 Query 이름은 단일 manifest에 선언한다", () => {
     const validateManifest = new Ajv({ allErrors: true, strict: true }).compile(
       manifestSchema,
     );
@@ -73,6 +73,7 @@ describe("Household Query 공개 wire 계약", () => {
     expect(manifest.queries.map(({ name }) => name)).toEqual([
       "privacy.open-fields.v1",
       "ledger.get-transaction.v1",
+      "ledger.get-home-month.v1",
       "shortcut.get-credential-status.v1",
       "portfolio.search-instruments.v1",
       "portfolio.get-instrument-quote.v1",

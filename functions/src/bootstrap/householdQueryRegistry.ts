@@ -17,6 +17,7 @@ import { createManifestBackedHouseholdQueryRegistry } from "./queries/householdQ
 import { createPortfolioMarketHouseholdQueryHandlers } from "./queries/portfolioMarketHouseholdQueryHandlers";
 import { createAccessHouseholdQueryHandlers } from "./queries/accessHouseholdQueryHandlers";
 import { privateFieldsQuery } from "./queries/privateFieldsQuery";
+import { homeMonthQuery } from "./queries/homeMonthQuery";
 import { HouseholdQueryRejection, requireHouseholdReadScope } from "./queries/householdQuery";
 
 export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
@@ -48,6 +49,7 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
 
   return createManifestBackedHouseholdQueryRegistry([
     ["privacy.open-fields.v1", privateFieldsQuery(db)],
+    ["ledger.get-home-month.v1", homeMonthQuery(db)],
     [
       "ledger.get-transaction.v1",
       {

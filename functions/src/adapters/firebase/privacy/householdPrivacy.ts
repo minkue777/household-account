@@ -1,5 +1,6 @@
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
-import { openField, sealField } from "./fieldCipher";
+import { openMap, sealField } from "./fieldCipher";
+import { readProtectedHomeMonth } from "./homeMonth";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
 import { protectedFirestore, type FirestoreCodec } from "./protectedFirestore";
@@ -20,25 +21,28 @@ export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
   return db;
 }
 
+function memberAccess(db: Firestore, id: string, uid: string, memberId: string) {
+  const keys = keyStores.get(db);
+  if (!keys) throw new Error("PRIVATE_KEY_MISSING");
+  return keys.forMember(id, uid, memberId);
+}
+
+export async function readMemberHomeMonth(db: Firestore, id: string, uid: string, memberId: string, month: string) {
+  const access = await memberAccess(db, id, uid, memberId);
+  if (!access) return undefined;
+  if (access.kind === "plain") return { kind: "fallback" as const };
+  return readProtectedHomeMonth(access.root, month, access.key);
+}
+
 export async function openMemberFields(
   db: Firestore, id: string, uid: string, memberId: string,
   items: Array<{ path: string; fields: Record<string, string> }>,
 ): Promise<DocumentData[] | undefined> {
-  const keys = keyStores.get(db);
-  if (!keys) throw new Error("PRIVATE_KEY_MISSING");
-  const key = await keys.forMember(id, uid, memberId);
-  if (!key) return undefined;
+  const access = await memberAccess(db, id, uid, memberId);
+  if (!access) return undefined;
+  const key = access.kind === "protected" && await access.key;
+  if (!key) throw new Error("PRIVATE_KEY_MISSING");
   return items.map(({ path, fields }) => openMap(key, id, path, fields, true));
-}
-
-function openMap(key: Buffer, id: string, path: string, fields: DocumentData, wire = false) {
-  if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("PRIVATE_FIELDS_INVALID");
-  return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
-    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || typeof value !== "string") {
-      throw new Error("PRIVATE_FIELD_INVALID");
-    }
-    return [name, openField(key, id, path, name, value, wire)];
-  }));
 }
 
 export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {

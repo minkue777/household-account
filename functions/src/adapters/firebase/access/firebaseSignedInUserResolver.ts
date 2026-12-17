@@ -14,6 +14,7 @@ export interface SignedInUserHouseholdView {
   readonly id: string;
   readonly name: string;
   readonly createdAt: string;
+  readonly protectedHome: boolean;
   readonly defaultCategoryKey?: string;
   readonly categoryCatalogVersion?: number;
   readonly homeSummaryConfigVersion?: number;
@@ -130,6 +131,7 @@ function householdView(
     id: householdId,
     name,
     createdAt,
+    protectedHome: data.encryptionVersion === 1,
     ...(defaultCategoryKey === undefined ? {} : { defaultCategoryKey }),
     categoryCatalogVersion: Number.isInteger(data.categoryCatalogVersion) ? data.categoryCatalogVersion : 0,
     homeSummaryConfigVersion: Number.isInteger(data.homeSummaryConfigVersion) ? data.homeSummaryConfigVersion : 0,

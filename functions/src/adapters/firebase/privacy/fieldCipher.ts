@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 
 const timestamp = "__privateTimestamp";
 
@@ -50,4 +50,14 @@ export function openField(key: Buffer, householdId: string, path: string, name: 
   cipher.setAuthTag(bytes.subarray(-16));
   const plaintext = Buffer.concat([cipher.update(bytes.subarray(28, -16)), cipher.final()]);
   return JSON.parse(plaintext.toString("utf8"), wire ? undefined : restorePrivateValue);
+}
+
+export function openMap(key: Buffer, id: string, path: string, fields: DocumentData, wire = false) {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("PRIVATE_FIELDS_INVALID");
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || typeof value !== "string") {
+      throw new Error("PRIVATE_FIELD_INVALID");
+    }
+    return [name, openField(key, id, path, name, value, wire)];
+  }));
 }

@@ -58,7 +58,7 @@ export class HouseholdKeys {
     return this.createMetadata(id);
   }
 
-  async forMember(id: string, uid: string, memberId: string): Promise<Buffer | undefined> {
+  async forMember(id: string, uid: string, memberId: string) {
     // 매 요청에서 가구와 회원을 함께 확인합니다. 여기서 읽은 키 메타데이터는 서버 안에서만 씁니다.
     const root = this.raw.collection("households").doc(id);
     const [house, member] = await this.raw.getAll(root, root.collection("memberships").doc(uid));
@@ -70,8 +70,9 @@ export class HouseholdKeys {
         (membership.principalUid !== undefined && membership.principalUid !== uid)) {
       return undefined;
     }
-    if (!protectedMetadata(record)) throw new Error("PRIVATE_KEY_MISSING");
-    return this.getOrLoad(id, record);
+    if (!protectedMetadata(record)) return { kind: "plain" as const };
+    // 권한 확인을 마친 뒤에만 같은 가구의 조회와 키 준비를 함께 시작할 수 있습니다.
+    return { kind: "protected" as const, root, key: this.getOrLoad(id, record) };
   }
 
   get(id: string): Promise<Buffer | undefined> {

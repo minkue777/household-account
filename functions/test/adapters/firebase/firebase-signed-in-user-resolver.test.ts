@@ -237,6 +237,7 @@ describe("Firebase signed-in user resolver", () => {
           household: {
             lifecycleState: "active",
             name: "햇살나무네 가계부",
+            encryptionVersion: 1,
             createdAt: { toDate: () => new Date("2026-07-23T00:00:00.000Z") },
             defaultCategoryKey: "etc",
             homeSummaryConfig: {
@@ -256,6 +257,7 @@ describe("Firebase signed-in user resolver", () => {
       household: {
         id: householdId,
         name: "햇살나무네 가계부",
+        protectedHome: true,
         createdAt: "2026-07-23T00:00:00.000Z",
         defaultCategoryKey: "etc",
         members: [
@@ -283,6 +285,7 @@ describe("Firebase signed-in user resolver", () => {
       household: {
         id: householdId,
         name: "햇살나무네",
+        protectedHome: false,
         members: [
           { id: memberId, name: "도윤", aggregateVersion: 1 },
           { id: "member-2", name: "서연", aggregateVersion: 7 },

@@ -30,7 +30,7 @@ describe("household query runtime registry", () => {
       manifest.queries.map(({ name }) => name).sort(),
     );
     expect([...registry].filter(([, handler]) => !handler.permitsAdministrator).map(([name]) => name))
-      .toEqual(["privacy.open-fields.v1", "shortcut.get-credential-status.v1"]);
+      .toEqual(["privacy.open-fields.v1", "ledger.get-home-month.v1", "shortcut.get-credential-status.v1"]);
     expect([...registry].filter(([, handler]) => handler.usesExternalQueryQuota).map(([name]) => name))
       .toEqual([
         "portfolio.search-instruments.v1",

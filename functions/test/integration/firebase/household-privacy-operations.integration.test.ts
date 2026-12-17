@@ -1,5 +1,5 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 import { FirebaseDividendEventRuntimeRepository } from "../../../src/adapters/firebase/dividends/firebaseDividendEventRuntimeRepository";
@@ -13,6 +13,7 @@ import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/po
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
 import { createPortfolioHouseholdCommandHandlers } from "../../../src/bootstrap/commands/portfolioHouseholdCommandHandlers";
+import { homeMonthQuery } from "../../../src/bootstrap/queries/homeMonthQuery";
 import { createBalanceObservationIntakeApplication } from "../../../src/contexts/household-finance/local-currency/application/balanceObservationIntakeApplication";
 import { createLocalCurrencyBalanceApplication } from "../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication";
 import { createCaptureBranchSubmissionApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
@@ -79,6 +80,34 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
     });
   });
   afterAll(async () => { await deleteApp(app); });
+
+  it("월 첫 조회는 암호화된 원장과 카탈로그·잔액을 목록 정렬과 갱신 시각까지 복구한다", async () => {
+    await db.doc(`${household}/memberships/${actor.principalUid}`).set({
+      principalUid: actor.principalUid, memberId: actor.actingMemberId, lifecycleState: "active", householdId: HOUSEHOLD_ID,
+    });
+    const common = { householdId: HOUSEHOLD_ID, amountInWon: 100, merchant: "식당" };
+    const updatedAtMs = 1796789123456;
+    await Promise.all([
+      db.doc(`${household}/ledgerTransactions/a`).set({ ...common, accountingDate: "2026-07-20" }),
+      db.doc(`${household}/ledgerTransactions/b`).set({ ...common, accountingDate: "2026-07-02" }),
+      db.doc(`${household}/ledgerTransactions/c`).set({ ...common, accountingDate: "2026-08-01" }),
+      db.doc(`${household}/categoryCatalog/current`).set(categoryCatalogDocument(HOUSEHOLD_ID, [{ categoryId: "food" }])),
+      db.doc(`${household}/localCurrencyBalances/local`).set({
+        householdId: HOUSEHOLD_ID, localCurrencyType: "local", balanceInWon: 500, updatedAt: Timestamp.fromMillis(updatedAtMs),
+      }),
+    ]);
+    const result = await homeMonthQuery(db).execute({ principalUid: actor.principalUid, actor, envelope: {
+      contractVersion: "household-query.v1", queryId: "home", query: "ledger.get-home-month.v1",
+      householdId: HOUSEHOLD_ID, payload: { month: "2026-07" },
+    } });
+    expect(result).toMatchObject({
+      kind: "ready", month: "2026-07",
+      transactions: [{ id: "b", data: common }, { id: "a", data: common }],
+      catalog: { categories: [{ categoryId: "food" }] },
+      balances: [{ id: "local", data: { balanceInWon: 500, localCurrencyType: "local", updatedAtMs } }],
+    });
+    expect(JSON.stringify(result)).not.toContain("privateFieldsV1");
+  });
 
   it("승인과 잔액을 한 번만 처리하고 빠른 수정 후 원래 승인으로 취소한다", async () => {
     await db.doc(`${household}/registeredCards/kb`).set({
