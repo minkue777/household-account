@@ -1,8 +1,10 @@
 package com.household.account.quickedit
 
+import com.household.account.data.CategoryData
 import com.household.account.paymentcapture.CaptureQuickEditSnapshot
 import com.household.account.paymentcapture.CaptureSessionScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -41,6 +43,21 @@ class QuickEditPendingQueueJsonCodecTest {
         ).entries.single()
         assertEquals(snapshot, decoded.snapshot)
         assertEquals("observation.android.codec", decoded.observationId)
+    }
+
+    @Test
+    fun `결제 응답의 표시 전용 목록은 대기열에 남기지 않는다`() {
+        val snapshot = CaptureQuickEditSnapshot("transaction-1", "가맹점", 1000,
+            "2026-12-17", "12:00", "etc", "", 1, categories = listOf(
+                CategoryData(key = "etc", label = "임시 카테고리")
+            ))
+        val state = QuickEditQueueState(entries = listOf(QuickEditQueueEntry(
+            scope, "transaction-1", 1L, 100L, snapshot)))
+        val encoded = QuickEditPendingQueueJsonCodec.encode(state)
+        assertFalse(encoded.contains("categories"))
+        assertFalse(encoded.contains("임시 카테고리"))
+        val recovered = QuickEditPendingQueueJsonCodec.decode(encoded).entries.single()
+        assertEquals(snapshot.copy(categories = emptyList()), recovered.snapshot)
     }
 
     @Test

@@ -6,6 +6,7 @@ import {
   FirebaseCaptureConfigurationQuery,
 } from "../adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
 import { FirebaseCaptureLedgerPersistence } from "../adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
+import { withQuickEditCategories } from "../adapters/firebase/payment-capture/quickEditCategories";
 import {
   FirebaseCaptureMembershipResolver,
   FirebaseCaptureWriteAccess,
@@ -297,7 +298,10 @@ export function createFirebaseCaptureSubmissionPort(
       if (!actor) return { kind: "Unauthenticated", code: "AUTH_REQUIRED" };
       try {
         const access = new FirebaseCaptureWriteAccess(captureMemberships, actor);
-        return await submissions(access).submit(command);
+        const submit = () => submissions(access).submit(command);
+        return envelope.paymentObservation.observationType === "approval"
+          ? await withQuickEditCategories(db, actor, submit)
+          : await submit();
       } catch (error) {
         if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
         throw error;

@@ -417,6 +417,50 @@ class QuickEditActivityInstrumentationTest {
     }
 
     @Test
+    fun captureDisplaysItsOwnCategoriesImmediatelyInQuickEditAndSplit() {
+        prepareLocalCommandSession()
+        withOverlayAllowed {
+            val scope = HouseholdPreferences.currentScope(context)
+            val id = "instant-categories"
+            val snapshot = presentationSnapshot(id).copy(categories = listOf(
+                CategoryData(key = "out", label = "가족외식", color = "#00AA88"),
+                CategoryData(key = "food", label = "주말장보기", color = "#FBBF24")
+            ))
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val monitor = instrumentation.addMonitor(QuickEditActivity::class.java.name, null, false)
+            var opened: QuickEditActivity? = null
+            try {
+                runBlocking {
+                    QuickEditCoordinator.enqueueAndPresent(
+                        context, scope, CaptureDeliveryFollowUp("observation.$id", id, 1, snapshot)
+                    )
+                }
+                val activity = requireNotNull(monitor.waitForActivityWithTimeout(8000) as? QuickEditActivity)
+                opened = activity
+                fun assertCatalog(container: FlexboxLayout) {
+                    assertEquals(2, container.childCount)
+                    assertTrue("가족외식" in container.getChildAt(0).descendantTexts())
+                    assertTrue("주말장보기" in container.getChildAt(1).descendantTexts())
+                    assertTrue(container.getChildAt(1).isSelected)
+                }
+                instrumentation.runOnMainSync {
+                    assertCatalog(activity.findViewById(R.id.categoryContainer))
+                    activity.findViewById<Button>(R.id.btnSplit).performClick()
+                }
+                editSplitRows { rows ->
+                    for (row in rows.children) assertCatalog(row.findViewById(R.id.categoryContainer))
+                }
+                onView(withId(R.id.btnCancelSplit)).inRoot(isDialog()).perform(click())
+                instrumentation.runOnMainSync { activity.findViewById<ImageButton>(R.id.btnClose).performClick() }
+                waitUntil("퀵에딧 종료") { activity.isDestroyed }
+            } finally {
+                opened?.let { activity -> instrumentation.runOnMainSync { activity.finish() } }
+                instrumentation.removeMonitor(monitor)
+            }
+        }
+    }
+
+    @Test
     fun quickEditAndSplitDistinguishSamePrefixCategoriesAndSaveTheirIds() {
         prepareLocalCommandSession()
         launchQuickEdit("food").use { scenario ->

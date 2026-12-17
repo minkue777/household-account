@@ -1,5 +1,6 @@
 package com.household.account.quickedit
 
+import com.household.account.data.CategoryData
 import com.household.account.paymentcapture.CaptureSessionScope
 import java.lang.ref.WeakReference
 
@@ -18,7 +19,8 @@ class QuickEditPresentationRegistry(
         val requestId: Long,
         val requestedAt: Long,
         val pending: Boolean,
-        val owner: WeakReference<QuickEditPresentationOwner>? = null
+        val owner: WeakReference<QuickEditPresentationOwner>? = null,
+        val categories: List<CategoryData> = emptyList()
     )
 
     private val presentations = mutableMapOf<Key, Presentation>()
@@ -37,27 +39,44 @@ class QuickEditPresentationRegistry(
     }
 
     @Synchronized
-    fun beginLaunch(scope: CaptureSessionScope, transactionId: String): Long {
+    fun beginLaunch(
+        scope: CaptureSessionScope,
+        transactionId: String,
+        categories: List<CategoryData> = emptyList()
+    ): Long {
         val key = Key(scope, transactionId)
         val requestId = ++nextRequestId
         presentations[key] = Presentation(
-            requestId, elapsedRealtimeMillis(), pending = true, owner = presentations[key]?.owner
+            requestId, elapsedRealtimeMillis(), pending = true, owner = presentations[key]?.owner,
+            categories = categories
         )
         return requestId
     }
 
     @Synchronized
-    fun created(scope: CaptureSessionScope, transactionId: String, owner: QuickEditPresentationOwner) {
+    fun created(
+        scope: CaptureSessionScope,
+        transactionId: String,
+        owner: QuickEditPresentationOwner,
+        requestId: Long = 0L
+    ): List<CategoryData> {
         val key = Key(scope, transactionId)
         val entry = presentations[key] ?: Presentation(++nextRequestId, elapsedRealtimeMillis(), true)
-        presentations[key] = entry.copy(owner = WeakReference(owner))
+        // Intent에는 요청 번호만 넣고 같은 세션의 같은 창에만 목록을 한 번 전달합니다.
+        val matches = entry.requestId == requestId && entry.pending &&
+            elapsedRealtimeMillis() - entry.requestedAt < launchTimeoutMillis
+        presentations[key] = entry.copy(
+            owner = WeakReference(owner),
+            categories = if (matches) emptyList() else entry.categories
+        )
+        return if (matches) entry.categories else emptyList()
     }
 
     @Synchronized
     fun started(scope: CaptureSessionScope, transactionId: String, owner: QuickEditPresentationOwner) {
         val key = Key(scope, transactionId)
         val entry = presentations[key] ?: return
-        if (entry.owner?.get() === owner) presentations[key] = entry.copy(pending = false)
+        if (entry.owner?.get() === owner) presentations[key] = entry.copy(pending = false, categories = emptyList())
     }
 
     @Synchronized
@@ -74,7 +93,8 @@ class QuickEditPresentationRegistry(
             requestId = ++nextRequestId,
             requestedAt = elapsedRealtimeMillis(),
             pending = changingConfigurations,
-            owner = null
+            owner = null,
+            categories = emptyList()
         )
     }
 
@@ -83,7 +103,7 @@ class QuickEditPresentationRegistry(
         val key = Key(scope, transactionId)
         val entry = presentations[key] ?: return false
         if (entry.requestId != requestId || !entry.pending || !needsRecovery(scope, transactionId)) return false
-        presentations[key] = entry.copy(pending = false)
+        presentations[key] = entry.copy(pending = false, categories = emptyList())
         return true
     }
 

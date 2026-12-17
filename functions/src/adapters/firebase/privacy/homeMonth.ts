@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { Timestamp, type DocumentData, type DocumentReference, type DocumentSnapshot } from "firebase-admin/firestore";
-import { openMap } from "./fieldCipher";
-import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
+import { Timestamp, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
+import { decodeProtectedDocument } from "./fieldCipher";
 
 const MAX_ROWS = 500;
 const MAX_BYTES = 8_000_000;
@@ -60,20 +59,6 @@ function balanceData(data: DocumentData) {
   return result;
 }
 
-// 실시간 구독에서 대조할 해시는 같은 문서 버전의 암호문 전체로 계산합니다.
-function decode(key: Buffer, householdId: string, doc: DocumentSnapshot, stored: DocumentData) {
-  const path = doc.ref.path;
-  if (privacyHouseholdId(path, stored) !== householdId || privateFieldNames(path, stored).length) {
-    throw new Error("PRIVATE_FIELD_CONFLICT");
-  }
-  const { privateFieldsV1: fields, ...clear } = stored;
-  const values = openMap(key, householdId, path, fields);
-  if (!Object.keys(values).length || privateFieldNames(path, values).length !== Object.keys(values).length) {
-    throw new Error("PRIVATE_FIELDS_INVALID");
-  }
-  return { ...clear, ...values };
-}
-
 export async function readProtectedHomeMonth(root: DocumentReference, month: string, pendingKey: Promise<Buffer | undefined>) {
   const [key, ledger, category, currency] = await Promise.all([
     pendingKey,
@@ -88,7 +73,7 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
   if (ledger.size > MAX_ROWS || currency.size > MAX_ROWS) return fallback;
 
-  const catalog = category.exists ? catalogData(decode(key, root.id, category, category.data()!), root.id) : null;
+  const catalog = category.exists ? catalogData(decodeProtectedDocument(key, root.id, category.ref.path, category.data()!), root.id) : null;
   const transactions: Array<{ id: string; data: DocumentData; digest: string }> = [];
   const balances: Array<{ id: string; data: DocumentData }> = [];
   const result = { kind: "ready" as const, month, transactions, catalog, balances };
@@ -97,7 +82,7 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
   for (const doc of ledger.docs) {
     const stored = doc.data();
     if (stored.deletedAt !== undefined || stored.lifecycleState === "deleted" || stored.lifecycleState === "superseded") continue;
-    const data = transactionData(decode(key, root.id, doc, stored));
+    const data = transactionData(decodeProtectedDocument(key, root.id, doc.ref.path, stored));
     const fields = stored.privateFieldsV1;
     const digest = createHash("sha256")
       .update(JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]))).digest("hex");
@@ -107,7 +92,7 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
     transactions.push(row);
   }
   for (const doc of currency.docs) {
-    const row = { id: doc.id, data: balanceData(decode(key, root.id, doc, doc.data())) };
+    const row = { id: doc.id, data: balanceData(decodeProtectedDocument(key, root.id, doc.ref.path, doc.data())) };
     bytes += Buffer.byteLength(JSON.stringify(row)) + (balances.length ? 1 : 0);
     if (bytes > MAX_BYTES) return fallback;
     balances.push(row);

@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData } from "firebase-admin/firestore";
+import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 
 const timestamp = "__privateTimestamp";
 
@@ -60,4 +61,17 @@ export function openMap(key: Buffer, id: string, path: string, fields: DocumentD
     }
     return [name, openField(key, id, path, name, value, wire)];
   }));
+}
+
+/** 보호 가구의 표시용 조회는 이관 전 평문, 혼합 저장, 미인증 필드를 허용하지 않습니다. */
+export function decodeProtectedDocument(key: Buffer, householdId: string, path: string, stored: DocumentData) {
+  if (privacyHouseholdId(path, stored) !== householdId || privateFieldNames(path, stored).length) {
+    throw new Error("PRIVATE_FIELD_CONFLICT");
+  }
+  const { privateFieldsV1: fields, ...clear } = stored;
+  const values = openMap(key, householdId, path, fields);
+  if (!Object.keys(values).length || privateFieldNames(path, values).length !== Object.keys(values).length) {
+    throw new Error("PRIVATE_FIELDS_INVALID");
+  }
+  return { ...clear, ...values };
 }

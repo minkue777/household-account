@@ -71,6 +71,12 @@ export interface CaptureSubmissionCommand {
   readonly parsedMemo?: string;
 }
 
+export interface QuickEditCategory {
+  readonly categoryId: string;
+  readonly name: string;
+  readonly color: string;
+}
+
 export type CaptureSubmittedTransactionResult =
   | {
       readonly kind: "created";
@@ -79,7 +85,7 @@ export type CaptureSubmittedTransactionResult =
       readonly captureLineageId: string;
       readonly aggregateVersion: number;
       /** 구버전 receipt replay는 Android의 단일 Query fallback을 사용합니다. */
-      readonly quickEditSnapshot?: CaptureQuickEditSnapshot;
+      readonly quickEditSnapshot?: CaptureQuickEditSnapshot & { readonly categories?: readonly QuickEditCategory[] };
     }
   | {
       readonly kind: "duplicate";

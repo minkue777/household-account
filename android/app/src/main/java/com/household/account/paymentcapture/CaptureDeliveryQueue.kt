@@ -1,5 +1,6 @@
 package com.household.account.paymentcapture
 
+import com.household.account.data.CategoryData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,7 +46,9 @@ data class CaptureQuickEditSnapshot(
     val categoryId: String,
     val memo: String,
     val aggregateVersion: Int,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    // 즉시 여는 창에만 사용합니다. 대기열 복구 시에는 현재 가구의 목록을 다시 읽습니다.
+    val categories: List<CategoryData> = emptyList()
 )
 
 data class CaptureFlushOutcome(

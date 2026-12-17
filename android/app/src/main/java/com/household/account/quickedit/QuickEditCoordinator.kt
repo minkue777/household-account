@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.await
 import com.household.account.QuickEditActivity
+import com.household.account.data.CategoryData
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.paymentcapture.AndroidCaptureLatencyTelemetry
@@ -87,7 +88,9 @@ object QuickEditCoordinator {
             context = context.applicationContext,
             expectedScope = scope,
             snapshot = snapshot.toLedgerSnapshot(),
-            observationId = head.observationId
+            observationId = head.observationId,
+            categories = if (head.transactionId == followUp.transactionId && head.observationId == followUp.observationId)
+                snapshot.categories else emptyList()
         )
         if (!launched) {
             queue(context).releaseLease(scope, head.transactionId)
@@ -139,7 +142,8 @@ object QuickEditCoordinator {
         context: Context,
         expectedScope: CaptureSessionScope,
         snapshot: LedgerTransactionSnapshot,
-        observationId: String?
+        observationId: String?,
+        categories: List<CategoryData> = emptyList()
     ): Boolean {
         if (!QuickEditCommandDelivery.isCurrentSession(context, expectedScope) ||
             !HouseholdPreferences.isQuickEditOverlayEnabled(context) ||
@@ -165,7 +169,8 @@ object QuickEditCoordinator {
                 stage = CaptureLatencyStage.QUICK_EDIT_LAUNCH
             )
         }
-        val requestId = presentations.beginLaunch(expectedScope, snapshot.transactionId)
+        val requestId = presentations.beginLaunch(expectedScope, snapshot.transactionId, categories)
+        intent.putExtra(QuickEditActivity.EXTRA_LAUNCH_REQUEST_ID, requestId)
         val launched = withContext(Dispatchers.Main.immediate) {
             runCatching {
                 check(QuickEditCommandDelivery.isCurrentSession(context, expectedScope))

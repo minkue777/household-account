@@ -69,6 +69,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         const val EXTRA_TAGS = "tags"
         const val EXTRA_VERSION = "aggregate_version"
         const val EXTRA_CAPTURE_OBSERVATION_ID = "capture_observation_id"
+        const val EXTRA_LAUNCH_REQUEST_ID = "quick_edit_launch_request_id"
         const val EXTRA_HOUSEHOLD_ID = "quick_edit_household_id"
         const val EXTRA_MEMBER_ID = "quick_edit_member_id"
         const val EXTRA_SESSION_GENERATION = "quick_edit_session_generation"
@@ -77,7 +78,6 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val categoryRepository = CategoryRepository()
     private var commandSubmissionInProgress = false
     private var captureObservationId: String? = null
     private var quickEditShownRecorded = false
@@ -119,15 +119,21 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
         selectedTags = savedInstanceState?.getStringArrayList(STATE_SELECTED_TAGS)?.toList() ?: original.tags
         captureObservationId = intent.getStringExtra(EXTRA_CAPTURE_OBSERVATION_ID)
-        QuickEditCoordinator.presentations.created(editingScope, original.transactionId, this)
+        val initialCategories = QuickEditCoordinator.presentations.created(
+            editingScope, original.transactionId, this, intent.getLongExtra(EXTRA_LAUNCH_REQUEST_ID, 0L)
+        )
 
         // 서버가 확정한 카테고리 ID는 대소문자를 포함해 그대로 보존합니다.
         selectedCategoryKey = savedInstanceState?.getString(STATE_SELECTED_CATEGORY) ?: original.categoryId
 
         initViews()
         setupUI()
-        showCategories(CategoryRepository.DEFAULT_CATEGORIES)
-        loadCategories()
+        if (initialCategories.isNotEmpty()) {
+            showCategories(initialCategories)
+        } else {
+            showCategories(CategoryRepository.DEFAULT_CATEGORIES)
+            loadCategories()
+        }
         setupButtons()
         onBackPressedDispatcher.addCallback(
             this,
@@ -236,7 +242,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     private fun loadCategories() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                categoryRepository.getActiveCategories(editingScope.householdId) {
+                CategoryRepository().getActiveCategories(editingScope.householdId) {
                     QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)
                 }
             }

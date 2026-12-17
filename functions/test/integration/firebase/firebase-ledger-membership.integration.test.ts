@@ -390,6 +390,9 @@ describe.runIf(process.env.FIRESTORE_EMULATOR_HOST)("[LED-008][HH-012] 원장 �
       const subject = await captureFixture();
       const initial = await subject[path]();
       expect(initial.result.transactionResult?.kind).toBe("created");
+      expect(initial.result.transactionResult).toMatchObject({
+        quickEditSnapshot: { categories: [{ categoryId: "food", name: "food", color: "#123456" }] },
+      });
       expect(await subject[path]()).toEqual(initial);
       await expect(subject.afterCheck(subject[path])).rejects.toMatchObject(denied);
       await subject.restore();

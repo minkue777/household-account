@@ -1,5 +1,6 @@
 package com.household.account.paymentcapture
 
+import com.household.account.data.CategoryData
 import com.household.account.server.AuthenticatedCallableGateway
 
 data class CaptureBranchReceipt(
@@ -154,11 +155,28 @@ class CallableCaptureSubmissionClient(
             categoryId = categoryId,
             memo = memo,
             aggregateVersion = aggregateVersion,
-            tags = tags
+            tags = tags,
+            categories = readCategories(this["categories"], categoryId)
         )
     }
 
+    // 부가 정보 오류는 거래 접수나 편집에 영향을 주지 않고 기존 목록 조회로 복구합니다.
+    private fun readCategories(raw: Any?, selectedId: String): List<CategoryData> {
+        if (raw !is List<*>) return emptyList()
+        val ids = mutableSetOf<String>()
+        val categories = raw.mapIndexed { index, value ->
+            val row = value as? Map<*, *> ?: return emptyList()
+            val id = row["categoryId"] as? String ?: return emptyList()
+            val label = row["name"] as? String ?: return emptyList()
+            val color = row["color"] as? String ?: return emptyList()
+            if (id.isBlank() || !ids.add(id) || label.isBlank() || !HEX_COLOR.matches(color)) return emptyList()
+            CategoryData(id = id, key = id, label = label, color = color, order = index)
+        }
+        return if (selectedId in ids) categories else emptyList()
+    }
+
     companion object {
+        private val HEX_COLOR = Regex("#[0-9a-fA-F]{6}")
         private val TRANSACTION_KINDS = setOf("created", "duplicate", "cancelled", "needsconfirmation", "notfound")
         private val BALANCE_KINDS = setOf("recorded")
         const val RAW_NOTIFICATION_FUNCTION_NAME = "submitAndroidRawNotification"

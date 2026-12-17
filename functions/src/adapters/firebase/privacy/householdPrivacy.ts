@@ -1,5 +1,5 @@
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
-import { openMap, sealField } from "./fieldCipher";
+import { decodeProtectedDocument, openMap, sealField } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
@@ -21,10 +21,22 @@ export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
   return db;
 }
 
-function memberAccess(db: Firestore, id: string, uid: string, memberId: string) {
+function memberAccess(db: Firestore, id: string, uid: string, memberId: string, includeCatalog = false) {
   const keys = keyStores.get(db);
   if (!keys) throw new Error("PRIVATE_KEY_MISSING");
-  return keys.forMember(id, uid, memberId);
+  return keys.forMember(id, uid, memberId, includeCatalog);
+}
+
+export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {
+  const access = await memberAccess(db, id, uid, memberId, true);
+  if (!access) return;
+  const key = access.kind === "protected" ? await access.key : undefined;
+  const doc = access.catalog;
+  const data = doc?.data();
+  if (!doc || !data) return;
+  if (access.kind === "plain") return "privateFieldsV1" in data ? undefined : data;
+  if (!key) throw new Error("PRIVATE_KEY_MISSING");
+  return decodeProtectedDocument(key, id, doc.ref.path, data);
 }
 
 export async function readMemberHomeMonth(db: Firestore, id: string, uid: string, memberId: string, month: string) {

@@ -1,5 +1,6 @@
 package com.household.account.quickedit
 
+import com.household.account.data.CategoryData
 import com.household.account.paymentcapture.CaptureSessionScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -12,6 +13,30 @@ class QuickEditPresentationRegistryTest {
     private class Owner : QuickEditPresentationOwner {
         override var isQuickEditAlive = true
         override var isQuickEditVisible = true
+    }
+
+    @Test fun `표시 목록은 같은 세션 거래 요청의 첫 생성에서만 쓴다`() {
+        val categories = listOf(CategoryData(key = "food", label = "식비"))
+        val previous = registry.beginLaunch(scope, "a", categories)
+        val current = registry.beginLaunch(scope, "a", categories)
+        for (other in listOf(scope.copy(householdId = "other"), scope.copy(memberId = "other"),
+            scope.copy(sessionGeneration = 8))) {
+            assertTrue(registry.created(other, "a", Owner(), current).isEmpty())
+        }
+        assertTrue(registry.created(scope, "b", Owner(), current).isEmpty())
+        assertTrue(registry.created(scope, "a", Owner(), previous).isEmpty())
+        assertEquals(categories, registry.created(scope, "a", Owner(), current))
+        assertTrue(registry.created(scope, "a", Owner(), current).isEmpty())
+    }
+
+    @Test fun `표시 요청 만료와 세션 전환 이후에는 대기 목록을 넘기지 않는다`() {
+        val categories = listOf(CategoryData(key = "food", label = "식비"))
+        val expired = registry.beginLaunch(scope, "a", categories)
+        now += QuickEditPresentationRegistry.LAUNCH_TIMEOUT_MILLIS
+        assertTrue(registry.created(scope, "a", Owner(), expired).isEmpty())
+        val purged = registry.beginLaunch(scope, "b", categories)
+        registry.purge(scope)
+        assertTrue(registry.created(scope, "b", Owner(), purged).isEmpty())
     }
 
     @Test fun `창만 제거되어도 같은 프로세스에서 기존 head와 후속 세 거래를 복구한다`() = runTest {

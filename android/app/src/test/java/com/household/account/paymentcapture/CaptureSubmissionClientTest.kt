@@ -1,5 +1,6 @@
 package com.household.account.paymentcapture
 
+import com.household.account.data.CategoryData
 import com.household.account.server.AuthenticatedCallableGateway
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -170,6 +171,42 @@ class CaptureSubmissionClientTest {
             ),
             client.submit(envelope()).transaction?.quickEditSnapshot
         )
+    }
+
+    @Test
+    fun `승인 직후 서버 순서와 선택 ID를 유지하고 잘못된 목록만 별도 조회로 돌린다`() = runTest {
+        val raw = rawEnvelope()
+        val food = mapOf("categoryId" to "Food", "name" to "식비", "color" to "#edBb10")
+        val cafe = mapOf("categoryId" to "cafe", "name" to "카페", "color" to "#7345AB")
+        suspend fun receive(categories: Any?): CaptureQuickEditSnapshot {
+            val snapshot = mapOf(
+                "transactionId" to "payment", "aggregateVersion" to 1, "merchant" to "커피점",
+                "amountInWon" to 2500, "accountingDate" to "2026-12-17", "localTime" to "12:00",
+                "categoryId" to "Food", "memo" to "점심", "categories" to categories
+            )
+            val response = mapOf("result" to mapOf(
+                "observationId" to raw.observationId, "completion" to "terminal",
+                "transactionResult" to mapOf("kind" to "created", "transactionId" to "payment",
+                    "aggregateVersion" to 1, "quickEditSnapshot" to snapshot)
+            ))
+            val receipt = CallableCaptureSubmissionClient(gateway(response)).submit(raw)
+            val decision = evaluateCaptureReceipt(raw, receipt)
+            assertTrue(decision.completed)
+            return requireNotNull(decision.followUps.single().quickEditSnapshot)
+        }
+        val received = receive(listOf(cafe, food))
+        assertEquals("Food", received.categoryId)
+        assertEquals(listOf(
+            CategoryData(id = "cafe", key = "cafe", label = "카페", color = "#7345AB", order = 0),
+            CategoryData(id = "Food", key = "Food", label = "식비", color = "#edBb10", order = 1)
+        ), received.categories)
+        for (bad in listOf(
+            null, "invalid", emptyList<Any>(), listOf(cafe), listOf(food, null), listOf(food, food),
+            listOf(food, cafe - "categoryId"), listOf(food, cafe + ("name" to " ")),
+            listOf(food, cafe + ("color" to "#ZZ0000")), listOf(food, cafe + ("color" to 1))
+        )) {
+            assertEquals(received.copy(categories = emptyList()), receive(bad))
+        }
     }
 
     @Test
