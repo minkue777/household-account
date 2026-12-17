@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { readFirestoreCollection, resetTestAccount, writeFirestoreFixture } from './emulator';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { commitFixture, readFirestoreCollection, resetTestAccount, writeFirestoreFixture } from './emulator';
 import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, openCategorySettings, textField } from './finance-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
@@ -57,6 +57,17 @@ test('[BAL-003][BAL-004][LED-010][HOME-002] 지역화폐 잔액은 유형별 서
 });
 
 test('[REC-001][REC-006] 정기지출 생성·수정·비활성·재활성·삭제는 실제 서버에 저장되고 최초 등록자를 유지한다', async ({ page, request }) => {
+  await checkRecurringPlan(page, request, false);
+});
+
+test('[REC-001][REC-006] 보호 가구의 암호화된 정기지출을 실시간 구독과 새로고침 후에도 읽고 변경한다', async ({ page, request }) => {
+  await commitFixture(request, [
+    { path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } },
+  ]);
+  await checkRecurringPlan(page, request, true);
+});
+
+async function checkRecurringPlan(page: Page, request: APIRequestContext, encrypted: boolean) {
   await page.setViewportSize({ width: 393, height: 852 });
   const householdId = await createFinanceHousehold(page, request);
   await page.goto('/settings');
@@ -74,6 +85,14 @@ test('[REC-001][REC-006] 정기지출 생성·수정·비활성·재활성·삭�
   const plans = await readFirestoreCollection(request, `households/${householdId}/recurringPlans`);
   expect(plans).toHaveLength(1);
   const planId = documentId(plans[0]);
+  if (encrypted) {
+    const [stored] = await readFirestoreCollection(request, 'recurring_expenses');
+    expect(documentId(stored)).toBe(planId);
+    for (const key of ['merchant', 'amount', 'category', 'memo']) {
+      expect(stored.fields?.privateFieldsV1?.mapValue?.fields?.[key]?.stringValue).toEqual(expect.any(String));
+      expect(stored.fields).not.toHaveProperty(key);
+    }
+  }
   const creator = textField(plans[0], 'creatorMemberId');
   expect(creator).toBeTruthy();
   await page.getByRole('button', { name: /^정기 지출\s*1개$/ }).evaluate(element => element.scrollIntoView({ block: 'start' }));
@@ -98,7 +117,7 @@ test('[REC-001][REC-006] 정기지출 생성·수정·비활성·재활성·삭�
   await page.getByRole('dialog', { name: '정기 지출 삭제' }).getByRole('button', { name: '삭제', exact: true }).click();
   await expect(page.getByText('등록된 정기 지출이 없습니다.', { exact: true })).toBeVisible();
   await expect.poll(async () => (await readFirestoreCollection(request, 'recurring_expenses')).length).toBe(0);
-});
+}
 
 test('[REC-005][CAT-002][CAT-003] 카테고리 보관은 비활성 정기지출 참조도 기본 카테고리로 변경한다', async ({ page, request }) => {
   await createFinanceHousehold(page, request);

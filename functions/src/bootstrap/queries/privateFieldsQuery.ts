@@ -4,9 +4,9 @@ import { openMemberFields } from "../../adapters/firebase/privacy/householdPriva
 import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
 function memberReadPath(path: string, householdId: string): boolean {
-  // 최상위 배당 문서의 소속은 openMemberFields가 회원의 가구 키와 원래 문서 경로로 검증합니다.
+  // 최상위 정기 지출·배당 문서는 openMemberFields가 가구 키와 원래 문서 경로로 검증합니다.
   return webReadablePrivatePath(path) && (path.startsWith("households/" + householdId + "/")
-    || /^dividend_(events|snapshots)\/[^/]+$/.test(path));
+    || /^(?:recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path));
 }
 
 export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {

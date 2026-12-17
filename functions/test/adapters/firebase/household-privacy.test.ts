@@ -158,14 +158,14 @@ describe("가구별 보호 저장", () => {
     expect(await codec.encode("households/beta/categoryCatalog/current", plain, "set")).toEqual(plain);
   });
 
-  it("가구원은 같은 가구의 배당 공시와 연간 집계를 함께 열 수 있고 경로와 소유 가구를 바꿀 수 없다", async () => {
+  it("가구원은 정기 지출·배당 공시·연간 집계를 읽을 수 있고 경로와 소유 가구를 바꿀 수 없다", async () => {
     const { raw, sdk, kms, codec, key } = setup();
     raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
     const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
     const request = (...items: { path: string; fields: Record<string, string> }[]) => ({
       principalUid: "uid", actor, envelope: {
-        contractVersion: "household-query.v1" as const, queryId: "dividends", query: "privacy.open-fields.v1",
+        contractVersion: "household-query.v1" as const, queryId: "member-fields", query: "privacy.open-fields.v1",
         householdId: "alpha", payload: { items },
       },
     });
@@ -179,6 +179,15 @@ describe("가구별 보호 저장", () => {
     const notice = await item(eventPath, event);
     const summary = await item(annualPath, annual);
     await expect(handler.execute(request(notice, summary))).resolves.toEqual({ items: [event, annual] });
+    const plan = { merchant: "정기 보험료", amount: 51000, category: "fixed", memo: "자동 납부" };
+    const recurring = await item("recurring_expenses/plan", plan);
+    await expect(handler.execute(request(recurring))).resolves.toEqual({ items: [plan] });
+    const otherPlan = { path: recurring.path, fields: { amount: sealField(key, "beta", recurring.path, "amount", 51000) } };
+    for (const invalid of [otherPlan, { ...recurring, path: "recurring_expenses/another" }]) {
+      await expect(handler.execute(request(invalid))).rejects.toThrow("PRIVATE_DATA_UNAVAILABLE");
+    }
+    await expect(handler.execute(request({ ...recurring, path: "recurring_expenses/plan/nested/doc" })))
+      .rejects.toThrow("INVALID_PAYLOAD");
     await expect(handler.execute({
       ...request(notice), actor: undefined, administrator: { principalRef: "uid", capabilities: ["admin.household-data.read"] },
     })).rejects.toThrow("FORBIDDEN");

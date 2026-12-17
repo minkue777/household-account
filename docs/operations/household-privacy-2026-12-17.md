@@ -16,7 +16,7 @@
 
 각 필드는 매번 새 salt와 IV로 HKDF-SHA256 및 AES-256-GCM을 사용한다. 가구·문서·필드가 다르거나 키 조회가 실패하면 처리하지 않는다. 웹은 Firestore의 원본 커서와 변경 구독을 유지하고 가구원 전용 `privacy.open-fields.v1`으로 한 번에 최대 100건을 연다. 웹 명령은 `readModelVersion`을 전달한다. 기존 Android 퀵에딧은 서버 조회 결과를 사용한다. 보호 가구의 취소는 원승인 검색 기간 내에서 금액·통화를 비교한다.
 
-배당금 현황은 최상위 `dividend_events/{id}`와 `dividend_snapshots/{householdId}_{year}`를 읽는다. 웹은 문서의 `householdId`와 소유자 표시(`privateHouseholdIdV1`이 있는 경우)를 현재 가구와 대조한다. 서버는 이 두 컬렉션의 직접 문서만 가구 하위 경로 외에 추가 허용하며, 가구원 자격과 원래 가구·경로·필드에 대한 암호문 검증을 그대로 적용한다. 관리자의 대리 조회는 허용하지 않는다.
+설정의 정기 지출은 최상위 `recurring_expenses/{planId}`, 배당금 현황은 `dividend_events/{id}`와 `dividend_snapshots/{householdId}_{year}`를 읽는다. 웹은 문서의 `householdId`와 소유자 표시(`privateHouseholdIdV1`이 있는 경우)를 현재 가구와 대조한다. 서버는 이 세 컬렉션의 직접 문서만 가구 하위 경로 외에 추가 허용하며, 가구원 자격과 원래 가구·경로·필드에 대한 암호문 검증을 그대로 적용한다. 관리자의 대리 조회는 허용하지 않는다.
 
 Android 2.1.5부터 퀵에딧과 지출 분리는 가구의 카테고리 목록을 함께 쓴다. 보호 가구는 예산이 포함된 `categories` 배열 전체를 암호화하며 가구원 전용 조회로만 연다. 암호문과 평문이 섞여 있거나 복호화에 실패하면 목록을 표시하지 않는다. 평문은 서버에서 가구 보호 설정이 없음을 확인한 경우에만 읽는다. 이관 전 기기 캐시로 돌아가지 않는다.
 

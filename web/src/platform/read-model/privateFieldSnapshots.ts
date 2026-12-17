@@ -47,8 +47,9 @@ function assertPrivateDocumentScope(doc: ReadDocument) {
   const path = doc.ref.path;
   if (path.startsWith('households/' + scope.householdId + '/')) return;
 
-  // 배당은 최상위 컬렉션에 저장하므로 문서 ID에서 가구를 추론할 수 없습니다.
-  if (/^dividend_(events|snapshots)\/[^/]+$/.test(path) && doc.get('householdId') === scope.householdId) {
+  // 최상위 정기 지출·배당 문서는 경로에 가구 ID가 없어 문서의 소속을 확인합니다.
+  if (/^(?:recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path)
+    && doc.get('householdId') === scope.householdId) {
     const owner = doc.get('privateHouseholdIdV1');
     if (owner === undefined || owner === scope.householdId) return;
   }
