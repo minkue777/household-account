@@ -396,10 +396,12 @@ class QuickEditActivityInstrumentationTest {
                 editing.setText("7500")
                 editing.setSelection(2)
             }
-            scenario.onActivity { it.showCategories(listOf(
-                CategoryData(key = "Family-A", label = "가족 장보기", color = "#FBBF24")
-            )) }
             editSplitRows { rows ->
+                // 비로그인 조회의 기본 목록이 중간에 덮어쓰지 않도록 주입과 검증을 같은 UI 작업에서 실행합니다.
+                scenario.onActivity { it.showCategories(listOf(
+                    CategoryData(key = "Family-A", label = "가족 장보기", color = "#FBBF24")
+                )) }
+                assertEquals(2, rows.childCount)
                 assertSame(editing, rows.amount(0))
                 assertEquals("7500", editing.text.toString())
                 assertEquals(2, editing.selectionStart)

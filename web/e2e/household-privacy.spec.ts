@@ -29,6 +29,8 @@ test('신규 보호 가구의 지출을 암호문으로 저장하고 가구원�
     expect(stored.fields).not.toHaveProperty(key);
   }
   expect(JSON.stringify(stored)).not.toMatch(/가상 비공개 서점|보관할 기록|"integerValue":"34721"/);
+  // 저장 직후 실시간 구독도 같은 지출을 복호화합니다. 이전 문서를 닫고 새 홈의 응답만 검사합니다.
+  await page.goto('about:blank');
   const opened = page.waitForResponse(response => {
     if (!response.url().endsWith('/executeHouseholdQuery') || response.request().method() !== 'POST') return false;
     const query = response.request().postDataJSON().data;
