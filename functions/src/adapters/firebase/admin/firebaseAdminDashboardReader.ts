@@ -16,6 +16,37 @@ import type {
 import { BILLING_COST_SNAPSHOT_PATH } from "./firebaseBillingCostSummaryStore";
 import { loadScheduledJobDefinitions } from "../../../operations/scheduling/scheduledJobDefinitions";
 import { seoulCalendarDate } from "../../../platform/usage-observability/public";
+import { memberCapabilities, principalClaimId } from "../access/firebaseAccessPersistence";
+import { resolveFirebaseSignedInUser } from "../access/firebaseSignedInUserResolver";
+
+interface DashboardRead {
+  readonly generatedAt: string;
+  readonly rangeDays: number;
+  readonly administratorUid?: string;
+}
+
+// 관리자 권한만으로는 보호 가구의 사용자별 접속을 열 수 없습니다.
+async function ownHousehold(database: firestore.Firestore, uid?: string) {
+  if (!uid) return;
+  try {
+    const [session, claimDoc] = await Promise.all([
+      resolveFirebaseSignedInUser(database, uid),
+      database.collection("principalMembershipClaims").doc(principalClaimId(uid)).get(),
+    ]);
+    if (session.kind !== "membership-found" || !session.membership.capabilities.includes("household.read")) return;
+    const { householdId, memberId } = session.membership;
+    // 전역 소속 도입 전의 계정은 로그인과 같은 활성 소속·가구원 검증을 거칩니다.
+    const claim = claimDoc.data();
+    if (claim && (claim.principalUid !== uid || claim.householdId !== householdId || claim.memberId !== memberId
+      || claim.lifecycleState !== "active" || claim.deletedAt !== undefined
+      || (claim.householdLifecycleState !== undefined && claim.householdLifecycleState !== "active")
+      || !memberCapabilities(claim).includes("household.read"))) return;
+    return householdId;
+  } catch {
+    // 소속이 불분명하면 가구 합계만 제공합니다.
+    return;
+  }
+}
 
 const OPERATIONS_DOCUMENT = "runtime";
 // Runtime provider-operation routes supported by the Portfolio and Dividend adapters.
@@ -188,10 +219,7 @@ export class FirebaseAdminDashboardReader {
     private readonly functionLatencyReader?: AdminFunctionLatencyReaderPort,
   ) {}
 
-  async read(input: {
-    readonly generatedAt: string;
-    readonly rangeDays: number;
-  }): Promise<AdminOperationsDashboard> {
+  async read(input: DashboardRead): Promise<AdminOperationsDashboard> {
     const [overview, functionLatency] = await Promise.all([
       this.readOverview(input),
       this.readFunctionLatency(input.generatedAt),
@@ -210,10 +238,7 @@ export class FirebaseAdminDashboardReader {
     return { status: "unavailable", windowHours: 24, operations: [] };
   }
 
-  async readOverview(input: {
-    readonly generatedAt: string;
-    readonly rangeDays: number;
-  }): Promise<Omit<AdminOperationsDashboard, "functionLatency">> {
+  async readOverview(input: DashboardRead): Promise<Omit<AdminOperationsDashboard, "functionLatency">> {
     const definitions = loadScheduledJobDefinitions();
     const [
       householdSnapshot,
@@ -224,6 +249,7 @@ export class FirebaseAdminDashboardReader {
       incidentSnapshot,
       billingCostSnapshot,
       androidEndpointsSnapshot,
+      ownHouseholdId,
     ] =
       await Promise.all([
         this.database.collection("households")
@@ -244,6 +270,7 @@ export class FirebaseAdminDashboardReader {
           .where("status", "==", "active")
           .select("householdId", "memberId", "status", "deviceInfo.appVersion", "lastConfirmedAt", "expiresAt")
           .get(),
+        ownHousehold(this.database, input.administratorUid),
       ]);
 
     const dates = recentDates(input.generatedAt, input.rangeDays);
@@ -292,13 +319,11 @@ export class FirebaseAdminDashboardReader {
       members.push(member);
       membersByParent.set(parent.path, members);
     }
-    const protectedHouseholds = new Set<string>();
     const households: AdminDashboardHouseholdActivity[] =
       householdSnapshot.docs.flatMap((household) => {
         const data = household.data();
         const name = string(data.name);
         if (name === undefined) return [];
-        if (data.encryptionVersion !== undefined) protectedHouseholds.add(household.id);
         const members: AdminDashboardMemberActivity[] =
           (membersByParent.get(household.ref.path) ?? []).flatMap((member) => {
             const memberData = member.data();
@@ -336,6 +361,7 @@ export class FirebaseAdminDashboardReader {
         return [{
           householdId: household.id,
           name,
+          ...(data.encryptionVersion !== undefined ? { protectedHome: true } : {}),
           createdAt:
             instant(data.createdAt) ??
             new Date(0).toISOString(),
@@ -534,9 +560,14 @@ export class FirebaseAdminDashboardReader {
         openIncidents: incidents.length,
       },
       dailyAccess,
-      households: households.map(household => protectedHouseholds.has(household.householdId)
-        ? { ...household, members: [] }
-        : household),
+      households: households.map(household => {
+        if (!household.protectedHome) return household;
+        const members = household.householdId === ownHouseholdId && household.lifecycleState === "active"
+          ? household.members.filter(member => member.lifecycleState === "active" && member.linkedPrincipal)
+            .map(member => ({ ...member, dailyAccess: [], androidAppVersions: member.androidAppVersions?.slice(0, 1) }))
+          : [];
+        return { ...household, members };
+      }),
       scheduledJobs,
       providerHealth,
       incidents,

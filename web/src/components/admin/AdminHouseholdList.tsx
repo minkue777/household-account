@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react';
 import {
-  ChevronDown,
   ChevronUp,
   Clipboard,
   ExternalLink,
@@ -99,7 +98,7 @@ export function AdminHouseholdList({
       ) : (
         <div className="divide-y divide-slate-800">
           {households.map((household) => {
-            const detailOpen = detailHouseholdId === household.householdId;
+            const detailOpen = !household.protectedHome && detailHouseholdId === household.householdId;
             return (
               <article key={household.householdId} className="p-4 sm:p-5">
                 <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
@@ -122,28 +121,32 @@ export function AdminHouseholdList({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <ActionButton
-                      icon={<ExternalLink className="h-3.5 w-3.5" />}
-                      onClick={() => onOpenHousehold(household)}
-                    >
-                      가계부 열기
-                    </ActionButton>
-                    <ActionButton
-                      icon={<Clipboard className="h-3.5 w-3.5" />}
-                      onClick={() => void onCopy(household.householdId)}
-                    >
-                      {copiedKey === household.householdId ? '복사됨' : '키 복사'}
-                    </ActionButton>
-                    <ActionButton
-                      icon={detailOpen
-                        ? <ChevronUp className="h-3.5 w-3.5" />
-                        : <Settings2 className="h-3.5 w-3.5" />}
-                      onClick={() => detailOpen
-                        ? onCloseDetails()
-                        : void onLoadDetails(household.householdId)}
-                    >
-                      {detailOpen ? '관리 닫기' : '관리'}
-                    </ActionButton>
+                    {!household.protectedHome && (
+                      <>
+                        <ActionButton
+                          icon={<ExternalLink className="h-3.5 w-3.5" />}
+                          onClick={() => onOpenHousehold(household)}
+                        >
+                          가계부 열기
+                        </ActionButton>
+                        <ActionButton
+                          icon={<Clipboard className="h-3.5 w-3.5" />}
+                          onClick={() => void onCopy(household.householdId)}
+                        >
+                          {copiedKey === household.householdId ? '복사됨' : '키 복사'}
+                        </ActionButton>
+                        <ActionButton
+                          icon={detailOpen
+                            ? <ChevronUp className="h-3.5 w-3.5" />
+                            : <Settings2 className="h-3.5 w-3.5" />}
+                          onClick={() => detailOpen
+                            ? onCloseDetails()
+                            : void onLoadDetails(household.householdId)}
+                        >
+                          {detailOpen ? '관리 닫기' : '관리'}
+                        </ActionButton>
+                      </>
+                    )}
                     {household.lifecycleState === 'active' ? (
                       <ActionButton
                         danger
@@ -218,7 +221,9 @@ export function AdminHouseholdList({
                   ))}
                   {household.members.length === 0 && (
                     <p className="border-t border-slate-800/70 px-3 py-4 text-center text-xs text-slate-600">
-                      등록된 가구원이 없습니다.
+                      {household.protectedHome
+                        ? '가구 합계만 표시합니다. 사용자별 접속 정보는 이 가구에 가입한 관리자만 볼 수 있습니다.'
+                        : '등록된 가구원이 없습니다.'}
                     </p>
                   )}
                 </div>

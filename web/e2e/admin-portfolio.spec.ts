@@ -1,9 +1,55 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { callEmulatorFunction, createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount, signInTestAccount } from './emulator';
+import { callEmulatorFunction, createEmulatorAccount, createHouseholdThroughUi, executeHouseholdCommand, resetTestAccount, signInTestAccount } from './emulator';
 import { documents, fixture, runScheduled, setEmulatorAdminClaims } from './portfolio-helpers';
 
 test.beforeEach(async () => { await resetTestAccount(); });
+
+test('[ADM-005][ADM-006] 암호화 가구의 사용자별 접속과 앱 버전은 가입한 관리자에게만 보인다', async ({ page, request, browser }) => {
+  await fixture(request, 'operations/householdPrivacy', { version: 1, encryptNewHouseholds: true });
+  const visit = page.waitForResponse(response => response.url().endsWith('/executeHouseholdCommand')
+    && response.request().postDataJSON()?.data?.command === 'access.record-app-visit.v1');
+  const scope = await createHouseholdThroughUi(page, '하늘네', '가입한 사용자');
+  expect((await (await visit).json()).result.result.kind).toBe('succeeded');
+  const commandId = randomUUID();
+  const registration = await callEmulatorFunction(request, 'executeHouseholdCommand', {
+    contractVersion: 'household-command.v1', readModelVersion: 'privateFieldsV1',
+    commandId, idempotencyKey: commandId, householdId: scope.householdId, command: 'notifications.register-endpoint.v1',
+    payload: { fid: `android-${randomUUID()}`, platform: 'android', deviceInfo: { appVersion: '2.1.5' } },
+  }, scope.idToken);
+  expect(registration).toMatchObject({ result: { kind: 'succeeded' } });
+
+  const email = 'outside-admin@household.test';
+  const other = await createEmulatorAccount(request, email);
+  await setEmulatorAdminClaims(other.uid);
+  const external = await signInTestAccount(request, email);
+  const overview = await callEmulatorFunction(request, 'executeAdminAccess', {
+    contractVersion: 'admin-access.v1', operation: 'get-dashboard-overview', requestId: 'overview',
+    idempotencyKey: 'overview', payload: {},
+  }, external.idToken);
+  expect(overview).toMatchObject({ result: { kind: 'succeeded', value: { households: [
+    { name: '하늘네', protectedHome: true, members: [], totalAccessCount: 1, lastAccessAt: expect.any(String) },
+  ] } } });
+  expect(JSON.stringify(overview)).not.toContain('가입한 사용자');
+
+  await setEmulatorAdminClaims(scope.uid);
+  const admin = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    await admin.goto('/');
+    await admin.getByRole('button', { name: '테스트 계정으로 로그인' }).click();
+    await expect(admin.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+    await admin.goto('/admin');
+    const row = admin.getByRole('row').filter({ hasText: '가입한 사용자' });
+    await expect(row).toContainText('하늘네');
+    await expect(row).toContainText('v2.1.5');
+    await expect(row.getByRole('cell').nth(4)).toHaveText(/^[1-9][0-9,]*회$/);
+    const card = admin.locator('article').filter({ hasText: '하늘네' });
+    await expect(card).toContainText('가입한 사용자');
+    await expect(card.getByRole('button', { name: /키 복사|가계부 열기|관리/ })).toHaveCount(0);
+  } finally {
+    await admin.close();
+  }
+});
 
 test('[AST-006][ADM-001][ADM-002][ADM-004][ADM-005][EXT-001][EXT-002][EXT-004] 관리자 권한은 실제 token으로 검증하고 비용·삭제 자산 복구·가구 조회 전용 화면까지 연결된다', async ({ page, browser, request }, testInfo) => {
   const scope = await createHouseholdThroughUi(page, '관리 대상 가구');

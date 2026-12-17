@@ -37,7 +37,7 @@ export function createAdminDashboardAccessHandlers(
       ) {
         throw new AdminAccessRejection("INVALID_PAYLOAD");
       }
-      const input = { generatedAt: context.requestedAt, rangeDays };
+      const input = { generatedAt: context.requestedAt, rangeDays, administratorUid: context.administrator.principalRef };
       return context.envelope.operation === "get-dashboard"
         ? reader.read(input)
         : reader.readOverview(input);

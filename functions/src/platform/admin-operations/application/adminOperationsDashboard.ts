@@ -23,6 +23,7 @@ export interface AdminDashboardMemberActivity {
 export interface AdminDashboardHouseholdActivity {
   readonly householdId: string;
   readonly name: string;
+  readonly protectedHome?: boolean;
   readonly createdAt: string;
   readonly lifecycleState: "active" | "deleted";
   readonly aggregateVersion: number;

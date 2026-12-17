@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import AdminPage from '@/app/admin/page';
+import { AdminMemberAccessPanel } from '@/components/admin/AdminAccessPanels';
 import { AdminAccessError, type AdminOperationsDashboardWireView } from '@/platform/functions-api';
 
 const mockDashboard = jest.fn();
@@ -134,6 +135,58 @@ describe('관리자 페이지의 인증·상세 요청 범위', () => {
     expect(mockLatency).toHaveBeenCalledTimes(1);
     await act(async () => latency.resolve(dashboard().functionLatency));
     expect(screen.getByText('통계 available')).toBeInTheDocument();
+  });
+
+  it('[T-ADM-004] 보호 가구의 접속 합계와 공개된 가구원 행은 중복 없이 함께 표시한다', () => {
+    const [a, b] = dashboard().households;
+    const summary = {
+      ...a, protectedHome: true, memberCount: 2, todayAccessCount: 5, totalAccessCount: 1234,
+      lastAccessAt: '2026-09-17T03:10:00Z',
+    };
+    const member = {
+      memberId: 'm', displayName: '가구원', lifecycleState: 'active' as const, linkedPrincipal: true,
+      todayAccessCount: 3, totalAccessCount: 33, dailyAccess: [], androidAppVersions: [{ version: '2.1.5' }],
+    };
+    const { rerender } = render(<AdminMemberAccessPanel households={[summary, { ...b, members: [member] }]} />);
+    const [, total, user] = screen.getAllByRole('row');
+    expect(within(total).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+      '가구 합계', 'A 가구', '—', '5회', '1,234회', '09. 17. 12:10',
+    ]);
+    expect(user).toHaveTextContent('B 가구');
+    expect(user).toHaveTextContent('v2.1.5');
+
+    rerender(<AdminMemberAccessPanel households={[
+      { ...summary, members: [member, { ...member, memberId: 'unlinked', linkedPrincipal: false }] },
+      { ...b, lifecycleState: 'deleted', protectedHome: true },
+    ]} />);
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.getByText('가구원').closest('tr')).toHaveTextContent('A 가구');
+    expect(screen.getByText('가구원').closest('tr')).toHaveTextContent('33회');
+    expect(screen.queryByText('가구 합계')).not.toBeInTheDocument();
+  });
+
+  it('[T-ADM-004] 보호 설정으로 전환되면 열려 있던 관리 정보와 대리 조회를 숨기고 삭제·복구는 유지한다', async () => {
+    const details = detailRequest('이전');
+    render(<AdminPage />);
+    await screen.findByText('통계 available');
+    openDetails('A');
+    await act(async () => details.resolve());
+    expect(screen.getByText('이전 명의자 · 활성')).toBeInTheDocument();
+
+    const next = dashboard('protected');
+    next.households[0] = { ...next.households[0], protectedHome: true, memberCount: 2, todayAccessCount: 6 };
+    next.households[1] = { ...next.households[1], protectedHome: true, lifecycleState: 'deleted' };
+    mockDashboard.mockResolvedValueOnce(next);
+    fireEvent.focus(window);
+    await screen.findByText('대시보드 protected');
+    expect(screen.queryByText('이전 명의자 · 활성')).not.toBeInTheDocument();
+    expect(screen.queryByText('등록된 가구원이 없습니다.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /가계부 열기|키 복사|관리/ })).not.toBeInTheDocument();
+    const active = within(screen.getByText('A 가구').closest('article')!);
+    expect(active.getByText('6회')).toBeInTheDocument();
+    expect(active.getByText(/가구 합계만 표시/)).toBeInTheDocument();
+    expect(active.getByRole('button', { name: '삭제' })).toBeInTheDocument();
+    expect(within(screen.getByText('B 가구').closest('article')!).getByRole('button', { name: '복구' })).toBeInTheDocument();
   });
 
   it('[T-ADM-004] 먼저 도착한 통계도 기본 화면이 준비되면 표시한다', async () => {

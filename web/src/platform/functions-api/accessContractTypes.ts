@@ -47,6 +47,7 @@ export interface AdminDashboardMemberActivity {
 }
 
 export interface AdminDashboardHouseholdActivity extends AdminHouseholdWireView {
+  protectedHome?: boolean;
   memberCount: number;
   totalAccessCount: number;
   todayAccessCount: number;

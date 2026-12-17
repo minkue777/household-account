@@ -4,35 +4,32 @@ import { EmptyState, formatDateTime, Panel } from './AdminOperationsPanel';
 import { AdminAndroidAppVersions } from './AdminAndroidAppVersions';
 
 export function AdminMemberAccessPanel({ households }: Pick<AdminOperationsDashboardWireView, 'households'>) {
-  const activeUsers = households
-    .flatMap((household) =>
-      household.members
-        .filter(
-          (member) =>
-            household.lifecycleState === 'active'
-            && member.lifecycleState === 'active'
-            && member.linkedPrincipal
-        )
-        .map((member) => ({
-          ...member,
-          householdId: household.householdId,
-          householdName: household.name,
-        }))
-    )
+  const rows = households
+    .filter(household => household.lifecycleState === 'active')
+    .flatMap(household => {
+      const entries = household.protectedHome && household.members.length === 0
+        ? [household]
+        : household.members.filter(member => member.lifecycleState === 'active' && member.linkedPrincipal);
+      return entries.map(activity => ({
+        household,
+        activity,
+        member: 'memberId' in activity ? activity : null,
+      }));
+    })
     .sort(
       (left, right) =>
-        right.todayAccessCount - left.todayAccessCount
-        || right.totalAccessCount - left.totalAccessCount
-        || (right.lastAccessAt ?? '').localeCompare(left.lastAccessAt ?? '')
-        || left.householdName.localeCompare(right.householdName, 'ko')
-        || left.displayName.localeCompare(right.displayName, 'ko')
+        right.activity.todayAccessCount - left.activity.todayAccessCount
+        || right.activity.totalAccessCount - left.activity.totalAccessCount
+        || (right.activity.lastAccessAt ?? '').localeCompare(left.activity.lastAccessAt ?? '')
+        || left.household.name.localeCompare(right.household.name, 'ko')
+        || (left.member?.displayName ?? '').localeCompare(right.member?.displayName ?? '', 'ko')
     );
   return (
     <Panel
       title="사용자별 접속"
       description="활성 사용자별 접속 현황 · Android 앱은 마지막 알림 등록 시 확인된 버전"
     >
-      {activeUsers.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState>접속 통계를 집계할 활성 사용자가 없습니다.</EmptyState>
       ) : (
         <div className="overflow-x-auto">
@@ -48,28 +45,28 @@ export function AdminMemberAccessPanel({ households }: Pick<AdminOperationsDashb
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {activeUsers.map((user) => (
+              {rows.map(({ household, activity, member }) => (
                 <tr
-                  key={`${user.householdId}:${user.memberId}`}
+                  key={member ? `member:${household.householdId}:${member.memberId}` : `total:${household.householdId}`}
                   className="text-slate-300"
                 >
                   <td className="px-4 py-3 font-medium text-slate-100">
-                    {user.displayName}
+                    {member ? member.displayName : '가구 합계'}
                   </td>
                   <td className="px-4 py-3 text-slate-500">
-                    {user.householdName}
+                    {household.name}
                   </td>
                   <td className="px-4 py-3">
-                    <AdminAndroidAppVersions versions={user.androidAppVersions} />
+                    {member ? <AdminAndroidAppVersions versions={member.androidAppVersions} /> : '—'}
                   </td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-sky-300">
-                    {user.todayAccessCount.toLocaleString('ko-KR')}회
+                    {activity.todayAccessCount.toLocaleString('ko-KR')}회
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-slate-300">
-                    {user.totalAccessCount.toLocaleString('ko-KR')}회
+                    {activity.totalAccessCount.toLocaleString('ko-KR')}회
                   </td>
                   <td className="px-4 py-3 text-right text-slate-500">
-                    {formatDateTime(user.lastAccessAt)}
+                    {formatDateTime(activity.lastAccessAt)}
                   </td>
                 </tr>
               ))}
