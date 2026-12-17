@@ -15,6 +15,11 @@ class QuickEditPresentationRegistry(
     private val launchTimeoutMillis: Long = LAUNCH_TIMEOUT_MILLIS
 ) {
     private data class Key(val scope: CaptureSessionScope, val transactionId: String)
+    private data class WaitingCatalog(
+        val observationId: String,
+        val receivedAt: Long,
+        val categories: List<CategoryData>
+    )
     private data class Presentation(
         val requestId: Long,
         val requestedAt: Long,
@@ -24,7 +29,20 @@ class QuickEditPresentationRegistry(
     )
 
     private val presentations = mutableMapOf<Key, Presentation>()
+    private val waitingCatalogs = mutableMapOf<Key, WaitingCatalog>()
     private var nextRequestId = 0L
+
+    // 다른 창이 열려 있어도 승인 응답의 목록을 디스크나 Intent로 전달하지 않습니다.
+    @Synchronized
+    fun keepWaitingCatalog(
+        scope: CaptureSessionScope, transactionId: String, observationId: String, categories: List<CategoryData>
+    ) {
+        if (categories.isEmpty() || observationId.isBlank()) return
+        val now = elapsedRealtimeMillis()
+        waitingCatalogs.values.removeAll { now - it.receivedAt >= CATALOG_TTL_MILLIS }
+        val key = Key(scope, transactionId)
+        waitingCatalogs.putIfAbsent(key, WaitingCatalog(observationId, now, categories))
+    }
 
     @Synchronized
     fun canReuseActivity(scope: CaptureSessionScope, transactionId: String): Boolean =
@@ -42,13 +60,17 @@ class QuickEditPresentationRegistry(
     fun beginLaunch(
         scope: CaptureSessionScope,
         transactionId: String,
-        categories: List<CategoryData> = emptyList()
+        observationId: String? = null
     ): Long {
         val key = Key(scope, transactionId)
         val requestId = ++nextRequestId
+        val now = elapsedRealtimeMillis()
+        val waiting = waitingCatalogs.remove(key)?.takeIf {
+            it.observationId == observationId && now - it.receivedAt < CATALOG_TTL_MILLIS
+        }
         presentations[key] = Presentation(
-            requestId, elapsedRealtimeMillis(), pending = true, owner = presentations[key]?.owner,
-            categories = categories
+            requestId, now, pending = true, owner = presentations[key]?.owner,
+            categories = waiting?.categories.orEmpty()
         )
         return requestId
     }
@@ -110,14 +132,17 @@ class QuickEditPresentationRegistry(
     @Synchronized
     fun complete(scope: CaptureSessionScope, transactionId: String) {
         presentations.remove(Key(scope, transactionId))
+        waitingCatalogs.remove(Key(scope, transactionId))
     }
 
     @Synchronized
     fun purge(scope: CaptureSessionScope?) {
-        if (scope == null) presentations.clear() else presentations.keys.removeAll { it.scope == scope }
+        presentations.keys.removeAll { scope == null || it.scope == scope }
+        waitingCatalogs.keys.removeAll { scope == null || it.scope == scope }
     }
 
     companion object {
         const val LAUNCH_TIMEOUT_MILLIS = 10_000L
+        private const val CATALOG_TTL_MILLIS = 60_000L
     }
 }

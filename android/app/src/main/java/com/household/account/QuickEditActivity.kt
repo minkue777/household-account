@@ -17,6 +17,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.flexbox.FlexboxLayout
 import com.household.account.data.CategoryData
@@ -88,7 +90,11 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
     // 현재 선택된 값들
     private var selectedCategoryKey: String = ""
-    private val categories = MutableStateFlow<List<CategoryData>>(emptyList())
+    // 회전 시에도 같은 편집 창의 목록만 유지합니다. null은 조회 중, 빈 목록은 조회 불가입니다.
+    internal class CatalogState : ViewModel() {
+        val categories = MutableStateFlow<List<CategoryData>?>(null)
+    }
+    private val categories by lazy { ViewModelProvider(this)[CatalogState::class.java].categories }
     private var selectedTags: List<String> = emptyList()
 
     // UI 요소
@@ -128,12 +134,9 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
         initViews()
         setupUI()
-        if (initialCategories.isNotEmpty()) {
-            showCategories(initialCategories)
-        } else {
-            showCategories(CategoryRepository.DEFAULT_CATEGORIES)
-            loadCategories()
-        }
+        val catalog = initialCategories.takeIf { it.isNotEmpty() } ?: categories.value
+        showCategories(catalog)
+        if (catalog == null) loadCategories()
         setupButtons()
         onBackPressedDispatcher.addCallback(
             this,
@@ -254,9 +257,9 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         }
     }
 
-    internal fun showCategories(loaded: List<CategoryData>) {
-        // 조회 실패로 같은 기본 목록이 돌아와도 누르는 중인 버튼을 교체하지 않습니다.
-        if (loaded == categories.value) return
+    internal fun showCategories(loaded: List<CategoryData>?) {
+        // 새 창의 첫 표시를 보장하고, 같은 목록이 돌아오면 누르는 중인 버튼을 유지합니다.
+        if (categoryContainer.childCount > 0 && loaded == categories.value) return
         categories.value = loaded
         categoryContainer.showQuickEditCategories(loaded, selectedCategoryKey) { selectedCategoryKey = it }
     }

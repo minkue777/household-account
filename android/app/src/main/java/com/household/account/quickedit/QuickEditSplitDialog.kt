@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 internal fun ComponentActivity.showQuickEditSplitDialog(
     draft: QuickEditDraft,
-    categories: StateFlow<List<CategoryData>>,
+    categories: StateFlow<List<CategoryData>?>,
     onSubmit: (items: List<Map<String, Any>>, dismiss: () -> Unit) -> Unit
 ) {
     val dialog = Dialog(this)
@@ -43,7 +43,7 @@ internal fun ComponentActivity.showQuickEditSplitDialog(
     val amountEditTexts = mutableListOf<EditText>()
     var isAutoAdjusting = false  // 재귀 호출 방지 플래그
 
-    fun renderCategories(loaded: List<CategoryData>) {
+    fun renderCategories(loaded: List<CategoryData>?) {
         splits.items.forEachIndexed { index, split ->
             val row = splitItemsContainer.getChildAt(index)
             row.findViewById<FlexboxLayout>(R.id.categoryContainer)

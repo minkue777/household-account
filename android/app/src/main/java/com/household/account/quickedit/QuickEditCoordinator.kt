@@ -14,7 +14,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.await
 import com.household.account.QuickEditActivity
-import com.household.account.data.CategoryData
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.paymentcapture.AndroidCaptureLatencyTelemetry
@@ -77,6 +76,9 @@ object QuickEditCoordinator {
             observationId = followUp.observationId,
             stage = CaptureLatencyStage.FOLLOW_UP_PERSISTED
         )
+        followUp.quickEditSnapshot?.takeIf { it.transactionId == followUp.transactionId }?.let {
+            presentations.keepWaitingCatalog(scope, it.transactionId, followUp.observationId, it.categories)
+        }
         val head = result.acquiredHead ?: return
         val snapshot = head.snapshot
         if (snapshot == null) {
@@ -88,9 +90,7 @@ object QuickEditCoordinator {
             context = context.applicationContext,
             expectedScope = scope,
             snapshot = snapshot.toLedgerSnapshot(),
-            observationId = head.observationId,
-            categories = if (head.transactionId == followUp.transactionId && head.observationId == followUp.observationId)
-                snapshot.categories else emptyList()
+            observationId = head.observationId
         )
         if (!launched) {
             queue(context).releaseLease(scope, head.transactionId)
@@ -142,8 +142,7 @@ object QuickEditCoordinator {
         context: Context,
         expectedScope: CaptureSessionScope,
         snapshot: LedgerTransactionSnapshot,
-        observationId: String?,
-        categories: List<CategoryData> = emptyList()
+        observationId: String?
     ): Boolean {
         if (!QuickEditCommandDelivery.isCurrentSession(context, expectedScope) ||
             !HouseholdPreferences.isQuickEditOverlayEnabled(context) ||
@@ -169,7 +168,7 @@ object QuickEditCoordinator {
                 stage = CaptureLatencyStage.QUICK_EDIT_LAUNCH
             )
         }
-        val requestId = presentations.beginLaunch(expectedScope, snapshot.transactionId, categories)
+        val requestId = presentations.beginLaunch(expectedScope, snapshot.transactionId, observationId)
         intent.putExtra(QuickEditActivity.EXTRA_LAUNCH_REQUEST_ID, requestId)
         val launched = withContext(Dispatchers.Main.immediate) {
             runCatching {

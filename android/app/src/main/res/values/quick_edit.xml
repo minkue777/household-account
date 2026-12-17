@@ -7,6 +7,7 @@
     <string name="quick_edit_amount">금액</string>
     <string name="quick_edit_won">원</string>
     <string name="quick_edit_category">카테고리</string>
+    <string name="quick_edit_categories_loading">카테고리를 불러오는 중…</string>
     <string name="quick_edit_categories_unavailable">카테고리를 불러오지 못했습니다.</string>
     <string name="quick_edit_memo">메모</string>
     <string name="quick_edit_memo_hint">메모 입력 (선택)</string>

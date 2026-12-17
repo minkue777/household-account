@@ -47,7 +47,7 @@ data class CaptureQuickEditSnapshot(
     val memo: String,
     val aggregateVersion: Int,
     val tags: List<String> = emptyList(),
-    // 즉시 여는 창에만 사용합니다. 대기열 복구 시에는 현재 가구의 목록을 다시 읽습니다.
+    // 같은 프로세스에서 여는 창에만 전달하며 영속 대기열에는 기록하지 않습니다.
     val categories: List<CategoryData> = emptyList()
 )
 

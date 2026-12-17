@@ -21,6 +21,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.ViewAction
 import androidx.test.espresso.UiController
@@ -385,9 +388,30 @@ class QuickEditActivityInstrumentationTest {
     }
 
     @Test
+    fun missingCaptureCatalogShowsLoadingInsteadOfFiveDefaultButtonsOnCreation() {
+        prepareLocalCommandSession()
+        // 첫 생성 직후 관측해 비로그인 Firestore 조회의 완료 시점과 분리합니다.
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        var firstLabels: List<String>? = null
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is QuickEditActivity && stage == Stage.CREATED) {
+                firstLabels = activity.findViewById<FlexboxLayout>(R.id.categoryContainer).descendantTexts()
+            }
+        }
+        monitor.addLifecycleCallback(callback)
+        try {
+            launchQuickEdit(catalog = emptyList()).use {
+                assertEquals(listOf(context.getString(R.string.quick_edit_categories_loading)), firstLabels)
+            }
+        } finally {
+            monitor.removeLifecycleCallback(callback)
+        }
+    }
+
+    @Test
     fun lateCatalogRefreshesAllSplitRowsWithoutReplacingTheAmountInput() {
         prepareLocalCommandSession()
-        launchQuickEdit("Family-A").use { scenario ->
+        launchQuickEdit("Family-A", catalog = emptyList()).use { scenario ->
             scenario.onActivity { it.findViewById<Button>(R.id.btnSplit).performClick() }
             lateinit var editing: EditText
             editSplitRows { rows ->
@@ -784,8 +808,11 @@ class QuickEditActivityInstrumentationTest {
             try {
                 runBlocking {
                     listOf("following-1", "following-2", "following-3").forEach { id ->
+                        val snapshot = presentationSnapshot(id).copy(categories = listOf(
+                            CategoryData(key = "food", label = "식비-$id")
+                        ))
                         QuickEditCoordinator.enqueueAndPresent(
-                            context, scope, CaptureDeliveryFollowUp("observation.$id", id, 1, presentationSnapshot(id))
+                            context, scope, CaptureDeliveryFollowUp("observation.$id", id, 1, snapshot)
                         )
                     }
                 }
@@ -796,7 +823,14 @@ class QuickEditActivityInstrumentationTest {
                     assertEquals(id, activity.intent.getStringExtra(QuickEditActivity.EXTRA_EXPENSE_ID))
                     assertEquals(id, store.load().activeTransactionId)
                     waitUntil("FIFO 창 실제 표시: $id") { activity.hasWindowFocus() && !activity.isDestroyed }
-                    instrumentation.runOnMainSync { activity.findViewById<ImageButton>(R.id.btnClose).performClick() }
+                    instrumentation.runOnMainSync {
+                        if (id.startsWith("following-")) {
+                            val categories = activity.findViewById<FlexboxLayout>(R.id.categoryContainer)
+                            assertEquals(listOf("식비-$id"), categories.descendantTexts())
+                            assertTrue(categories.getChildAt(0).isSelected)
+                        }
+                        activity.findViewById<ImageButton>(R.id.btnClose).performClick()
+                    }
                     waitUntil("닫은 창 종료") { activity.isDestroyed }
                 }
                 waitUntil("후속 세 거래까지 FIFO 소진") { store.load().entries.isEmpty() }
@@ -874,9 +908,17 @@ class QuickEditActivityInstrumentationTest {
         assertEquals(emptyList<String>(), legacy.tags)
     }
 
-    private fun launchQuickEdit(categoryId: String = "food", tags: List<String> = emptyList()): ActivityScenario<QuickEditActivity> {
+    private fun launchQuickEdit(
+        categoryId: String = "food",
+        tags: List<String> = emptyList(),
+        catalog: List<CategoryData> = CategoryRepository.DEFAULT_CATEGORIES
+    ): ActivityScenario<QuickEditActivity> {
         val scope = HouseholdPreferences.currentScope(context)
         val intent = Intent(context, QuickEditActivity::class.java).apply {
+            val registry = QuickEditCoordinator.presentations
+            registry.keepWaitingCatalog(scope, "expense-quick-edit-test", "observation", catalog)
+            val request = registry.beginLaunch(scope, "expense-quick-edit-test", "observation")
+            putExtra(QuickEditActivity.EXTRA_LAUNCH_REQUEST_ID, request)
             putExtra(QuickEditActivity.EXTRA_HOUSEHOLD_ID, scope.householdId)
             putExtra(QuickEditActivity.EXTRA_MEMBER_ID, scope.memberId)
             putExtra(QuickEditActivity.EXTRA_SESSION_GENERATION, scope.sessionGeneration)

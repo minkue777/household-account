@@ -98,7 +98,7 @@ internal fun quickEditCategoryAccent(category: CategoryData, categories: List<Ca
 }
 
 internal fun FlexboxLayout.showQuickEditCategories(
-    categories: List<CategoryData>,
+    categories: List<CategoryData>?,
     selectedId: String,
     compact: Boolean = false,
     onSelect: (String) -> Unit
@@ -122,9 +122,9 @@ internal fun FlexboxLayout.showQuickEditCategories(
     }
 
     removeAllViews()
-    if (categories.isEmpty()) {
+    if (categories.isNullOrEmpty()) {
         addView(TextView(context).apply {
-            setText(R.string.quick_edit_categories_unavailable)
+            setText(if (categories == null) R.string.quick_edit_categories_loading else R.string.quick_edit_categories_unavailable)
             setPadding(dp(4), dp(6), dp(4), dp(6))
         })
         return

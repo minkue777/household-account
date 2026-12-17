@@ -300,7 +300,7 @@ Android 결제는 원문과 전환 전 입력 모두 인증한 UID·가구·멤�
 8. `ios-shortcut`의 Duplicate처럼 호환 알림 요구가 있는 경우 Payment Intake가 `CaptureDuplicateObserved.v1`을 transaction branch 완료와 같은 Unit of Work의 Outbox에 한 번 기록합니다. Android Duplicate는 기본 `notRequested`이며 채널 Adapter가 FCM을 직접 호출하지 않습니다.
 9. root receipt가 필요한 복합·취소·Shortcut 경로는 존재 branch 처리 뒤 이번 실행에서 한 번만 저장합니다. 모두 terminal이면 `completed`, 하나라도 retryable이면 `partial-retryable`입니다. 단일 Android 승인은 이 중복 저장 없이 Ledger transaction 결과를 바로 반환합니다.
 10. Android는 terminal transaction result가 `created`이고 편집 가능한 ID·version·`quickEditSnapshot`이 있을 때만 QuickEdit을 엽니다. 새 응답은 snapshot을 암호화 표시 FIFO에 저장해 별도 Ledger Query 없이 Activity를 열고, 전환 전 ID-only entry만 Query fallback을 사용합니다. balance-only·거래 거부·parser 무결과에서는 열지 않습니다. `completion=terminal`이면 follow-up durable enqueue 뒤 capture journal entry를 삭제하고, `partial-retryable`이면 같은 원문과 observation ID를 재전송합니다.
-    - 선택 필드 `categories`는 승인 응답 시 가구원 권한으로 조회한 정렬된 활성 카테고리입니다. 완료 기록과 FIFO에서 제외하고 같은 세션·거래로 즉시 연 퀵에딧 및 분리 창에서만 사용합니다. 응답에 없거나 대기열에서 복원한 경우 가구의 최신 목록을 조회합니다.
+    - 선택 필드 `categories`는 승인 응답 시 가구원 권한으로 조회한 정렬된 활성 카테고리입니다. 완료 기록과 영속 FIFO에는 넣지 않습니다. 승인 응답을 받은 프로세스에서 60초 이내에 세션·거래·수신 ID가 일치하는 창을 열 때 한 번 전달합니다. 세션 전환·거래 종료 시 폐기합니다. 목록 누락·만료·프로세스 재시작 시 가구 목록을 다시 조회합니다.
 
 외부 FCM 전송은 이 Use Case에 없습니다. Android는 로컬 QuickEdit을 실행합니다. Notifications는 확정 Event에 지정 카드 수신자가 있으면 해당 멤버의 활성 iPhone PWA에 편집 알림을 전달합니다.
 

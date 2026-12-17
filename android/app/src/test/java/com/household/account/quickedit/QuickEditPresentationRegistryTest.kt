@@ -17,8 +17,10 @@ class QuickEditPresentationRegistryTest {
 
     @Test fun `표시 목록은 같은 세션 거래 요청의 첫 생성에서만 쓴다`() {
         val categories = listOf(CategoryData(key = "food", label = "식비"))
-        val previous = registry.beginLaunch(scope, "a", categories)
-        val current = registry.beginLaunch(scope, "a", categories)
+        registry.keepWaitingCatalog(scope, "a", "first", categories)
+        val previous = registry.beginLaunch(scope, "a", "first")
+        registry.keepWaitingCatalog(scope, "a", "second", categories)
+        val current = registry.beginLaunch(scope, "a", "second")
         for (other in listOf(scope.copy(householdId = "other"), scope.copy(memberId = "other"),
             scope.copy(sessionGeneration = 8))) {
             assertTrue(registry.created(other, "a", Owner(), current).isEmpty())
@@ -31,12 +33,39 @@ class QuickEditPresentationRegistryTest {
 
     @Test fun `표시 요청 만료와 세션 전환 이후에는 대기 목록을 넘기지 않는다`() {
         val categories = listOf(CategoryData(key = "food", label = "식비"))
-        val expired = registry.beginLaunch(scope, "a", categories)
+        registry.keepWaitingCatalog(scope, "a", "one", categories)
+        val expired = registry.beginLaunch(scope, "a", "one")
         now += QuickEditPresentationRegistry.LAUNCH_TIMEOUT_MILLIS
         assertTrue(registry.created(scope, "a", Owner(), expired).isEmpty())
-        val purged = registry.beginLaunch(scope, "b", categories)
+        registry.keepWaitingCatalog(scope, "b", "two", categories)
+        val purged = registry.beginLaunch(scope, "b", "two")
         registry.purge(scope)
         assertTrue(registry.created(scope, "b", Owner(), purged).isEmpty())
+    }
+
+    @Test fun `대기 중인 목록은 같은 세션 거래 수신에 한 번만 전달하고 60초에 만료한다`() {
+        val catalog = listOf(CategoryData(key = "snack", label = "간식"))
+        fun open(id: String, session: CaptureSessionScope = scope, observation: String = "received") =
+            registry.created(session, id, Owner(), registry.beginLaunch(session, id, observation))
+        for (id in listOf("next", "late", "wrong", "removed", "logged-out")) {
+            registry.keepWaitingCatalog(scope, id, "received", catalog)
+        }
+        assertTrue(open("next", scope.copy(sessionGeneration = 8)).isEmpty())
+        assertTrue(open("next", scope.copy(memberId = "other")).isEmpty())
+        assertTrue(open("next", scope.copy(householdId = "other")).isEmpty())
+        assertTrue(open("other").isEmpty())
+        assertTrue(open("wrong", observation = "another").isEmpty())
+        registry.keepWaitingCatalog(scope, "next", "duplicate", listOf(CategoryData(key = "food", label = "다른 목록")))
+        registry.complete(scope, "removed")
+        assertTrue(open("removed").isEmpty())
+        now = 59_999
+        assertEquals(catalog, open("next"))
+        assertTrue(open("next").isEmpty())
+        now = 60_000
+        assertTrue(open("late").isEmpty())
+        registry.keepWaitingCatalog(scope, "logged-out", "received", catalog)
+        registry.purge(scope)
+        assertTrue(open("logged-out").isEmpty())
     }
 
     @Test fun `창만 제거되어도 같은 프로세스에서 기존 head와 후속 세 거래를 복구한다`() = runTest {
