@@ -143,12 +143,13 @@ export class FirebaseAssetLifecycleUnitOfWork
       this.input.administratorPrincipalRef,
       this.input.idempotencyKey,
     );
-    const [[canonical, receipt], plans] = await Promise.all([
-      transaction.getAll(canonicalReference, receiptReference),
+    const [[canonical, receipt, root], plans] = await Promise.all([
+      transaction.getAll(canonicalReference, receiptReference, household),
       transaction.get(
         household.collection("assetAutomationPlans").where("assetId", "==", assetId).limit(2),
       ),
     ]);
+    if (root.get("encryptionVersion") !== undefined) throw new Error("FORBIDDEN");
     if (plans.size > 1) throw new Error("MULTIPLE_AUTOMATION_PLANS_FOR_ASSET");
     const plan = plans.docs[0];
     const state = participantState(assetId, plan);

@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { isProtectedHousehold } from "../privacy/householdPrivacy";
 import type { DividendPositionHistoryView } from "../../../contexts/portfolio/holdings/public";
 
 /** Read-only evidence from completed migration plans; never invents past quantity from a current Position. */
@@ -20,9 +21,9 @@ export async function readMigratedPositionHistory(
     const snapshotDate = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(observedAt));
-    const candidates = await plan.ref.collection("candidates")
-      .where("logicalCollection", "==", "position")
-      .where("targetData.instrumentCode", "==", input.instrumentCode).get();
+    const positions = plan.ref.collection("candidates").where("logicalCollection", "==", "position");
+    const candidates = await (await isProtectedHousehold(database, input.householdId)
+      ? positions : positions.where("targetData.instrumentCode", "==", input.instrumentCode)).get();
     for (const candidate of candidates.docs) {
       const value = candidate.data();
       const position = value.targetData;

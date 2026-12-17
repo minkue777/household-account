@@ -29,6 +29,7 @@ describe('Web Household Command 계약', () => {
 
     expect(transport.send).toHaveBeenCalledWith(expect.objectContaining({
       contractVersion: 'household-command.v1',
+      readModelVersion: 'privateFieldsV1',
       commandId: 'cmd-1',
       idempotencyKey: 'cmd-1',
       householdId: 'household-session',

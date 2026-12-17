@@ -29,6 +29,12 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
   if (!docSnap.exists()) return null;
 
   const data = docSnap.data();
+  if (data.encryptionVersion !== undefined) {
+    const scope = getClientSessionScope();
+    if (scope?.householdId !== docSnap.id || scope.accessMode === 'administrator-readonly') {
+      throw new Error('보호된 가계부는 가구원으로 로그인한 경우에만 열 수 있습니다.');
+    }
+  }
   return {
     id: docSnap.id,
     name: data.name,

@@ -9,6 +9,7 @@ import { verifiedSystemAdministrator } from "./verifiedSystemAdministrator";
 import { startInteractiveLatencyInvocation } from "../observability/interactiveLatency";
 import { readDeploymentMarker, type DeploymentMarker } from "./deploymentMarker";
 import { FirebaseExternalQueryQuota } from "../adapters/firebase/operations/firebaseExternalQueryQuota";
+import { isProtectedHousehold } from "../adapters/firebase/privacy/householdPrivacy";
 
 export interface HouseholdQueryWireResponse {
   readonly deployment?: DeploymentMarker;
@@ -59,6 +60,7 @@ const handlers = createFirebaseHouseholdQueryRegistry(db);
 const router = createHouseholdQueryRouter({
   handlers,
   memberships: new FirebaseHouseholdCommandMembershipAdapter(db),
+  isProtectedHousehold: id => isProtectedHousehold(db, id),
   externalQueryQuota: new FirebaseExternalQueryQuota(db),
 });
 

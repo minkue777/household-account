@@ -11,6 +11,7 @@ import {
   exactKeys,
   memberLifecycleCapabilities,
   reject,
+  requireAdminHouseholdDetails,
   requiredString,
   requiredVersion,
 } from "./adminAccessHandlerSupport";
@@ -54,10 +55,7 @@ export function createAdminMemberAccessHandlers(
           if (!exactKeys(payload, ["householdId"])) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const household = database
             .collection("households")
             .doc(householdId);
@@ -113,10 +111,7 @@ export function createAdminMemberAccessHandlers(
           ) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const memberId = requiredString(payload.memberId, "MEMBER_ID_REQUIRED");
           const reason = requiredString(payload.reason, "REMOVAL_REASON_REQUIRED");
           const expectedMembershipVersion = requiredVersion(
@@ -161,10 +156,7 @@ export function createAdminMemberAccessHandlers(
           if (!exactKeys(payload, ["householdId", "memberId", "expectedVersion"])) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const memberId = requiredString(payload.memberId, "MEMBER_ID_REQUIRED");
           const expectedMembershipVersion = requiredVersion(
             payload.expectedVersion,

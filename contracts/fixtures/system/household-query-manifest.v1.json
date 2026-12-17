@@ -2,6 +2,12 @@
   "contractVersion": "household-query-manifest.v1",
   "queries": [
     {
+      "name": "privacy.open-fields.v1",
+      "owner": "access",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
       "name": "ledger.get-transaction.v1",
       "owner": "household-finance.ledger",
       "scope": "household",

@@ -4,19 +4,22 @@
  * 이 모듈은 Query/listener API만 노출합니다. Command 측 변경 API와
  * transaction/batch API는 Functions 경계를 거치도록 의도적으로 제외합니다.
  */
-import { onSnapshot as firebaseOnSnapshot, type DocumentData, type DocumentReference, type DocumentSnapshot, type FirestoreError, type Query, type QuerySnapshot, type SnapshotListenOptions } from 'firebase/firestore';
+import {
+  getDoc as firebaseGetDoc, getDocs as firebaseGetDocs,
+  getDocFromServer as firebaseGetDocFromServer, getDocsFromServer as firebaseGetDocsFromServer,
+  onSnapshot as firebaseOnSnapshot, Timestamp,
+  type DocumentData, type DocumentReference, type DocumentSnapshot,
+  type FirestoreError, type Query, type QuerySnapshot, type SnapshotListenOptions,
+} from 'firebase/firestore';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
+import { listenWithPrivateFields, readWithPrivateFields } from './privateFieldSnapshots';
 
 export {
   Timestamp,
   collection,
   collectionGroup,
   doc,
-  getDoc,
-  getDocFromServer,
-  getDocs,
-  getDocsFromServer,
   limit,
   orderBy,
   startAfter,
@@ -25,11 +28,18 @@ export {
   where,
   type DocumentData,
   type DocumentSnapshot,
+  type FirestoreError,
+  type SnapshotOptions,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from 'firebase/firestore';
 
 export { db } from '@/lib/firebase';
+
+export const getDoc = readWithPrivateFields(firebaseGetDoc, Timestamp);
+export const getDocs = readWithPrivateFields(firebaseGetDocs, Timestamp);
+export const getDocFromServer = readWithPrivateFields(firebaseGetDocFromServer, Timestamp);
+export const getDocsFromServer = readWithPrivateFields(firebaseGetDocsFromServer, Timestamp);
 
 /** Listener 종료 뒤 필요한 권한/인증 복구만 요청하고 원래 오류를 전달한다. */
 function listenerError(onError?: (error: FirestoreError) => void) {
@@ -48,7 +58,10 @@ export function onSnapshot<App extends DocumentData, Stored extends DocumentData
   next: (snapshot: QuerySnapshot<App, Stored>) => void,
   onError?: (error: FirestoreError) => void,
 ): () => void {
-  return firebaseOnSnapshot(query, options, next, listenerError(onError));
+  return listenWithPrivateFields(
+    (emit, fail) => firebaseOnSnapshot(query, options, emit, fail),
+    Timestamp, next, listenerError(onError),
+  );
 }
 
 export function onDocumentSnapshot<App extends DocumentData, Stored extends DocumentData>(
@@ -57,7 +70,10 @@ export function onDocumentSnapshot<App extends DocumentData, Stored extends Docu
   next: (snapshot: DocumentSnapshot<App, Stored>) => void,
   onError?: (error: FirestoreError) => void,
 ): () => void {
-  return firebaseOnSnapshot(document, options, next, listenerError(onError));
+  return listenWithPrivateFields(
+    (emit, fail) => firebaseOnSnapshot(document, options, emit, fail),
+    Timestamp, next, listenerError(onError),
+  );
 }
 
 interface TimestampLike {

@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { applicationDefault, deleteApp, initializeApp } from 'firebase-admin/app';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
+import { operationsFirestore } from './operations-firestore.mjs';
 import { decode, encode, inspect } from './consolidate-storage.mjs';
 
 const collections = {
@@ -168,7 +169,7 @@ async function main() {
   const app = initializeApp(process.env.FIRESTORE_EMULATOR_HOST ? { projectId: project }
     : { projectId: project, credential: applicationDefault() });
   try {
-    const db = getFirestore(app);
+    const db = operationsFirestore(app);
     if (!process.argv.includes('--apply')) {
       const { readCategoryCatalogDocument } = createRequire(import.meta.url)('../lib/adapters/firebase/categories/categoryCatalogDocument.js');
       const plan = encode({ project, ...await planCleanup(db, readCategoryCatalogDocument) });

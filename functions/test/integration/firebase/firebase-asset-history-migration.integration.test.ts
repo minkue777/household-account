@@ -27,6 +27,7 @@ suite('asset_history 운영 마이그레이션 CLI', () => {
   beforeEach(async () => {
     const result = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
     if (!result.ok) throw new Error('EMULATOR_RESET_FAILED');
+    for (const id of ['a', 'b']) await db.doc(`households/${id}`).set({ lifecycleState: 'active' });
   });
   afterAll(async () => { if (app) await deleteApp(app); });
 

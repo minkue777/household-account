@@ -13,6 +13,7 @@ import {
   assetRestorationCapabilities,
   exactKeys,
   reject,
+  requireAdminHouseholdDetails,
   requiredString,
   requiredVersion,
   seoulLocalDate,
@@ -56,10 +57,7 @@ export function createAdminAssetAccessHandlers(
           if (!exactKeys(payload, ["householdId"])) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const application = assetLifecycleApplication({
             database,
             principalRef: context.administrator.principalRef,
@@ -97,10 +95,7 @@ export function createAdminAssetAccessHandlers(
           ) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const assetId = requiredString(payload.assetId, "ASSET_ID_REQUIRED");
           const auditReason = requiredString(
             payload.auditReason,

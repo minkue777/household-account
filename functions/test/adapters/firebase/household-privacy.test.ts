@@ -1,0 +1,106 @@
+import { randomBytes } from "node:crypto";
+import { type Firestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { describe, expect, it, vi } from "vitest";
+import { HouseholdKeys, type KeyService } from "../../../src/adapters/firebase/privacy/householdKeys";
+import { createHouseholdCodec, privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
+import { openField, sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
+import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
+import { InMemoryFirestore } from "../../support/in-memory-firestore";
+
+const path = "households/alpha/ledgerTransactions/txn";
+const active = { lifecycleState: "active", householdId: "alpha" };
+const metadata = { encryptionVersion: 1, encryptedHouseholdKey: "wrapped" };
+function setup() {
+  const key = randomBytes(32);
+  const raw = new InMemoryFirestore();
+  raw.seed("households/alpha", { ...active, ...metadata });
+  raw.seed("households/beta", { lifecycleState: "active", householdId: "beta" });
+  const kms = { wrap: vi.fn<KeyService["wrap"]>(async () => "wrapped"), unwrap: vi.fn<KeyService["unwrap"]>(async () => key) };
+  const sdk = raw as unknown as Firestore;
+  const keys = new HouseholdKeys(sdk, kms);
+  return { raw, sdk, keys, kms, key, codec: createHouseholdCodec(keys) };
+}
+
+describe("가구별 보호 저장", () => {
+  it("같은 값도 매번 다르게 보호하며 다른 키, 가구, 경로, 필드, 변조된 값으로 열 수 없다", () => {
+    const key = randomBytes(32);
+    const box = sealField(key, "alpha", path, "amount", 12345);
+    expect(sealField(key, "alpha", path, "amount", 12345)).not.toBe(box);
+    expect(openField(key, "alpha", path, "amount", box)).toBe(12345);
+    for (const action of [
+      () => openField(key, "beta", path, "amount", box),
+      () => openField(key, "alpha", path + "2", "amount", box),
+      () => openField(key, "alpha", path, "budget", box),
+      () => openField(randomBytes(32), "alpha", path, "amount", box),
+      () => openField(key, "alpha", path, "amount", box.slice(0, -4) + "AAAA"),
+    ]) expect(action).toThrow();
+  });
+
+  it("이관 중 평문 읽기, 기존 가구 쓰기, 보호 가구의 동시 읽기와 부분 변경을 구분한다", async () => {
+    const { codec, kms } = setup();
+    const data = { amountInWon: 12345, memo: "notes", tags: ["tag"], accountingDate: "2026-12-17",
+      foreignPayment: { observed: new Timestamp(101, 2), array: [true, null, 0.5] } };
+    expect(await codec.decode(path, data)).toEqual(data);
+    expect(await codec.encode("households/beta/ledgerTransactions/x", data, "create")).toEqual(data);
+    const [a, b] = await Promise.all([codec.encode(path, data, "create"), codec.encode(path, data, "set")]);
+    expect(kms.unwrap).toHaveBeenCalledTimes(1);
+    for (const row of [a, b]) {
+      expect(row.accountingDate).toBe(data.accountingDate);
+      expect(row).not.toHaveProperty("amountInWon");
+      expect(row).not.toHaveProperty("memo");
+      expect(await codec.decode(path, row)).toEqual(data);
+      await expect(codec.decode(path, { ...row, memo: "wrong" })).rejects.toThrow("CONFLICT");
+    }
+    const patch = await codec.encode(path, { memo: "new" }, "update");
+    expect(patch["privateFieldsV1.memo"]).toEqual(expect.any(String));
+    expect(patch.memo.isEqual(FieldValue.delete())).toBe(true);
+    await expect(codec.encode(path, { amount: FieldValue.increment(1) }, "update")).rejects.toThrow("UNSUPPORTED");
+    await expect(codec.encode(path, { "foreignPayment.amount": 100 }, "update")).rejects.toThrow("NAME_INVALID");
+  });
+
+  it("신규 설정을 켜기 전과 후의 가구 생성 및 키 장애 시 평문 기록 거절을 검증한다", async () => {
+    const { raw, codec, kms } = setup();
+    expect(await codec.encode("households/new", {}, "create")).toEqual({});
+    raw.seed("operations/householdPrivacy", { version: 1, encryptNewHouseholds: true });
+    expect(await codec.encode("households/new", {}, "create")).toEqual(metadata);
+    kms.wrap.mockRejectedValueOnce(new Error("offline"));
+    await expect(codec.encode("households/new", {}, "create")).rejects.toThrow("offline");
+    kms.unwrap.mockRejectedValueOnce(new Error("offline"));
+    await expect(codec.encode(path, { amount: 1 }, "merge")).rejects.toThrow("offline");
+    await expect(codec.encode(path, { amount: 1 }, "merge")).resolves.toHaveProperty("privateFieldsV1.amount");
+    await expect(codec.encode("households/alpha", {}, "set")).rejects.toThrow("METADATA");
+  });
+
+  it("보호 가구만 파서 거절 원문에 만료 시각을 붙인다", async () => {
+    const { codec } = setup();
+    const log = { householdId: "alpha", parserOutcome: "rejected", text: "example" };
+    const before = Date.now();
+    const row = await codec.encode("notification_debug_logs/example", log, "set");
+    expect(row.privacyExpiresAt.toMillis()).toBeGreaterThanOrEqual(before + 72 * 3600_000);
+    expect(row.privacyExpiresAt.toMillis()).toBeLessThanOrEqual(Date.now() + 72 * 3600_000);
+    expect(await codec.encode("notification_debug_logs/example", { ...log, householdId: "beta" }, "set"))
+      .not.toHaveProperty("privacyExpiresAt");
+    await expect(codec.encode("notification_debug_logs/example", { ...log, parserOutcome: "accepted" }, "set"))
+      .rejects.toThrow("DIAGNOSTIC");
+  });
+
+  it("탈퇴·관리자 대리·교차 가구·서버 전용 경로에는 복호화 응답을 주지 않는다", async () => {
+    const { raw, sdk, kms, codec } = setup();
+    const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
+    const fields = (await codec.encode(path, { amount: 2000 }, "set")).privateFieldsV1;
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const request = (doc = path) => ({ principalUid: "uid", actor, envelope: {
+      contractVersion: "household-query.v1" as const, queryId: "op", query: "privacy.open-fields.v1",
+      householdId: "alpha", payload: { items: [{ path: doc, fields }] },
+    } });
+    raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
+    expect(await handler.execute(request())).toEqual({ items: [{ amount: 2000 }] });
+    await expect(handler.execute({ ...request(), actor: undefined })).rejects.toThrow("FORBIDDEN");
+    for (const other of ["households/beta/ledgerTransactions/x", "households/alpha/captureRecords/x",
+      "households/alpha/ledgerTransactions/y", "operationsMigrationPlans/some/candidates/one"]) {
+      await expect(handler.execute(request(other))).rejects.toThrow();
+    }
+    raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member", lifecycleState: "removed" });
+    await expect(handler.execute(request())).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+});

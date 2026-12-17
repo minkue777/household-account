@@ -3,8 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applicationDefault, deleteApp, initializeApp } from 'firebase-admin/app';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import { createRequire } from 'node:module';
+import { operationsFirestore } from './operations-firestore.mjs';
 import { ledgerPatch, validateCanonicalLedgerDocument } from './storage-consolidation-ledger.mjs';
 import { paymentConfigurationPatch, validateCanonicalPaymentDocument } from './storage-consolidation-payment.mjs';
 import { validatePortfolioDocument } from './storage-consolidation-portfolio.mjs';
@@ -211,7 +212,7 @@ async function main() {
   const app = initializeApp(process.env.FIRESTORE_EMULATOR_HOST ? { projectId: project }
     : { projectId: project, credential: applicationDefault() });
   try {
-    const db = getFirestore(app);
+    const db = operationsFirestore(app);
     if (!process.argv.includes('--apply')) {
       const { readCategoryCatalogDocument } = createRequire(import.meta.url)('../lib/adapters/firebase/categories/categoryCatalogDocument.js');
       const result = await inspect(db, readCategoryCatalogDocument);

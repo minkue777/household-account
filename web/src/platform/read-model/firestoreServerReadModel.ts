@@ -3,9 +3,10 @@
  * realtime SDK의 IndexedDB 반영을 기다리지 않습니다. Query/reference는 이
  * 경계의 API끼리만 조합하며, 실시간 구독은 firestoreReadModel에 남깁니다.
  */
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore/lite';
+import { connectFirestoreEmulator, getDoc, getDocs, getFirestore, Timestamp } from 'firebase/firestore/lite';
 import { app } from '@/lib/firebaseApp';
 import { firebaseEmulatorHosts, shouldConnectFirebaseEmulators } from '@/platform/firebase/firebaseEmulatorConfig';
+import { readWithPrivateFields } from './privateFieldSnapshots';
 
 export {
   collection,
@@ -16,14 +17,15 @@ export {
   orderBy,
   startAfter,
   documentId,
-  getDocs as getDocsFromServer,
-  getDoc as getDocFromServer,
   type DocumentData,
   type Query,
   type QueryConstraint,
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from 'firebase/firestore/lite';
+
+export const getDocFromServer = readWithPrivateFields(getDoc, Timestamp);
+export const getDocsFromServer = readWithPrivateFields(getDocs, Timestamp);
 
 // The same FirebaseApp provides the existing Auth session. Lite registers a
 // separate Firestore service and does not alter the realtime instance's cache.

@@ -13,6 +13,7 @@
     "payload"
   ],
   "properties": {
+    "readModelVersion": { "const": "privateFieldsV1" },
     "contractVersion": {
       "const": "household-command.v1"
     },

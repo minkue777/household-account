@@ -329,6 +329,7 @@ export type HouseholdCommandName = keyof HouseholdCommandPayloads & keyof Househ
 
 export interface HouseholdCommandEnvelope<Name extends HouseholdCommandName = HouseholdCommandName> {
   contractVersion: typeof HOUSEHOLD_COMMAND_CONTRACT_VERSION;
+  readModelVersion: 'privateFieldsV1';
   commandId: string;
   idempotencyKey: string;
   householdId?: string;

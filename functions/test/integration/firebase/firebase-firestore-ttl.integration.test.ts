@@ -74,7 +74,12 @@ async function memberRemovalEvent() {
   });
   const snapshot = await reference.get();
   const { consumeNotificationOutbox } = await import("../../../src/bootstrap/firebaseNotificationOutbox");
-  expect((await import("../../../src/config")).db).toBe(database);
+  const runtime = (await import("../../../src/config")).db;
+  // 운영 저장 경계가 트리거 원본과 같은 프로젝트·문서 버전을 읽는지 확인합니다.
+  const loaded = await runtime.doc(reference.path).get();
+  expect(loaded.ref.isEqual(reference)).toBe(true);
+  expect(loaded.createTime?.isEqual(snapshot.createTime!)).toBe(true);
+  expect(loaded.data()).toEqual(snapshot.data());
   const run = () => consumeNotificationOutbox.run({
     data: snapshot, params: { eventId },
   } as Parameters<typeof consumeNotificationOutbox.run>[0]);

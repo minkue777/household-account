@@ -3,7 +3,8 @@ import { requireOperationsProject } from './project-config.cjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applicationDefault, deleteApp, initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { operationsFirestore } from './operations-firestore.mjs';
 
 const stable = value => JSON.stringify(value, (_key, entry) =>
   entry && typeof entry === 'object' && !Array.isArray(entry)
@@ -112,7 +113,7 @@ async function main() {
   if (apply && (option('--confirm-project') !== projectId || !option('--expected-plan-hash'))) throw new Error('APPLY_SCOPE_REQUIRED');
   const app = initializeApp({ projectId, ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { credential: applicationDefault() }) });
   try {
-    const database = getFirestore(app);
+    const database = operationsFirestore(app);
     // Emulator gRPC supports credential-free local execution; REST fallback asks for ADC.
     if (!process.env.FIRESTORE_EMULATOR_HOST) database.settings({ preferRest: true });
     const plan = await planAssetHistoryMigration(database);

@@ -457,6 +457,9 @@ export class FirebaseDividendEventRuntimeRepository
         return { kind: "unchanged", code: "DIVIDEND_EVENT_NOT_FOUND" };
       }
       const current = currentSnapshot.data()!;
+      if (current.householdId !== input.event.householdId) {
+        return { kind: "unchanged", code: "DIVIDEND_EVENT_NOT_FOUND" };
+      }
       const currentStatus = storedStatus(current);
       const currentVersion = Math.max(
         1,
@@ -532,7 +535,7 @@ export class FirebaseDividendEventRuntimeRepository
         };
       }
       if (update !== undefined && result.kind === "changed") {
-        transaction.update(reference, update);
+        transaction.update(reference, { ...update, householdId: input.event.householdId });
         outbox.append(transaction, {
           eventId: hash(`${input.idempotencyKey}\u0000changed`),
           eventType: "DividendEventChanged.v1",

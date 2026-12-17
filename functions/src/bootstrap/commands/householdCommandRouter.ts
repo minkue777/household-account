@@ -97,7 +97,11 @@ function parseEnvelope(raw: unknown): HouseholdCommandEnvelope | HouseholdComman
     });
   }
 
+  if (raw.readModelVersion !== undefined && raw.readModelVersion !== "privateFieldsV1") {
+    return error("UPDATE_REQUIRED", { commandId: raw.commandId });
+  }
   const allowedFields = new Set([
+    "readModelVersion",
     "contractVersion",
     "commandId",
     "idempotencyKey",
@@ -135,6 +139,7 @@ export function createHouseholdCommandRouter(input: {
   readonly memberships: HouseholdCommandMembershipPort;
   readonly receipts: HouseholdCommandReceiptPort;
   readonly hashes: HouseholdCommandHashPort;
+  readonly isProtectedHousehold?: (householdId: string) => Promise<boolean>;
 }): HouseholdCommandRouter {
   return {
     async execute(request) {
@@ -162,7 +167,19 @@ export function createHouseholdCommandRouter(input: {
       setCurrentInteractiveLatencyOperation(parsed.command);
 
       const requiresAdministrator = handler.access === "administrator";
+      // 구 버전 웹은 암호화된 금액·수량을 0으로 해석할 수 있습니다.
+      // Android의 네이티브 퀵 에딧은 서버가 풀어 준 거래만 읽습니다.
+      const native = parsed.commandId.startsWith("android:") && [
+        "ledger.update-transaction.v1", "ledger.delete-transaction.v1", "ledger.split-transaction.v1",
+        "ledger.request-notification.v1", "notifications.register-endpoint.v1", "notifications.remove-endpoint.v1",
+      ].includes(parsed.command);
+      const stale = !native && isRecord(request.request) && request.request.readModelVersion === undefined;
+      const needsPolicy = stale || (request.administrator !== undefined &&
+        (requiresAdministrator || handler.permitsAdministrator === true));
+      const protectedHousehold = needsPolicy && parsed.householdId !== undefined &&
+        await input.isProtectedHousehold?.(parsed.householdId);
       const administrator =
+        !protectedHousehold &&
         (requiresAdministrator || handler.permitsAdministrator === true) &&
         request.administrator?.principalRef === principalUid
           ? request.administrator
@@ -192,6 +209,7 @@ export function createHouseholdCommandRouter(input: {
       if (actor?.kind === "household-not-active") {
         return error("HOUSEHOLD_NOT_ACTIVE", { commandId: parsed.commandId });
       }
+      if (protectedHousehold && stale) return error("UPDATE_REQUIRED", { commandId: parsed.commandId });
       if (handler.requiresHouseholdWrite && !actor?.actor.capabilities.includes("household.write")) {
         return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
       }

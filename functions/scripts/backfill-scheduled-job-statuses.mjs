@@ -17,11 +17,12 @@ export async function backfillScheduledJobStatuses(database, { definitions, appl
     const collect = async transaction => {
       const read = reference => transaction ? transaction.get(reference) : reference.get();
       const reference = policy.scheduledJobStatusSummaryReference(database, jobName);
-      const previous = policy.readScheduledJobStatusSummary((await read(reference)).data());
       const source = jobName === 'scheduled-job-monitor'
         ? operations.collection('scheduledJobMonitorReceipts').orderBy('terminalAt', 'desc').limit(1)
         : operations.collection('scheduledJobRuns').where('jobName', '==', jobName);
+      // 완료 경로와 동일하게 실행 원본을 먼저 읽어 요약 문서와의 잠금 순서를 맞춥니다.
       const records = await read(source);
+      const previous = policy.readScheduledJobStatusSummary((await read(reference)).data());
       let next = previous;
       for (const record of records.docs) {
         const data = record.data();

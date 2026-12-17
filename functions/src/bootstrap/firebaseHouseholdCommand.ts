@@ -7,6 +7,7 @@ import {
   Sha256HouseholdCommandHashAdapter,
 } from "../adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
 import { db, REGION } from "../config";
+import { isProtectedHousehold } from "../adapters/firebase/privacy/householdPrivacy";
 import type { HouseholdCommandResult } from "./commands/householdCommand";
 import { createHouseholdCommandRouter } from "./commands/householdCommandRouter";
 import { verifiedSystemAdministrator } from "./verifiedSystemAdministrator";
@@ -70,6 +71,7 @@ export function toHouseholdCommandWireResponse(
 const handlers = createFirebaseHouseholdCommandRegistry(db);
 
 const router = createHouseholdCommandRouter({
+  isProtectedHousehold: id => isProtectedHousehold(db, id),
   handlers,
   memberships: new FirebaseHouseholdCommandMembershipAdapter(db),
   receipts: new FirebaseHouseholdCommandReceiptAdapter(db),

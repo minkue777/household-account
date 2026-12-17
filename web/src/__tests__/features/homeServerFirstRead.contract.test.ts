@@ -1,4 +1,4 @@
-import { setClientSessionScope } from '@/composition/clientSessionScope';
+import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 const mockOnSnapshot = jest.fn();
 const mockGetDocsFromServer = jest.fn();
 const mockOneTimeRead = jest.fn();
@@ -266,6 +266,18 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
       expect.objectContaining({ id: 'household-1', name: '서버 가계부' })
     );
     expect(mockGetDocFromServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('관리자 계정도 자기 가구의 가구원으로 로그인한 경우에만 보호된 가계부를 연다', async () => {
+    mockGetDocFromServer.mockResolvedValue({
+      id: 'household-1', exists: () => true, data: () => ({ name: '가구', encryptionVersion: 1 }),
+    });
+    await expect(getHousehold('household-1')).resolves.toMatchObject({ name: '가구' });
+    clearClientSessionScope();
+    await expect(getHousehold('household-1')).rejects.toThrow('가구원으로 로그인');
+    setClientSessionScope({ sessionGeneration: 2, principalUid: 'uid-1', householdId: 'household-1',
+      memberId: 'system-administrator', accessMode: 'administrator-readonly' });
+    await expect(getHousehold('household-1')).rejects.toThrow('가구원으로 로그인');
   });
 
   it('인접 월 사전 조회는 listener를 만들지 않는 일회성 조회다', async () => {

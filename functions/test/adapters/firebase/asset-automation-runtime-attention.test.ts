@@ -65,7 +65,7 @@ async function restoreAsset(memory: InMemoryFirestore, restoredOn: string) {
 }
 
 describe("관리자 자산 복원 후 실제 월별 자동 처리", () => {
-  it("자산과 영수증을 함께 읽고 중복 계획 두 건이 확인되면 복원 쓰기를 중단한다", async () => {
+  it("가구 보호 설정과 자산·영수증을 함께 읽고 중복 계획 두 건이 확인되면 복원 쓰기를 중단한다", async () => {
     const memory = fixture();
     for (const id of ["plan-2", "plan-3"]) {
       memory.seed(`${householdPath}/assetAutomationPlans/${id}`, { ...memory.document(planPath), planId: id });
@@ -88,7 +88,7 @@ describe("관리자 자산 복원 후 실제 월별 자동 처리", () => {
     });
     const writes = vi.spyOn(memory, "write");
     await expect(restoreAsset(memory, "2026-05-19")).rejects.toThrow("MULTIPLE_AUTOMATION_PLANS_FOR_ASSET");
-    expect(batches).toEqual([[assetPath, expect.stringMatching(/^commandReceipts\/portfolio-asset-restoration\/receipts\//)]]);
+    expect(batches).toEqual([[assetPath, expect.stringMatching(/^commandReceipts\/portfolio-asset-restoration\/receipts\//), householdPath]]);
     expect(limits).toEqual([2]);
     expect(writes).not.toHaveBeenCalled();
     expect(memory.document(assetPath)).toMatchObject({ lifecycleState: "deleted", aggregateVersion: 1 });

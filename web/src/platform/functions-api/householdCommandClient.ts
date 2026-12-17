@@ -114,6 +114,7 @@ export class HouseholdCommandClient {
     const commandId = options.commandId ?? createHouseholdCommandId();
     const envelope: HouseholdCommandEnvelope<Name> = {
       contractVersion: HOUSEHOLD_COMMAND_CONTRACT_VERSION,
+      readModelVersion: 'privateFieldsV1',
       commandId,
       idempotencyKey: options.idempotencyKey ?? commandId,
       ...(householdId ? { householdId } : {}),

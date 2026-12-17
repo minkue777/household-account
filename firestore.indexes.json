@@ -346,6 +346,30 @@
   "fieldOverrides": [
     {
       "collectionGroup": "notification_debug_logs",
+      "fieldPath": "privacyExpiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    { "collectionGroup": "ledgerTransactions", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "captureRecords", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "captureSubmissionReceipts", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "receipts", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "assetSnapshots", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "assets", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "positions", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "positionHistory", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "dividend_snapshots", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "dividend_events", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "candidates", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "outboxEvents", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "asset_history", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "runtimeProjections", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "categoryCatalog", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "recurringPlans", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "merchantRules", "fieldPath": "privateFieldsV1", "indexes": [] },
+    { "collectionGroup": "assetAutomationExecutions", "fieldPath": "privateFieldsV1", "indexes": [] },
+    {
+      "collectionGroup": "notification_debug_logs",
       "fieldPath": "title",
       "indexes": []
     },

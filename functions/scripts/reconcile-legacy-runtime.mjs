@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { applicationDefault, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { applicationDefault, deleteApp, initializeApp } from "firebase-admin/app";
+import { operationsFirestore } from "./operations-firestore.mjs";
 
 function usage() {
   return [
@@ -208,10 +208,16 @@ export async function main() {
     return;
   }
 
-  initializeApp({ credential: applicationDefault(), projectId });
-  const report = await reconcileHousehold(getFirestore(), projectId, householdId);
-  console.log(JSON.stringify(report, null, 2));
-  if (report.status !== "MATCH") process.exitCode = 2;
+  const app = initializeApp(process.env.FIRESTORE_EMULATOR_HOST
+    ? { projectId }
+    : { credential: applicationDefault(), projectId });
+  try {
+    const report = await reconcileHousehold(operationsFirestore(app), projectId, householdId);
+    console.log(JSON.stringify(report, null, 2));
+    if (report.status !== "MATCH") process.exitCode = 2;
+  } finally {
+    await deleteApp(app);
+  }
 }
 
 export async function reconcileHousehold(database, projectId, householdId) {

@@ -75,6 +75,7 @@ const EXCLUDED_OPERATIONS = new Set([
   // 관리자 가구 상세 화면 자체에서만 사용하는 보조 조회입니다.
   // 일반 사용자 기능의 체감 성능을 나타내지 않으므로 운영 성능 표에서 제외합니다.
   "access.list-asset-owner-profiles.v1",
+  "privacy.open-fields.v1",
 ]);
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)

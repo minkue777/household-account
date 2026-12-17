@@ -1,5 +1,6 @@
-// Cloud Logging and service-account OAuth have no Emulator. Replace only these
+// Cloud Logging, KMS and service-account OAuth have no Emulator. Replace only these
 // external provider boundaries; the real reader, parser, aggregation and UI run.
+const { createCipheriv, createDecipheriv, createHash, randomBytes } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { resolve, dirname, join } = require('node:path');
 const requireFunctions = createRequire(resolve(__dirname, '../../functions/package.json'));
@@ -11,6 +12,8 @@ const { getApp } = requireFunctions('firebase-admin/app');
 const projectId = 'demo-household-account-e2e';
 const accessToken = 'e2e-cloud-logging-provider-token';
 const loggingUrl = 'https://logging.googleapis.com/v2/entries:list';
+const kmsOrigin = 'https://cloudkms.googleapis.com/';
+const kmsKeyUrl = `${kmsOrigin}v1/projects/${projectId}/locations/asia-northeast3/keyRings/household-privacy/cryptoKeys/household-storage`;
 const originalFetch = globalThis.fetch;
 
 function assertLocalDemo() {
@@ -34,22 +37,48 @@ ApplicationDefaultCredential.prototype.getAccessToken = async function () {
   return { access_token: accessToken, expires_in: 3600 };
 };
 
+function kmsResponse(url, body) {
+  const aad = Buffer.from(body.additionalAuthenticatedData, 'base64');
+  const [version, project, id] = JSON.parse(aad.toString('utf8'));
+  if (version !== 'household-key-v1' || project !== projectId || !id) throw new Error('Invalid demo KMS context');
+  // The emulator runs separate Functions processes. Only this local fixture
+  // shares the same synthetic wrapping key across those processes.
+  const key = createHash('sha256').update('household-e2e-only:' + projectId).digest();
+  if (url === kmsKeyUrl + ':encrypt') {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(aad);
+    const encrypted = Buffer.concat([iv, cipher.update(body.plaintext, 'base64'), cipher.final(), cipher.getAuthTag()]);
+    return Response.json({ ciphertext: encrypted.toString('base64') });
+  }
+  if (url === kmsKeyUrl + ':decrypt') {
+    const data = Buffer.from(body.ciphertext, 'base64');
+    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
+    decipher.setAAD(aad);
+    decipher.setAuthTag(data.subarray(-16));
+    const plaintext = Buffer.concat([decipher.update(data.subarray(12, -16)), decipher.final()]);
+    return Response.json({ plaintext: plaintext.toString('base64') });
+  }
+  throw new Error('Demo KMS request outside the local test key');
+}
+
 globalThis.fetch = async function (input, init) {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  if (url !== loggingUrl) return originalFetch.call(this, input, init);
+  if (url !== loggingUrl && !url.startsWith(kmsOrigin)) return originalFetch.call(this, input, init);
   assertLocalDemo();
-  if (init?.method !== 'POST') throw new Error('E2E Cloud Logging transport only supports entries:list POST');
+  if (init?.method !== 'POST') throw new Error('E2E Google Cloud transport only supports POST');
   const headers = new Headers(init.headers);
   if (headers.get('authorization') !== `Bearer ${accessToken}`) {
-    throw new Error('E2E Cloud Logging request must use the synthetic provider credential');
+    throw new Error('E2E Google Cloud request must use the synthetic provider credential');
   }
   const body = JSON.parse(init.body);
+  if (getApp().options.projectId !== projectId) {
+    throw new Error('E2E Google Cloud fixture cannot use a non-demo Firestore app');
+  }
+  if (url.startsWith(kmsOrigin)) return kmsResponse(url, body);
   if (!Array.isArray(body.resourceNames) || body.resourceNames.length !== 1
       || body.resourceNames[0] !== `projects/${projectId}`) {
     throw new Error('E2E Cloud Logging transport rejects non-demo project resources');
-  }
-  if (getApp().options.projectId !== projectId) {
-    throw new Error('E2E Cloud Logging fixture cannot use a non-demo Firestore app');
   }
   if (body.pageToken !== undefined) throw new Error('E2E Cloud Logging fixture does not define another page');
   const snapshot = await getFirestore().doc('e2eGoogleCloudTransport/interactiveLatency').get();

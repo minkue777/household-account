@@ -224,10 +224,12 @@ export class FirebaseHouseholdCommandReceiptAdapter
       .doc(input.receiptId);
     await this.database.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
-      if (!snapshot.exists || snapshot.data()?.payloadHash !== input.payloadHash) {
+      const stored = snapshot.data();
+      if (!stored || stored.payloadHash !== input.payloadHash) {
         throw new Error("Household command receipt ownership changed");
       }
       transaction.update(reference, {
+        ...(stored.householdId === undefined ? { command: stored.command } : { householdId: stored.householdId }),
         status: "completed",
         result: input.result,
         terminalAt: input.completedAt,

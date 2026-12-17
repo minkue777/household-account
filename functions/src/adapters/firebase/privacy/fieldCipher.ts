@@ -1,0 +1,53 @@
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { Timestamp } from "firebase-admin/firestore";
+
+const timestamp = "__privateTimestamp";
+
+export function serializePrivateValue(value: unknown): unknown {
+  if (value instanceof Date) return serializePrivateValue(Timestamp.fromDate(value));
+  if (value instanceof Timestamp) return { [timestamp]: [value.seconds, value.nanoseconds] };
+  if (value === null || typeof value === "boolean" || typeof value === "string" ||
+      (typeof value === "number" && Number.isFinite(value))) return value;
+  if (Array.isArray(value)) return value.map(serializePrivateValue);
+  if (typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value))
+    && !Object.prototype.hasOwnProperty.call(value, timestamp)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, serializePrivateValue(v)]));
+  }
+  throw new Error("PRIVATE_FIELD_UNSUPPORTED_TYPE");
+}
+
+export function restorePrivateValue(_key: string, value: unknown): unknown {
+  if (value && typeof value === "object" && timestamp in value) {
+    const parts = value[timestamp];
+    if (!Array.isArray(parts) || parts.length !== 2) throw new Error("PRIVATE_FIELD_INVALID_TIMESTAMP");
+    return new Timestamp(parts[0], parts[1]);
+  }
+  return value;
+}
+
+function fieldContext(key: Buffer, salt: Buffer, householdId: string, path: string, name: string) {
+  if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");
+  const aad = Buffer.from(JSON.stringify(["household-field-v1", householdId, path, name]));
+  return { aad, derived: Buffer.from(hkdfSync("sha256", key, salt, aad, 32)) };
+}
+
+export function sealField(key: Buffer, householdId: string, path: string, name: string, value: unknown): string {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const { aad, derived } = fieldContext(key, salt, householdId, path, name);
+  const cipher = createCipheriv("aes-256-gcm", derived, iv);
+  cipher.setAAD(aad);
+  const data = cipher.update(JSON.stringify(serializePrivateValue(value)), "utf8");
+  return Buffer.concat([salt, iv, data, cipher.final(), cipher.getAuthTag()]).toString("base64");
+}
+
+export function openField(key: Buffer, householdId: string, path: string, name: string, encoded: string, wire = false): unknown {
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length <= 44 || bytes.toString("base64") !== encoded) throw new Error("PRIVATE_FIELD_INVALID");
+  const { aad, derived } = fieldContext(key, bytes.subarray(0, 16), householdId, path, name);
+  const cipher = createDecipheriv("aes-256-gcm", derived, bytes.subarray(16, 28));
+  cipher.setAAD(aad);
+  cipher.setAuthTag(bytes.subarray(-16));
+  const plaintext = Buffer.concat([cipher.update(bytes.subarray(28, -16)), cipher.final()]);
+  return JSON.parse(plaintext.toString("utf8"), wire ? undefined : restorePrivateValue);
+}

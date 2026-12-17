@@ -2,6 +2,8 @@ import type * as firestore from "firebase-admin/firestore";
 
 import { FirebaseAdminHouseholdStore } from "../../../adapters/firebase/access/firebaseAdminHouseholdStore";
 import { FirebaseHouseholdLifecycleUnitOfWork } from "../../../adapters/firebase/access/firebaseHouseholdLifecycleUnitOfWork";
+import { isProtectedHousehold } from "../../../adapters/firebase/privacy/householdPrivacy";
+import type { AdminHouseholdView } from "../../../contexts/access/admin-household-console/application/ports/in/adminHouseholdConsoleInputPort";
 import {
   sha256,
   stableHouseholdId,
@@ -18,11 +20,21 @@ import {
   householdConsoleCapabilities,
   householdLifecycleCapabilities,
   reject,
+  requireAdminHouseholdDetails,
   requiredString,
   requiredVersion,
 } from "./adminAccessHandlerSupport";
 
 type HandlerEntry = readonly [AdminAccessOperation, AdminAccessHandler];
+
+// 이전 영수증을 다시 반환하는 경우에도 현재 가구의 공개 범위를 적용합니다.
+async function householdResponse(database: firestore.Firestore, household: AdminHouseholdView) {
+  if (household.legacyShareKey === undefined || !await isProtectedHousehold(database, household.householdId)) {
+    return household;
+  }
+  const { legacyShareKey: _hidden, ...summary } = household;
+  return summary;
+}
 
 function householdConsoleApplication(input: {
   readonly database: firestore.Firestore;
@@ -151,7 +163,7 @@ export function createAdminHouseholdAccessHandlers(
             { name, idempotencyKey: context.envelope.idempotencyKey },
           );
           return result.kind === "success"
-            ? result.value
+            ? householdResponse(database, result.value)
             : reject(result, "ADMIN_HOUSEHOLD_CREATE_FAILED");
         },
       },
@@ -164,10 +176,7 @@ export function createAdminHouseholdAccessHandlers(
           if (!exactKeys(payload, ["householdId"])) {
             throw new AdminAccessRejection("INVALID_PAYLOAD");
           }
-          const householdId = requiredString(
-            payload.householdId,
-            "HOUSEHOLD_ID_REQUIRED",
-          );
+          const householdId = await requireAdminHouseholdDetails(database, payload.householdId);
           const result = await householdConsoleApplication({
             database,
             targetHouseholdId: householdId,
@@ -238,7 +247,7 @@ export function createAdminHouseholdAccessHandlers(
             },
           );
           return result.kind === "success"
-            ? result.value
+            ? householdResponse(database, result.value)
             : reject(result, "ADMIN_HOUSEHOLD_DELETE_FAILED");
         },
       },

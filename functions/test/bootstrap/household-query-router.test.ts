@@ -102,6 +102,31 @@ describe("household query bootstrap boundary", () => {
     });
   });
 
+  it("보호 가구는 관리자 우회를 차단하고 가구원인 관리자에게 일반 멤버 권한만 전달한다", async () => {
+    const { request } = fixture();
+    const router = createHouseholdQueryRouter({
+      handlers: new Map([[request.query, {
+        permitsAdministrator: true,
+        async execute({ actor, administrator }) { return { memberId: actor?.actingMemberId, administrator }; },
+      }]]),
+      isProtectedHousehold: async id => id === request.householdId,
+      memberships: {
+        async resolveActor({ principalUid, householdId }) {
+          return principalUid === "member"
+            ? { kind: "active", actor: { principalUid, householdId, actingMemberId: "m", capabilities: [] } }
+            : { kind: "forbidden" };
+        },
+      },
+    });
+    const execute = (principalUid: string) => router.execute({
+      request, principalUid, administrator: { principalRef: principalUid, capabilities: ["admin.household-data.read"] },
+    });
+    await expect(execute("outside")).resolves.toMatchObject({ kind: "error", code: "FORBIDDEN" });
+    await expect(execute("member")).resolves.toEqual({
+      kind: "success", queryId: request.queryId, data: { memberId: "m", administrator: undefined },
+    });
+  });
+
   it("domain rejection을 transport detail 없이 전달한다", async () => {
     const subject = fixture({
       async execute() {

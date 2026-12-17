@@ -194,7 +194,7 @@ test('[PARSE-LOTTE-001][PARSE-HANA-001][PARSE-KB-001][IOS-015][IOS-016][ING-SAVE
     ['신한', '예시 문구', 6100, `신한카드(7812)승인 김*은 6,100원(일시불)${day} 00:00 예시 문구 누적107,200원`],
   ] as const;
   expect(await iphone(hyundai)).toMatchObject({ status: 422, body: { error: { code: 'CARD_NOT_REGISTERED_FOR_ACTOR' } } });
-  for (const issuer of new Set(samples.map(([issuer]) => issuer))) await registerCard(request, actor, issuer, '7812');
+  for (const issuer of Array.from(new Set(samples.map(([issuer]) => issuer)))) await registerCard(request, actor, issuer, '7812');
   expect((await android(lotte.replace('7812', '8215'))).transactionResult).toEqual({ kind: 'rejected', code: 'CARD_NOT_REGISTERED_FOR_ACTOR' });
   const ids = [];
   for (const [issuer, merchant, amountInWon, body] of samples) {

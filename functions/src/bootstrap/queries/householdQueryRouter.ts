@@ -100,6 +100,7 @@ function parseEnvelope(raw: unknown): HouseholdQueryEnvelope | HouseholdQueryRes
 export function createHouseholdQueryRouter(input: {
   readonly handlers: ReadonlyMap<string, HouseholdQueryHandler>;
   readonly memberships: HouseholdCommandMembershipPort;
+  readonly isProtectedHousehold?: (householdId: string) => Promise<boolean>;
   readonly externalQueryQuota?: { allow(input: { principalUid: string; householdId: string; sourceIp?: string; units?: number }): Promise<boolean> };
 }) {
   return {
@@ -123,14 +124,14 @@ export function createHouseholdQueryRouter(input: {
         return failure("QUERY_NOT_AVAILABLE", { queryId: parsed.queryId });
       }
       setCurrentInteractiveLatencyOperation(parsed.query);
-      const permitsAdministrator = handler.permitsAdministrator === true;
       const verifiedAdministrator =
-        request.administrator !== undefined &&
-        request.administrator.principalRef === principalUid
+        handler.permitsAdministrator === true &&
+        request.administrator?.principalRef === principalUid &&
+        !(await input.isProtectedHousehold?.(parsed.householdId))
           ? request.administrator
           : undefined;
       const membership =
-        permitsAdministrator && verifiedAdministrator !== undefined
+        verifiedAdministrator !== undefined
           ? undefined
           : await measureCurrentInteractiveLatency(
               "actor-membership",
@@ -161,7 +162,7 @@ export function createHouseholdQueryRouter(input: {
             ...(membership?.kind === "active"
               ? { actor: membership.actor }
               : {}),
-            ...(verifiedAdministrator !== undefined && permitsAdministrator
+            ...(verifiedAdministrator !== undefined
               ? { administrator: verifiedAdministrator }
               : {}),
           }),

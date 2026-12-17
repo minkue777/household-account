@@ -283,6 +283,7 @@ export class FirebaseShortcutHttpReceiptAdapter
         }
       }
       transaction.update(reference, {
+        ...(data.householdId === undefined ? {} : { householdId: data.householdId }),
         ...(result === undefined || (result.kind === "error" && result.retryable)
           ? { status: "retryable" }
           : { status: "completed", result, completedAt: new Date().toISOString() }),

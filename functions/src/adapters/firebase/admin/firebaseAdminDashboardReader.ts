@@ -227,7 +227,7 @@ export class FirebaseAdminDashboardReader {
     ] =
       await Promise.all([
         this.database.collection("households")
-          .select("name", "createdAt", "lifecycleState", "deletedAt", "aggregateVersion").get(),
+          .select("name", "createdAt", "lifecycleState", "deletedAt", "aggregateVersion", "encryptionVersion").get(),
         this.database.collectionGroup("members")
           .select("displayName", "lifecycleState", "linkedPrincipalUid").get(),
         operationsCollection(this.database, "memberAccessStats")
@@ -292,11 +292,13 @@ export class FirebaseAdminDashboardReader {
       members.push(member);
       membersByParent.set(parent.path, members);
     }
+    const protectedHouseholds = new Set<string>();
     const households: AdminDashboardHouseholdActivity[] =
       householdSnapshot.docs.flatMap((household) => {
         const data = household.data();
         const name = string(data.name);
         if (name === undefined) return [];
+        if (data.encryptionVersion !== undefined) protectedHouseholds.add(household.id);
         const members: AdminDashboardMemberActivity[] =
           (membersByParent.get(household.ref.path) ?? []).flatMap((member) => {
             const memberData = member.data();
@@ -532,7 +534,9 @@ export class FirebaseAdminDashboardReader {
         openIncidents: incidents.length,
       },
       dailyAccess,
-      households,
+      households: households.map(household => protectedHouseholds.has(household.householdId)
+        ? { ...household, members: [] }
+        : household),
       scheduledJobs,
       providerHealth,
       incidents,

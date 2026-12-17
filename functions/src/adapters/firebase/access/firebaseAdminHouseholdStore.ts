@@ -48,7 +48,7 @@ function mapHousehold(
     createdAt: isoString(data.createdAt) ?? new Date(0).toISOString(),
     lifecycleState: lifecycle,
     aggregateVersion: numberField(data, "aggregateVersion", 1),
-    legacyShareKey: stringField(data, "legacyShareKey") ?? snapshot.id,
+    ...(data.encryptionVersion === undefined ? { legacyShareKey: stringField(data, "legacyShareKey") ?? snapshot.id } : {}),
   };
 }
 
@@ -155,7 +155,7 @@ export class FirebaseAdminHouseholdStore implements AdminHouseholdStorePort {
             name: household.name,
             lifecycleState: household.lifecycleState,
             aggregateVersion: household.aggregateVersion,
-            legacyShareKey: household.legacyShareKey ?? household.householdId,
+            ...(household.legacyShareKey === undefined ? {} : { legacyShareKey: household.legacyShareKey }),
             ...(household.lifecycleState === "deleted"
               ? {
                   deletedAt: this.input.requestedAt,

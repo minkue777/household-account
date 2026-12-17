@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { isProtectedHousehold } from "../privacy/householdPrivacy";
 import { FieldValue } from "firebase-admin/firestore";
 
 import type {
@@ -186,7 +187,8 @@ export async function writeCaptureCancellation(
     .where("approvalDate", ">=", window.startDate)
     .where("approvalDate", "<=", window.endDate);
   // 과거 원화 승인은 총액 필드가 없고, 외화 승인과 취소의 환율은 다를 수 있습니다.
-  const queries = branch.foreignPayment
+  // 보호 가구의 금액은 날짜 범위 안에서 복호화한 뒤 아래 공통 판정기로 비교합니다.
+  const queries = await isProtectedHousehold(database, householdId) ? [period] : branch.foreignPayment
     ? [period.where("foreignPayment.amount", "==", branch.foreignPayment.amount)]
     : [period.where("amountInWon", "==", branch.amountInWon), period.where("approvalAmountInWon", "==", branch.amountInWon)];
   const snapshots = await Promise.all(queries.map(query => transaction.get(query)));

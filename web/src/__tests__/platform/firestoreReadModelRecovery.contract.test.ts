@@ -57,7 +57,10 @@ describe.each(['query', 'document'])('Firestore %s listener 인증 복구 경계
     const failure = { code };
     const [, options, callback, error] = mockFirebaseOnSnapshot.mock.calls[0];
     expect(options).toEqual({ includeMetadataChanges: true });
-    expect(callback).toBe(next);
+    const snapshot = kind === 'query' ? { docs: [] } : { data: () => undefined };
+    callback(snapshot);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0]).toBe(snapshot);
     error(failure);
     expect(failed).toHaveBeenCalledWith(failure);
     expect(mockRequestRemoteSessionRecovery).toHaveBeenCalledTimes(code.endsWith('unauthenticated') ? 1 : 0);

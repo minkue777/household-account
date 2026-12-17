@@ -1,3 +1,5 @@
+import type { Firestore } from "firebase-admin/firestore";
+import { isProtectedHousehold } from "../../../adapters/firebase/privacy/householdPrivacy";
 import type { HouseholdAdministratorActor } from "../../commands/householdCommand";
 import { AdminAccessRejection } from "../adminAccess";
 
@@ -14,6 +16,13 @@ export function requiredString(value: unknown, code: string): string {
     throw new AdminAccessRejection(code);
   }
   return value.trim();
+}
+
+export async function requireAdminHouseholdDetails(database: Firestore, value: unknown): Promise<string> {
+  const id = requiredString(value, "HOUSEHOLD_ID_REQUIRED");
+  if (id.includes("/") || id === "." || id === "..") throw new AdminAccessRejection("INVALID_PAYLOAD");
+  if (await isProtectedHousehold(database, id)) throw new AdminAccessRejection("FORBIDDEN");
+  return id;
 }
 
 export function requiredVersion(value: unknown): number {

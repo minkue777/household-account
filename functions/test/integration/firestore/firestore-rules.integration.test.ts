@@ -127,6 +127,38 @@ const describeWithFirestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST
   : describe.skip;
 
 describeWithFirestoreEmulator("서버 권위형 Firestore Rules", () => {
+  it("보호 가구의 일반·구형·컬렉션 그룹 조회는 관리자에게도 현재 가구원 자격을 요구한다", async () => {
+    const id = "household-private";
+    const path = `households/${id}`;
+    const documents = [
+      path, `${path}/members/member`, `${path}/ledgerTransactions/t`,
+      `${path}/assets/a/positions/p`, `expenses/${id}`,
+    ];
+    const stats = "operations/runtime/memberAccessStats/private";
+    await environment.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      for (const target of [...documents, stats]) {
+        await setDoc(doc(db, target), target === path
+          ? { lifecycleState: "active", encryptionVersion: 1, encryptedHouseholdKey: "wrapped" }
+          : { householdId: id });
+      }
+      await setDoc(doc(db, `${path}/memberships/${MEMBER_UID}`), { lifecycleState: "active" });
+    });
+    const admin = environment.authenticatedContext("outside", { systemAdmin: true }).firestore();
+    const member = environment.authenticatedContext(MEMBER_UID, { systemAdmin: true }).firestore();
+    for (const target of documents) {
+      await assertFails(getDoc(doc(admin, target)));
+      await assertSucceeds(getDoc(doc(member, target)));
+    }
+    await assertFails(getDoc(doc(admin, stats)));
+    await assertFails(getDocs(query(collectionGroup(admin, "positions"), where("householdId", "==", id))));
+    await assertFails(getDocs(query(collection(admin, "expenses"), where("householdId", "==", id))));
+    await assertSucceeds(getDocs(query(collectionGroup(member, "positions"), where("householdId", "==", id))));
+    await environment.withSecurityRulesDisabled(context =>
+      updateDoc(doc(context.firestore(), `${path}/memberships/${MEMBER_UID}`), { lifecycleState: "removed" }));
+    await assertFails(getDoc(doc(member, `${path}/ledgerTransactions/t`)));
+  });
+
   it("[T-HH-RULES-001][T-SEC-001][SYS-001] 단일 카테고리 원본은 자기 가구와 검증된 관리자만 읽으며 다른 문서는 공개하지 않는다", async () => {
     const member = environment.authenticatedContext(MEMBER_UID).firestore();
     const other = environment.authenticatedContext(OTHER_UID).firestore();
@@ -354,6 +386,16 @@ describeWithFirestoreEmulator("서버 권위형 Firestore Rules", () => {
     await assertSucceeds(
       getDoc(doc(firestore, "notification_debug_logs", "debug-a")),
     );
+    await environment.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      for (const [id, time] of [["expired", -1], ["retained", 1]] as const) {
+        await setDoc(doc(db, "notification_debug_logs", id), {
+          householdId: HOUSEHOLD_ID, privacyExpiresAt: new Date(Date.now() + time * 60_000),
+        });
+      }
+    });
+    await assertFails(getDoc(doc(firestore, "notification_debug_logs", "expired")));
+    await assertSucceeds(getDoc(doc(firestore, "notification_debug_logs", "retained")));
     await assertFails(
       setDoc(doc(firestore, "notification_debug_logs", "debug-client"), {
         householdId: HOUSEHOLD_ID,

@@ -7,7 +7,7 @@ service cloud.firestore {
     }
 
     function isSystemAdministrator() {
-      return signedIn() && request.auth.token.systemAdmin == true;
+      return signedIn() && request.auth.token.get('systemAdmin', false) == true;
     }
 
     function activeMembership(householdId) {
@@ -19,8 +19,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/households/$(householdId)/memberships/$(request.auth.uid)).data.lifecycleState == 'active';
     }
 
+    function unprotectedHousehold(householdId) {
+      return exists(/databases/$(database)/documents/households/$(householdId))
+        && !get(/databases/$(database)/documents/households/$(householdId)).data.keys()
+          .hasAny(['encryptionVersion', 'encryptedHouseholdKey']);
+    }
+
     function canReadHousehold(householdId) {
-      return isSystemAdministrator() || activeMembership(householdId);
+      return activeMembership(householdId)
+        || (isSystemAdministrator() && unprotectedHousehold(householdId));
     }
 
     function canReadLegacyHouseholdDocument() {
@@ -203,7 +210,8 @@ service cloud.firestore {
     }
 
     match /operations/{document=**} {
-      allow read: if isSystemAdministrator();
+      allow read: if isSystemAdministrator()
+        && (!('householdId' in resource.data) || unprotectedHousehold(resource.data.householdId));
       allow write: if false;
     }
 
@@ -216,7 +224,8 @@ service cloud.firestore {
     }
 
     match /notification_debug_logs/{logId} {
-      allow read: if isSystemAdministrator();
+      allow read: if isSystemAdministrator()
+        && (resource.data.get('privacyExpiresAt', null) == null || request.time < resource.data.privacyExpiresAt);
       allow write: if false;
     }
 

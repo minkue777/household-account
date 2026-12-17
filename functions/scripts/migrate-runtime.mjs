@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { applicationDefault, deleteApp, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { operationsFirestore } from "./operations-firestore.mjs";
 
 function usage() {
   return [
@@ -145,7 +147,17 @@ async function main() {
       : { credential: applicationDefault(), projectId },
     `runtime-migration-${Date.now()}`,
   );
-  const database = getFirestore(app);
+  try {
+    await runMigration(operationsFirestore(app), mode, {
+      projectId, householdId, migrationId, migrationKind, schemaScope, operatorId,
+    });
+  } finally {
+    await deleteApp(app);
+  }
+}
+
+async function runMigration(database, mode, scope) {
+  const { projectId } = scope;
   const [{ FirebaseRuntimeMigrationPlanBuilder }, { FirebaseRuntimeMigrationPersistence }, { createRuntimeMigrationApplication }] =
     await Promise.all([
       import("../lib/adapters/firebase/migration/firebaseRuntimeMigrationPlanBuilder.js"),
@@ -156,14 +168,6 @@ async function main() {
     builder: new FirebaseRuntimeMigrationPlanBuilder(database, projectId),
     persistence: new FirebaseRuntimeMigrationPersistence(database, projectId),
   });
-  const scope = {
-    projectId,
-    householdId,
-    migrationId,
-    migrationKind,
-    schemaScope,
-    operatorId,
-  };
   const now = argument("--at") ?? new Date().toISOString();
   let result;
   if (mode === "dry-run") {
@@ -185,13 +189,11 @@ async function main() {
   }
   process.stdout.write(`${JSON.stringify(safeOutput(result), null, 2)}\n`);
   if (result.kind === "blocked") process.exitCode = 2;
-  await deleteApp(app);
 }
 
-try {
-  await main();
-} catch (error) {
+function reportFailure(error) {
   const knownCodes = new Set([
+    "FUNCTIONS_BUILD_REQUIRED",
     "CLI_ARGUMENT_INVALID",
     "CLI_ARGUMENT_REQUIRED",
     "CLI_MODE_INVALID",
@@ -210,4 +212,8 @@ try {
   process.stderr.write(`${JSON.stringify({ kind: "failed", code })}\n`);
   if (code.startsWith("CLI_")) process.stderr.write(`${usage()}\n`);
   process.exitCode = 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await main().catch(reportFailure);
 }

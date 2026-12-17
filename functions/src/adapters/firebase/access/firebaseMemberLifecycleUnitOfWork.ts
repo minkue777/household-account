@@ -114,6 +114,7 @@ export class FirebaseMemberLifecycleUnitOfWork
       receiptReference,
     );
     if (!household.exists) throw new Error("HOUSEHOLD_NOT_FOUND");
+    if (household.get("encryptionVersion") !== undefined) throw new Error("FORBIDDEN");
     const householdLifecycle =
       stringField(household.data(), "lifecycleState") ??
       (household.data()?.deletedAt === undefined ? "active" : "deleted");

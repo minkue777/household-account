@@ -203,7 +203,11 @@ export class FirebaseLegacyMembershipStore implements LegacyMembershipStorePort 
                 },
               ]
             : [],
+        // 보호 가구의 식별자만으로 새 계정을 연결하거나 삭제된 연결을 복구할 수 없습니다.
         members: targetMember !== undefined && memberNameMatches &&
+          (householdData?.encryptionVersion === undefined ||
+            (targetMember.linkedPrincipalUid === this.input.principalUid && membershipSnapshot.exists &&
+              membershipSnapshot.get("memberId") === targetMember.memberId)) &&
           isActiveForLegacyLink(memberSnapshot.data()) && isActiveForLegacyLink(membershipSnapshot.data())
           ? [targetMember] : [],
         memberships,

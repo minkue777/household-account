@@ -288,6 +288,7 @@ export class FirebaseRuntimeMigrationPersistence
       writes.push((batch) =>
         batch.set(reference.collection("candidates").doc(candidate.candidateId), {
           ...candidate,
+          householdId: input.material.scope.householdId,
           planHash: input.planHash,
           schemaVersion: 1,
         }),
@@ -322,7 +323,7 @@ export class FirebaseRuntimeMigrationPersistence
       updatedAt: input.plannedAt,
     };
     try {
-      await reference.create({ ...plan, schemaVersion: 1 });
+      await reference.create({ ...plan, householdId: plan.scope.householdId, schemaVersion: 1 });
       return plan;
     } catch {
       const raced = mapPlan(await reference.get());
@@ -623,6 +624,7 @@ export class FirebaseRuntimeMigrationPersistence
         throw new Error("MIGRATION_CHECKPOINT_MISMATCH");
       }
       transaction.update(reference, {
+        householdId: latest.scope.householdId,
         status: matches ? "completed" : "failed",
         actualTargetSummary: actual,
         reconciliationStatus: matches ? "MATCH" : "MISMATCH",
