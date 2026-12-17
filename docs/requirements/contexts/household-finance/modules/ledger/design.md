@@ -170,7 +170,11 @@ Web 일반 수정과 삭제는 Command를 시작하면서 같은 pending 상태�
 
 `LedgerSearchResult`는 결정적으로 정렬된 현재 `items` page, opaque `nextCursor`, 동일 검색 범위 전체를 기준으로 한 `summary`, `sourceCheckpoint`를 반환합니다. `summary`는 `totalCount`, `totalAmountInWon`, `monthly[{yearMonth, count, amountInWon}]`를 가지며 현재 page의 부분 합계가 아닙니다. 빈 결과는 `NoData`이고 성공 summary의 0원과 구분합니다.
 
-Web 검색은 모달을 연 시점에 서버 원본을 준비하여 입력과 조회를 병렬로 진행합니다. Firestore Lite 읽기는 문서 ID 정렬과 cursor로 요청당 5,000건씩 끝까지 진행하며, 전체 조회가 끝난 뒤 최신순으로 정렬합니다. 동일 window의 입력은 같은 진행 중 Promise 또는 완료 원본을 공유합니다. 10,000건 도달 실패와 UI의 50건 페이지·더보기는 제거합니다. 실제 Web API는 모든 일치 거래를 반환하고 SearchResultList가 같은 결과로 전체·월별 합계를 계산하며 펼친 월만 렌더링합니다. 홈에서 원본을 읽거나 키 입력마다 서버를 재조회하지 않습니다. 닫기·세션 전환 뒤에는 추가 페이지를 읽지 않고 이전 응답을 폐기합니다. 수정 성공 후 같은 검색 세션의 원본을 다시 확인하면서 목록·펼친 월·스크롤을 유지하며 실패 시 기존 결과와 일반 오류를 표시합니다. 위 LedgerSearchResult는 목표 서버 계약이며 현재 Web의 표시 페이지 계약으로 사용하지 않습니다.
+검색창을 열면 입력과 동시에 전체 기간의 거래를 준비합니다. 평문 가구는 Firestore Lite로 읽습니다. 보호 가구의 가구원은 `ledger.get-search-page.v1`에 거래 유형과 다음 페이지를 읽을 때 필요한 문서 ID만 보냅니다. 서버가 매번 가구원 권한을 확인하고 복호화한 뒤 홈과 같은 표시용 거래 필드만 반환합니다. 검색어는 기기에서만 처리합니다. 첫 요청에서 서버가 평문 가구로 확인한 경우에만 기존 조회를 사용합니다.
+
+두 경로 모두 문서 ID 순으로 한 번에 최대 5,000건을 읽습니다. 보호 가구는 응답이 8MB를 넘기 전에 페이지를 나눕니다. 표시할 거래가 없는 페이지도 마지막으로 검사한 문서 다음부터 이어 읽습니다. 모든 페이지를 받은 뒤 최신순으로 정렬하고 같은 결과에서 전체·월별 합계와 펼친 월의 목록을 표시합니다. 중간 실패나 커서 반복 시 부분 합계를 표시하지 않습니다.
+
+열린 검색창에서만 조회 중인 요청과 완료된 원본을 공유합니다. 홈 진입이나 검색어 변경으로 추가 조회하지 않습니다. 창을 닫거나 세션을 전환하면 이전 응답을 폐기하고 다음 페이지를 요청하지 않습니다. 수정 성공 후 원본을 다시 읽을 때 펼친 월과 스크롤을 유지하며 실패 시 기존 결과와 오류를 표시합니다. 위 LedgerSearchResult는 목표 서버 계약이며 현재 Web의 표시 페이지 계약으로 사용하지 않습니다.
 
 Web `LedgerSearchController`는 서버 Query와 별개로 `actorSessionGeneration`, householdId, transactionType, normalized query, 증가하는 request revision을 함께 보관합니다. Adapter 응답이 현재 identity와 다르면 결과와 cursor를 폐기합니다. modal close·logout·가구 변경은 이전 revision을 무효화하고 가능한 요청을 취소합니다.
 

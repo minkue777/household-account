@@ -32,6 +32,12 @@ Android 2.1.6은 결제 직후 퀵에딧과 분리 창에 승인 응답의 활�
 
 운영 확인 시 첫 홈 로그의 `elapsedMs`, `authReady`와 `ledgerInitialReadStarted`부터 `ledgerInitialReadCompleted`까지의 구간을 비교한다. 같은 시각의 `ledger.get-home-month.v1`과 `privacy.open-fields.v1` 요청을 구분해 인스턴스와 `actor-membership`·`handler` 소요 시간을 확인한다. 동시에 처리한 시간은 합산하지 않는다.
 
+## 지출·수입 검색
+
+보호 가구는 검색창을 열 때 가구원 전용 `ledger.get-search-page.v1`으로 거래를 읽는다. 서버에서 권한을 확인하고 페이지당 최대 5,000건을 복호화해 표시 필드만 반환한다. 검색어는 기기에 남고 검색창을 닫으면 조회 결과를 폐기한다. 전체 기간의 합계는 마지막 페이지까지 성공한 뒤 표시한다.
+
+성능을 확인할 때는 검색창을 연 시각의 `ledger.get-search-page.v1` 요청 횟수와 `stage=total` 소요 시간을 본다. 같은 요청의 회원 확인·처리 시간은 합산하지 않는다. 실시간 구독에는 여전히 `privacy.open-fields.v1`을 사용한다.
+
 ## 배포와 이관
 
 1. [릴리스 절차](firebase-release-runbook.md)로 세 Functions, Rules, 인덱스를 배포하고 기본 smoke를 확인한다. 그 다음 지원 웹을 배포한다. 두 버전 모두 확인하기 전에는 보호 설정을 켜지 않는다.

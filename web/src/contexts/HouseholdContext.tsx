@@ -423,6 +423,8 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       void refresh
         .then((initialized) => {
           if (!initialized || !current()) return;
+          // 이전 로그인 뒤 암호화된 가구도 이번 세션의 검색부터 서버 조회를 사용합니다.
+          setHomeProtectionHint(scope, initialized.protectedHome === true);
           markWebHouseholdCompleted(true);
           applyHousehold(initialized);
         })

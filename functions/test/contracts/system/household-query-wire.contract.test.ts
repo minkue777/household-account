@@ -74,6 +74,7 @@ describe("Household Query 공개 wire 계약", () => {
       "privacy.open-fields.v1",
       "ledger.get-transaction.v1",
       "ledger.get-home-month.v1",
+      "ledger.get-search-page.v1",
       "shortcut.get-credential-status.v1",
       "portfolio.search-instruments.v1",
       "portfolio.get-instrument-quote.v1",

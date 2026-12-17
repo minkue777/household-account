@@ -9,12 +9,18 @@ export function setHomeProtectionHint(scope: ClientSessionScope, hint: boolean |
   protection.set(scope, hint);
 }
 
+export function getMemberProtectionHint(scope: ClientSessionScope) {
+  if (scope.accessMode !== 'member') return;
+  const hint = protection.get(scope);
+  // 보호 표시가 없는 구버전 캐시 때문에 가구 초기화 전체를 기다리지 않습니다.
+  return hint instanceof Promise ? withinDeadline(hint, 350, 'HOME_HINT_TIMEOUT').catch(() => false) : hint;
+}
+
 type HomeRead = Promise<ProtectedHomeMonth | undefined>;
 const pending = new WeakMap<ClientSessionScope, HomeRead>();
 
 async function load(scope: ClientSessionScope, hint: true | Promise<boolean>) {
-  // 보호 표시가 없는 구버전 캐시 때문에 가구 초기화 전체를 기다리지 않습니다.
-  if (hint !== true && !await withinDeadline(hint, 350, 'HOME_HINT_TIMEOUT').catch(() => false)) return;
+  if (hint !== true && !await hint) return;
   if (getClientSessionScope() !== scope) return;
   const { getHouseholdQueryClient } = await import('@/composition/webQueryRuntime');
   if (getClientSessionScope() !== scope) return;
@@ -39,7 +45,7 @@ export function readProtectedHome(scope: ClientSessionScope): HomeRead | undefin
   if (scope.accessMode !== 'member') return;
   const shared = pending.get(scope);
   if (shared) return shared;
-  const hint = protection.get(scope);
+  const hint = getMemberProtectionHint(scope);
   if (!hint) return;
   const request = load(scope, hint);
   pending.set(scope, request);

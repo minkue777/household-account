@@ -20,6 +20,12 @@
       "clients": ["web"]
     },
     {
+      "name": "ledger.get-search-page.v1",
+      "owner": "household-finance.ledger",
+      "scope": "household",
+      "clients": ["web"]
+    },
+    {
       "name": "shortcut.get-credential-status.v1",
       "owner": "payment-capture.shortcut-ingestion",
       "scope": "household",

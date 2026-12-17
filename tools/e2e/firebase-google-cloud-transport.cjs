@@ -2,8 +2,12 @@
 // external provider boundaries; the real reader, parser, aggregation and UI run.
 const { createCipheriv, createDecipheriv, createHash, randomBytes } = require('node:crypto');
 const { createRequire } = require('node:module');
-const { resolve, dirname, join } = require('node:path');
-const requireFunctions = createRequire(resolve(__dirname, '../../functions/package.json'));
+const { resolve, dirname, join, relative } = require('node:path');
+// 각 에뮬레이터는 자기 codebase의 Admin SDK를 로드합니다. 같은 SDK의 자격 증명과 앱을 사용합니다.
+const root = resolve(__dirname, '../..');
+const cwd = relative(root, process.cwd());
+const codebase = ['functions-payment-capture', 'functions-access-session'].includes(cwd) ? cwd : 'functions';
+const requireFunctions = createRequire(join(root, codebase, 'package.json'));
 const { ApplicationDefaultCredential } = requireFunctions(
   join(dirname(requireFunctions.resolve('firebase-admin/app')), 'credential-internal.js'),
 );

@@ -1,6 +1,7 @@
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { decodeProtectedDocument, openMap, sealField } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
+import { readProtectedSearchPage } from "./searchPage";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
 import { protectedFirestore, type FirestoreCodec } from "./protectedFirestore";
@@ -44,6 +45,15 @@ export async function readMemberHomeMonth(db: Firestore, id: string, uid: string
   if (!access) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
   return readProtectedHomeMonth(access.root, month, access.key);
+}
+
+export async function readMemberSearchPage(
+  db: Firestore, id: string, uid: string, memberId: string, transactionType: "expense" | "income", afterId?: string,
+) {
+  const access = await memberAccess(db, id, uid, memberId);
+  if (!access) return undefined;
+  if (access.kind === "plain") return { kind: "fallback" as const };
+  return readProtectedSearchPage(access.root, access.key, transactionType, afterId);
 }
 
 export async function openMemberFields(

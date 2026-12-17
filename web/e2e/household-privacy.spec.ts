@@ -1,16 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Request } from '@playwright/test';
 import {
   callEmulatorFunction, commitFixture, createEmulatorAccount, createHouseholdThroughUi,
   readExpenseDocuments, resetTestAccount,
 } from './emulator';
 import { documentId, openAddTransaction, openExpenseEdit, seoulDate } from './finance-helpers';
+import { rawNotification, samsungMessage, submitRaw } from './payment-helpers';
 
 test('신규 보호 가구의 지출을 암호문으로 저장하고 가구원만 다시 읽고 수정할 수 있다', async ({ page, request }) => {
   await resetTestAccount();
   await commitFixture(request, [
     { path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } },
   ]);
-  const { householdId, idToken } = await createHouseholdThroughUi(page);
+  const actor = await createHouseholdThroughUi(page);
+  const { householdId, idToken } = actor;
   const add = await openAddTransaction(page);
   await add.getByPlaceholder('가맹점명을 입력하세요').fill('가상 비공개 서점');
   await add.locator('input[type="number"]').fill('34721');
@@ -62,8 +64,53 @@ test('신규 보호 가구의 지출을 암호문으로 저장하고 가구원�
   const [updated] = await readExpenseDocuments(request);
   expect(updated.fields?.privateFieldsV1?.mapValue?.fields?.memo?.stringValue).not.toBe(fields.memo);
   expect(JSON.stringify(updated)).not.toMatch(/가상 비공개 서점|수정한 기록|"integerValue":"34721"/);
+
+  // 이번 달 홈 구독 및 인접 월 미리 읽기와 구별하도록 두 달 전 승인으로 만듭니다.
+  const registration = await callEmulatorFunction(request, 'executeHouseholdCommand', {
+    contractVersion: 'household-command.v1', commandId: 'register-samsung', idempotencyKey: 'register-samsung',
+    householdId, readModelVersion: 'privateFieldsV1', command: 'payment-configuration.register-card.v1',
+    payload: { card: { cardLabel: '삼성', cardLastFour: '1234' } },
+  }, idToken);
+  expect(registration).toMatchObject({ result: { kind: 'succeeded' } });
+  const date = seoulDate(-2);
+  const source = rawNotification({ date });
+  const capture = await submitRaw(request, actor, {
+    ...source, packageName: 'com.samsung.android.messaging',
+    notification: {
+      postedAt: source.notification.postedAt, title: '삼성카드 승인안내',
+      text: samsungMessage(93200).replace(/\d{2}\/\d{2}/, date.slice(5).replace('-', '/')),
+    },
+  });
+  expect(capture.transactionResult.kind).toBe('created');
+  const pastPath = `households/${householdId}/ledgerTransactions/${capture.transactionResult.transactionId}`;
+  const reads: Request[] = [];
+  page.on('request', req => {
+    if (!req.url().endsWith('/executeHouseholdQuery') || req.method() !== 'POST') return;
+    const query = req.postDataJSON().data;
+    if (query.query === 'ledger.get-search-page.v1' || (query.query === 'privacy.open-fields.v1'
+      && query.payload.items.some((item: { path: string }) => item.path === pastPath))) reads.push(req);
+  });
   await page.goto('/');
+  await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+  expect(reads).toHaveLength(0);
   await page.getByRole('button', { name: '검색', exact: true }).click();
-  await page.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색').fill('수정한 기록');
-  await expect(page.getByText('1건 · 34,721원', { exact: true })).toBeVisible();
+  const search = page.getByRole('dialog', { name: '지출 검색' });
+  const input = search.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색');
+  await input.fill('삼성(');
+  await expect(search.getByText('1건 · 93,200원', { exact: true })).toBeVisible();
+  await expect(search.getByText('테스트 주유소', { exact: true })).toBeVisible();
+  await input.fill('수정한 기록');
+  await expect(search.getByText('1건 · 34,721원', { exact: true })).toBeVisible();
+  await expect(search.getByText('가상 비공개 서점', { exact: true })).toBeVisible();
+  expect(reads.map(req => req.postDataJSON().data)).toEqual([{
+    contractVersion: 'household-query.v1', queryId: expect.any(String), householdId,
+    query: 'ledger.get-search-page.v1', payload: { transactionType: 'expense' },
+  }]);
+  const response = await reads[0].response();
+  expect(response).not.toBeNull();
+  const result = (await response!.json()).result.result;
+  expect(result).toMatchObject({ kind: 'succeeded', value: { kind: 'ready', nextAfterId: null } });
+  expect(result.value.transactions.map((row: { id: string }) => row.id).sort())
+    .toEqual([id, capture.transactionResult.transactionId].sort());
+  expect(JSON.stringify(result)).not.toContain('privateFieldsV1');
 });

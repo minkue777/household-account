@@ -34,6 +34,7 @@ const operationGroups = {
   '지출·수입': {
     'ledger.get-transaction.v1': '지출·수입 상세 조회',
     'ledger.get-home-month.v1': '보호 가구 첫 화면 조회',
+    'ledger.get-search-page.v1': '보호 가구 거래 검색',
     'ledger.record-manual-transaction.v1': '지출·수입 수동 등록',
     'ledger.update-transaction.v1': '지출·수입 수정',
     'ledger.change-transaction-category.v1': '지출 카테고리 변경',

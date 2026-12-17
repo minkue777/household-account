@@ -4,6 +4,12 @@ import { onSnapshot, where as liveWhere } from '@/platform/read-model/firestoreR
 import { getDocsFromServer, limit, where, orderBy, documentId, startAfter } from '@/platform/read-model/firestoreServerReadModel';
 import { ledgerOptimisticProjection } from '@/features/ledger/application/ledgerOptimisticProjection';
 import { requireClientSessionScope, setClientSessionScope, getClientSessionScope, clearClientSessionScope } from '@/composition/clientSessionScope';
+import { setHomeProtectionHint } from '@/platform/read-model/protectedHome';
+
+const mockQuery = jest.fn();
+jest.mock('@/composition/webQueryRuntime', () => ({
+  getHouseholdQueryClient: () => ({ execute: mockQuery }),
+}));
 
 jest.mock('@/composition/clientSessionScope', () => ({
   ...jest.requireActual('@/composition/clientSessionScope'),
@@ -140,6 +146,73 @@ describe('ledger search visibility contract', () => {
     expect(matchesFamily({ ...row, tags: ['가족여행'] })).toBe(true);
     expect(matchesFamily(row)).toBe(false);
     expect(createExpenseSearchMatcher('KB(36**)')(row)).toBe(true);
+  });
+
+  describe('보호 가구의 검색 전용 조회', () => {
+    beforeEach(() => {
+      mockQuery.mockReset();
+      const scope = { ...requireClientSessionScope(), accessMode: 'member' as const };
+      (requireClientSessionScope as jest.Mock).mockReturnValue(scope);
+      setHomeProtectionHint(scope, true);
+    });
+
+    const row = (id: string, fields: Record<string, unknown> = {}) => ({
+      id, data: ledgerDocument(id, { cardEvidence: '삼성(1234)', ...fields }).data(),
+    });
+    const options = { sourceWindow: 'private-search', transactionType: 'expense' as const };
+    afterEach(() => closeExpenseSearchWindow(options.sourceWindow));
+
+    test('2,600건에서 삼성 카드 137건을 검색하고 같은 창에서 다시 입력해도 원본 요청은 한 번이다', async () => {
+      const transactions = Array.from({ length: 2600 }, (_, i) => row('id-' + i, {
+        cardEvidence: i < 137 ? '삼성(1234)' : '국민(5678)', tags: i === 0 ? ['여행'] : [],
+      }));
+      mockQuery.mockResolvedValueOnce({ kind: 'ready', transactions, nextAfterId: null });
+      const ready = prepareExpenseSearchWindow(options.sourceWindow, options.transactionType);
+      const found = await searchExpenses('삼성(', options);
+      await ready;
+      expect(found).toHaveLength(137);
+      expect(found.reduce((sum, item) => sum + item.amount, 0)).toBe(1370000);
+      expect(await searchExpenses('#여행', options)).toHaveLength(1);
+      expect(mockQuery.mock.calls).toEqual([['ledger.get-search-page.v1', { transactionType: 'expense' }, { householdId: 'house-1' }]]);
+      expect(mockedGetDocs).not.toHaveBeenCalled();
+    });
+
+    test('빈 중간 페이지도 지나서 구형 지출까지 모아 최신순으로 정렬한다', async () => {
+      mockQuery.mockResolvedValueOnce({ kind: 'ready', transactions: [row('a', { accountingDate: '2018-12-13' })], nextAfterId: 'b' })
+        .mockResolvedValueOnce({ kind: 'ready', transactions: [], nextAfterId: 'd' })
+        .mockResolvedValueOnce({ kind: 'ready', transactions: [row('f', { transactionType: undefined })], nextAfterId: null });
+      expect((await searchExpenses('삼성(', options)).map(item => item.id)).toEqual(['f', 'a']);
+      expect(mockQuery.mock.calls.map(call => call[1].afterId)).toEqual([undefined, 'b', 'd']);
+    });
+
+    test.each([
+      { kind: 'fallback' },
+      { kind: 'ready', transactions: [], nextAfterId: 'b' },
+      { kind: 'ready', transactions: [row('c', { householdId: 'other' })], nextAfterId: null },
+      { kind: 'ready', transactions: [row('c', { amountInWon: undefined })], nextAfterId: null },
+    ])('잘못된 후속 페이지에서 부분 합계나 다른 조회로 대체하지 않는다 %#', async page => {
+      mockQuery.mockResolvedValueOnce({ kind: 'ready', transactions: [row('a')], nextAfterId: 'b' }).mockResolvedValueOnce(page);
+      await expect(searchExpenses('삼성(', options)).rejects.toMatchObject({ code: 'SOURCE_UNAVAILABLE' });
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect(mockedGetDocs).not.toHaveBeenCalled();
+    });
+
+    test('응답 전에 창을 닫으면 다음 페이지 요청도 중단한다', async () => {
+      mockQuery.mockImplementationOnce(() => {
+        closeExpenseSearchWindow(options.sourceWindow);
+        return { kind: 'ready', transactions: [row('a')], nextAfterId: 'a' };
+      });
+      await expect(searchExpenses('삼성(', options)).rejects.toMatchObject({ code: 'SOURCE_WINDOW_CHANGED' });
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+    });
+
+    test('첫 응답이 평문 가구임을 확인한 경우에만 수입 전용 기존 조회를 사용한다', async () => {
+      mockQuery.mockResolvedValueOnce({ kind: 'fallback' });
+      mockedGetDocs.mockResolvedValueOnce({ docs: [ledgerDocument('income', { transactionType: 'income' })] } as SearchSnapshot);
+      expect(await searchExpenses('merchant', { ...options, transactionType: 'income' })).toHaveLength(1);
+      expect(mockQuery).toHaveBeenCalledWith('ledger.get-search-page.v1', { transactionType: 'income' }, { householdId: 'house-1' });
+      expect(where).toHaveBeenCalledWith('transactionType', '==', 'income');
+    });
   });
 
   test('수입 전용 검색 원본을 지출에 재사용하지 않고 유형 없는 과거 지출도 표시한다', async () => {

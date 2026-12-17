@@ -5,6 +5,7 @@ import { clearClientSessionScope, getClientSessionScope, setClientSessionScope }
 import { householdCommands } from '@/features/access-household/application/householdCommands';
 import { readSignedInMembershipCache, writeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
 import { HOUSEHOLD_COMMAND_RESPONSE_CONTRACT_VERSION } from '@/platform/functions-api/householdCommandContract';
+import { getMemberProtectionHint } from '@/platform/read-model/protectedHome';
 
 jest.mock('firebase/auth', () => ({
   initializeAuth: () => ({}), GoogleAuthProvider: jest.fn(),
@@ -196,6 +197,19 @@ it.each([true, false])('[HH-005] 이전 캐시에 없던 보호 여부를 서버
   expect(sent()).toEqual([]);
   await act(async () => refresh.resolve(snapshot('completed', encrypted)));
   expect(readSignedInMembershipCache(uid)).toEqual({ ...found, household: expected });
+});
+
+it('[HH-005] 이전 평문 가구의 캐시를 복원해도 같은 세션에서 확인한 암호화 상태로 검색한다', async () => {
+  writeSignedInMembershipCache(uid, { ...found, household: unprotectedHousehold });
+  const refresh = deferred<ReturnType<typeof snapshot>>();
+  mockRead.mockReturnValueOnce(refresh.promise);
+  mount();
+  await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
+  const scope = getClientSessionScope()!;
+  expect(getMemberProtectionHint(scope)).toBe(false);
+  await act(async () => refresh.resolve(snapshot('completed', true)));
+  expect(getClientSessionScope()).toBe(scope);
+  expect(getMemberProtectionHint(scope)).toBe(true);
 });
 
 async function switchUser(householdId = 'house-2') {

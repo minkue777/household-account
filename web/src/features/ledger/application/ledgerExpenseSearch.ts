@@ -1,4 +1,5 @@
 import { requireClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { getMemberProtectionHint } from '@/platform/read-model/protectedHome';
 import type { Expense, TransactionType } from '@/types/expense';
 import { compareLedgerTransactions } from '../domain/ledgerTransactionOrder';
 import { createExpenseSearchMatcher } from '../domain/expenseSearchMatcher';
@@ -19,7 +20,7 @@ export class ExpenseSearchFailure extends Error {
 interface ExpenseSearchWindow {
   key: string;
   id: string;
-  incomeOnly: boolean;
+  transactionType?: TransactionType;
   token: symbol;
   source: Promise<Expense[]>;
 }
@@ -73,14 +74,50 @@ function assertActiveExpenseSearchWindow(token: symbol): void {
   }
 }
 
+async function readProtectedSearch(
+  scope: ClientSessionScope, token: symbol, transactionType: TransactionType
+): Promise<Expense[] | undefined> {
+  const { getHouseholdQueryClient } = await import('@/composition/webQueryRuntime');
+  const result: Expense[] = [];
+  const cursors = new Set<string>();
+  let afterId: string | undefined;
+  while (true) {
+    assertActiveExpenseSearchWindow(token);
+    const page = await getHouseholdQueryClient().execute(
+      'ledger.get-search-page.v1', afterId ? { transactionType, afterId } : { transactionType }, { householdId: scope.householdId }
+    );
+    assertActiveExpenseSearchWindow(token);
+    // 보호 표시가 오래된 평문 가구만 첫 페이지에서 기존 조회로 돌아갑니다.
+    if (page.kind === 'fallback' && !afterId) return undefined;
+    if (page.kind !== 'ready' || !Array.isArray(page.transactions)) throw new ExpenseSearchFailure('SOURCE_UNAVAILABLE');
+    for (const { id, data } of page.transactions) {
+      if (typeof id !== 'string' || !id || id.includes('/') || data.householdId !== scope.householdId || !isVisibleLedgerReadDocument(data)
+        || (data.transactionType || DEFAULT_TRANSACTION_TYPE) !== transactionType
+        || typeof data.accountingDate !== 'string' || data.accountingDate < '0001-01-01' || data.accountingDate > '9999-12-31'
+        || !Number.isSafeInteger(data.amountInWon ?? data.amount)) throw new ExpenseSearchFailure('SOURCE_UNAVAILABLE');
+      result.push(mapExpenseReadData(id, data));
+    }
+    if (page.nextAfterId === null) return result.sort(compareLedgerTransactions);
+    afterId = page.nextAfterId;
+    if (typeof afterId !== 'string' || !afterId || afterId.includes('/') || cursors.has(afterId)) {
+      throw new ExpenseSearchFailure('SOURCE_UNAVAILABLE');
+    }
+    cursors.add(afterId);
+  }
+}
+
 function getExpenseSearchWindow(
   scope: ClientSessionScope, windowId: string, transactionType?: TransactionType
 ): ExpenseSearchWindow {
   const key = searchSourceKey(scope, windowId);
-  const incomeOnly = transactionType === 'income';
-  if (searchWindow?.key === key && searchWindow.incomeOnly === incomeOnly) return searchWindow;
+  if (searchWindow?.key === key && (searchWindow.transactionType === transactionType
+    || (!searchWindow.transactionType && transactionType === 'expense'))) return searchWindow;
   const token = Symbol(windowId);
   const source = (async () => {
+    if (transactionType && await getMemberProtectionHint(scope)) {
+      const rows = await readProtectedSearch(scope, token, transactionType);
+      if (rows) return rows;
+    }
     // Keep the additional SDK outside the first-home bundle. Only explicit
     // search preparation loads this server-only read boundary.
     const { collection, db, getDocsFromServer, limit, query, where, documentId, orderBy, startAfter } =
@@ -94,7 +131,7 @@ function getExpenseSearchWindow(
       assertActiveExpenseSearchWindow(token);
       const snapshot = await getDocsFromServer(query(collection(db, 'households', scope.householdId, LEDGER_COLLECTION),
         where('householdId', '==', scope.householdId),
-        ...(incomeOnly ? [where('transactionType', '==', 'income')] : []),
+        ...(transactionType === 'income' ? [where('transactionType', '==', 'income')] : []),
         orderBy(documentId()),
         ...(cursor ? [startAfter(cursor)] : []),
         limit(SEARCH_SOURCE_PAGE_SIZE)));
@@ -114,7 +151,7 @@ function getExpenseSearchWindow(
   })().catch(error => {
     throw error instanceof ExpenseSearchFailure ? error : new ExpenseSearchFailure('SOURCE_UNAVAILABLE');
   });
-  searchWindow = { key, id: windowId, incomeOnly, token, source };
+  searchWindow = { key, id: windowId, transactionType, token, source };
   return searchWindow;
 }
 

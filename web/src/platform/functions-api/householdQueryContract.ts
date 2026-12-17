@@ -6,6 +6,7 @@ export const HOUSEHOLD_QUERY_RESPONSE_CONTRACT_VERSION =
 
 export interface HouseholdQueryPayloads {
   'ledger.get-home-month.v1': { month: string };
+  'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string };
   'shortcut.get-credential-status.v1': Record<string, never>;
   'portfolio.search-instruments.v1': {
     assetClass: 'stock' | 'crypto';
@@ -82,6 +83,11 @@ export interface ProtectedHomeMonth {
 
 export interface HouseholdQueryResults {
   'ledger.get-home-month.v1': ProtectedHomeMonth | { kind: 'fallback' };
+  'ledger.get-search-page.v1': {
+    kind: 'ready';
+    transactions: Array<{ id: string; data: Record<string, unknown> }>;
+    nextAfterId: string | null;
+  } | { kind: 'fallback' };
   'shortcut.get-credential-status.v1':
     | {
         kind: 'found';
