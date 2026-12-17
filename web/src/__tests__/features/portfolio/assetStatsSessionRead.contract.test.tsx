@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Profiler } from 'react';
 import AssetStatsPage from '@/app/assets/stats/page';
+import { clearClientSessionScope, getClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { peekAssetStatisticsHistory, readAssetStatisticsHistory } from '@/platform/reporting/assetStatisticsReadModel';
 import { subscribeToAssets, getAllStockHoldings } from '@/lib/assetService';
 import { getDividendSnapshot, getDividendEventsByYear, type DividendSnapshotData } from '@/platform/reporting/dividendRecords';
@@ -10,10 +11,21 @@ import { invalidateAssetStatisticsCache } from '@/platform/reporting/assetStatis
 import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
 
 let mockScope = { householdKey: 'house-1', isSessionVerified: false, remoteReadEpoch: 0, currentMember: { id: 'member-1' } };
-jest.mock('@/composition/clientSessionScope', () => ({
-  getClientSessionScope: () => ({ principalUid: 'uid', householdId: mockScope.householdKey,
-    memberId: mockScope.currentMember.id, sessionGeneration: 1 }),
-}));
+function startMemberSession() {
+  setClientSessionScope({
+    accessMode: 'member', principalUid: 'uid', householdId: mockScope.householdKey, memberId: mockScope.currentMember.id,
+    sessionGeneration: (getClientSessionScope()?.sessionGeneration ?? 0) + 1,
+  });
+}
+function changeSource(change: 'household' | 'member' | 'remote epoch') {
+  if (change === 'remote epoch') {
+    mockScope = { ...mockScope, remoteReadEpoch: mockScope.remoteReadEpoch + 1 };
+    return;
+  }
+  mockScope = change === 'household' ? { ...mockScope, householdKey: 'house-2' }
+    : { ...mockScope, currentMember: { id: 'member-2' } };
+  startMemberSession();
+}
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockScope }));
 jest.mock('@/lib/assetService', () => ({
   subscribeToAssets: jest.fn(() => () => {}),
@@ -47,12 +59,14 @@ describe('actual asset statistics page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockScope = { householdKey: 'house-1', isSessionVerified: false, remoteReadEpoch: 0, currentMember: { id: 'member-1' } };
+    startMemberSession();
     read.mockResolvedValue([]);
     jest.mocked(peekAssetStatisticsHistory).mockReset().mockReturnValue(undefined);
     jest.mocked(getAllStockHoldings).mockReset().mockResolvedValue([]);
     jest.mocked(getDividendSnapshot).mockReset().mockResolvedValue(null);
     jest.mocked(getDividendEventsByYear).mockReset().mockResolvedValue([]);
   });
+  afterEach(clearClientSessionScope);
   it('자산 추이에서 백만 원씩 차이 나는 눈금도 억원 단위로 구분한다', async () => {
     mockScope.isSessionVerified = true;
     read.mockResolvedValueOnce([entry('TOTAL', getTodayLocalDate(), 432_000_000)]);
@@ -72,7 +86,8 @@ describe('actual asset statistics page', () => {
     expect(getDividendEventsByYear).not.toHaveBeenCalled();
     mockScope.isSessionVerified = true; rerender(<AssetStatsPage />);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-    mockScope = { ...mockScope, householdKey: 'house-2' }; rerender(<AssetStatsPage />);
+    changeSource('household');
+    rerender(<AssetStatsPage />);
     await screen.findByText('데이터가 없습니다');
     await act(async () => oldResolve([entry('TOTAL', '2026-08-01', 123456)]));
     expect(screen.queryByText('123,456')).not.toBeInTheDocument();
@@ -91,10 +106,7 @@ describe('actual asset statistics page', () => {
     expect(mockTrendOptions.mock.calls.at(-1)![0].animation).toEqual({ duration: 150 });
     commits.length = 0;
     read.mockImplementationOnce(() => new Promise<AssetHistoryEntry[]>(() => {}));
-    mockScope = change === 'household'
-      ? { ...mockScope, householdKey: 'house-2' }
-      : change === 'member' ? { ...mockScope, currentMember: { id: 'member-2' } }
-      : { ...mockScope, remoteReadEpoch: mockScope.remoteReadEpoch + 1 };
+    changeSource(change);
     rerender(page());
     expect(commits.length).toBeGreaterThan(0);
     expect(commits[0]).toContain('불러오는 중...');
@@ -119,7 +131,7 @@ describe('actual asset statistics page', () => {
     await screen.findByRole('alert');
     commits.length = 0;
     read.mockImplementationOnce(() => new Promise<AssetHistoryEntry[]>(() => {}));
-    mockScope = { ...mockScope, householdKey: 'house-2' };
+    changeSource('household');
     rerender(page());
     expect(commits[0]).toContain('불러오는 중...');
     expect(commits.every(text => !text.includes('자산 통계를 불러오지 못했습니다.'))).toBe(true);
@@ -224,7 +236,7 @@ describe('actual asset statistics page', () => {
     const { rerender } = render(<AssetStatsPage />);
     await screen.findByText('10');
     read.mockResolvedValueOnce([entry('TOTAL', getTodayLocalDate(), 25)]);
-    mockScope = { ...mockScope, remoteReadEpoch: 1 };
+    changeSource('remote epoch');
     rerender(<AssetStatsPage />);
     await screen.findByText('25');
     expect(read).toHaveBeenCalledTimes(2);
@@ -676,9 +688,7 @@ describe('actual asset statistics page', () => {
     const { rerender } = render(<AssetStatsPage />);
     await waitFor(() => expect(getDividendSnapshot).toHaveBeenCalledTimes(1));
 
-    mockScope = change === 'household' ? { ...mockScope, householdKey: 'house-2' }
-      : change === 'member' ? { ...mockScope, currentMember: { id: 'member-2' } }
-      : { ...mockScope, remoteReadEpoch: 1 };
+    changeSource(change);
     rerender(<AssetStatsPage />);
     await screen.findByText('2,222원');
     expect(getDividendSnapshot).toHaveBeenCalledTimes(2);
@@ -744,9 +754,7 @@ describe('actual asset statistics page', () => {
     expect(getDividendSnapshot).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('배당금 현황')).not.toBeInTheDocument();
 
-    mockScope = change === 'household' ? { ...mockScope, householdKey: 'house-2' }
-      : change === 'member' ? { ...mockScope, currentMember: { id: 'member-2' } }
-      : { ...mockScope, remoteReadEpoch: 1 };
+    changeSource(change);
     commits.length = 0;
     rerender(page());
     await screen.findByText('2,222원');

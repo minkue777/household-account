@@ -87,6 +87,18 @@ it('빈 연도만 내역 없음으로 표시하고 권한 오류나 다른 가�
   expect(getDocsFromServer).not.toHaveBeenCalled();
 });
 
+it('같은 회원 정보로 세션이 다시 만들어져도 이전 배당 응답을 버리고 다음 페이지를 요청하지 않는다', async () => {
+  mockQuery.mockImplementationOnce(async () => {
+    clearClientSessionScope();
+    setClientSessionScope(scope);
+    setHomeProtectionHint(requireClientSessionScope(), true);
+    return { ...yearPage, nextAfterId: 'old-session' };
+  });
+  await expect(readAssetDividendStatistics(2026)).rejects.toThrow('STATISTICS_SESSION_CHANGED');
+  expect(mockQuery).toHaveBeenCalledTimes(1);
+  expect(getDocsFromServer).not.toHaveBeenCalled();
+});
+
 it('세션이 바뀌면 다음 요청을 보내거나 부분 자산 통계를 캐시에 남기지 않는다', async () => {
   mockQuery.mockImplementationOnce(async () => {
     setClientSessionScope({ ...scope, sessionGeneration: 2 });
