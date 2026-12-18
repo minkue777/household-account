@@ -5,6 +5,15 @@ export { createSessionKey } from './deviceKeys';
 
 type Fields = { path: string; fields: Record<string, string> };
 const PAGE_BATCH_SIZE = 400;
+const captureMagic = 'hca-x25519-v1!!!';
+
+// 기존 필드는 salt 16바이트, 공개키로 저장한 결제는 식별자와 X25519 임시 공개키를 사용합니다.
+export function fieldPrefixLength(bytes: Uint8Array): 16 | 48 {
+  for (let i = 0; i < captureMagic.length; i++) {
+    if (bytes[i] !== captureMagic.charCodeAt(i)) return 16;
+  }
+  return 48;
+}
 
 export function validDeviceFieldName(name: unknown): name is string {
   return typeof name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(name);
@@ -59,10 +68,10 @@ function prepare(householdId: string, { path, fields }: Fields) {
   if (!entries.length || entries.length > 128) throw new Error();
   const encrypted = entries.map(([name, value]) => {
     if (!validDeviceFieldName(name)) throw new Error();
-    // privateFieldsV1 = salt(16) + IV(12) + 암호문 + 인증 태그(16)
     const bytes = decodeDeviceBase64(value);
-    if (bytes.length <= 44) throw new Error();
-    return { name, bytes };
+    const prefix = fieldPrefixLength(bytes);
+    if (bytes.length <= prefix + 28) throw new Error();
+    return { name, bytes, prefix };
   });
   return { path, encrypted };
 }
@@ -83,8 +92,8 @@ export async function openDeviceFields(
     if (typeof keys === 'function') {
       prepared = items.map(item => prepare(householdId, item));
       sealed = await keys(prepared.map(({ path, encrypted }) => ({
-        path, fields: Object.fromEntries(encrypted.map(({ name, bytes }) =>
-          [name, btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))))])),
+        path, fields: Object.fromEntries(encrypted.map(({ name, bytes, prefix }) =>
+          [name, btoa(String.fromCharCode(...Array.from(bytes.subarray(0, prefix))))])),
       })));
     } else {
       sealed = keys;
@@ -99,9 +108,9 @@ export async function openDeviceFields(
         throw new Error();
       }
       const values: Record<string, unknown> = {};
-      for (const { name, bytes } of encrypted) {
+      for (const { name, bytes, prefix } of encrypted) {
         if (!Object.prototype.hasOwnProperty.call(map, name)) throw new Error();
-        values[name] = await openField(path, name, decodeDeviceBase64(map[name]), bytes.subarray(16));
+        values[name] = await openField(path, name, decodeDeviceBase64(map[name]), bytes.subarray(prefix));
       }
       return values;
     };

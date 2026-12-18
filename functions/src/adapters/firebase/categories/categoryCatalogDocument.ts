@@ -1,6 +1,7 @@
 import type * as firestore from "firebase-admin/firestore";
 
 import type { CategoryEntity } from "../../../contexts/household-finance/categories-budget/domain/model/categoryCatalog";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 /** Category Catalog is one aggregate; aliases only bridge historical physical IDs. */
 export interface CategoryCatalogDocument {
@@ -12,6 +13,23 @@ export interface CategoryCatalogDocument {
 
 export function categoryCatalogReference(database: firestore.Firestore, householdId: string) {
   return database.collection("households").doc(householdId).collection("categoryCatalog").doc("current");
+}
+
+// 구버전 앱과 등록 확인은 기존 암호문을 사용합니다. 분류에는 예산과 알 수 없는 필드를 복제하지 않습니다.
+export function categoryOptions(categories: readonly CategoryEntity[]) {
+  return categories.map(({ categoryId, name, color, state, sortOrder, version }) =>
+    ({ categoryId, name, color, state, sortOrder, version }));
+}
+
+export function categoryDisplayDocument(data: firestore.DocumentData, householdId: string) {
+  if (!isDeviceOnlyHousehold(householdId) || data.categoryOptions === undefined) return;
+  if (!Array.isArray(data.categoryOptions) || data.categoryOptionsVersion !== data.catalogVersion) {
+    throw new Error("CATEGORY_OPTIONS_INVALID");
+  }
+  const { schemaVersion, defaultCategoryId, catalogVersion, categoryAliases } = data;
+  // 기존 카탈로그 검증을 통과한 표시용 정보만 내립니다. 예산 변경에는 사용하지 않습니다.
+  return { schemaVersion, householdId: data.householdId, defaultCategoryId, catalogVersion, categoryAliases,
+    categories: categoryOptions(data.categoryOptions).map(row => ({ ...row, budgetInWon: null })) };
 }
 
 export function readCategoryCatalogDocument(

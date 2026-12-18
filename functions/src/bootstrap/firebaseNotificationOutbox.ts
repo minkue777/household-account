@@ -2,7 +2,7 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { db, messaging, REGION } from "../config";
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
-import { isKmsAccountRequest } from "../adapters/firebase/privacy/deviceOnly";
+import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
 import { createDeliveryAssuranceApplication } from "../contexts/notifications/application/deliveryAssuranceApplication";
 import { createNotificationOutboxDispatchApplication } from "../contexts/notifications/application/notificationOutboxDispatchApplication";
 import { createNotificationTargetPlanner } from "../contexts/notifications/public";
@@ -20,20 +20,23 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-const dispatcher = createNotificationOutboxDispatchApplication({
-  delivery: createDeliveryAssuranceApplication(
-    createNotificationTargetPlanner(), new FirebaseDeliveryMembershipQuery(db),
-    new FirebaseDeliveryAssuranceStore(db), new FirebaseFidDeliveryProvider(messaging),
-    { now: () => new Date().toISOString() },
-  ),
-  memberRemoval: new FirebaseNotificationMemberCleanupStore(db),
-  legacyShortcut: new FirebaseLegacyShortcutNotificationGuard(db),
-});
+function createDispatcher(store: FirebaseDeliveryAssuranceStore) {
+  return createNotificationOutboxDispatchApplication({
+    delivery: createDeliveryAssuranceApplication(
+      createNotificationTargetPlanner(), new FirebaseDeliveryMembershipQuery(db),
+      store, new FirebaseFidDeliveryProvider(messaging), { now: () => new Date().toISOString() },
+    ),
+    memberRemoval: new FirebaseNotificationMemberCleanupStore(db),
+    legacyShortcut: new FirebaseLegacyShortcutNotificationGuard(db),
+  });
+}
+
+const dispatcher = createDispatcher(new FirebaseDeliveryAssuranceStore(db));
 
 type NotificationEnvelope = Parameters<typeof dispatcher.consume>[0];
 
-async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: NotificationEnvelope) {
-  const result = await dispatcher.consume(event);
+async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: NotificationEnvelope, consumer = dispatcher) {
+  const result = await consumer.consume(event);
   if (result.kind === "Ignored") return;
   const terminalAt = new Date().toISOString();
   await snapshot.ref.update({
@@ -47,19 +50,32 @@ async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: Not
 /** 기기 또는 지정 계정이 원장을 열 수 있는 요청 안에서만 미리보기를 발송한다. */
 export async function dispatchDeviceNotification(householdId: string, eventId: string, expenseId: string) {
   if (!isKmsAccountRequest(householdId) && !deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
+  return dispatchExpense(householdId, eventId, expenseId);
+}
+
+type CapturePreview = { merchantName: string; amountInWon: number };
+
+/** 승인 트랜잭션이 끝난 직후에만 사용합니다. 미리보기는 발송 요청의 메모리에만 둡니다. */
+export function dispatchCapturePreview(householdId: string, eventId: string, expenseId: string, preview: CapturePreview) {
+  if (!usesDeviceKey(householdId)) throw new Error("PRIVATE_CAPTURE_SCOPE_INVALID");
+  return dispatchExpense(householdId, eventId, expenseId, preview);
+}
+
+async function dispatchExpense(householdId: string, eventId: string, expenseId: string, preview?: CapturePreview) {
   const snapshot = await db.collection("outboxEvents").doc(eventId).get();
   const data = snapshot.data();
   if (!data || notificationOutboxConsumerAlreadyTerminal(data)) return;
   const payload = record(data.payload);
   if (payload.deviceDelivery !== true) return;
   if (data.householdId !== householdId || data.eventId !== eventId || data.aggregateId !== expenseId ||
-      payload.transactionId !== expenseId || data.eventVersion !== 1 ||
+      payload.transactionId !== expenseId || data.eventVersion !== 1 || (preview && data.eventType !== "TransactionRecorded") ||
       !["TransactionRecorded", "CaptureDuplicateObserved", "HouseholdNotificationRequested"].includes(data.eventType) ||
       !Number.isFinite(Date.parse(data.occurredAt))) throw new Error("OUTBOX_EVENT_ENVELOPE_INVALID");
   // 'sending' 선점 전에 기기 응답을 확인한다. 끊기면 원장 영수증부터 다시 시도한다.
-  await new FirebaseDeliveryAssuranceStore(db).readExpensePreview(householdId, expenseId, true);
+  const store = new FirebaseDeliveryAssuranceStore(db, preview && { ...preview, householdId, expenseId });
+  await store.readExpensePreview(householdId, expenseId, true);
   await dispatch(snapshot, { householdId, eventId, eventType: data.eventType + ".v1",
-    occurredAt: data.occurredAt, aggregateId: expenseId, payload });
+    occurredAt: data.occurredAt, aggregateId: expenseId, payload }, preview ? createDispatcher(store) : dispatcher);
 }
 
 export const reconcileNotificationDeliveries = onSchedule({ schedule: "every 5 minutes", region: REGION, timeoutSeconds: 120 }, async () => {

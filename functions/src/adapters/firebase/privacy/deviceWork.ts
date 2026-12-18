@@ -64,7 +64,8 @@ export class DeviceWork {
   private cancel?: () => void;
   private readonly reference;
   private readonly cache = new Map<string, Promise<DocumentData>>();
-  constructor(db: Firestore, readonly subject: Subject, private readonly publicKey: string) {
+  constructor(db: Firestore, readonly subject: Subject, private readonly publicKey: string,
+    readonly publicClassificationReady = false) {
     this.reference = workRef(db, subject);
   }
 
@@ -168,6 +169,12 @@ export class DeviceWork {
   }
 }
 
+// 접속 시 이미 확인한 준비 상태만 재사용합니다. 기기 교환 없이 들어온 요청은 여기서 판단하지 않습니다.
+export function pendingDeviceClassification(id: string) {
+  const session = sessions.getStore();
+  return session?.subject.householdId === id && !session.publicClassificationReady;
+}
+
 export function deviceWorkFor(id: string) {
   const active = sessions.getStore();
   if (!usesDeviceKey(id)) {
@@ -184,7 +191,7 @@ export async function runDeviceWork<T>(db: Firestore, subject: Subject, operatio
   const policy = config.data();
   if (!matchesDevicePilot(householdId, policy, house.data()) || policy?.inboxReady !== true ||
       typeof policy.inboxPublicKey !== "string") throw error();
-  const work = new DeviceWork(db, subject, policy.inboxPublicKey);
+  const work = new DeviceWork(db, subject, policy.inboxPublicKey, policy.publicClassificationReady === true);
   try { return await sessions.run(work, operation); }
   finally { work.close(); }
 }

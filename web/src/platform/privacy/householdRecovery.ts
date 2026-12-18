@@ -1,5 +1,6 @@
 import { getClientSessionMarker, getClientSessionScope, isClientSessionWriteBlocked } from '@/composition/clientSessionScope';
 import { validDeviceFieldName } from './deviceFields';
+import { createHouseholdFieldDecryptor } from './deviceInbox';
 import { decodeDeviceBase64 } from './deviceKeys';
 
 export type RecoveryScope = { projectId: string; householdId: string; principalUid: string; memberId: string };
@@ -97,17 +98,13 @@ export function createLocalFieldOpener(key: CryptoKey, householdId: string) {
   if (!owner || owner.householdId !== householdId || owner.session !== getClientSessionMarker()) throw new Error();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  return async (path: string, name: string, salt: Uint8Array<ArrayBuffer>, cipher: Uint8Array<ArrayBuffer>) => {
-    if (salt.length !== 16 || cipher.length <= 28 || owner.session !== getClientSessionMarker()
+  const decrypt = createHouseholdFieldDecryptor(key, householdId);
+  return async (path: string, name: string, prefix: Uint8Array<ArrayBuffer>, cipher: Uint8Array<ArrayBuffer>) => {
+    if (cipher.length <= 28 || owner.session !== getClientSessionMarker()
       || !readablePath(path, householdId) || !validDeviceFieldName(name) || name in Object.prototype
       || ['prototype', 'privateFieldsV1', 'privateHouseholdIdV1', 'householdId'].includes(name)) throw new Error();
     const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
-    const fieldKey = await crypto.subtle.deriveKey({
-      name: 'HKDF', hash: 'SHA-256', salt, info: additionalData,
-    }, key, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    const clear = new Uint8Array(await crypto.subtle.decrypt({
-      name: 'AES-GCM', iv: cipher.subarray(0, 12), additionalData,
-    }, fieldKey, cipher.subarray(12)));
+    const clear = await decrypt(additionalData, prefix, cipher);
     try {
       if (owner.session !== getClientSessionMarker()) throw new Error();
       return JSON.parse(decoder.decode(clear)) as unknown;

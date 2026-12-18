@@ -1,7 +1,7 @@
 import { constants, publicEncrypt } from "node:crypto";
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import type { DevicePilotKey } from "./devicePilot";
-import { decodeProtectedDocument, openMap, sealField, sealFieldKeys } from "./fieldCipher";
+import { decodeProtectedDocument, openMap, sealCaptureFields, sealField, sealFieldKeys } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
 import { readProtectedAssetStatistics, type AssetStatisticsRequest } from "./assetStatistics";
 import { readProtectedLedgerPage, type LedgerRange } from "./searchPage";
@@ -10,6 +10,9 @@ import { HouseholdKeys, type KeyService } from "./householdKeys";
 import { protectedFirestore, wasEncryptedField, type FirestoreCodec } from "./protectedFirestore";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
 import { bindDeviceWork, deviceWorkFor } from "./deviceWork";
+import { categoryDisplayDocument } from "../categories/categoryCatalogDocument";
+import { classificationStorage } from "./publicClassification";
+import { captureWriteKey } from "./deviceCaptureFields";
 
 const keyStores = new WeakMap<Firestore, HouseholdKeys>();
 const root = /^households\/([^/]+)$/;
@@ -49,11 +52,13 @@ export async function wrapDeviceEnrollmentKey(
 export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {
   const access = await memberAccess(db, id, uid, memberId, true);
   if (!access) return;
-  const key = access.kind === "protected" ? await access.loadKey() : undefined;
   const doc = access.catalog;
   const data = doc?.data();
   if (!doc || !data) return;
   if (access.kind === "plain") return "privateFieldsV1" in data ? undefined : data;
+  const display = categoryDisplayDocument(data, id);
+  if (display) return display;
+  const key = await access.loadKey();
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
   return decodeProtectedDocument(key, id, doc.ref.path, data);
 }
@@ -108,7 +113,7 @@ export async function openMemberFields(
 
 export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
   return {
-    async encode(path, data, mode, repair) {
+    async encode(path, data, mode, repair, transaction) {
       const household = root.exec(path);
       if (household) {
         if ("encryptionVersion" in data || "encryptedHouseholdKey" in data ||
@@ -123,13 +128,15 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         if (!owner || data.parserOutcome !== "rejected") throw new Error("INVALID_DIAGNOSTIC_SCOPE");
         return { ...data, ...await keys.diagnosticExpiry(owner, path, mode === "merge") };
       }
+      data = classificationStorage(path, data, mode === "set" || mode === "create");
       const names = privateFieldNames(path, data);
       if (!names.length && !repair) return data;
       const id = privacyHouseholdId(path, data);
       if (!id) throw new Error("PRIVATE_OWNER_MISSING");
-      const work = deviceWorkFor(id);
-      const key = work ? undefined : await keys.get(id);
-      if (!key && !work) return data;
+      const capture = captureWriteKey(transaction, id, path, mode);
+      const work = capture ? undefined : deviceWorkFor(id);
+      const key = work || capture ? undefined : await keys.get(id);
+      if (!key && !work && !capture) return data;
       if (repair) {
         if (mode !== "update" || repair.snapshot.ref.path !== path || privacyHouseholdId(path, repair.original) !== id) {
           throw new Error("PRIVACY_HOUSEHOLD_MISMATCH");
@@ -149,7 +156,8 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         const value = originalValue(name);
         if (!(value instanceof FieldValue && value.isEqual(FieldValue.delete()))) toSeal[name] = value;
       }
-      const sealed = work && Object.keys(toSeal).length ? await work.write(path, toSeal) : undefined;
+      const sealed = capture ? sealCaptureFields(capture, id, path, toSeal)
+        : work && Object.keys(toSeal).length ? await work.write(path, toSeal) : undefined;
       for (const name of names) {
         const remove = !Object.prototype.hasOwnProperty.call(toSeal, name);
         if (!partial && remove) throw new Error("PRIVATE_INVALID_TRANSFORM");

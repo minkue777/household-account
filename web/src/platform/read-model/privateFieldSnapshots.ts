@@ -231,14 +231,18 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
           throw readError('data-loss');
         }
         const path = doc.ref.path;
+        const publicRule = data?.publicRuleVersion === 1 && member?.accessMode === 'member'
+          && data.householdId === member.householdId && path.startsWith('households/' + member.householdId + '/merchantRules/')
+          && path.split('/').length === 4 && typeof data.keyword === 'string';
         const financialDocument = /\/(ledgerTransactions|assets|positions|positionHistory|assetSnapshots|recurringPlans|localCurrencyBalances|merchantRules|categoryCatalog|categorySettings|dividendEvents|dividendAnnualViews)\/[^/]+$/.test(path)
           || /^(recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path);
         if (data && financialDocument
             && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'balance', 'quantity', 'averagePrice', 'total',
               'financial', 'byType', 'byOwnerRefKey',
-              'categories', 'monthlyData', 'memo', 'keyword', 'merchantName', 'displayMerchantName', 'budget', 'budgetInWon',
+              'categories', 'monthlyData', 'memo', 'merchantName', 'displayMerchantName', 'budget', 'budgetInWon',
               'budgets', 'eligibleQuantity', 'totalAmount', 'events']
               .some(name => Object.hasOwn(data, name))) throw readError('data-loss');
+        if (data && financialDocument && !publicRule && Object.hasOwn(data, 'keyword')) throw readError('data-loss');
       }
       if (fields === undefined || (isRecord(fields) && !Object.keys(fields).length)) {
         if (opened.size) opened.delete(doc.ref.path);

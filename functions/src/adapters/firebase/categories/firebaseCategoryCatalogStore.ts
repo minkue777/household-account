@@ -15,7 +15,8 @@ import type {
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { invalidateCaptureConfigurationProjection } from "../payment-capture/firebaseCaptureConfigurationProjection";
-import { categoryCatalogReference, readCategoryCatalogDocument, type CategoryCatalogDocument } from "./categoryCatalogDocument";
+import { categoryCatalogReference, categoryOptions, readCategoryCatalogDocument, type CategoryCatalogDocument } from "./categoryCatalogDocument";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 const RECEIPT_CONTEXT = "household-finance-category-catalog";
 const SCHEMA_VERSION = 2;
@@ -168,6 +169,9 @@ export class FirebaseCategoryCatalogStore implements CategoryCatalogStorePort {
       const catalogDocument = {
         householdId: this.input.householdId,
         categories: mutation.state.categories.map(category => ({ ...category })),
+        ...(isDeviceOnlyHousehold(this.input.householdId) ? {
+          categoryOptions: categoryOptions(mutation.state.categories), categoryOptionsVersion: mutation.state.catalogVersion,
+        } : {}),
         defaultCategoryId: mutation.state.defaultCategoryId,
         catalogVersion: mutation.state.catalogVersion,
         categoryAliases: loaded.document.categoryAliases,

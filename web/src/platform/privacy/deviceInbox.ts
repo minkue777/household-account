@@ -1,4 +1,5 @@
 import { decodeDeviceBase64 } from './deviceKeys';
+import { fieldPrefixLength } from './deviceFields';
 
 type InboxPacket = { ephemeral: string; iv: string; ciphertext: string };
 
@@ -30,6 +31,49 @@ async function exchange(key: CryptoKey, peer: Uint8Array<ArrayBuffer>) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'X25519', public: publicKey }, key, 256));
 }
 
+async function sharedMaterial(key: CryptoKey, peer: Uint8Array<ArrayBuffer>) {
+  const shared = await exchange(key, peer);
+  try {
+    if (!shared.some(byte => byte !== 0)) throw new Error();
+    return await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+  } finally {
+    shared.fill(0);
+  }
+}
+
+// 일반 조회·압축 원장·기기 편집 모두 같은 필드 형식을 엽니다.
+// 같은 결제에 속한 여러 필드는 이 조회 안에서만 한 번의 키 교환을 공유합니다.
+export function createHouseholdFieldDecryptor(key: CryptoKey, householdId: string) {
+  let privateKey: Promise<CryptoKey> | undefined;
+  const exchanges = new Map<string, Promise<CryptoKey>>();
+  return async (additionalData: Uint8Array<ArrayBuffer>, prefix: Uint8Array<ArrayBuffer>, body: Uint8Array<ArrayBuffer>) => {
+    if (prefix.length !== 16) throw new Error();
+    let salt = prefix;
+    let material = key;
+    if (fieldPrefixLength(prefix) === 48) {
+      if (body.length <= 60) throw new Error();
+      salt = body.subarray(0, 32);
+      body = body.subarray(32);
+      const id = String.fromCharCode(...Array.from(salt));
+      let pending = exchanges.get(id);
+      if (!pending) {
+        privateKey ??= derivePrivateKey(key, householdId);
+        pending = privateKey.then(secret => sharedMaterial(secret, salt));
+        // 원장 한 묶음(400행)을 처리하는 동안 먼저 열린 행의 키가 빠지지 않게 합니다.
+        if (exchanges.size >= 512) exchanges.delete(exchanges.keys().next().value!);
+        exchanges.set(id, pending);
+      }
+      material = await pending;
+    }
+    const fieldKey = await crypto.subtle.deriveKey({
+      name: 'HKDF', hash: 'SHA-256', salt, info: additionalData,
+    }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return new Uint8Array(await crypto.subtle.decrypt({
+      name: 'AES-GCM', iv: body.subarray(0, 12), additionalData,
+    }, fieldKey, body.subarray(12)));
+  };
+}
+
 async function openPacket(key: CryptoKey, householdId: string, publicKey: string, messageId: string, packet: InboxPacket) {
   if (typeof messageId !== 'string' || !/^[a-f0-9]{64}$/.test(messageId) || Object.keys(packet).length !== 3
     || !['ephemeral', 'iv', 'ciphertext'].every(name => Object.prototype.hasOwnProperty.call(packet, name))) throw new Error();
@@ -41,14 +85,7 @@ async function openPacket(key: CryptoKey, householdId: string, publicKey: string
   const additionalData = new TextEncoder().encode(JSON.stringify([
     'device-inbox-v1', householdId, messageId, publicKey, ephemeral,
   ]));
-  const shared = await exchange(key, decode(ephemeral));
-  let material: CryptoKey;
-  try {
-    if (!shared.some(byte => byte !== 0)) throw new Error();
-    material = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
-  } finally {
-    shared.fill(0);
-  }
+  const material = await sharedMaterial(key, decode(ephemeral));
   const aes = await crypto.subtle.deriveKey({
     name: 'HKDF', hash: 'SHA-256', salt: iv, info: additionalData,
   }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);

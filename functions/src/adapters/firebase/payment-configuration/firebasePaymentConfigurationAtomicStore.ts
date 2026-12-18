@@ -25,6 +25,7 @@ import { normalizedMerchantKeywordTokens } from "../../../contexts/payment-captu
 import { normalizeCardCompanyKey } from "../../../contexts/payment-capture/configuration/domain/value-objects/cardIdentity";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { invalidateCaptureConfigurationProjection } from "../payment-capture/firebaseCaptureConfigurationProjection";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 const RECEIPT_CONTEXT = "payment-configuration";
 const RECEIPT_RETENTION_MILLIS = 30 * 24 * 60 * 60 * 1_000;
@@ -310,10 +311,13 @@ function writeClaimDiff<T>(input: {
         createdAt: FieldValue.serverTimestamp(),
       });
     } else if (stable(previous) !== stable(claim)) {
+      const updated = { ...input.document(claim) };
+      // exact claim의 ID는 token의 해시입니다. 소유 규칙만 바뀔 때는 기존 저장 형태를 보존합니다.
+      if (input.collection.id === "merchantRuleClaims" && isDeviceOnlyHousehold(String(updated.householdId))) delete updated.token;
       input.transaction.set(
         reference,
         {
-          ...input.document(claim),
+          ...updated,
           schemaVersion: 1,
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -362,6 +366,16 @@ export class FirebasePaymentConfigurationAtomicStore
             const previous = beforeRules.get(ruleId);
             if (previous !== undefined && stable(previous) === stable(rule)) continue;
             const document = merchantRuleDocument(rule, previous === undefined);
+            if (isDeviceOnlyHousehold(householdId)) {
+              // 이전 암호문을 남기지 않도록 같은 트랜잭션에서 읽은 문서를 기준으로 전체 교체합니다.
+              const original = canonicalSnapshot.docs.find(doc => doc.id === ruleId)?.data();
+              const next: firestore.DocumentData = { ...original, ...document };
+              for (const [name, value] of Object.entries(document)) {
+                if (value instanceof FieldValue && value.isEqual(FieldValue.delete())) delete next[name];
+              }
+              transaction.set(canonical.doc(ruleId), next);
+              continue;
+            }
             // mapping은 이미 부분 수정 정책을 적용한 최종 상태입니다. nested merge로
             // 저장하면 제거한 치환 필드가 남으므로 이 top-level 필드 전체를 교체합니다.
             transaction.set(canonical.doc(ruleId), document, { mergeFields: Object.keys(document) });

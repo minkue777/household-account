@@ -2,6 +2,10 @@ import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { FieldValue, getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
+import { enqueueDeviceCapture } from "../../../src/adapters/firebase/payment-capture/deviceCaptureInbox";
+import { FirebaseCaptureMembershipResolver } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
+import { openMap } from "../../../src/adapters/firebase/privacy/fieldCipher";
+import { publishClassification } from "../../../src/adapters/firebase/privacy/publicClassification";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../../../src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
 import { runWithKmsAccount } from "../../../src/adapters/firebase/privacy/deviceOnly";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
@@ -70,6 +74,119 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
   });
 
   const run = (request: unknown) => accessDevicePilot(db, uid, request);
+  it("기기에서 예산을 제외하고 분류를 준비한 뒤 접속 없이 승인 한 건을 암호화하고 알림을 보낸다", async () => {
+    const secret = Buffer.alloc(32, 1);
+    const key = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
+    const receiver = await createInboxReceiver(key, householdId);
+    const session = randomBytes(32).toString("hex");
+    const catalog = root + "/categoryCatalog/current";
+    const rule = root + "/merchantRules/cafe";
+    await db.doc(catalog).set({ householdId, schemaVersion: 1, catalogVersion: 1, defaultCategoryId: "food",
+      categories: [{ categoryId: "food", name: "식비", color: "#337755", state: "active", version: 1, sortOrder: 0,
+        budgetInWon: 150000 }] });
+    await db.doc(rule).set({ householdId, keyword: "합성", priority: 1, matchType: "contains",
+      mapping: { categoryId: "food", merchant: "분류한 상점", memo: "자동 메모" } });
+    await raw.doc(root + "/registeredCards/test").set({ householdId, ownerMemberId: memberId,
+      companyLabel: "국민", lastFour: "1234" });
+    await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: receiver.publicKey });
+    const deny = vi.fn(async (): Promise<never> => { throw new Error("NO_KMS"); });
+    const isolated = privacyFirestore(raw, { wrap: deny, unwrap: deny });
+    const handled = new Set<string>();
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    const stop = raw.doc(root + "/deviceWork/" + uid + "/sessions/" + session).onSnapshot(async snapshot => {
+      const work = snapshot.data();
+      if (!work || work.answer || handled.has(work.messageId)) return;
+      const { messageId, packet } = work;
+      handled.add(messageId);
+      const aad = JSON.stringify(["device-work-v1", householdId, memberId, uid, session, messageId]);
+      const answer = await processDeviceBatch(key, householdId, aad, await receiver.open(messageId, packet));
+      await receiveDeviceAnswer(isolated, uid, { action: "answer", householdId, memberId, messageId, session, answer });
+    });
+    try {
+      await withDeviceOperation(isolated, uid, { householdId, deviceOperation: { memberId, session } },
+        () => publishClassification(isolated, householdId));
+      stop();
+      const display = (await raw.doc(catalog).get()).data()!;
+      expect(display.categoryOptions[0]).not.toHaveProperty("budgetInWon");
+      expect(openMap(secret, householdId, catalog, display.privateFieldsV1)).toMatchObject({
+        categories: [{ categoryId: "food", budgetInWon: 150000 }],
+      });
+      expect((await raw.doc(rule).get()).get("keyword")).toBe("합성");
+      const member = await new FirebaseCaptureMembershipResolver(isolated).resolve(uid);
+      if (member.kind !== "active" || !member.membershipGeneration) throw new Error("FIXTURE_MEMBERSHIP_REQUIRED");
+      const rawPayloadHash = "sha256:" + createHash("sha256").update("test-approval").digest("hex");
+      const notify = vi.fn(async () => {});
+      const submit = () => enqueueDeviceCapture(isolated, {
+        actor: { principalId: uid, householdId, actingMemberId: memberId, membershipGeneration: member.membershipGeneration,
+          capabilities: ["paymentCapture:submit"] },
+        rootIdempotencyKey: "test-approval", verifiedRawPayloadHash: rawPayloadHash,
+        envelope: { contractVersion: "capture-envelope.v1", observationId: "test-approval",
+          observedAt: "2026-12-12T09:30:00+09:00", rawPayloadHash, originChannel: "android-notification",
+          parser: { parserId: "fixture", parserVersion: "1" },
+          sourceEvidence: { kind: "android-registered-package", sourceType: "test", packageName: "example.app", registryVersion: "1" },
+          paymentObservation: { branchId: "test-approval", observationType: "approval", amountInWon: 1234, zoneId: "Asia/Seoul",
+            occurredLocalDate: "2026-12-12", occurredLocalTime: "09:30", merchantEvidence: { rawCandidate: "합성 카페" },
+            cardEvidence: { companyLabel: "국민", maskedToken: "1234" } } },
+      }, undefined, notify);
+      expect(await submit()).toBe("queued");
+      expect(await submit()).toBe("duplicate");
+      expect(notify).toHaveBeenCalledTimes(1);
+      const entries = await raw.collection(root + "/ledgerTransactions").get();
+      expect(entries.size).toBe(1);
+      const entry = entries.docs[0];
+      expect(entry.get("amountInWon")).toBeUndefined();
+      expect(openMap(secret, householdId, entry.ref.path, entry.get("privateFieldsV1"))).toMatchObject({
+        amountInWon: 1234, merchant: "분류한 상점", categoryId: "food", memo: "자동 메모",
+      });
+      expect(deny).not.toHaveBeenCalled();
+    } finally { stop(); vi.unstubAllEnvs(); }
+  }, 30000);
+
+  it("기기가 닫힌 동안 지역화폐를 갱신하고 재전송이나 늦은 잔액으로 덮어쓰지 않는다", async () => {
+    const key = Buffer.alloc(32, 1);
+    const receiver = await createInboxReceiver(await crypto.subtle.importKey("raw", key, "HKDF", false, ["deriveKey"]), householdId);
+    await raw.doc("operations/devicePrivacyPilot").update({
+      inboxReady: true, inboxPublicKey: receiver.publicKey, publicClassificationReady: true,
+    });
+    const deny = vi.fn(async (): Promise<never> => { throw new Error("NO_KMS"); });
+    const isolated = privacyFirestore(raw, { wrap: deny, unwrap: deny });
+    const member = await new FirebaseCaptureMembershipResolver(isolated).resolve(uid);
+    if (member.kind !== "active" || !member.membershipGeneration) throw new Error("FIXTURE_MEMBERSHIP_REQUIRED");
+    const send = (observationId: string, observedAt: string, balanceInWon: number) => {
+      const rawPayloadHash = "sha256:" + createHash("sha256").update(observationId).digest("hex");
+      return enqueueDeviceCapture(isolated, {
+        actor: { principalId: uid, householdId, actingMemberId: memberId, membershipGeneration: member.membershipGeneration,
+          capabilities: ["paymentCapture:submit"] },
+        rootIdempotencyKey: observationId, verifiedRawPayloadHash: rawPayloadHash,
+        envelope: { contractVersion: "capture-envelope.v1", observationId, observedAt, rawPayloadHash,
+          originChannel: "android-notification", parser: { parserId: "fixture", parserVersion: "1" },
+          sourceEvidence: { kind: "android-registered-package", sourceType: "test", packageName: "example.app", registryVersion: "1" },
+          balanceObservation: { branchId: observationId, currencyType: "gyeonggi", balanceInWon, observedAt } },
+      });
+    };
+    const balance = raw.doc(root + "/localCurrencyBalances/gyeonggi");
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    try {
+      const early = new Date(Date.now() - 86400000).toISOString();
+      expect(await send("first", early, 99000)).toBe("queued");
+      const firstBalance = (await balance.get()).data()!;
+      expect(firstBalance).toMatchObject({ observationBoundVersion: 1, balanceVersion: 1 });
+      const latest = new Date(firstBalance.updatedAt.toMillis() + 1).toISOString();
+      expect(await send("second", latest, 91000)).toBe("queued");
+      expect(await send("second", latest, 91000)).toBe("duplicate");
+      expect(await send("older", early, 97000)).toBe("queued");
+      const stored = (await balance.get()).data()!;
+      expect(stored.balanceVersion).toBe(2);
+      expect(stored.balanceInWon).toBeUndefined();
+      expect(stored.observedAt).toBeUndefined();
+      expect(openMap(key, householdId, balance.path, stored.privateFieldsV1)).toMatchObject({
+        balanceInWon: 91000, observedAt: latest,
+      });
+      expect((await raw.collection(root + "/balanceObservationReceipts").get()).size).toBe(2);
+      expect((await raw.collection(root + "/deviceCaptureInbox").where("status", "==", "stored").get()).size).toBe(3);
+      expect(deny).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
   describe("기기 간 5분 연결", () => {
     const connect = (step: string, args: Record<string, unknown> = {}, side = "a") =>
       accessDevicePilot(db, "account-" + side, { action: "pair", householdId, memberId: "member-" + side, step, ...args });

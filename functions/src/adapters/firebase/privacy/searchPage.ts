@@ -2,6 +2,7 @@ import { FieldPath, type DocumentData, type DocumentReference } from "firebase-a
 import type { DevicePilotKey } from "./devicePilot";
 import { CompactLedger, type CompactOptions } from "./compactLedger";
 import { decodeProtectedDocument, sealFieldKeys } from "./fieldCipher";
+import { fieldPrefix } from "./deviceCaptureFields";
 import { deviceTransaction, ledgerDigest, transactionData } from "./ledgerDisplay";
 
 const PAGE_SIZE = 5_000;
@@ -84,10 +85,10 @@ export async function readProtectedLedgerPage(
       ...(range ? { digest: ledgerDigest(stored.privateFieldsV1) } : {}),
     };
     bytes += Buffer.byteLength(JSON.stringify(row)) + 1;
-    // 16바이트 salt의 base64(24자)가 32바이트 키(44자)로 바뀐 뒤 봉투 전체가 다시 base64가 됩니다.
+    // 필드 접두사는 모두 32바이트 파생 키로 교체된 뒤 봉투 전체가 다시 base64가 됩니다.
     const salts = device && Object.fromEntries(Object.entries(device.bytes).map(([name, value]) =>
-      [name, value.subarray(0, 16).toString("base64")]));
-    if (salts) keyBytes += JSON.stringify(salts).length + 20 * Object.keys(salts).length + 1;
+      [name, fieldPrefix(value).toString("base64")]));
+    if (salts) keyBytes += JSON.stringify(salts).length + Object.values(salts).reduce((n, v) => n + 44 - v.length, 0) + 1;
     if (bytes + (pilot ? 4 * Math.ceil(keyBytes / 3) : 0) > MAX_ROW_BYTES) {
       if (index === 0) throw new Error("SEARCH_ROW_TOO_LARGE");
       return result(index, true);

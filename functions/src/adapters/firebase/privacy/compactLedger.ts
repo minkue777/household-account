@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import type { DocumentData } from "firebase-admin/firestore";
 import { sealDeviceBytes, sealDevicePayload, type DevicePilotKey } from "./devicePilot";
 import { fieldContext } from "./fieldCipher";
+import { fieldPrefix } from "./deviceCaptureFields";
 import type { deviceTransaction } from "./ledgerDisplay";
 
 type Display = ReturnType<typeof deviceTransaction>;
@@ -90,9 +91,10 @@ export class CompactLedger {
       for (const [name, field] of Object.entries(bytes)) {
         if (overview && !overviewFields.has(name)) continue;
         if (!names.has(name)) names.set(name, names.size);
-        fields.push([names.get(name), field.length - 16]);
+        const prefixSize = key === "local" ? 16 : fieldPrefix(field).length;
+        fields.push([names.get(name), field.length - prefixSize]);
         contents.push([path, name, field]);
-        length += key === "local" ? field.length : 32 + field.length - 16;
+        length += key === "local" ? field.length : 32 + field.length - prefixSize;
       }
       return [id, data, fields];
     });
@@ -113,13 +115,14 @@ export class CompactLedger {
           continue;
         }
         // 원장의 본문은 열지 않고 원래 IV·암호문·인증 태그를 그대로 전달합니다.
-        const { derived } = fieldContext(key, field.subarray(0, 16), householdId, path, name);
+        const prefix = fieldPrefix(field);
+        const { derived } = fieldContext(key, prefix, householdId, path, name);
         try {
           offset += derived.copy(body, offset);
         } finally {
           derived.fill(0);
         }
-        offset += field.copy(body, offset, 16);
+        offset += field.copy(body, offset, prefix.length);
       }
       const sealedRows = sealDeviceBytes(pilot, householdId, purpose, body);
       const sealedMonthKeys = key !== "local" && monthCache && sealMonthKeys(key, householdId, pilot, monthCache,

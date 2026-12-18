@@ -78,7 +78,7 @@ export function createObservedBalance(
 }
 
 export function updateObservedBalance(
-  current: LocalCurrencyBalanceState,
+  current: Pick<LocalCurrencyBalanceState, "balanceId" | "householdId" | "localCurrencyType" | "balanceVersion" | "displayName">,
   observation: BalanceObservationFact,
   updatedAt: string,
 ): LocalCurrencyBalanceState {

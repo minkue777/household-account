@@ -17,7 +17,9 @@ import {
   decodeCaptureConfigurationProjection,
   encodeCaptureConfigurationProjection,
 } from "./firebaseCaptureConfigurationProjection";
-import { categoryCatalogReference, readCategoryCatalogDocument } from "../categories/categoryCatalogDocument";
+import type { CategoryCatalogDocument } from "../categories/categoryCatalogDocument";
+import { readCategoryDisplay, readPublicCategoryDisplay } from "../categories/firebaseCategoryReferenceReader";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 class CaptureConfigurationContractError extends Error {}
 
@@ -132,6 +134,39 @@ function configurationKey(input: {
   return `${input.householdId}\u0000${input.actingMemberId}`;
 }
 
+function configuration(
+  householdId: string, catalog: CategoryCatalogDocument,
+  canonicalCards: firestore.QuerySnapshot, canonicalRules: firestore.QuerySnapshot,
+): CaptureConfigurationSnapshot {
+  const cards = canonicalCards.docs.flatMap(document => mapCard(document, householdId) ?? []);
+  const merchantRules = canonicalRules.docs.flatMap(document => mapRule(document, householdId) ?? []);
+  const activeCategoryIds = new Set(catalog.categories
+    .filter(category => category.state === "active").map(category => category.categoryId));
+  for (const [alias, categoryId] of Object.entries(catalog.categoryAliases)) {
+    if (activeCategoryIds.has(categoryId)) activeCategoryIds.add(alias);
+  }
+  return { cards, merchantRules, activeCategoryIds,
+    ...(catalog.defaultCategoryId === null ? {} : { defaultCategoryId: catalog.defaultCategoryId }) };
+}
+
+/** 저장 트랜잭션 안에서 최신 분류 설정을 읽습니다. 전환이 끝나지 않은 자료로는 승인하지 않습니다. */
+export async function readPublicCaptureConfiguration(
+  tx: firestore.Transaction, database: firestore.Firestore, householdId: string,
+) {
+  if (!isDeviceOnlyHousehold(householdId)) return;
+  const home = database.collection("households").doc(householdId);
+  const [catalog, cards, rules] = await Promise.all([
+    readPublicCategoryDisplay(database, householdId, tx),
+    tx.get(home.collection("registeredCards")),
+    tx.get(home.collection("merchantRules").select(
+      "householdId", "publicRuleVersion", "keyword", "merchantKeyword", "mapping", "category", "categoryId",
+      "matchType", "exactMatch", "priority", "active", "isActive", "lifecycleState", "lifecycle",
+    )),
+  ]);
+  if (!catalog || rules.docs.some(doc => doc.get("publicRuleVersion") !== 1 || doc.get("householdId") !== householdId)) return;
+  return configuration(householdId, catalog, cards, rules);
+}
+
 export class FirebaseCaptureConfigurationQuery
   implements CaptureConfigurationQueryPort
 {
@@ -163,35 +198,12 @@ export class FirebaseCaptureConfigurationQuery
           );
           if (concurrentProjection !== undefined) return concurrentProjection;
 
-          const [catalogSnapshot, canonicalCards, canonicalRules] = await Promise.all([
-            transaction.get(categoryCatalogReference(this.database, input.householdId)),
+          const [catalog, canonicalCards, canonicalRules] = await Promise.all([
+            readCategoryDisplay(this.database, input.householdId, transaction),
             transaction.get(household.collection("registeredCards")),
             transaction.get(household.collection("merchantRules")),
           ]);
-          const cards = canonicalCards.docs.flatMap((document) => {
-            const card = mapCard(document, input.householdId);
-            return card === undefined ? [] : [card];
-          });
-          const merchantRules = canonicalRules.docs.flatMap((document) => {
-            const rule = mapRule(document, input.householdId);
-            return rule === undefined ? [] : [rule];
-          });
-          const catalog = readCategoryCatalogDocument(catalogSnapshot.data(), input.householdId);
-          const activeCategoryIds = new Set(catalog.categories
-            .filter((category) => category.state === "active")
-            .map((category) => category.categoryId));
-          for (const [alias, categoryId] of Object.entries(catalog.categoryAliases)) {
-            if (activeCategoryIds.has(categoryId)) activeCategoryIds.add(alias);
-          }
-          const defaultCategoryId = catalog.defaultCategoryId ?? undefined;
-          const rebuilt: CaptureConfigurationSnapshot = {
-            cards,
-            merchantRules,
-            activeCategoryIds,
-            ...(defaultCategoryId === undefined
-              ? {}
-              : { defaultCategoryId }),
-          };
+          const rebuilt = configuration(input.householdId, catalog, canonicalCards, canonicalRules);
           transaction.set(
             projection,
             encodeCaptureConfigurationProjection(input.householdId, rebuilt),

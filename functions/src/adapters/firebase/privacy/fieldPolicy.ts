@@ -29,7 +29,9 @@ const category = except(
   "categoryId", "key", "name", "label", "color", "icon", "sortOrder", "order", "lifecycle", "isActive",
 );
 const merchantRule = except("ruleId", "matchType", "priority", "active", "isActive");
-const balance = except("balanceId", "type", "currencyType", "localCurrencyType", "balanceVersion", "lastObservationId");
+const publicMerchantRule = except("ruleId", "matchType", "priority", "active", "isActive", "publicRuleVersion",
+  "keyword", "merchantKeyword", "normalizedKeywords", "mapping", "categoryId", "category", "exactMatch", "lifecycle");
+const balance = except("balanceId", "type", "currencyType", "localCurrencyType", "balanceVersion", "lastObservationId", "observationBoundVersion");
 const asset = except(
   "quoteVersionRange",
   "assetId", "type", "subType", "currency", "stockCode", "ownerRef", "ownerDisplayName", "order", "icon", "color",
@@ -144,6 +146,14 @@ export function webReadablePrivatePath(path: string): boolean {
 
 export function privateFieldNames(path: string, data: Document): string[] {
   const parts = path.split("/");
+  // 저장 형식 표시는 평문 문서에만 있습니다. 기존 암호문과 필드별 salt는 원래 정책으로 검증합니다.
+  if (parts.length === 4 && parts[0] === "households" && parts[1] === data.householdId && data.publicRuleVersion === 1) {
+    if (parts[2] === "merchantRules") {
+      return Object.keys(data).filter(name => name !== "privateFieldsV1" && name !== "privateHouseholdIdV1" && publicMerchantRule(name));
+    }
+    if (parts[2] === "merchantRuleClaims" ||
+        (parts[2] === "runtimeProjections" && parts[3] === "payment-capture-configuration-v1")) return [];
+  }
   const protect = webPolicy(parts) ?? serverPolicy(parts, data);
   if (!protect) return [];
   return Object.keys(data).filter(name =>

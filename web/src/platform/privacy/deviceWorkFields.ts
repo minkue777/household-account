@@ -1,5 +1,6 @@
 import { decodeDeviceBase64 } from './deviceKeys';
 import { validDeviceFieldName } from './deviceFields';
+import { createHouseholdFieldDecryptor } from './deviceInbox';
 
 const encoder = new TextEncoder();
 type Item = { path: string; mode: 'open' | 'seal'; fields: Record<string, unknown> };
@@ -26,30 +27,31 @@ function validateItem(item: Item, householdId: string) {
       ['prototype', 'privateFieldsV1', 'privateHouseholdIdV1', 'householdId', 'encryptedHouseholdKey'].includes(name))) throw new Error();
 }
 
-async function transform(key: CryptoKey, householdId: string, item: Item) {
+async function transform(key: CryptoKey, householdId: string, item: Item, decrypt: ReturnType<typeof createHouseholdFieldDecryptor>) {
   validateItem(item, householdId);
   const seal = item.mode === 'seal';
   return Object.fromEntries(await Promise.all(Object.entries(item.fields).map(async ([name, value]) => {
     const aad = encoder.encode(JSON.stringify(['household-field-v1', householdId, item.path, name]));
-    const bytes = seal ? crypto.getRandomValues(new Uint8Array(28)) : decodeDeviceBase64(value);
-    if (!seal && bytes.length <= 44) throw new Error();
+    if (!seal) {
+      const bytes = decodeDeviceBase64(value);
+      if (bytes.length <= 44) throw new Error();
+      const clear = await decrypt(aad, bytes.subarray(0, 16), bytes.subarray(16));
+      try { return [name, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(clear))]; }
+      finally { clear.fill(0); }
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(28));
     const fieldKey = await crypto.subtle.deriveKey(
       { name: 'HKDF', hash: 'SHA-256', salt: bytes.subarray(0, 16), info: aad },
-      key, { name: 'AES-GCM', length: 256 }, false, [seal ? 'encrypt' : 'decrypt']);
+      key, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
     const params = { name: 'AES-GCM', iv: bytes.subarray(16, 28), additionalData: aad };
-    if (seal) {
-      const clear = encoder.encode(JSON.stringify(value));
-      try {
-        const ciphertext = new Uint8Array(await crypto.subtle.encrypt(params, fieldKey, clear));
-        const joined = new Uint8Array(28 + ciphertext.length);
-        joined.set(bytes);
-        joined.set(ciphertext, 28);
-        return [name, base64(joined)];
-      } finally { clear.fill(0); }
-    }
-    const clear = new Uint8Array(await crypto.subtle.decrypt(params, fieldKey, bytes.subarray(28)));
-    try { return [name, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(clear))]; }
-    finally { clear.fill(0); }
+    const clear = encoder.encode(JSON.stringify(value));
+    try {
+      const ciphertext = new Uint8Array(await crypto.subtle.encrypt(params, fieldKey, clear));
+      const joined = new Uint8Array(28 + ciphertext.length);
+      joined.set(bytes);
+      joined.set(ciphertext, 28);
+      return [name, base64(joined)];
+    } finally { clear.fill(0); }
   })));
 }
 
@@ -62,7 +64,8 @@ export async function processDeviceBatch(key: CryptoKey, householdId: string, aa
   let replyKey: CryptoKey;
   try { replyKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']); }
   finally { raw.fill(0); }
-  const values = await Promise.all(items.map(item => transform(key, householdId, item)));
+  const decrypt = createHouseholdFieldDecryptor(key, householdId);
+  const values = await Promise.all(items.map(item => transform(key, householdId, item, decrypt)));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const clear = encoder.encode(JSON.stringify(values));
   try {

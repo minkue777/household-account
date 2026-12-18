@@ -36,7 +36,7 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
           if (!data?.deviceOperation) throw new DeviceRequestError("failed-precondition");
           if (result.action === "settle") {
             const { settleDeviceVisit } = await import("../operations/scheduling/deviceVisit");
-            return { action: result.action, settled: await settleDeviceVisit(db, result.householdId) };
+            return { action: result.action, settled: await settleDeviceVisit(db, result.householdId, undefined, result.captureFieldVersion) };
           }
           const { replayDeviceCapture } = await import("./firebaseCaptureSubmission");
           const processed = await replayDeviceCapture({

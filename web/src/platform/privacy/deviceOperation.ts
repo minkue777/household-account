@@ -17,6 +17,18 @@ export async function withDeviceOperation<T>(
   const reference = doc(db, 'households', householdId, 'deviceWork', principalUid, 'sessions', session);
   let current = true;
   let receiver: ReturnType<typeof createInboxReceiver> | undefined;
+  // 저장된 가구 키로 실제 X25519 교환이 가능한 기기만 새 결제 형식을 요청합니다.
+  if ('action' in request && request.action === 'settle') {
+    try {
+      receiver = createInboxReceiver(key, householdId);
+      await receiver;
+      request = { ...request, captureFieldVersion: 1 };
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'DEVICE_INBOX_UNSUPPORTED') throw error;
+      receiver = undefined;
+    }
+    checkDeviceSession(scope);
+  }
   const handled = new Set<string>();
   let abort!: (error: Error) => void;
   const failed = new Promise<never>((_, reject) => { abort = reject; });

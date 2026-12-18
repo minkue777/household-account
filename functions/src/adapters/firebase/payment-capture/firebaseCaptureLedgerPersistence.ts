@@ -20,6 +20,27 @@ type CaptureWrite =
   | ReturnType<typeof prepareCaptureApproval>
   | { kind: "cancellation"; command: CaptureCancellationPersistenceCommand };
 
+// 기기 동반 처리와 공개키로 바로 저장한 승인은 같은 영수증을 사용합니다.
+export function captureLedgerReceipt(database: firestore.Firestore, write: CaptureWrite) {
+  const { householdId, downstreamKey } = write.command;
+  const reference = database.collection("commandReceipts").doc(RECEIPT_CONTEXT)
+    .collection("receipts").doc(commandReceiptId(householdId, downstreamKey));
+  const payloadFingerprint = branchPayloadFingerprint(write.command);
+  const terminalAt = write.kind === "approval" ? write.command.branch.occurredAt : write.command.branch.observedAt;
+  return {
+    reference,
+    payloadFingerprint,
+    save(transaction: firestore.Transaction, result: CaptureTransactionBranchResult, membershipGeneration?: string) {
+      transaction.create(reference, {
+        householdId, downstreamKey, result, payloadFingerprint,
+        ...(membershipGeneration ? { membershipGeneration } : {}),
+        status: "completed", terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
+        schemaVersion: 1, createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+  };
+}
+
 function terminalResult(
   snapshot: firestore.DocumentSnapshot,
   payloadFingerprint: string,
@@ -56,13 +77,7 @@ export class FirebaseCaptureLedgerPersistence
 
   private async commit(write: CaptureWrite): Promise<CaptureTransactionBranchResult> {
     const { command } = write;
-    const { householdId, downstreamKey } = command;
-    const receipt = this.database.collection("commandReceipts").doc(RECEIPT_CONTEXT)
-      .collection("receipts").doc(commandReceiptId(householdId, downstreamKey));
-    const payloadFingerprint = branchPayloadFingerprint(command);
-    const terminalAt = write.kind === "approval"
-      ? write.command.branch.occurredAt
-      : write.command.branch.observedAt;
+    const { reference: receipt, payloadFingerprint, save } = captureLedgerReceipt(this.database, write);
     const reads = write.kind === "approval" ? [write.dedup, ...write.preferenceRefs] : [];
     try {
       return await this.database.runTransaction(async (transaction) => {
@@ -79,18 +94,7 @@ export class FirebaseCaptureLedgerPersistence
           : await writeCaptureCancellation(this.database, transaction, write.command, receipt.id);
         // 복원이 불가능한 취소는 원장을 변경하지 않고, 완료 기록도 남기지 않습니다.
         if (result.kind === "rejected" || result.kind === "retryable-failure") return result;
-        transaction.create(receipt, {
-          householdId,
-          downstreamKey,
-          result,
-          payloadFingerprint,
-          ...(this.access ? { membershipGeneration: this.access.membershipGeneration } : {}),
-          status: "completed",
-          terminalAt,
-          expiresAt: firestoreTtlAfter(terminalAt),
-          schemaVersion: 1,
-          createdAt: FieldValue.serverTimestamp(),
-        });
+        save(transaction, result, this.access?.membershipGeneration);
         return result;
       });
     } catch (error) {

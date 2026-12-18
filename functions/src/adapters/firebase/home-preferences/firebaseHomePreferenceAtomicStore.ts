@@ -149,14 +149,15 @@ export async function selectFirstLocalCurrency(
   if (current.selectedLocalCurrencyType !== undefined) return;
 
   // 임의 ID인 구형 자료만 범위 조회한다. 새 잔액은 유형이 문서 ID이고 이번 유형은 이미 안다.
-  const legacy = await transaction.get(database.collection("balances").where("householdId", "==", householdId));
+  const fields = ["localCurrencyType", "currencyType"];
+  const legacy = await transaction.get(database.collection("balances").where("householdId", "==", householdId).select(...fields));
   const available = currencyTypes([], legacy.docs);
   available.add(type);
   // 이미 두 종류가 확인되면 다른 잔액을 읽어도 첫 화폐를 자동 지정할 수 없습니다.
   if (available.size > 1) return;
   const balances = household.collection("localCurrencyBalances");
   const others = SUPPORTED_LOCAL_CURRENCY_TYPES.filter(id => id !== type).map(id => balances.doc(id));
-  for (const other of currencyTypes(await transaction.getAll(...others), [])) available.add(other);
+  for (const other of currencyTypes(await transaction.getAll(...others, { fieldMask: fields }), [])) available.add(other);
   const selection = autoSelectFirstLocalCurrency(current, available);
   if (!selection.changed || selection.selectedType === undefined) return;
   const version = current.aggregateVersion + 1;

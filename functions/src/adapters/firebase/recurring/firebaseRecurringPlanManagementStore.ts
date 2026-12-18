@@ -12,7 +12,8 @@ import type {
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 
-import { categoryCatalogReference, readCategoryCatalogDocument, resolveCatalogCategoryId } from "../categories/categoryCatalogDocument";
+import { resolveCatalogCategoryId } from "../categories/categoryCatalogDocument";
+import { readCategoryDisplay } from "../categories/firebaseCategoryReferenceReader";
 
 const SCHEMA_VERSION = 2;
 
@@ -158,8 +159,7 @@ export class FirebaseRecurringPlanManagementStore
           ?? mapPlan(this.input.householdId, legacy, this.input.requestedAt),
         receipt: mapReceipt(receiptDoc),
         categoryIsUsable: async categoryId => {
-          const snapshot = await transaction.get(categoryCatalogReference(this.database, this.input.householdId));
-          const catalog = readCategoryCatalogDocument(snapshot.data(), this.input.householdId);
+          const catalog = await readCategoryDisplay(this.database, this.input.householdId, transaction);
           const resolved = resolveCatalogCategoryId(catalog, categoryId);
           return catalog.categories.some(category => category.categoryId === resolved && category.state === "active");
         },

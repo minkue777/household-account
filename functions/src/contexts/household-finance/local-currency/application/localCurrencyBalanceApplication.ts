@@ -11,6 +11,7 @@ import type {
   BalanceObservationReceipt,
   LocalCurrencyBalanceClock,
   LocalCurrencyBalanceStore,
+  LocalCurrencyBalanceTransaction,
 } from "./ports/outbound/localCurrencyBalanceStore";
 import type {
   LegacyLocalCurrencyBalanceState,
@@ -58,6 +59,29 @@ function toLegacyBalanceView(
   };
 }
 
+// 최신임이 확인된 관측만 전달합니다. 이전 잔액이나 원래 관측 시각은 새 영수증에 필요하지 않습니다.
+export async function saveNewerObservation(
+  transaction: LocalCurrencyBalanceTransaction, input: BalanceObservation,
+  current: Parameters<typeof updateObservedBalance>[0] | null, updatedAt: string,
+): Promise<RecordBalanceSuccess> {
+  const changed = current === null
+    ? createObservedBalance(input, balanceIdentity(input.householdId, input.localCurrencyType), updatedAt)
+    : updateObservedBalance(current, input, updatedAt);
+  const result: RecordBalanceSuccess = {
+    kind: "success", status: current === null ? "created" : "updated", value: toBalanceView(changed),
+  };
+  await transaction.saveBalance(changed);
+  await transaction.appendChangedEvent({
+    balanceId: changed.balanceId, householdId: changed.householdId, localCurrencyType: changed.localCurrencyType,
+    balanceVersion: changed.balanceVersion, occurredAt: changed.updatedAt,
+  });
+  await transaction.saveReceipt({
+    householdId: input.householdId, observationId: input.observationId,
+    payloadFingerprint: observationFingerprint(input), result,
+  });
+  return result;
+}
+
 class DefaultLocalCurrencyBalanceApplication
   implements LocalCurrencyBalanceInputPort
 {
@@ -95,41 +119,21 @@ class DefaultLocalCurrencyBalanceApplication
           input.localCurrencyType,
         );
 
-        let result: RecordBalanceSuccess;
-        let changed: LocalCurrencyBalanceState | null = null;
-
-        if (
-          current !== null &&
+        if (current === null ||
           compareObservationOrder(
             {
               observationId: input.observationId,
               observedAtEpochMillis: validation.observedAtEpochMillis,
             },
             current,
-          ) <= 0
+          ) > 0
         ) {
-          result = {
-            kind: "success",
-            status: "staleIgnored",
-            value: toBalanceView(current),
-          };
-        } else {
-          const updatedAt = this.clock.now();
-          changed =
-            current === null
-              ? createObservedBalance(
-                  input,
-                  balanceIdentity(input.householdId, input.localCurrencyType),
-                  updatedAt,
-                )
-              : updateObservedBalance(current, input, updatedAt);
-          result = {
-            kind: "success",
-            status: current === null ? "created" : "updated",
-            value: toBalanceView(changed),
-          };
+          return saveNewerObservation(transaction, input, current, this.clock.now());
         }
 
+        const result: RecordBalanceSuccess = {
+          kind: "success", status: "staleIgnored", value: toBalanceView(current),
+        };
         const receipt: BalanceObservationReceipt = {
           householdId: input.householdId,
           observationId: input.observationId,
@@ -137,16 +141,6 @@ class DefaultLocalCurrencyBalanceApplication
           result,
         };
 
-        if (changed !== null) {
-          await transaction.saveBalance(changed);
-          await transaction.appendChangedEvent({
-            balanceId: changed.balanceId,
-            householdId: changed.householdId,
-            localCurrencyType: changed.localCurrencyType,
-            balanceVersion: changed.balanceVersion,
-            occurredAt: changed.updatedAt,
-          });
-        }
         await transaction.saveReceipt(receipt);
 
         return result;

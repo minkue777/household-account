@@ -21,6 +21,8 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     ...(action === "pair" ? pairingFields((input as { step?: unknown }).step) : []),
     ...(action === "enroll" ? ["devicePublicKey"] : []),
     ...(action === "apply" ? ["messageId", "body"] : []),
+    ...(action === "settle" && (input as { captureFieldVersion?: unknown }).captureFieldVersion === 1
+      ? ["captureFieldVersion"] : []),
     ...(action === "probe" || action === "prepare" ? ["publicKey"] : []),
     ...(action === "confirm" ? ["messageId", "proof"] : []),
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
@@ -117,7 +119,8 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
         });
         return { action, rows } as const;
       }
-      if (action === "settle") return { action, householdId, memberId } as const;
+      if (action === "settle") return { action, householdId, memberId,
+        ...(request.captureFieldVersion === 1 ? { captureFieldVersion: 1 as const } : {}) } as const;
       const { messageId, body } = request;
       if (typeof messageId !== "string" || !/^[a-f0-9]{64}$/.test(messageId) ||
           typeof body !== "string" || !body || Buffer.byteLength(body) > 750_000) invalid();

@@ -6,7 +6,7 @@ import {
 } from "firebase-admin/firestore";
 
 export interface FirestoreCodec {
-  encode(path: string, data: DocumentData, mode: "set" | "merge" | "update" | "create", repair?: RepairSource): Promise<DocumentData>;
+  encode(path: string, data: DocumentData, mode: "set" | "merge" | "update" | "create", repair?: RepairSource, transaction?: Transaction): Promise<DocumentData>;
   decode(path: string, data: DocumentData, projected?: boolean): Promise<DocumentData>;
 }
 
@@ -190,7 +190,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
     return result;
   }
 
-  async function prepare(method: Operation, ref: DocumentReference, args: unknown[], repair?: RepairSource): Promise<unknown[]> {
+  async function prepare(method: Operation, ref: DocumentReference, args: unknown[], repair?: RepairSource, transaction?: Transaction): Promise<unknown[]> {
     if (method === "delete") return args;
     if (method === "update" && !isMap(args[0])) {
       const condition = args.length % 2 ? [args.pop()] : [];
@@ -208,7 +208,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
     const mask = setting && "mergeFields" in setting ? setting.mergeFields : undefined;
     const mode = mask || (setting && "merge" in setting && setting.merge) ? "merge" : method;
     const selected = mask ? copy(project(data, mask), unwrap) : data;
-    const encoded = await codec.encode(ref.path, selected, mode, repair);
+    const encoded = await codec.encode(ref.path, selected, mode, repair, transaction);
     if (mask && isMap(encoded[privateFields])) {
       // mergeFields는 선택된 map 전체를 교체합니다. 다른 암호문은 반드시 남겨 둡니다.
       for (const field of mask) {
@@ -246,7 +246,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
         const repair = method === "update" ? repairs.get(args[0] as DocumentData) : undefined;
         const input = copy(args, unwrap);
         pending.push(async () => {
-          const encoded = await prepare(method, ref, input, repair);
+          const encoded = await prepare(method, ref, input, repair, "get" in proxy ? proxy : undefined);
           return () => Reflect.apply(source[method], source, [unwrap(ref), ...encoded]);
         });
         return proxy;

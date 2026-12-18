@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import { selectFirstLocalCurrency } from "../home-preferences/firebaseHomePreferenceAtomicStore";
 
 import type {
@@ -107,107 +108,113 @@ export class FirebaseLocalCurrencyBalanceStore
     householdId: string,
     operation: (transaction: LocalCurrencyBalanceTransaction) => Promise<T>,
   ): Promise<T> {
-    const household = this.database.collection("households").doc(householdId);
     return this.database.runTransaction(async (unitOfWork) => {
       if (this.checkAccess) await this.checkAccess(unitOfWork);
-      const adapter: LocalCurrencyBalanceTransaction = {
-        readBalance: async (scope, localCurrencyType) => {
-          if (scope !== householdId) return null;
-          return balanceState(
-            await unitOfWork.get(
-              household.collection("localCurrencyBalances").doc(localCurrencyType),
-            ),
-          );
-        },
-        readReceipt: async (scope, observationId) => {
-          if (scope !== householdId) return null;
-          const snapshot = await unitOfWork.get(
-            household
-              .collection("balanceObservationReceipts")
-              .doc(hash(`${householdId}\u0000${observationId}`)),
-          );
-          return snapshot.exists
-            ? (snapshot.data() as BalanceObservationReceipt)
-            : null;
-        },
-        saveBalance: async (balance) => {
-          // Replay and stale observations do not need Home data. Prepare it only
-          // for a balance write, still before any writes in this transaction.
-          await selectFirstLocalCurrency(
-            this.database, unitOfWork, householdId, balance.localCurrencyType, balance.observedAt,
-          );
-          const canonical = household
-            .collection("localCurrencyBalances")
-            .doc(balance.localCurrencyType);
-          const legacy = this.database
-            .collection("balances")
-            .doc(hash(`${householdId}\u0000${balance.localCurrencyType}`));
-          unitOfWork.set(
-            canonical,
-            {
-              ...balance,
-              updatedAtIso: balance.updatedAt,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true },
-          );
-          unitOfWork.set(
-            legacy,
-            {
-              householdId,
-              type: "localCurrency",
-              currencyType: balance.localCurrencyType,
-              localCurrencyType: balance.localCurrencyType,
-              balance: balance.balanceInWon,
-              balanceInWon: balance.balanceInWon,
-              observedAt: balance.observedAt,
-              balanceVersion: balance.balanceVersion,
-              schemaVersion: 1,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true },
-          );
-        },
-        saveReceipt: async (receipt) => {
-          unitOfWork.set(
-            household
-              .collection("balanceObservationReceipts")
-              .doc(hash(`${householdId}\u0000${receipt.observationId}`)),
-            {
-              ...receipt,
-              schemaVersion: 1,
-              createdAt: FieldValue.serverTimestamp(),
-            },
-          );
-        },
-        appendChangedEvent: async (event: LocalCurrencyBalanceChangedEvent) => {
-          const eventId = hash(
-            `${event.householdId}\u0000${event.balanceId}\u0000${event.balanceVersion}`,
-          );
-          unitOfWork.create(this.database.collection("outboxEvents").doc(eventId), {
-            eventId,
-            eventType: "LocalCurrencyBalanceChanged",
-            eventVersion: 1,
-            producerContext: "household-finance.local-currency",
-            householdId: event.householdId,
-            aggregateId: event.balanceId,
-            aggregateVersion: event.balanceVersion,
-            occurredAt: event.occurredAt,
-            correlationId: event.balanceId,
-            causationId: event.balanceId,
-            payload: {
-              balanceId: event.balanceId,
-              localCurrencyType: event.localCurrencyType,
-              balanceVersion: event.balanceVersion,
-            },
-            status: "pending",
+      return operation(this.forTransaction(unitOfWork, householdId));
+    });
+  }
+
+  forTransaction(unitOfWork: firestore.Transaction, householdId: string, readMillis?: number): LocalCurrencyBalanceTransaction {
+    const household = this.database.collection("households").doc(householdId);
+    return {
+      readBalance: async (scope, localCurrencyType) => {
+        if (scope !== householdId) return null;
+        const current = await unitOfWork.get(household.collection("localCurrencyBalances").doc(localCurrencyType));
+        readMillis = current.readTime?.toMillis();
+        return balanceState(current);
+      },
+      readReceipt: async (scope, observationId) => {
+        if (scope !== householdId) return null;
+        const snapshot = await unitOfWork.get(
+          household
+            .collection("balanceObservationReceipts")
+            .doc(hash(`${householdId}\u0000${observationId}`)),
+        );
+        return snapshot.exists
+          ? (snapshot.data() as BalanceObservationReceipt)
+          : null;
+      },
+      saveBalance: async (balance) => {
+        // Replay and stale observations do not need Home data. Prepare it only
+        // for a balance write, still before any writes in this transaction.
+        await selectFirstLocalCurrency(
+          this.database, unitOfWork, householdId, balance.localCurrencyType, balance.observedAt,
+        );
+        const canonical = household
+          .collection("localCurrencyBalances")
+          .doc(balance.localCurrencyType);
+        const legacy = this.database
+          .collection("balances")
+          .doc(hash(`${householdId}\u0000${balance.localCurrencyType}`));
+        unitOfWork.set(
+          canonical,
+          {
+            ...balance,
+            ...(isDeviceOnlyHousehold(householdId) ? {
+              // 읽기 이전의 관측임을 증명할 수 있으면 커밋 시각이 관측 시각의 상한입니다.
+              observationBoundVersion: balance.displayName === undefined && readMillis !== undefined &&
+                Date.parse(balance.observedAt) <= readMillis ? balance.balanceVersion : null,
+            } : {}),
+            updatedAtIso: balance.updatedAt,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+        unitOfWork.set(
+          legacy,
+          {
+            householdId,
+            type: "localCurrency",
+            currencyType: balance.localCurrencyType,
+            localCurrencyType: balance.localCurrencyType,
+            balance: balance.balanceInWon,
+            balanceInWon: balance.balanceInWon,
+            observedAt: balance.observedAt,
+            balanceVersion: balance.balanceVersion,
+            schemaVersion: 1,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      },
+      saveReceipt: async (receipt) => {
+        unitOfWork.set(
+          household
+            .collection("balanceObservationReceipts")
+            .doc(hash(`${householdId}\u0000${receipt.observationId}`)),
+          {
+            ...receipt,
             schemaVersion: 1,
             createdAt: FieldValue.serverTimestamp(),
-          });
-        },
-      };
-      return operation(adapter);
-    });
+          },
+        );
+      },
+      appendChangedEvent: async (event: LocalCurrencyBalanceChangedEvent) => {
+        const eventId = hash(
+          `${event.householdId}\u0000${event.balanceId}\u0000${event.balanceVersion}`,
+        );
+        unitOfWork.create(this.database.collection("outboxEvents").doc(eventId), {
+          eventId,
+          eventType: "LocalCurrencyBalanceChanged",
+          eventVersion: 1,
+          producerContext: "household-finance.local-currency",
+          householdId: event.householdId,
+          aggregateId: event.balanceId,
+          aggregateVersion: event.balanceVersion,
+          occurredAt: event.occurredAt,
+          correlationId: event.balanceId,
+          causationId: event.balanceId,
+          payload: {
+            balanceId: event.balanceId,
+            localCurrencyType: event.localCurrencyType,
+            balanceVersion: event.balanceVersion,
+          },
+          status: "pending",
+          schemaVersion: 1,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      },
+    };
   }
 
   async readBalance(

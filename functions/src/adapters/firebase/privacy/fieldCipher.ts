@@ -3,6 +3,7 @@ import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { sealDevicePayload, type DevicePilotKey } from "./devicePilot";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
+import { createFieldWriter, deriveReceivedField, fieldPrefix, validFieldPrefix } from "./deviceCaptureFields";
 
 const timestamp = "__privateTimestamp";
 const fieldName = /^[a-zA-Z][a-zA-Z0-9_]*$/;
@@ -29,19 +30,25 @@ export function restorePrivateValue(_key: string, value: unknown): unknown {
   return value;
 }
 
+function fieldAad(householdId: string, path: string, name: string) {
+  return Buffer.from(JSON.stringify(["household-field-v1", householdId, path, name]));
+}
+
 export function fieldContext(key: Buffer, salt: Buffer, householdId: string, path: string, name: string) {
   if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");
-  const aad = Buffer.from(JSON.stringify(["household-field-v1", householdId, path, name]));
-  return { aad, derived: Buffer.from(hkdfSync("sha256", key, salt, aad, 32)) };
+  if (!validFieldPrefix(salt)) throw new Error("PRIVATE_FIELD_INVALID");
+  const aad = fieldAad(householdId, path, name);
+  return { aad, derived: salt.length === 16 ? Buffer.from(hkdfSync("sha256", key, salt, aad, 32))
+    : deriveReceivedField(key, householdId, salt, aad) };
 }
 
 export function validFieldSalts(path: string, fields: DocumentData): boolean {
   const entries = Object.entries(fields);
   return entries.length > 0 && privateFieldNames(path, fields).length === entries.length &&
     entries.every(([name, value]) => {
-      if (!fieldName.test(name) || typeof value !== "string" || value.length !== 24) return false;
+      if (!fieldName.test(name) || typeof value !== "string" || (value.length !== 24 && value.length !== 64)) return false;
       const salt = Buffer.from(value, "base64");
-      return salt.length === 16 && salt.toString("base64") === value;
+      return validFieldPrefix(salt) && salt.toString("base64") === value;
     });
 }
 
@@ -59,29 +66,50 @@ export function sealFieldKeys(key: Buffer, id: string, pilot: DevicePilotKey,
 
 export function sealField(key: Buffer, householdId: string, path: string, name: string, value: unknown): string {
   const salt = randomBytes(16);
-  const iv = randomBytes(12);
   const { aad, derived } = fieldContext(key, salt, householdId, path, name);
-  const cipher = createCipheriv("aes-256-gcm", derived, iv);
-  cipher.setAAD(aad);
-  const data = cipher.update(JSON.stringify(serializePrivateValue(value)), "utf8");
-  return Buffer.concat([salt, iv, data, cipher.final(), cipher.getAuthTag()]).toString("base64");
+  return encrypt(salt, derived, aad, value);
+}
+
+export function sealCaptureFields(publicKey: string, householdId: string, path: string, fields: DocumentData) {
+  const writer = createFieldWriter(publicKey);
+  try {
+    return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
+      const aad = fieldAad(householdId, path, name);
+      return [name, encrypt(writer.prefix, writer.derive(aad), aad, value)];
+    }));
+  } finally { writer.close(); }
+}
+
+function encrypt(prefix: Buffer, derived: Buffer, aad: Buffer, value: unknown): string {
+  try {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", derived, iv);
+    cipher.setAAD(aad);
+    const data = cipher.update(JSON.stringify(serializePrivateValue(value)), "utf8");
+    return Buffer.concat([prefix, iv, data, cipher.final(), cipher.getAuthTag()]).toString("base64");
+  } finally { derived.fill(0); }
 }
 
 export function fieldBytes(encoded: string) {
   if (typeof encoded !== "string") throw new Error("PRIVATE_FIELD_INVALID");
   const bytes = Buffer.from(encoded, "base64");
-  if (bytes.length <= 44 || bytes.toString("base64") !== encoded) throw new Error("PRIVATE_FIELD_INVALID");
+  if (bytes.length <= fieldPrefix(bytes).length + 28 || bytes.toString("base64") !== encoded) throw new Error("PRIVATE_FIELD_INVALID");
   return bytes;
 }
 
 export function openField(key: Buffer, householdId: string, path: string, name: string, encoded: string, wire = false): unknown {
   const bytes = fieldBytes(encoded);
-  const { aad, derived } = fieldContext(key, bytes.subarray(0, 16), householdId, path, name);
-  const cipher = createDecipheriv("aes-256-gcm", derived, bytes.subarray(16, 28));
-  cipher.setAAD(aad);
-  cipher.setAuthTag(bytes.subarray(-16));
-  const plaintext = Buffer.concat([cipher.update(bytes.subarray(28, -16)), cipher.final()]);
-  return JSON.parse(plaintext.toString("utf8"), wire ? undefined : restorePrivateValue);
+  const prefix = fieldPrefix(bytes);
+  const { aad, derived } = fieldContext(key, prefix, householdId, path, name);
+  const offset = prefix.length;
+  try {
+    const cipher = createDecipheriv("aes-256-gcm", derived, bytes.subarray(offset, offset + 12));
+    cipher.setAAD(aad);
+    cipher.setAuthTag(bytes.subarray(-16));
+    const plaintext = Buffer.concat([cipher.update(bytes.subarray(offset + 12, -16)), cipher.final()]);
+    try { return JSON.parse(plaintext.toString("utf8"), wire ? undefined : restorePrivateValue); }
+    finally { plaintext.fill(0); }
+  } finally { derived.fill(0); }
 }
 
 export function openMap(key: Buffer, id: string, path: string, fields: DocumentData, wire = false) {

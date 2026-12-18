@@ -134,14 +134,20 @@ export class FirebaseDeliveryMembershipQuery
 }
 
 export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly capture?: { householdId: string; expenseId: string; merchantName: string; amountInWon: number },
+  ) {}
 
   async readExpensePreview(householdId: string, expenseId: string, requireDevice = false): Promise<ExpenseNotificationPreview | null> {
     if (!householdId || !expenseId || householdId.includes("/") || expenseId.includes("/")) return null;
     const ref = this.database.collection("households").doc(householdId)
       .collection("ledgerTransactions").doc(expenseId);
+    const capture = this.capture;
+    if (capture && (capture.householdId !== householdId || capture.expenseId !== expenseId)) return null;
     const [expense] = await this.database.getAll(ref, {
-      fieldMask: ["householdId", "transactionType", "lifecycleState", "deletedAt", "merchant", "amountInWon", "amount"],
+      fieldMask: ["householdId", "transactionType", "lifecycleState", "deletedAt",
+        ...(capture ? ["aggregateVersion"] : ["merchant", "amountInWon", "amount"])],
     }).catch(error => {
       if (requireDevice) throw error;
       return [];
@@ -150,8 +156,11 @@ export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
     if (!data || data.householdId !== householdId || data.transactionType !== "expense" ||
         data.lifecycleState !== "active" || data.deletedAt !== undefined) return null;
 
-    const merchant = typeof data.merchant === "string" ? data.merchant.replace(/\s+/g, " ").trim() : "";
-    const amountInWon = data.amountInWon ?? data.amount;
+    // 수신 직후에도 삭제·편집된 거래에는 예전 가맹점과 금액을 보내지 않습니다.
+    if (capture && data.aggregateVersion !== 1) return null;
+    const name = capture ? capture.merchantName : data.merchant;
+    const merchant = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+    const amountInWon = capture ? capture.amountInWon : data.amountInWon ?? data.amount;
     if (!merchant || !Number.isSafeInteger(amountInWon) || amountInWon <= 0) return null;
     return { merchant, amountInWon };
   }

@@ -1,11 +1,13 @@
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
+import type { CaptureTransactionBranchResult } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
 import type {
   CaptureSubmissionCommand, CaptureSubmissionOutcome,
 } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureSubmissionInputPort";
 import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import { membershipGeneration } from "../access/firebaseAccessPersistence";
 import { matchesDevicePilot } from "../privacy/devicePilot";
+import { deterministicIds, incomingApprovalFingerprint } from "./captureLedgerIdentity";
 import { deviceCaptureMessageId, deviceCaptureProof, requireCaptureMember, validCaptureId } from "./deviceCaptureInbox";
 import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 
@@ -97,9 +99,28 @@ export class DeviceReplayAccess extends FirebaseCaptureWriteAccess {
   }
 }
 
+// 승인과 함께 저장한 서버 전용 표시만 신뢰합니다. 기기 연결 전에 카드나 규칙이 바뀌어도
+// 승인 당시의 거래를 그대로 쓰고, 이미 편집·삭제된 지출의 알림이나 퀵에딧은 재생하지 않습니다.
+async function recordedApproval(
+  tx: Transaction, db: Firestore, householdId: string, command: CaptureSubmissionCommand,
+): Promise<CaptureTransactionBranchResult> {
+  const fingerprint = incomingApprovalFingerprint(command);
+  if (!fingerprint) throw new Error("DEVICE_CAPTURE_INVALID");
+  const { transactionId, captureLineageId } = deterministicIds(householdId, fingerprint);
+  const [snapshot] = await tx.getAll(db.doc(`households/${householdId}/ledgerTransactions/${transactionId}`), {
+    fieldMask: ["householdId", "captureLineageId", "aggregateVersion", "lifecycleState", "deletedAt"],
+  });
+  const current = snapshot.data();
+  if (current?.householdId !== householdId || current.captureLineageId !== captureLineageId ||
+      current.aggregateVersion !== 1 || current.lifecycleState !== "active" || current.deletedAt != null) {
+    return { kind: "rejected", code: "DEVICE_APPROVAL_CHANGED" };
+  }
+  return { kind: "recorded", transactionId, captureLineageId, aggregateVersion: 1, editable: true };
+}
+
 export async function applyDeviceCapture(
   db: Firestore, caller: DeviceReplayActor, input: DeviceReplayInput,
-  submit: (command: CaptureSubmissionCommand, access: DeviceReplayAccess) => Promise<CaptureSubmissionOutcome>,
+  submit: (command: CaptureSubmissionCommand, access: DeviceReplayAccess, recorded?: CaptureTransactionBranchResult) => Promise<CaptureSubmissionOutcome>,
 ): Promise<DeviceReplayResult> {
   const { householdId, principalUid, actingMemberId } = caller;
   if (!validCaptureId(householdId) || !isDeviceOnlyHousehold(householdId) ||
@@ -129,10 +150,15 @@ export async function applyDeviceCapture(
   const sender = { ...actor, membershipGeneration: generation };
   const access = new DeviceReplayAccess(db, resolver, { ...caller, membershipGeneration: current.membershipGeneration },
     sender, target, input);
-  const status = await db.runTransaction(tx => access.begin(tx));
+  const { status, recorded } = await db.runTransaction(async tx => {
+    const status = await access.begin(tx);
+    const recorded = status === "stored" && row.approvalRecorded === true
+      ? await recordedApproval(tx, db, householdId, command) : undefined;
+    return { status, recorded };
+  });
   if (status === "held") return { status: "held" };
   if (status === "applied") return { status: "duplicate" };
-  const outcome = await submit({ ...command, actor: sender }, access);
+  const outcome = await submit({ ...command, actor: sender }, access, recorded);
   if (outcome.kind === "conflict") throw new Error(outcome.code);
   if (outcome.kind !== "success") throw new CaptureMembershipLost();
   const result = outcome.value;

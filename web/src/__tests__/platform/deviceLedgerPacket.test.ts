@@ -1,9 +1,12 @@
 /** @jest-environment node */
-import { publicEncrypt, randomBytes, type KeyObject } from 'node:crypto';
+import { createDecipheriv, publicEncrypt, randomBytes, type KeyObject } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createSessionKey, type SealedPayload } from '@/platform/privacy/deviceKeys';
 import { openLedgerPacket } from '@/platform/privacy/deviceLedgerPacket';
-import { unwrapEnrollmentKey } from '@/platform/privacy/householdRecovery';
+import { openLocalFields, unwrapEnrollmentKey } from '@/platform/privacy/householdRecovery';
+import { createInboxReceiver } from '@/platform/privacy/deviceInbox';
+import { openDeviceFields } from '@/platform/privacy/deviceFields';
+import { processDeviceBatch } from '@/platform/privacy/deviceWorkFields';
 
 jest.mock('firebase-admin/firestore', () => ({
   Timestamp: jest.requireActual('firebase/firestore/lite').Timestamp,
@@ -17,8 +20,10 @@ const { parseDevicePublicKey, sealDeviceBytes } = jest.requireActual<{
   parseDevicePublicKey(value: string): Recipient;
   sealDeviceBytes(recipient: Recipient, household: string, purpose: string, bytes: Buffer): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/devicePilot');
-const { sealField } = jest.requireActual<{
+const { sealField, sealCaptureFields, sealFieldKeys } = jest.requireActual<{
   sealField(key: Buffer, household: string, path: string, name: string, value: unknown): string;
+  sealCaptureFields(publicKey: string, household: string, path: string, data: Record<string, unknown>): Record<string, string>;
+  sealFieldKeys(key: Buffer, household: string, device: Recipient, items: Array<{ path: string; fields: Record<string, string> }>): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/fieldCipher');
 const { deviceTransaction } = jest.requireActual<{
   deviceTransaction(household: string, path: string, stored: Record<string, unknown>): unknown;
@@ -65,6 +70,68 @@ function localKey(master: Buffer) {
   }, master);
   return unwrapEnrollmentKey(scope, device, envelope.toString('base64'));
 }
+
+async function mixedCapture() {
+  const local = await localKey(key);
+  const { publicKey } = await createInboxReceiver(local, household);
+  const id = 'approval';
+  const path = 'households/' + household + '/ledgerTransactions/' + id;
+  const payment = { merchant: '카페 ☕', amountInWon: 2700 };
+  const fields: Record<string, string> = { ...sealCaptureFields(publicKey, household, path, payment),
+    memo: sealField(key, household, path, 'memo', '수정된 메모') };
+  return { local, id, path, fields, values: { ...payment, memo: '수정된 메모' } };
+}
+
+it('공개키로 저장한 결제와 이후 수정한 메모를 기기와 기존 세션에서 같은 값으로 읽는다', async () => {
+  const { local, id, path, fields, values } = await mixedCapture();
+  const items = [{ path, fields }];
+  await expect(openLocalFields(local, household, items)).resolves.toEqual({ items: [values] });
+  const send = jest.fn(async (salts: typeof items) => sealFieldKeys(key, household, recipient, salts));
+  await expect(openDeviceFields(household, device, items, send)).resolves.toEqual({ items: [values] });
+  expect(send.mock.calls[0][0]).toEqual([{ path, fields: Object.fromEntries(Object.entries(fields).map(([name, value]) =>
+    [name, Buffer.from(value, 'base64').subarray(0, name === 'memo' ? 16 : 48).toString('base64')])) }]);
+
+  const ledger = new CompactLedger();
+  const data = { householdId: household, accountingDate: '2026-12-01' };
+  expect(ledger.append(id, path, deviceTransaction(household, path, { ...data, privateFieldsV1: fields }))).toBe(true);
+  const rows = [{ id, data, values }];
+  const existing = packet(ledger, 1);
+  await expect(openLedgerPacket(household, device, existing.purpose, existing.sealedRows)).resolves.toEqual(rows);
+  const parts = ['ledger-compact-local-v1', 'expense', null, null, null, null, 1, null, null];
+  const result = ledger.seal('local', household, recipient, parts, {}, {
+    monthCache: { uid: 'u', memberId: 'm' }, overview: false,
+  });
+  const purpose = JSON.stringify([...parts, false, true, Object.entries(result.months).sort(), result.reusedMonths]);
+  await expect(openLedgerPacket(household, device, purpose, result.sealedRows, local)).resolves.toEqual(rows);
+});
+
+it('기기 편집은 요청한 필드만 열고 새 결제의 경로·필드·공개키·본문 변조를 거부한다', async () => {
+  const { local, path, fields, values } = await mixedCapture();
+  const aad = 'device-test';
+  const secret = randomBytes(32);
+  const open = (item: { path: string; fields: Record<string, string> }) => processDeviceBatch(local, household, aad,
+    JSON.stringify({ aad, secret: secret.toString('base64url'), items: [{ mode: 'open', ...item }] }));
+  const amountInWon = fields.amountInWon;
+  const reply = Buffer.from(await open({ path, fields: { amountInWon } }), 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', secret, reply.subarray(0, 12));
+  decipher.setAAD(Buffer.from(aad));
+  decipher.setAuthTag(reply.subarray(-16));
+  expect(JSON.parse(Buffer.concat([decipher.update(reply.subarray(12, -16)), decipher.final()]).toString()))
+    .toEqual([{ amountInWon: values.amountInWon }]);
+
+  function tamper(offset: number) {
+    const bytes = Buffer.from(amountInWon, 'base64');
+    bytes[offset] ^= 1;
+    return { path, fields: { amountInWon: bytes.toString('base64') } };
+  }
+  for (const item of [
+    { path: path + '-other', fields }, { path, fields: { merchant: amountInWon } },
+    tamper(0), tamper(16), tamper(60), { path, fields: { amountInWon: amountInWon.slice(0, 64) } },
+  ]) {
+    await expect(open(item)).rejects.toThrow();
+    await expect(openLocalFields(local, household, [item])).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  }
+});
 
 it('서버가 키 없이 봉인한 원장의 salt로 복호화하고 형식·키·가구·필드 바꿔치기를 거부한다', async () => {
   const local = await localKey(key);

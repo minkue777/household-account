@@ -554,6 +554,43 @@ it.each(['admin', 'other', 'missing'])('권한 없는 %s 세션은 암호문을 
   expect(mockExecute).not.toHaveBeenCalled();
 });
 
+it('카테고리 표시용 목록으로 기기 키를 검증하거나 다른 가구의 암호문을 대신 사용하지 않는다', async () => {
+  const path = 'households/home/categoryCatalog';
+  const display = { householdId: 'home', schemaVersion: 1, categoryOptions: [{ categoryId: 'food', name: '식비' }] };
+  const encrypted = { ...display, privateFieldsV1: { categories: 'cipher' } };
+  const read = (data: Record<string, unknown>) => {
+    (sdk.getDocFromServer as jest.Mock).mockResolvedValue(storedRow(path, 'current', data));
+    return live.readRecoveryChallenge('home');
+  };
+  await expect(read(encrypted)).resolves.toEqual({ path: path + '/current', fields: { categories: 'cipher' } });
+  for (const invalid of [display, { ...encrypted, householdId: 'other' }, { ...encrypted, categories: [] }]) {
+    await expect(read(invalid)).rejects.toThrow('RECOVERY_CHALLENGE_INVALID');
+  }
+});
+
+it('회원 가구의 공개 규칙에서만 키워드를 읽고 금액·예산과 기존 규칙은 계속 보호한다', async () => {
+  setClientSessionScope({ ...member, accessMode: 'member' });
+  const scope = requireClientSessionScope();
+  prepareDevice(scope, true);
+  await preparingDevice(scope);
+  const path = 'households/home/merchantRules';
+  const rule = { householdId: 'home', publicRuleVersion: 1, keyword: '카페', mapping: { categoryId: 'coffee' } };
+  const read = (collection: string, data: Record<string, unknown>) => {
+    (sdk.getDocFromServer as jest.Mock).mockResolvedValue(storedRow(collection, 'rule', data));
+    return live.getDocFromServer(live.doc(live.db, collection, 'rule'));
+  };
+  expect((await read(path, rule)).data()).toEqual(rule);
+  for (const invalid of [
+    { householdId: 'other' }, { publicRuleVersion: 2 }, { amount: 1000 }, { memo: '메모' },
+    { budgetInWon: 5000 }, { privateFieldsV1: { keyword: 'encrypted' } },
+  ]) {
+    await expect(read(path, { ...rule, ...invalid })).rejects.toMatchObject({ code: 'data-loss' });
+  }
+  await expect(read('households/other/merchantRules', rule)).rejects.toMatchObject({ code: 'data-loss' });
+  await expect(read(prefix, rule)).rejects.toMatchObject({ code: 'data-loss' });
+  expect(mockExecute).not.toHaveBeenCalled();
+}, 30000);
+
 it('기기에서 읽을 때 가구 및 이전 경로의 금액·규칙이 평문으로 섞이면 렌더링하지 않는다', async () => {
   setClientSessionScope({ ...member, accessMode: 'member' });
   const scope = requireClientSessionScope();

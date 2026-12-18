@@ -5,7 +5,13 @@ import { recordDeviceMarketClosing } from "../../../src/adapters/firebase/portfo
 import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { DeviceWork, runDeviceWork } from "../../../src/adapters/firebase/privacy/deviceWork";
 import { openMap, sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
-import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
+import { privacyFirestore, readMemberCategoryCatalog } from "../../../src/adapters/firebase/privacy/householdPrivacy";
+import { readPublicCaptureConfiguration } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
+import { publishClassification } from "../../../src/adapters/firebase/privacy/publicClassification";
+import { FirebaseCategoryCatalogStore } from "../../../src/adapters/firebase/categories/firebaseCategoryCatalogStore";
+import { readUsableCategoryIds } from "../../../src/adapters/firebase/categories/firebaseCategoryReferenceReader";
+import { FirebasePaymentConfigurationAtomicStore } from "../../../src/adapters/firebase/payment-configuration/firebasePaymentConfigurationAtomicStore";
+import { createMerchantRuleCategoryArchiveApplication } from "../../../src/contexts/payment-capture/configuration/public";
 import { createAssetAutomationScheduledPages } from "../../../src/operations/scheduling/assetAutomationScheduledPages";
 import { createAssetValuationScheduledPages } from "../../../src/operations/scheduling/assetValuationScheduledPages";
 import { createDividendScheduledPages } from "../../../src/operations/scheduling/dividendScheduledPages";
@@ -61,10 +67,128 @@ async function fixture() {
       await recordDeviceMarketClosing(db, id, date, at, { async getQuote() { return { kind: "success", quote }; } });
     } finally { vi.useRealTimers(); }
   };
-  return { raw, db, device, read, visit, reads, writes, kms, close };
+  return { raw, db, device, read, visit, reads, writes, kms, close, key };
 }
 
 describe("기기 전용 가구 예약과 접속 정산", () => {
+  it("갱신된 기기가 분류만 공개하고 예산과 거래 메모는 원래 암호문으로 유지한다", async () => {
+    const { raw, db, key, device, visit, reads, writes, kms } = await fixture();
+    const config = "operations/devicePrivacyPilot";
+    const catalog = root + "/categoryCatalog/current";
+    const rule = root + "/merchantRules/shop";
+    const claim = root + "/merchantRuleClaims/claim";
+    const ledger = root + "/ledgerTransactions/test";
+    const projection = root + "/runtimeProjections/payment-capture-configuration-v1";
+    const option = { categoryId: "food", name: "식비", color: "#123456", state: "active", sortOrder: 1, version: 3 };
+    const categories = [{ ...option, budgetInWon: 321987, futurePrivateField: "미공개" }];
+    const sealed = { categories: sealField(key, id, catalog, "categories", categories) };
+    const mapping = { merchant: "카페", categoryId: "food", memo: "규칙 문구" };
+    raw.seed(catalog, { householdId: id, schemaVersion: 1, catalogVersion: 4, defaultCategoryId: "food",
+      categoryAliases: { old: "food" }, privateFieldsV1: sealed });
+    raw.seed(rule, { householdId: id, matchType: "exact", active: true, privateFieldsV1: {
+      keyword: sealField(key, id, rule, "keyword", "커피"), mapping: sealField(key, id, rule, "mapping", mapping),
+    } });
+    raw.seed(claim, { householdId: id, kind: "exact", privateFieldsV1: { token: sealField(key, id, claim, "token", "커피") } });
+    raw.seed(projection, { householdId: id, privateFieldsV1: { merchantRules: "discard" } });
+    raw.seed(ledger, { householdId: id, privateFieldsV1: { memo: sealField(key, id, ledger, "memo", "거래 메모") } });
+    raw.seed(root + "/memberships/user", { ...active, memberId: "member", principalUid: "user",
+      status: "active", capabilities: ["household.read", "household.write"] });
+    const before = raw.document(ledger);
+    const observed = vi.spyOn(raw, "document");
+    const expectSingleRead = async () => {
+      observed.mockClear();
+      await expect(device(() => readUsableCategoryIds(db, id))).resolves.toEqual(new Set(["food", "old"]));
+      expect(observed.mock.calls.filter(([path]) => path === catalog)).toHaveLength(1);
+    };
+    await expectSingleRead();
+    await visit();
+    expect(raw.document(config)?.publicClassificationReady).toBeUndefined();
+    await expect(publishClassification(db, id)).rejects.toThrow();
+    await device(() => settleDeviceVisit(db, id, now, 1));
+    expect(raw.document(config)?.publicClassificationReady).toBe(true);
+    expect(raw.document(catalog)).toMatchObject({ categoryOptionsVersion: 4, privateFieldsV1: sealed });
+    expect(raw.document(catalog)?.categoryOptions).toEqual([option]);
+    expect(raw.document(ledger)).toEqual(before);
+    expect(raw.document(rule)).toMatchObject({ keyword: "커피", publicRuleVersion: 1, mapping });
+    expect(raw.document(rule)).not.toHaveProperty("privateFieldsV1");
+    expect(raw.document(claim)?.token).toBe("커피");
+    expect(raw.document(projection)).toBeUndefined();
+    reads.mockClear();
+    writes.mockClear();
+    await expectSingleRead();
+    await device(() => publishClassification(db, id));
+    const result = await db.runTransaction(tx => readPublicCaptureConfiguration(tx, db, id));
+    expect(result?.merchantRules).toMatchObject([{ keyword: "커피", mapping }]);
+    expect(result?.activeCategoryIds).toEqual(new Set(["food", "old"]));
+    await expect(readMemberCategoryCatalog(db, id, "user", "member")).resolves.toMatchObject({
+      categories: [{ ...option, budgetInWon: null }],
+    });
+    await expect(readMemberCategoryCatalog(db, id, "user", "other")).resolves.toBeUndefined();
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(kms).not.toHaveBeenCalled();
+  });
+
+  it("잘못된 규칙의 중첩 정보는 평문으로 내리지 않고 전체 공개 전환을 취소한다", async () => {
+    const { raw, db, key, device } = await fixture();
+    const catalog = root + "/categoryCatalog/current";
+    const rule = root + "/merchantRules/bad";
+    raw.seed(catalog, { householdId: id, schemaVersion: 1, catalogVersion: 1, defaultCategoryId: null,
+      privateFieldsV1: { categories: sealField(key, id, catalog, "categories", []) } });
+    raw.seed(rule, { householdId: id, privateFieldsV1: {
+      keyword: sealField(key, id, rule, "keyword", "카페"),
+      mapping: sealField(key, id, rule, "mapping", { amountInWon: 12345 }),
+    } });
+    await expect(device(() => publishClassification(db, id))).rejects.toThrow("MERCHANT_RULE_INVALID");
+    expect(raw.document(catalog)).not.toHaveProperty("categoryOptions");
+    expect(raw.document(rule)).not.toHaveProperty("keyword");
+    expect(raw.document("operations/devicePrivacyPilot")).not.toHaveProperty("publicClassificationReady");
+  });
+
+  it("설정 변경과 동시에 표시 정보와 분류 규칙을 교체하고 다른 가구의 보호 정책은 유지한다", async () => {
+    const { raw, db, key, device, read, kms } = await fixture();
+    const catalog = root + "/categoryCatalog/current";
+    const rule = root + "/merchantRules/cafe";
+    raw.seed(root + "/memberships/user", { ...active, memberId: "member", principalUid: "user",
+      status: "active", capabilities: ["household.read", "household.write"] });
+    const category = { categoryId: "food", name: "식비", color: "#123456", state: "active",
+      sortOrder: 1, version: 1, budgetInWon: 250000 };
+    raw.seed(catalog, { householdId: id, schemaVersion: 1, catalogVersion: 1, defaultCategoryId: "food",
+      privateFieldsV1: { categories: sealField(key, id, catalog, "categories", [category]) } });
+    raw.seed(rule, { householdId: id, matchType: "contains", priority: 1, active: true, aggregateVersion: 1,
+      privateFieldsV1: { keyword: sealField(key, id, rule, "keyword", "카페"),
+        mapping: sealField(key, id, rule, "mapping", { categoryId: "old" }),
+        memo: sealField(key, id, rule, "memo", "공개할 수 없는 필드") } });
+    const store = new FirebaseCategoryCatalogStore(db, { householdId: id, principalUid: session.uid, commandId: "rename",
+      payloadFingerprint: "rename", requestedAt: now.toISOString() });
+    await device(() => store.transact(current => ({
+      state: { ...current, catalogVersion: current.catalogVersion + 1,
+        categories: current.categories.map(item => ({ ...item, name: "음식", version: item.version + 1 })) },
+      value: { kind: "success" as const },
+    })));
+    const archive = createMerchantRuleCategoryArchiveApplication(new FirebasePaymentConfigurationAtomicStore(db));
+    await expect(device(() => archive.remap({ householdId: id, processId: "archive", sourceCategoryId: "old",
+      destinationCategoryId: "food", occurredAt: now.toISOString() }))).resolves.toEqual({ kind: "success" });
+    expect(raw.document(rule)?.privateFieldsV1).toEqual({ memo: expect.any(String) });
+    expect(raw.document(rule)).not.toHaveProperty("memo");
+    expect((await read(rule))?.memo).toBe("공개할 수 없는 필드");
+    expect((await read(catalog))?.categories).toEqual([{ ...category, name: "음식", version: 2 }]);
+    const result = await db.runTransaction(tx => readPublicCaptureConfiguration(tx, db, id));
+    expect(result?.merchantRules).toMatchObject([{ keyword: "카페", mapping: { categoryId: "food" } }]);
+    await expect(readMemberCategoryCatalog(db, id, "user", "member")).resolves.toMatchObject({
+      categories: [{ categoryId: "food", name: "음식", color: "#123456", budgetInWon: null }],
+    });
+    expect(kms).not.toHaveBeenCalled();
+    const other = "households/other";
+    raw.seed(other, { householdId: "other", encryptionVersion: 1, encryptedHouseholdKey: "fixture" });
+    const otherDb = privacyFirestore(raw as unknown as Firestore, { wrap: kms, unwrap: async () => key });
+    const otherRef = otherDb.doc(other + "/merchantRules/r");
+    await otherRef.set({ householdId: "other", keyword: "약국", mapping: { categoryId: "health" } });
+    expect(raw.document(otherRef.path)).toMatchObject({ privateFieldsV1: { keyword: expect.any(String), mapping: expect.any(String) } });
+    expect(raw.document(otherRef.path)).not.toHaveProperty("publicRuleVersion");
+    await expect(otherRef.set({ householdId: "other", keyword: "약국", publicRuleVersion: 1 })).rejects.toThrow();
+  });
+
   it("예약 실행은 시장 가격만 보존하고 날짜가 다른 시세로 과거 자산을 만들지 않는다", async () => {
     const { raw, db, kms, reads, writes, visit, read, close } = await fixture();
     const original = raw.document(position);

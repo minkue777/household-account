@@ -33,6 +33,7 @@ import {
 import { Sha256AndroidRawNotificationHasher } from "../adapters/crypto/payment-capture/sha256AndroidRawNotificationHasher";
 import { FirebaseLocalCurrencyBalanceStore } from "../adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { createCaptureBranchSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
+import type { CaptureTransactionBranchResult } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
 import { createCaptureSubmissionApplication, validateCaptureSubmission } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import { CaptureMembershipLost, type CaptureApprovalActor } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import { createCaptureTransactionGatewayApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
@@ -279,7 +280,8 @@ function createFirebaseCaptureConfigurationQuery(): CoalescingCaptureConfigurati
   );
 }
 
-function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?: FirebaseCaptureWriteAccess) {
+function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?: FirebaseCaptureWriteAccess,
+  recorded?: CaptureTransactionBranchResult) {
   const localCurrencyBalances = createLocalCurrencyBalanceApplication(
     new FirebaseLocalCurrencyBalanceStore(db, access instanceof DeviceReplayAccess ? transaction => access.check(transaction) : undefined),
     { now: () => new Date().toISOString() },
@@ -290,7 +292,7 @@ function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?
         new FirebaseCaptureSubmissionReceiptStore(db, undefined, access),
       ),
       payloads: new Sha256CapturePayloadFingerprint(),
-      transactions: createCaptureTransactionGatewayApplication({
+      transactions: recorded ? { record: async () => recorded } : createCaptureTransactionGatewayApplication({
         configuration,
         ledger: withCapturePersistenceLatency(
           new FirebaseCaptureLedgerPersistence(db, access),
@@ -309,8 +311,8 @@ export function replayDeviceCapture(actor: DeviceReplayActor, input: DeviceRepla
   if (!usesDeviceKey(actor.householdId) || !session || session.subject.uid !== actor.principalUid || session.subject.memberId !== actor.actingMemberId) {
     throw new CaptureMembershipLost();
   }
-  return applyDeviceCapture(db, actor, input, async (command, access) => {
-    const port = ledgerSubmissions(createFirebaseCaptureConfigurationQuery(), access);
+  return applyDeviceCapture(db, actor, input, async (command, access, recorded) => {
+    const port = ledgerSubmissions(createFirebaseCaptureConfigurationQuery(), access, recorded);
     const outcome = await port.submit(command);
     await dispatchCaptureNotification(actor.householdId, command, outcome);
     return outcome;
@@ -367,15 +369,18 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
   if (validation.kind !== "Authorized") return validation;
   let saved;
   try {
-    saved = await enqueueDeviceCapture(db, command, credentialId);
+    saved = await enqueueDeviceCapture(db, command, credentialId, async (householdId, approval) => {
+      const { dispatchCapturePreview } = await import("./firebaseNotificationOutbox");
+      await dispatchCapturePreview(householdId, approval.eventId, approval.transactionId, approval.preview);
+    });
     if (saved === "conflict") return { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
   } catch (error) {
     if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
     throw error;
   }
   const { envelope } = command;
-  // 이전 typed APK는 각 분기 응답이 있어야 전송을 종료한다. 서버의 원장 반영은
-  // 거절하고 별도로 암호문 저장을 표시한다. raw APK는 observationId만 확인한다.
+  // 이전 typed APK에는 각 분기의 수신함 접수 상태를 돌려준다. 현재 APK는 웹에서
+  // 승인 영수증과 변경 여부를 확인한 뒤 퀵에딧을 열어야 이중으로 표시되지 않는다.
   const typed = envelope.originChannel === "android-notification" && !command.verifiedRawPayloadHash;
   const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;
   return { kind: "success", value: {
