@@ -28,7 +28,7 @@ function setup(message: string, exchangeRates?: PaymentExchangeRatePort) {
     kind: "recorded", transactionId: "expense", editable: true, captureLineageId: "lineage", aggregateVersion: 1,
   });
   const balance = vi.fn<CaptureBranchSubmissionDependencies["balances"]["recordBalanceObservation"]>().mockResolvedValue({
-    kind: "success", status: "updated", balanceId: "gyeonggi", balanceVersion: 2,
+    kind: "forbidden", code: "BALANCE_TRACKING_DISABLED",
   });
   const branches = createCaptureBranchSubmissionApplication({
     receipts: new FirebaseCaptureSubmissionReceiptStore(db), payloads: new Sha256CapturePayloadFingerprint(),
@@ -55,8 +55,8 @@ function setup(message: string, exchangeRates?: PaymentExchangeRatePort) {
   return { record, balance, submit, memory };
 }
 
-describe("[IOS-004][BAL-005][ING-009] 단축어의 거래와 잔액을 독립 저장한다", () => {
-  it.each(["잔액", "거래"])("%s 저장 실패 후 같은 원문을 보내면 실패한 부분만 최초 수신 시각으로 재시도한다", async failed => {
+describe("[IOS-004][BAL-005][ING-009] 단축어는 지역화폐 거래만 저장한다", () => {
+  it.each(["잔액", "거래"])("이전 %s 분기가 일시 실패하면 미완료 분기만 재시도하고 잔액은 저장 없이 종결한다", async failed => {
     const { record, balance, submit } = setup(expense);
     if (failed === "잔액") balance.mockRejectedValueOnce(new Error("일시 장애"));
     else record.mockRejectedValueOnce(new Error("일시 장애"));
@@ -70,7 +70,7 @@ describe("[IOS-004][BAL-005][ING-009] 단축어의 거래와 잔액을 독립 �
     expect(balance.mock.calls.at(-1)?.[1]).toMatchObject({ localCurrencyType: "gyeonggi", balanceInWon: 96500, observedAt: receivedAt });
   });
 
-  it("미등록 카드라도 잔액 반영 후 거래 거절을 재생한다", async () => {
+  it("미등록 카드의 거래 거절은 잔액 저장 없이 재생한다", async () => {
     const { record, balance, submit } = setup(expense);
     record.mockResolvedValueOnce({ kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR" });
     const denied = await submit();
@@ -80,7 +80,7 @@ describe("[IOS-004][BAL-005][ING-009] 단축어의 거래와 잔액을 독립 �
     expect(record).toHaveBeenCalledTimes(1);
   });
 
-  it("취소 대상이 없어도 지역화폐 잔액은 반영하고 편집 알림을 요청하지 않는다", async () => {
+  it("취소 대상이 없으면 잔액을 갱신하거나 편집 알림을 요청하지 않는다", async () => {
     const { record, balance, submit } = setup(expense.replace("결제 완료", "결제 취소"));
     record.mockResolvedValueOnce({ kind: "notFound", resource: "cancellationTarget" });
     expect(await submit()).toMatchObject({
@@ -93,14 +93,18 @@ describe("[IOS-004][BAL-005][ING-009] 단축어의 거래와 잔액을 독립 �
     expect(record.mock.calls[0][0].branch.captureContext?.observationType).toBe("cancellation");
   });
 
-  it.each(["updated", "staleIgnored"] as const)("잔액 단독 %s 결과는 지출이나 알림 없이 204로 응답한다", async status => {
-    const { record, balance, submit, memory } = setup("[카드알림]\n경기지역화폐\n희망화성지역화폐 총 보유 잔액 0원");
-    balance.mockResolvedValueOnce({ kind: "success", status, balanceId: "gyeonggi", balanceVersion: 3 });
+  it.each(["0", "96,500"])("잔액만 온 %s원 알림은 저장이나 결제 상태 변경 없이 재전송에도 204로 응답한다", async amount => {
+    const { record, balance, submit, memory } = setup(`[카드알림]\n경기지역화폐\n희망화성지역화폐 총 보유 잔액 ${amount}원`);
+    const previous = { status: "active", cardNotificationStatus: "recorded", cardNotificationAt: "2026-12-01T01:00:00Z" };
+    memory.seed(credentialPath, previous);
     expect(await submit()).toEqual({ status: 204, body: null });
     expect(await submit()).toEqual({ status: 204, body: null });
-    expect(memory.document(credentialPath)).toMatchObject({ cardNotificationStatus: "recorded", cardNotificationAt: receivedAt });
-    expect(balance).toHaveBeenCalledTimes(1);
-    expect(balance.mock.calls[0][1]).toMatchObject({ balanceInWon: 0, observedAt: receivedAt });
+    expect(memory.document(credentialPath)).toEqual(previous);
+    expect(memory.documentsInCollection("shortcutHttpReceipts")).toMatchObject([
+      { value: { status: "completed", result: { kind: "classified" } } },
+    ]);
+    expect(JSON.stringify(memory.paths().map(path => memory.document(path)))).not.toMatch(/지역화폐|잔액|balanceInWon/);
+    expect(balance).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
   });
 });
