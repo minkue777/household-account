@@ -30,9 +30,10 @@ export async function createSessionKey(): Promise<{ key: CryptoKey; keyId: strin
   };
 }
 
-export async function openDevicePayload(
+/** 복호화한 버퍼는 읽기가 끝나면 호출자가 지웁니다. */
+export async function openDeviceBytes(
   privateKey: CryptoKey, householdId: string, purpose: string, sealed: SealedPayload,
-): Promise<unknown> {
+): Promise<Uint8Array<ArrayBuffer>> {
   try {
     if (sealed.version !== 1 || !/^[a-f0-9]{64}$/.test(sealed.keyId)) throw new Error();
     const iv = decodeDeviceBase64(sealed.iv);
@@ -43,9 +44,22 @@ export async function openDevicePayload(
     if ((key.algorithm as AesKeyAlgorithm).length !== 256) throw new Error();
     const additionalData = new TextEncoder().encode(JSON.stringify(['device-payload-v1', householdId, purpose, sealed.keyId]));
     const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, key, decodeDeviceBase64(sealed.ciphertext));
+    return new Uint8Array(bytes);
+  } catch {
+    throw new Error('DEVICE_PAYLOAD_INVALID');
+  }
+}
+
+export async function openDevicePayload(
+  privateKey: CryptoKey, householdId: string, purpose: string, sealed: SealedPayload,
+): Promise<unknown> {
+  const bytes = await openDeviceBytes(privateKey, householdId, purpose, sealed);
+  try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     // JSON 파싱 오류에 평문 일부가 포함될 수 있습니다.
     throw new Error('DEVICE_PAYLOAD_INVALID');
+  } finally {
+    bytes.fill(0);
   }
 }

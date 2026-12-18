@@ -22,13 +22,20 @@ export interface LedgerReadObservation {
   kib: number;
 }
 
+interface LedgerDeviceRequest {
+  devicePublicKey?: string;
+  deviceFormat?: 'compact-v1';
+  gzipHeader?: true;
+  knownMonths?: Record<string, string>;
+}
+
 export interface HouseholdQueryPayloads {
   'ledger.report-read-timing.v1': LedgerReadObservation;
   'ledger.get-home-month.v1': { month: string };
-  'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string; devicePublicKey?: string };
-  'ledger.get-range-page.v1': {
+  'ledger.get-search-page.v1': LedgerDeviceRequest & { transactionType: 'expense' | 'income'; afterId?: string };
+  'ledger.get-range-page.v1': LedgerDeviceRequest & {
     startDate: string; endDate: string; transactionType: 'expense' | 'income' | 'all';
-    afterDate?: string; afterId?: string; devicePublicKey?: string;
+    afterDate?: string; afterId?: string;
   };
   'shortcut.get-credential-status.v1': Record<string, never>;
   'reporting.get-asset-history.v1': { endDate: string; afterDate?: string; afterId?: string };
@@ -106,6 +113,16 @@ export interface ProtectedHomeMonth {
   balances: Array<{ id: string; data: Record<string, unknown> }>;
 }
 
+export interface CompactLedgerPage {
+  kind: 'compact';
+  months: Record<string, string>;
+  reusedMonths: string[];
+  sealedRows: import('@/platform/privacy/deviceKeys').SealedPayload;
+  scanned: number;
+  nextAfterId: string | null;
+  nextAfterDate?: string | null;
+}
+
 export interface DeviceLedgerPage {
   kind: 'device';
   transactions: Array<{ id: string; data: Record<string, unknown>; fields: Record<string, string> }>;
@@ -118,12 +135,12 @@ export interface DeviceLedgerPage {
 export interface HouseholdQueryResults {
   'ledger.report-read-timing.v1': { recorded: true };
   'ledger.get-home-month.v1': ProtectedHomeMonth | { kind: 'fallback' };
-  'ledger.get-search-page.v1': DeviceLedgerPage | {
+  'ledger.get-search-page.v1': CompactLedgerPage | DeviceLedgerPage | {
     kind: 'ready';
     transactions: Array<{ id: string; data: Record<string, unknown> }>;
     nextAfterId: string | null;
   } | { kind: 'fallback' };
-  'ledger.get-range-page.v1': DeviceLedgerPage | {
+  'ledger.get-range-page.v1': CompactLedgerPage | DeviceLedgerPage | {
     kind: 'ready';
     transactions: ProtectedHomeMonth['transactions'];
     scanned: number;

@@ -4,7 +4,49 @@ import { decodeDeviceBase64, openDevicePayload, type SealedPayload } from './dev
 export { createSessionKey } from './deviceKeys';
 
 type Fields = { path: string; fields: Record<string, string> };
-const PAGE_BATCH_SIZE = 200;
+const PAGE_BATCH_SIZE = 400;
+
+export function validDeviceFieldName(name: unknown): name is string {
+  return typeof name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(name);
+}
+
+/** 두 응답 형식 모두 파생키와 salt를 제외한 동일한 IV·암호문·태그를 사용합니다. */
+export function createDeviceFieldOpener(householdId: string, device: { keyId: string; key: CryptoKey }) {
+  if (!householdId.trim() || /[\/\0]/.test(householdId) || householdId === '.' || householdId === '..'
+    || !/^[0-9a-f]{64}$/.test(device.keyId) || device.key.type !== 'private' || device.key.extractable) throw new Error();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return async (path: string, name: string, raw: Uint8Array<ArrayBuffer>, cipher: Uint8Array<ArrayBuffer>) => {
+    let key: CryptoKey;
+    try {
+      if (raw.length !== 32 || cipher.length <= 28) throw new Error();
+      key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    } finally {
+      raw.fill(0);
+    }
+    const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
+    const clear = new Uint8Array(await crypto.subtle.decrypt({
+      name: 'AES-GCM', iv: cipher.subarray(0, 12), additionalData,
+    }, key, cipher.subarray(12)));
+    try {
+      return JSON.parse(decoder.decode(clear)) as unknown;
+    } finally {
+      clear.fill(0);
+    }
+  };
+}
+
+// WebKit에서 짧은 묶음마다 WebCrypto 완료를 기다리는 비용을 줄이고 입력·그리기 시간을 줍니다.
+export async function openDeviceRows<T, U>(rows: T[], open: (row: T, index: number) => Promise<U>): Promise<U[]> {
+  if (rows.length <= PAGE_BATCH_SIZE) return Promise.all(rows.map(open));
+  const opened: U[] = [];
+  for (let i = 0; i < rows.length; i += PAGE_BATCH_SIZE) {
+    if (i > 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+    const batch = rows.slice(i, i + PAGE_BATCH_SIZE);
+    opened.push(...await Promise.all(batch.map((row, j) => open(row, i + j))));
+  }
+  return opened;
+}
 
 function prepare(householdId: string, { path, fields }: Fields) {
   const parts = path.split('/');
@@ -16,7 +58,7 @@ function prepare(householdId: string, { path, fields }: Fields) {
   const entries = Object.entries(fields);
   if (!entries.length || entries.length > 128) throw new Error();
   const encrypted = entries.map(([name, value]) => {
-    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error();
+    if (!validDeviceFieldName(name)) throw new Error();
     // privateFieldsV1 = salt(16) + IV(12) + 암호문 + 인증 태그(16)
     const bytes = decodeDeviceBase64(value);
     if (bytes.length <= 44) throw new Error();
@@ -32,9 +74,8 @@ export async function openDeviceFields(
   keys: SealedPayload | ((salts: Fields[]) => Promise<SealedPayload | undefined>),
 ): Promise<{ items: Record<string, unknown>[] }> {
   try {
-    if (!householdId.trim() || /[\/\0]/.test(householdId) || householdId === '.' || householdId === '..'
-      || !/^[0-9a-f]{64}$/.test(device.keyId) || device.key.type !== 'private' || device.key.extractable
-      || !Array.isArray(items) || (typeof keys === 'function' ? !items.length || items.length > 100 : items.length > 1000)) throw new Error();
+    const openField = createDeviceFieldOpener(householdId, device);
+    if (!Array.isArray(items) || (typeof keys === 'function' ? !items.length || items.length > 100 : items.length > 1000)) throw new Error();
     // 일반 조회는 서버에 보낼 salt를 먼저 검증합니다. 동봉 키 페이지는 다음 조회를 막지 않도록
     // 암호문 변환도 아래 복호화 묶음 단위로 진행합니다.
     let prepared: ReturnType<typeof prepare>[] | undefined;
@@ -52,8 +93,6 @@ export async function openDeviceFields(
     const maps = await openDevicePayload(device.key, householdId, 'field-keys', sealed);
     if (!Array.isArray(maps) || maps.length !== items.length) throw new Error();
 
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder('utf-8', { fatal: true });
     const open = async ({ path, encrypted }: ReturnType<typeof prepare>, index: number) => {
       const map = maps[index];
       if (!map || typeof map !== 'object' || Array.isArray(map) || Object.keys(map).length !== encrypted.length) {
@@ -62,35 +101,12 @@ export async function openDeviceFields(
       const values: Record<string, unknown> = {};
       for (const { name, bytes } of encrypted) {
         if (!Object.hasOwn(map, name)) throw new Error();
-        const raw = decodeDeviceBase64(map[name]);
-        let key: CryptoKey;
-        try {
-          if (raw.length !== 32) throw new Error();
-          key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-        } finally {
-          raw.fill(0);
-        }
-        const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
-        const clear = new Uint8Array(await crypto.subtle.decrypt({
-          name: 'AES-GCM', iv: bytes.subarray(16, 28), additionalData,
-        }, key, bytes.subarray(28)));
-        try {
-          values[name] = JSON.parse(decoder.decode(clear));
-        } finally {
-          clear.fill(0);
-        }
+        values[name] = await openField(path, name, decodeDeviceBase64(map[name]), bytes.subarray(16));
       }
       return values;
     };
     if (prepared) return { items: await Promise.all(prepared.map(open)) };
-    // WebKit에서 짧은 묶음마다 WebCrypto 완료를 기다리는 비용을 줄이고 입력·그리기 시간을 줍니다.
-    const opened: Record<string, unknown>[] = [];
-    for (let i = 0; i < items.length; i += PAGE_BATCH_SIZE) {
-      if (items.length > PAGE_BATCH_SIZE) await new Promise<void>(resolve => setTimeout(resolve, 0));
-      const batch = items.slice(i, i + PAGE_BATCH_SIZE).map(item => prepare(householdId, item));
-      opened.push(...await Promise.all(batch.map((item, j) => open(item, i + j))));
-    }
-    return { items: opened };
+    return { items: await openDeviceRows(items, async (item, index) => open(prepare(householdId, item), index)) };
   } catch (error) {
     // 권한·세션 복구에는 분류 코드만 사용합니다.
     const code = (error as { code?: unknown })?.code;

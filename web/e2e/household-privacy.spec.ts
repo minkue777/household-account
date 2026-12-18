@@ -66,10 +66,26 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
     const { query, payload } = req.postDataJSON().data;
     return query === name && payload.transactionType === 'expense';
   });
-  const checkDevicePage = async (response: Awaited<ReturnType<typeof pageResponse>>) => {
-    expect(response.request().postDataJSON().data.payload.devicePublicKey).toEqual(expect.any(String));
+  const checkDevicePage = async (response: Awaited<ReturnType<typeof pageResponse>>, reused = false) => {
+    const data = response.request().postDataJSON().data;
+    const { devicePublicKey, deviceFormat, gzipHeader, knownMonths, ...criteria } = data.payload;
+    expect(devicePublicKey).toEqual(expect.any(String));
+    expect(deviceFormat).toBe('compact-v1');
+    expect(gzipHeader).toBe(true);
     expect(response.request().postData()).not.toContain('확인 서점');
-    const value = (await response.json()).result.result.value;
+    const packet = (await response.json()).result.result.value;
+    const month = seoulDate().slice(0, 7);
+    expect(packet).toMatchObject({ kind: 'compact', scanned: 1, nextAfterId: null, sealedRows: { version: 1 },
+      months: { [month]: expect.stringMatching(/^[a-f0-9]{64}$/) }, reusedMonths: reused ? [month] : [] });
+    expect(knownMonths).toEqual(reused ? packet.months : {});
+    expect(packet).not.toHaveProperty('transactions');
+    expect(JSON.stringify(packet)).not.toContain('세션 확인 서점');
+    // 이전에 열어 둔 웹 버전의 요청은 기존 암호문과 봉인된 키를 계속 받습니다.
+    const legacy = await request.post(response.url(), {
+      headers: { authorization: response.request().headers().authorization },
+      data: { data: { ...data, payload: { ...criteria, devicePublicKey } } },
+    });
+    const value = (await legacy.json()).result.result.value;
     expect(value).toMatchObject({ kind: 'device', scanned: 1, nextAfterId: null, sealedKeys: { version: 1 } });
     expect(value.transactions[0].fields.amountInWon).toBe(original.mapValue!.fields!.amountInWon.stringValue);
     expect(value.transactions[0].data).not.toHaveProperty('amountInWon');
@@ -98,12 +114,17 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
   await expect(dialog.getByText('1건 · 12,720원', { exact: true })).toBeVisible();
   await checkDevicePage(await searchPage);
   await checkReport(await searchReport);
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click();
   const statsReport = report('statistics');
   const statsPage = pageResponse('ledger.get-range-page.v1');
-  await page.goto('/stats');
+  await page.getByRole('link', { name: '통계', exact: true }).click();
   await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
-  await checkDevicePage(await statsPage);
+  await checkDevicePage(await statsPage, true);
   await checkReport(await statsReport);
+  const newSessionPage = pageResponse('ledger.get-range-page.v1');
+  await page.reload();
+  await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
+  await checkDevicePage(await newSessionPage);
   const after = await readHouse();
   expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect(after).not.toHaveProperty('devicePilotKey');

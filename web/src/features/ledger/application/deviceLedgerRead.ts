@@ -2,9 +2,10 @@ import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import { getHouseholdQueryClient } from '@/composition/webQueryRuntime';
 import { checkDeviceSession } from '@/platform/functions-api/devicePrivacy';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
-import type { DeviceLedgerPage } from '@/platform/functions-api/householdQueryContract';
+import type { CompactLedgerPage } from '@/platform/functions-api/householdQueryContract';
 import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
-import { openDeviceFields } from '@/platform/privacy/deviceFields';
+import { openLedgerPacket } from '@/platform/privacy/deviceLedgerPacket';
+import { deviceLedgerMonths } from './deviceLedgerMonths';
 import { requestAuthoritativeMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import type { Expense, TransactionType } from '@/types/expense';
 import { mapExpenseReadData } from './ledgerExpenseMapping';
@@ -15,6 +16,11 @@ type Range = { startDate: string; endDate: string };
 const publicFields = new Set([
   'householdId', 'transactionType', 'aggregateVersion', 'accountingDate', 'date', 'derivedFromTransactionId',
   'splitGroup', 'splitOriginalId', 'splitGroupId', 'splitIndex', 'splitTotal', 'mergeLeafIds',
+]);
+
+const privateFields = new Set([
+  'localTime', 'time', 'merchant', 'amountInWon', 'amount', 'categoryId', 'category', 'cardType', 'cardDisplay',
+  'cardLastFour', 'source', 'cardEvidence', 'localCurrencyType', 'memo', 'tags', 'mergedFrom',
 ]);
 
 /** 검색·지출 통계는 현재 페이지를 기기에서 여는 동안 다음 한 페이지만 받습니다. */
@@ -33,8 +39,15 @@ export async function readDeviceLedger(
   };
   const client = getHouseholdQueryClient();
   const options = { householdId: scope.householdId };
-  const payload = { transactionType, devicePublicKey: device.publicKey };
-  const read = async (afterId?: string, afterDate?: string): Promise<DeviceLedgerPage> => {
+  const start = range?.startDate ?? '0001-01-01';
+  const end = range?.endDate ?? '9999-12-31';
+  const months = deviceLedgerMonths(scope, device.key, transactionType, start, end);
+  const payload = {
+    transactionType, devicePublicKey: device.publicKey, deviceFormat: 'compact-v1' as const,
+    ...(typeof DecompressionStream === 'function' && { gzipHeader: true as const }),
+    knownMonths: months.knownMonths,
+  };
+  const read = async (afterId?: string, afterDate?: string): Promise<{ page: CompactLedgerPage; purpose: string }> => {
     check();
     const start = performance.now();
     let encodedBytes = 0;
@@ -43,18 +56,18 @@ export async function readDeviceLedger(
         ? await client.execute('ledger.get-range-page.v1', { ...payload, ...range, ...(afterId && { afterId, afterDate }) }, options)
         : await client.execute('ledger.get-search-page.v1', { ...payload, ...(afterId && { afterId }) }, options);
       check();
-      if (page.kind !== 'device' || !Array.isArray(page.transactions) || !page.sealedKeys ||
-          !Number.isSafeInteger(page.scanned) || page.scanned < page.transactions.length || page.scanned > 1000) {
+      if (page.kind !== 'compact' || !page.sealedRows || !Array.isArray(page.reusedMonths) ||
+          !Number.isSafeInteger(page.scanned) || page.scanned < 0 || page.scanned > 5000 ||
+          !page.months || typeof page.months !== 'object' || Array.isArray(page.months) ||
+          Object.entries(page.months).some(([m, digest]) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) ||
+            typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) {
         throw new Error('INVALID_LEDGER_PAGE');
       }
-      // base64 본문 크기만 합산합니다. JSON 전체를 다시 직렬화하지 않습니다.
-      if (timing) {
-        encodedBytes = page.sealedKeys.ciphertext?.length ?? 0;
-        for (const row of page.transactions) {
-          for (const value of Object.values(row.fields)) encodedBytes += value.length;
-        }
-      }
-      return page;
+      encodedBytes = page.sealedRows.ciphertext.length;
+      const purpose = JSON.stringify(['ledger-compact-v1', transactionType, range?.startDate ?? null,
+        range?.endDate ?? null, afterId ?? null, afterDate ?? null, page.scanned,
+        page.nextAfterId, page.nextAfterDate ?? null, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
+      return { page, purpose };
     } catch (error) {
       check();
       const code = (error as { code?: string })?.code;
@@ -71,14 +84,13 @@ export async function readDeviceLedger(
   const seen = new Set<string>();
   const cursors = new Set<string>();
   const result: Expense[] = [];
-  const start = range?.startDate ?? '0001-01-01';
-  const end = range?.endDate ?? '9999-12-31';
   let scanned = 0;
   let firstDate = start;
-  let page = await read();
+  let current = await read();
   while (true) {
     check();
-    const { transactions, sealedKeys, nextAfterId: id, nextAfterDate: date } = page;
+    const { page, purpose } = current;
+    const { nextAfterId: id, nextAfterDate: date } = page;
     scanned += page.scanned;
     if (range && scanned >= 50_000) throw new Error('STATISTICS_PAGE_LIMIT_EXCEEDED');
     if (id !== null) {
@@ -86,26 +98,32 @@ export async function readDeviceLedger(
           || (range && (typeof date !== 'string' || date < firstDate || date > end))) throw new Error('INVALID_LEDGER_CURSOR');
       cursors.add(id);
     } else if (range && date !== null) throw new Error('INVALID_LEDGER_CURSOR');
-    const items = transactions.map(({ id, data, fields }) => {
-      if (typeof id !== 'string' || !id || id.includes('/') || seen.has(id) || data.householdId !== scope.householdId ||
-          !isVisibleLedgerReadDocument(data) || (data.transactionType ?? 'expense') !== transactionType ||
-          typeof data.accountingDate !== 'string' || data.accountingDate < firstDate || data.accountingDate > end ||
-          Object.keys(data).some(name => !publicFields.has(name)) || Object.keys(fields).some(name => publicFields.has(name))) {
-        throw new Error('INVALID_LEDGER_ROW');
-      }
-      seen.add(id);
-      return { path: 'households/' + scope.householdId + '/ledgerTransactions/' + id, fields };
-    });
-    // 다음 요청을 먼저 시작하면 현재 페이지의 base64 변환도 전송과 겹칩니다.
     const decryptStart = performance.now();
-    const [next, opened] = await Promise.all([
+    const [next, [fresh, reused]] = await Promise.all([
       id === null ? undefined : read(id, date ?? undefined),
-      openDeviceFields(scope.householdId, device, items, sealedKeys).finally(() => timing?.decrypted(decryptStart)),
+      Promise.all([
+        openLedgerPacket(scope.householdId, device, purpose, page.sealedRows),
+        months.read(page),
+      ]).finally(() => timing?.decrypted(decryptStart)),
     ]);
     check();
-    for (let index = 0; index < transactions.length; index++) {
-      const row = transactions[index];
-      const data = { ...row.data, ...opened.items[index] };
+    if (fresh.length + reused.length > page.scanned) throw new Error('INVALID_LEDGER_PAGE');
+    const reusedMonths = new Set(page.reusedMonths);
+    const received = new Set<string>();
+    for (const rows of [fresh, reused]) for (const row of rows) {
+      const { id, data: visible, values } = row;
+      if (typeof id !== 'string' || !id || id.includes('/') || seen.has(id) || visible.householdId !== scope.householdId ||
+          !isVisibleLedgerReadDocument(visible) || (visible.transactionType ?? 'expense') !== transactionType ||
+          typeof visible.accountingDate !== 'string' || visible.accountingDate < firstDate || visible.accountingDate > end ||
+          Object.keys(visible).some(name => !publicFields.has(name)) ||
+          Object.keys(values).some(name => !privateFields.has(name))) throw new Error('INVALID_LEDGER_ROW');
+      const month = visible.accountingDate.slice(0, 7);
+      if (!Object.hasOwn(page.months, month) || reusedMonths.has(month) !== (rows === reused)) {
+        throw new Error('INVALID_LEDGER_MONTH');
+      }
+      received.add(month);
+      seen.add(id);
+      const data = { ...visible, ...values };
       if (!Number.isSafeInteger(range ? data.amountInWon : data.amountInWon ?? data.amount)) throw new Error('INVALID_LEDGER_ROW');
       if (data.mergedFrom != null) {
         if (!Array.isArray(data.mergedFrom)) throw new Error('INVALID_LEDGER_ROW');
@@ -114,8 +132,17 @@ export async function readDeviceLedger(
       }
       result.push(mapExpenseReadData(row.id, data));
     }
-    if (!next) return result;
+    if (received.size !== Object.keys(page.months).length) throw new Error('INVALID_LEDGER_MONTH');
+    // 캐시 저장에 실패해도 방금 검증한 원장의 결과를 버리지 않습니다.
+    await months.remember(page, fresh).catch(() => {});
+    check();
+    if (!next) {
+      // 바뀐 달과 재사용한 달을 합친 뒤 원래의 조회 순서를 복원합니다.
+      if (Object.keys(months.knownMonths).length) result.sort((a, b) =>
+        range && a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      return result;
+    }
     if (range && date) firstDate = date;
-    page = next;
+    current = next;
   }
 }
