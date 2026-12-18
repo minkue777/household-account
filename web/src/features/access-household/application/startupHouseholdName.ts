@@ -33,12 +33,19 @@ export function readStartupHouseholdName(
 }
 
 function prepareStartupScreen(readMode: () => string): void {
-  const screen = document.querySelector('[data-startup-screen]');
+  const screen = document.querySelector<HTMLElement>('[data-startup-screen]');
   if (!screen) return;
   const mode = readMode();
   if (mode !== 'brand') screen.setAttribute('data-startup-mode', mode);
   else if ((navigator as Navigator & { standalone?: boolean }).standalone) {
     screen.setAttribute('data-startup-ios', '');
+    // 설치된 iPhone의 시작 이미지는 상태 표시줄까지 포함합니다. 웹이 그 아래부터
+    // 열릴 때도 같은 그림을 아래쪽 기준으로 맞춥니다. 작은 창이나 키보드 높이는 제외합니다.
+    const { width, height } = window.screen;
+    if (/iPhone|iPod/.test(navigator.userAgent) && width === window.innerWidth && height > width &&
+        height > window.innerHeight && height - window.innerHeight < height * 0.12) {
+      screen.style.setProperty('--startup-iphone-height', height + 'px');
+    }
   }
 }
 

@@ -76,10 +76,10 @@ const nextConfig = {
     NEXT_PUBLIC_E2E_TEST_MODE: process.env.NEXT_PUBLIC_E2E_TEST_MODE || 'false',
   },
   async rewrites() {
-    // 예전 홈 화면 아이콘이 저장한 주소로 다시 요청해도 배경만 내려줍니다.
-    return ['santa', 'sled'].map(name => ({
+    // 기존 홈 화면 아이콘이 시작 이미지를 다시 요청할 때도 같은 완성본을 제공합니다.
+    return ['santa', 'sled', 'night'].map(name => ({
       source: `/launch/${name}-:size(\\d+x\\d+).jpg`,
-      destination: '/launch/night-:size.jpg',
+      destination: '/launch/brand-:size.jpg',
     }));
   },
   async headers() {

@@ -42,7 +42,7 @@ export const viewport: Viewport = {
   userScalable: false,
 }
 
-// iOS의 공용 그림은 예전 곰이 포함된 sled 경로와 분리합니다. 곰과 가구명은 웹에서 함께 표시합니다.
+// iOS가 웹을 열기 전에는 기기별 공용 시작 화면을 사용합니다. 가구명은 기기에서만 읽습니다.
 const iphoneScreens = [
   [320, 568, 2], [375, 667, 2], [414, 736, 3], [375, 812, 2], [375, 812, 3],
   [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 2], [414, 896, 3],
@@ -66,7 +66,7 @@ export default function RootLayout({
         {iphoneScreens.map(([width, height, scale]) => (
           <link key={`${width}-${height}-${scale}`} rel="apple-touch-startup-image"
             media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`}
-            href={`/launch/night-${width * scale}x${height * scale}.jpg`} />
+            href={`/launch/brand-${width * scale}x${height * scale}.jpg`} />
         ))}
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />

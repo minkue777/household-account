@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 import { observeWorkerActivation } from './worker-activation-observer';
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
 
@@ -89,6 +89,42 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
   } finally {
     release();
   }
+});
+
+test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가구명이 달라도 시작 그림이 움직이지 않는다', async ({ browser, baseURL }) => {
+  const screen = { width: 393, height: 852 };
+  const positions = [];
+  for (const inset of [0, 59]) {
+    const page = await browser.newPage({
+      ...devices['iPhone 13'], baseURL, screen, viewport: { width: screen.width, height: screen.height - inset },
+      serviceWorkers: 'block', reducedMotion: 'reduce',
+    });
+    try {
+      await page.addInitScript(withName => {
+        Object.defineProperty(navigator, 'standalone', { value: true });
+        if (withName) localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+          version: 5, principalUid: 'test', resolution: {
+            kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
+            household: { id: 'test', name: '한 줄로 보여야 하는 아주 긴 가구 이름' },
+          },
+        }));
+      }, inset > 0);
+      await page.route('**/*.js*', route => route.abort());
+      await page.goto('/');
+      const root = page.locator('[data-startup-ios]');
+      await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
+      await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
+      await expect(root).toHaveCSS('height', '852px');
+      positions.push(await root.evaluate((element, offset) =>
+        ['.startup-illustration', '.startup-title', '.startup-subtitle', '.startup-dots'].map(selector => {
+          const rect = element.querySelector(selector)!.getBoundingClientRect();
+          return [rect.x + rect.width / 2, rect.y + offset, rect.height];
+        }), inset));
+    } finally {
+      await page.close();
+    }
+  }
+  expect(positions[1]).toEqual(positions[0]);
 });
 
 test('[T-PWA-005][PWA-006][PWA-007] 알림 주소는 HTTP redirect로 편집 대상을 보존하고 CSP 차단 없이 화면을 연다', async ({ page, request }) => {
@@ -236,25 +272,25 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/night-1170x2532.jpg',
+    href: '/launch/brand-1170x2532.jpg',
   });
   expect(launches).toHaveLength(14);
   await Promise.all(launches.map(async ({ href, media }) => {
     const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
     const size = `${width * scale}x${height * scale}.jpg`;
-    expect(href).toBe(`/launch/night-${size}`);
+    expect(href).toBe(`/launch/brand-${size}`);
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
     expect(image.headers()['content-type']).toContain('image/jpeg');
     // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
     const background = await image.body();
-    for (const path of [`santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`]) {
+    for (const path of [`santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
       const legacy = await request.get(`/launch/${path}`, { maxRedirects: 0 });
       expect(legacy.status(), path).toBe(200);
       expect((await legacy.body()).equals(background), path).toBe(true);
     }
   }));
-  // iOS가 웹 실행 전에 단독으로 띄우는 이미지입니다. 중앙에 곰이나 고정 제목이 먼저 나오면 안 됩니다.
+  // iOS가 개별 파일만 표시해도 곰·제목·부제·점이 모두 보이는지 실제 픽셀로 확인합니다.
   for (const { href, media } of launches) {
     const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
     const scene = await page.evaluate(async url => {
@@ -262,17 +298,32 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
       image.src = url;
       await image.decode();
       const canvas = document.createElement('canvas');
-      canvas.width = 100;
-      canvas.height = 200;
+      const { naturalWidth: width, naturalHeight: height } = image;
+      canvas.width = width;
+      canvas.height = height;
       const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(image, 0, 0, 100, 200);
-      const center = ctx.getImageData(10, 48, 80, 88).data;
-      const bright = center.filter((value, index) => index % 4 === 0 && value > 160).length;
-      return { width: image.naturalWidth, height: image.naturalHeight, bright, moon: ctx.getImageData(72, 32, 1, 1).data[0] };
+      ctx.drawImage(image, 0, 0);
+      const fraction = (x: number, y: number, w: number, h: number, red = false) => {
+        const data = ctx.getImageData(width * x, height * y, width * w, height * h).data;
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (red ? data[i] > 150 && data[i] - data[i + 1] > 70
+            : data[i] > 175 && data[i + 1] > 185 && data[i + 2] > 185) count++;
+        }
+        return count / (data.length / 4);
+      };
+      return {
+        width, height, moon: ctx.getImageData(.72 * width, .16 * height, 1, 1).data[0],
+        hat: fraction(.15, .23, .7, .18, true), title: fraction(.125, .54, .75, .07),
+        subtitle: fraction(.125, .615, .75, .04), dots: fraction(.4, .90, .2, .045),
+      };
     }, href!);
     expect([scene.width, scene.height], href!).toEqual([width * scale, height * scale]);
     expect(scene.moon, href!).toBeGreaterThan(210);
-    expect(scene.bright, href!).toBeLessThan(20);
+    expect(scene.hat, href!).toBeGreaterThan(.05);
+    expect(scene.title, href!).toBeGreaterThan(.10);
+    expect(scene.subtitle, href!).toBeGreaterThan(.015);
+    expect(scene.dots, href!).toBeGreaterThan(.02);
   }
   expect((await request.get('/firebase-messaging-sw.js')).status()).toBe(404);
   await expect(page.getByRole('button', { name: /\uB85C\uADF8\uC778/ }).first()).toBeVisible();

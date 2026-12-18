@@ -57,11 +57,28 @@ export function AuthenticatedPlatformEffects() {
     sessionState,
     isSessionVerified,
     adminHouseholdView,
+    household,
     householdKey,
     currentMember,
     recoverRemoteSession,
     remoteReadEpoch,
   } = useHousehold();
+
+  useEffect(() => {
+    const name = household?.name;
+    if (sessionState !== 'ready' || !isSessionVerified || adminHouseholdView !== null || !name?.trim()
+      || !/iPhone|iPod/.test(navigator.userAgent)) return;
+    const controller = new AbortController();
+    const cancel = scheduleAfterWebFirstHomeCompletePaint(() => {
+      void import('@/platform/pwa/iphoneStartupImage')
+        .then(({ prepareIphoneStartupImage }) => prepareIphoneStartupImage(name, controller.signal))
+        .catch(() => { /* 그림을 만들 수 없으면 공용 시작 화면을 유지합니다. */ });
+    });
+    return () => {
+      cancel();
+      controller.abort();
+    };
+  }, [sessionState, isSessionVerified, adminHouseholdView, householdKey, household?.name, currentMember?.id]);
 
   useEffect(() => {
     if (sessionState !== 'ready' || !isSessionVerified || adminHouseholdView !== null) return;

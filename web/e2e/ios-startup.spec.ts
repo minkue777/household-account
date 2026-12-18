@@ -352,6 +352,44 @@ test.beforeEach(async () => { await resetTestAccount(); });
 
 test.describe('첫 홈 별도 서버 조회', () => {
   test.use({ serviceWorkers: 'block' });
+
+  test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 홈을 연 뒤 기기에서만 가구명 이미지를 준비하고 로그아웃하면 공용본만 남긴다', async ({ page }) => {
+    await observeIndexedDbOpens(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const imageRequests: string[] = [];
+    page.on('request', request => {
+      if (request.resourceType() === 'image' && !request.url().startsWith('data:')) imageRequests.push(request.url());
+    });
+    const name = '다솜바다네';
+    await createHouseholdThroughUi(page, name);
+    const local = page.locator('link[rel="apple-touch-startup-image"][href^="data:image/jpeg"]');
+    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-1170x2532.jpg"]');
+    await expect(local).toHaveCount(1);
+    await expect(common).toHaveCount(1);
+    const prepared = await local.evaluate(async (link: HTMLLinkElement) => {
+      const image = new Image();
+      image.src = link.href;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const band = ctx.getImageData(0, image.height * .54, image.width, image.height * .07).data;
+      let white = 0;
+      for (let i = 0; i < band.length; i += 4) if (band[i] > 210 && band[i + 1] > 210 && band[i + 2] > 210) white++;
+      return { width: image.width, height: image.height, white, matches: matchMedia(link.media).matches };
+    });
+    expect(prepared).toMatchObject({ width: 1170, height: 2532, matches: true });
+    expect(prepared.white).toBeGreaterThan(1000);
+    expect(imageRequests.some(url => url.includes(encodeURIComponent(name)))).toBe(false);
+    await page.getByRole('link', { name: '설정', exact: true }).click();
+    await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+    await expect(page.getByRole('button', { name: '테스트 계정으로 로그인' })).toBeVisible();
+    await expect(local).toHaveCount(0);
+    await expect(common).toHaveCount(1);
+  });
+
   test('[T-LED-001] 가구명이 없는 첫 시작은 앱 이름을 JS 청크보다 먼저 표시한다', async ({ page }) => {
     let releaseChunks!: () => void;
     const chunksHeld = new Promise<void>(resolve => { releaseChunks = resolve; });

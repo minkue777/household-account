@@ -4,6 +4,7 @@
 
 [data-startup-screen] {
   z-index: 60;
+  --startup-height: 100dvh;
   /* 원본이 내려오기 전에도 첫 프레임에 밤하늘을 그립니다. 불투명한 원본이 맨 위를 덮습니다. */
   --startup-scene: url('../assets/startup-night.webp');
   --startup-preview: theme('backgroundImage.startup-night');
@@ -72,12 +73,12 @@
 }
 
 .startup-brand {
-  transform: translateY(-6.3dvh);
+  transform: translateY(calc(var(--startup-height) * -.063));
   text-shadow: 0 2px 2px #1235773d;
 }
 
 .startup-illustration-frame {
-  width: min(68vw, 28dvh * 1345 / 1169, 324px);
+  width: min(68vw, var(--startup-height) * .28 * 1345 / 1169, 324px);
   aspect-ratio: 1345 / 1169;
   filter: contrast(1.055) saturate(1.012);
 }
@@ -85,19 +86,19 @@
 .startup-title {
   color: #fffaf0;
   font-family: var(--font-startup-title), 'Pretendard Variable', sans-serif;
-  font-size: clamp(24px, min(10.6vw, 5.75dvh), 44px);
+  font-size: clamp(24px, min(10.6vw, var(--startup-height) * .0575), 44px);
   font-weight: 400;
   line-height: 1.22;
   min-height: 1.22em;
   letter-spacing: -.027em;
-  margin-top: min(4dvh, 8vw);
+  margin-top: min(var(--startup-height) * .04, 8vw);
 }
 
 .startup-subtitle {
   color: #e3f5ff;
   font-family: 'Pretendard Variable', sans-serif;
-  margin-top: min(2.25vw, 1.4dvh);
-  font-size: clamp(12px, min(3.97vw, 2.3dvh), 17px);
+  margin-top: min(2.25vw, var(--startup-height) * .014);
+  font-size: clamp(12px, min(3.97vw, var(--startup-height) * .023), 17px);
   font-weight: 580;
   line-height: 1.45;
   letter-spacing: .155em;
@@ -107,21 +108,37 @@
 /* WebKit이 첫 레이아웃에 스크롤바 폭을 예약해도 중심을 고정합니다. */
 [data-startup-ios] { width: 100vw; }
 
+/* iOS 시작 이미지와 웹의 밤하늘·썰매·점에 같은 세로 좌표를 사용합니다. */
+@media (orientation: portrait) {
+  [data-startup-ios][data-startup-screen] {
+    --startup-height: var(--startup-iphone-height, 100dvh);
+    top: auto;
+    bottom: 0;
+    height: var(--startup-height);
+  }
+}
+
 /* 첫 합성에서 곰만 별도 필터 레이어로 올라가지 않도록 글자와 같은 면에 그립니다. */
 [data-startup-ios] .startup-illustration-frame { filter: none; }
 
 /* 설치한 iPhone 앱은 첫 프레임부터 같은 기기 글꼴로 두 줄을 그립니다. */
+[data-startup-ios] :is(.startup-brand, .startup-title, .startup-subtitle) {
+  width: 100%;
+}
 [data-startup-ios] .startup-title {
   font-family: ui-rounded, system-ui, sans-serif;
   font-weight: 800;
   letter-spacing: -.045em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 [data-startup-ios] .startup-subtitle {
   font-family: system-ui, sans-serif;
 }
 
 .startup-dots {
-  bottom: max(7dvh, env(safe-area-inset-bottom, 0px) + 12px);
+  bottom: max(var(--startup-height) * .07, env(safe-area-inset-bottom, 0px) + 12px);
 }
 .startup-dots span {
   width: 7px;
