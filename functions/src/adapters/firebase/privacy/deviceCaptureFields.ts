@@ -25,11 +25,7 @@ export function captureWriteKey(tx: Transaction | undefined, id: string, path: s
   const local = root === "households" && owner === id && !!doc && extra === undefined;
   const target = local && ["ledgerTransactions", "captureRecords", "ledgerDedupKeys"].includes(collection);
   const receipt = /^commandReceipts\/payment-capture-ledger\/receipts\/[^/]+$/.test(path);
-  const balance = mode === "merge" && (/^balances\/[^/]+$/.test(path) ||
-    (local && collection === "localCurrencyBalances"));
-  const balanceReceipt = mode === "set" && local && collection === "balanceObservationReceipts";
-  if (!usesDeviceKey(id) || writer.householdId !== id ||
-      !(balance || balanceReceipt || (mode === "create" && (target || receipt)))) {
+  if (!usesDeviceKey(id) || writer.householdId !== id || mode !== "create" || !(target || receipt)) {
     throw new Error("PRIVATE_CAPTURE_SCOPE_INVALID");
   }
   const grant = writer.grant;

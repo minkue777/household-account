@@ -6,7 +6,7 @@ import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { recordedEventId } from "../adapters/firebase/payment-capture/firebaseCaptureApproval";
 import { submitDeviceCapture, runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCapture";
-import { applyDeviceCapture, DeviceReplayAccess, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
+import { applyDeviceCapture, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
 import {
   CoalescingCaptureConfigurationQuery,
   FirebaseCaptureConfigurationQuery,
@@ -32,7 +32,6 @@ import {
   decodeAndroidRawNotification,
 } from "../adapters/firebase/payment-capture/androidRawNotificationDecoder";
 import { Sha256AndroidRawNotificationHasher } from "../adapters/crypto/payment-capture/sha256AndroidRawNotificationHasher";
-import { FirebaseLocalCurrencyBalanceStore } from "../adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { createCaptureBranchSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
 import type { CaptureTransactionBranchResult } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
 import { createCaptureSubmissionApplication, validateCaptureSubmission } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
@@ -52,8 +51,6 @@ import type {
   CaptureSubmissionResult,
 } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureSubmissionInputPort";
 import { validateAndroidCaptureSource } from "../contexts/payment-capture/android-payment-ingestion/application/validateAndroidCaptureSource";
-import { createBalanceObservationIntakeApplication } from "../contexts/household-finance/local-currency/application/balanceObservationIntakeApplication";
-import { createLocalCurrencyBalanceApplication } from "../contexts/household-finance/local-currency/application/localCurrencyBalanceApplication";
 import { resolvePaymentOccurrenceYear } from "../contexts/payment-capture/intake/public";
 import { db, REGION } from "../config";
 import {
@@ -282,12 +279,10 @@ function createFirebaseCaptureConfigurationQuery(): CoalescingCaptureConfigurati
   );
 }
 
+const balanceDisabled = "BALANCE_TRACKING_DISABLED";
+
 function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?: FirebaseCaptureWriteAccess,
   recorded?: CaptureTransactionBranchResult) {
-  const localCurrencyBalances = createLocalCurrencyBalanceApplication(
-    new FirebaseLocalCurrencyBalanceStore(db, access instanceof DeviceReplayAccess ? transaction => access.check(transaction) : undefined),
-    { now: () => new Date().toISOString() },
-  );
   return createCaptureSubmissionApplication({
     branches: createCaptureBranchSubmissionApplication({
       receipts: withCaptureReceiptLatency(
@@ -300,9 +295,10 @@ function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?
           new FirebaseCaptureLedgerPersistence(db, access),
         ),
       }),
-      balances: createBalanceObservationIntakeApplication({
-        balances: localCurrencyBalances,
-      }),
+      // 복합 알림의 기존 거래 ID와 재시도 지문은 유지하고 미완료 잔액 분기만 종결합니다.
+      balances: {
+        async recordBalanceObservation() { return { kind: "forbidden", code: balanceDisabled }; },
+      },
     }),
   });
 }
@@ -343,6 +339,11 @@ export function createFirebaseCaptureSubmissionPort(
   return {
     async submit(command, credentialId) {
       const { actor, envelope } = command;
+      if (!envelope.paymentObservation && envelope.balanceObservation) {
+        const validation = validateCaptureSubmission(command);
+        if (validation.kind !== "Authorized") return validation;
+        return { kind: "success", value: rejectedBySource(envelope, balanceDisabled) };
+      }
       if (actor?.householdId && usesDeviceKey(actor.householdId)) {
         return saveDeviceCapture(command, credentialId);
       }
@@ -392,7 +393,7 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
     ...(saved === "queued" && envelope.originChannel === "android-notification" &&
         envelope.paymentObservation?.observationType === "approval" ? { quickEditPending: true } : {}),
     ...(typed && envelope.paymentObservation ? { transactionResult: deferred } : {}),
-    ...(typed && envelope.balanceObservation ? { balanceResult: deferred } : {}),
+    ...(typed && envelope.balanceObservation ? { balanceResult: { kind: "rejected", code: balanceDisabled } } : {}),
   } };
 };
 

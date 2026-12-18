@@ -24,6 +24,21 @@ const typed = {
   ...paymentCommand({ rootIdempotencyKey: "typed", originChannel: "android-notification" }).envelope,
   parser: { parserId: "kb-card-parser", parserVersion: "2.0.0" },
 };
+const currencyEnvelope = {
+  ...typed,
+  sourceEvidence: { ...typed.sourceEvidence, packageName: "gov.gyeonggi.ggcard", sourceType: "gyeonggi-local-currency" },
+  parser: { parserId: "gyeonggi-local-currency-parser", parserVersion: "1.0.0" },
+  paymentObservation: { ...typed.paymentObservation, cardEvidence: { companyLabel: "경기지역화폐" },
+    localCurrencyType: "gyeonggi" },
+  balanceObservation: { branchId: "balance-typed", currencyType: "gyeonggi", balanceInWon: 88000, observedAt: typed.observedAt },
+};
+
+function expectNoBalance(memory: InMemoryFirestore, root: string) {
+  for (const collection of ["balances", root + "localCurrencyBalances", root + "balanceObservationReceipts", root + "homePreferences"]) {
+    expect(memory.documentsInCollection(collection), collection).toEqual([]);
+  }
+  expect(memory.document(root.slice(0, -1))).not.toHaveProperty("selectedLocalCurrencyType");
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -152,13 +167,11 @@ async function readyForImmediateCapture() {
   const session = { householdId: id, uid: "user", memberId: "member", session: "b".repeat(64) };
   function connect() {
     linkDevice();
-    return (index = 0, balanceOnly = false) => {
+    return (index = 0, originalPayload?: string) => {
       const command = enqueue.mock.calls[index][1];
-      const { paymentObservation: _payment, ...balance } = command.envelope;
-      const payload = balanceOnly
-        ? { actor: command.actor, rootIdempotencyKey: command.rootIdempotencyKey, envelope: balance } : command;
+      const { balanceObservation: _balance, ...envelope } = command.envelope;
       return runDeviceWork(db, session, () => replayDeviceCapture(actor, {
-        messageId: inbox.deviceCaptureMessageId(command), payload: JSON.stringify(payload),
+        messageId: inbox.deviceCaptureMessageId(command), payload: originalPayload ?? JSON.stringify({ ...command, envelope }),
       }));
     };
   }
@@ -336,35 +349,129 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it.each([[false, false], [true, false], [false, true], [true, true]])(
-    "지역화폐 지출은 잔액 재처리 여부와 관계없이 한 번만 편집한다 (재시도 %s, 네이티브 %s)", async (retry, native) => {
-    const { submitAndroidRawNotification, context, rows, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
+  it.each([false, true])("지역화폐 지출의 재전송·중복에 잔액이나 추가 편집을 남기지 않는다 (네이티브 %s)", async native => {
+    const { submitAndroidRawNotification, context, rows, memory, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
-    if (retry) {
-      const adapter = await import("../../src/adapters/firebase/payment-capture/deviceCaptureBalance");
-      vi.spyOn(adapter, "prepareDeviceBalance").mockRejectedValueOnce(new Error("offline"));
-    }
     const request = { ...raw, ...(native ? { nativeQuickEdit: "ef".repeat(32) } : {}), packageName: "gov.gyeonggi.ggcard", notification: {
       postedAt: raw.notification.postedAt, title: "결제 완료 3,500원",
       textLines: ["테스트약국", "희망화성지역화폐 총 보유 잔액 96,500원"],
     } };
     const { result } = await submitAndroidRawNotification.run(request, context);
+    const replay = await submitAndroidRawNotification.run(request, context);
     if (native) {
-      expect(result.transactionResult).toMatchObject({ kind: "created", quickEditSnapshot: { nativeQuickEdit: true } });
-      expect((await submitAndroidRawNotification.run(request, context)).result).toEqual(result);
+      expect(result.transactionResult).toMatchObject({ kind: "created",
+        quickEditSnapshot: { nativeQuickEdit: true, merchant: "테스트약국", amountInWon: 3500 } });
+      expect(replay.result).toEqual(result);
+    } else {
+      expect(result.quickEditPending).toBe(true);
+      expect(replay.result.quickEditPending).toBeUndefined();
     }
+    const duplicate = await submitAndroidRawNotification.run({ ...request, observationId: "second",
+      notification: { ...request.notification, textLines: ["테스트약국", "희망화성지역화폐 총 보유 잔액 99,000원"] } }, context);
+    expect(duplicate.result.quickEditPending).toBeUndefined();
+    expect(duplicate.result.transactionResult).toBeUndefined();
+    expect(rows()).toHaveLength(1);
     const [entry] = rows();
     expect(decode(entry.path)).toMatchObject({ amountInWon: 3500, localCurrencyType: "gyeonggi" });
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", ...(native ? {} : { quickEditIds: [entry.path.split("/").at(-1)] }),
-      rows: retry ? [{ messageId: expect.any(String), packet: expect.any(Object) }] : [] });
-    if (retry) {
-      const replay = connect();
-      await expect(replay()).rejects.toThrow();
-      await expect(replay(0, true)).resolves.toEqual({ status: "applied" });
-    }
+      rows: [] });
+    const replayOnDevice = connect();
+    await expect(replayOnDevice()).rejects.toThrow();
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(rows()).toEqual([entry]);
-    expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
+    expectNoBalance(memory, root);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("Android 구버전 복합 승인과 취소는 지역화폐 거래만 처리하고 잔액을 저장하지 않는다", async () => {
+    const { submitCaptureEnvelope, context, rows, memory, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
+    vi.setSystemTime(new Date(currencyEnvelope.observedAt));
+    const submit = () => submitCaptureEnvelope.run(currencyEnvelope, context);
+    await expect(submit()).resolves.toMatchObject({ result: { completion: "terminal", quickEditPending: true,
+      balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } } });
+    expect((await submit()).result.quickEditPending).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+    const [entry] = rows();
+    expect(decode(entry.path)).toMatchObject({ amountInWon: 12000, localCurrencyType: "gyeonggi" });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [], quickEditIds: [entry.path.split("/").at(-1)] });
+    expectNoBalance(memory, root);
+    const cancellation = await submitCaptureEnvelope.run({ ...currencyEnvelope, observationId: "cancel",
+      paymentObservation: { ...currencyEnvelope.paymentObservation, observationType: "cancellation", branchId: "cancel-payment" },
+      balanceObservation: { ...currencyEnvelope.balanceObservation, balanceInWon: 100000, branchId: "cancel-balance" },
+    }, context);
+    expect(cancellation.result.quickEditPending).toBeUndefined();
+    expect(rows()).toEqual([entry]);
+    const replay = connect();
+    await expect(replay(2)).resolves.toEqual({ status: "applied" });
+    await expect(replay(2)).resolves.toEqual({ status: "duplicate" });
+    expect(rows()).toHaveLength(0);
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    expectNoBalance(memory, root);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it.each(["iOS", "Android raw"])("%s 지역화폐 승인·취소는 잔액을 재처리 봉투에 포함하지 않는다", async platform => {
+    const { shortcut, submitAndroidRawNotification, context, rows, memory, decode, root, connect, inboxPage, unavailable } =
+      await readyForImmediateCapture();
+    const submit = async (action: "완료" | "취소", balance: string) => {
+      const observationId = action === "완료" ? "payment" : "cancellation";
+      const title = "결제 " + action + " 3,500원";
+      const textLines = ["테스트약국", "희망화성지역화폐 총 보유 잔액 " + balance + "원"];
+      if (platform === "iOS") {
+        await expect(shortcut(["[카드알림]", title, ...textLines].join("\n"), observationId))
+          .resolves.toMatchObject({ status: 204 });
+      } else {
+        const { result } = await submitAndroidRawNotification.run({
+          ...raw, observationId, packageName: "gov.gyeonggi.ggcard",
+          notification: { title, textLines, postedAt: new Date().toISOString() },
+        }, context);
+        expect(result.completion).toBe("terminal");
+        expect(result.quickEditPending).toBe(action === "완료" ? true : undefined);
+      }
+    };
+    await submit("완료", "96,500");
+    expect(rows()).toHaveLength(1);
+    const [entry] = rows();
+    expect(decode(entry.path)).toMatchObject({ localCurrencyType: "gyeonggi", amountInWon: 3500 });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [],
+      ...(platform === "Android raw" ? { quickEditIds: [entry.path.split("/").at(-1)] } : {}) });
+    await submit("취소", "100,000");
+    expect(rows()).toEqual([entry]);
+    expectNoBalance(memory, root);
+    const replay = connect();
+    await expect(replay(1)).resolves.toEqual({ status: "applied" });
+    await expect(replay(1)).resolves.toEqual({ status: "duplicate" });
+    expect(rows()).toHaveLength(0);
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    expectNoBalance(memory, root);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("이전 버전에서 승인 후 남긴 잔액 전용 재시도는 원본을 검증하고 잔액 갱신 없이 종결한다", async () => {
+    const { submitCaptureEnvelope, context, rows, memory, root, connect, enqueue, inboxPage, unavailable } = await readyForImmediateCapture();
+    await submitCaptureEnvelope.run(currencyEnvelope, context);
+    const [entry] = rows();
+    const [receipt] = memory.documentsInCollection(root + "captureSubmissionReceipts");
+    const { actor, rootIdempotencyKey, envelope } = enqueue.mock.calls[0][1];
+    const { paymentObservation: _payment, ...balanceOnly } = envelope;
+    const pending = { actor, rootIdempotencyKey, envelope: balanceOnly };
+    const { deviceCaptureMessageId, deviceCaptureProof } = await import("../../src/adapters/firebase/payment-capture/deviceCapture");
+    const { sealInboxMessage } = await import("../../src/adapters/firebase/privacy/deviceOnly");
+    const publicKey = String(memory.document("operations/devicePrivacyPilot")!.inboxPublicKey);
+    const messageId = deviceCaptureMessageId(pending);
+    const { packet } = sealInboxMessage(publicKey, id, messageId, pending);
+    const payload = JSON.stringify(pending);
+    const proof = deviceCaptureProof(id, messageId, String(receipt.value.membershipGeneration), publicKey, packet, payload);
+    memory.seed(receipt.path, { ...receipt.value, status: "stored", retryAt: Date.now(), packet, proof });
+    const replay = connect();
+    await expect(replay(0, payload.replace("88000", "10000"))).rejects.toThrow();
+    await expect(replay(0, payload)).resolves.toEqual({ status: "applied" });
+    await expect(replay(0, payload)).resolves.toEqual({ status: "duplicate" });
+    expect(memory.document(receipt.path)).not.toHaveProperty("packet");
+    expect(memory.document(receipt.path)).toMatchObject({ status: "applied", retryAt: 0 });
+    expect(rows()).toEqual([entry]);
+    expectNoBalance(memory, root);
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(unavailable).not.toHaveBeenCalled();
   });
 
@@ -403,7 +510,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it("알림이 지연돼도 최초 승인과 잔액을 즉시 저장하고 다음 연결에서 알림만 보낸다", async () => {
+  it("iOS 알림이 지연돼도 지역화폐 승인만 즉시 저장하고 다음 연결에서 알림만 보낸다", async () => {
     const { shortcut, rows, memory, root, retryNotifications, send, decode, unavailable } = await readyForImmediateCapture();
     const { FirebaseDeliveryAssuranceStore } = await import("../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters");
     vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "readExpensePreview").mockRejectedValueOnce(new Error("delivery"));
@@ -412,8 +519,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(rows()).toHaveLength(1);
     const [entry] = rows();
     expect(decode(entry.path)).toMatchObject({ amountInWon: 3500, localCurrencyType: "gyeonggi" });
-    expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
-    expect(memory.documentsInCollection(root + "balanceObservationReceipts")).toHaveLength(1);
+    expectNoBalance(memory, root);
     expect(send).not.toHaveBeenCalled();
     expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(0);
     expect(memory.documentsInCollection(root + "captureSubmissionReceipts").some(r => r.value.packet)).toBe(false);
@@ -424,7 +530,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     await retryNotifications();
     expect(memory.documentsInCollection("outboxEvents").some(r => r.value.deviceCaptureRetry)).toBe(false);
     expect(rows()).toEqual([entry]);
-    expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
+    expectNoBalance(memory, root);
     expect(send).toHaveBeenCalledTimes(1);
     expect(unavailable).not.toHaveBeenCalled();
   });
@@ -450,21 +556,27 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it.each(["iOS", "Android"])("%s 잔액만 수신해도 첫 잔액은 바로 표시하고 지출·알림을 생성하지 않는다", async platform => {
-    const { shortcut, submitAndroidRawNotification, context, rows, root, inboxPage, send, decode, unavailable } = await readyForImmediateCapture();
+  it.each(["iOS", "Android raw", "Android typed"])("%s 잔액 단독 알림은 지출·알림·진단·재시도 없이 종료한다", async platform => {
+    const { shortcut, submitAndroidRawNotification, submitCaptureEnvelope, context, memory, rows, root, inboxPage, send, unavailable } = await readyForImmediateCapture();
     const title = "경기지역화폐";
     const text = "희망화성지역화폐 총 보유 잔액 88,000원";
     if (platform === "iOS") {
       await expect(shortcut("[카드알림]\n" + title + "\n" + text)).resolves.toMatchObject({ status: 204 });
     } else {
-      await expect(submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard",
-        notification: { ...raw.notification, textLines: [text], title } }, context))
-        .resolves.toMatchObject({ result: { deviceProcessing: "queued" } });
+      const { paymentObservation: _payment, ...onlyBalance } = currencyEnvelope;
+      const { result } = platform === "Android raw"
+        ? await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard",
+          notification: { ...raw.notification, textLines: [text], title } }, context)
+        : await submitCaptureEnvelope.run(onlyBalance, context);
+      expect(result).toMatchObject({ completion: "terminal", balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } });
+      expect(result.quickEditPending).toBeUndefined();
+      expect(result.transactionResult).toBeUndefined();
     }
-    const path = root + "localCurrencyBalances/gyeonggi";
-    expect(decode(path)).toMatchObject({ balanceInWon: 88000, balanceVersion: 1 });
+    expect(memory.paths("notification_debug_logs/")).toEqual([]);
+    expect(memory.documentsInCollection(root + "captureSubmissionReceipts")).toEqual([]);
+    expect(memory.documentsInCollection(root + "deviceSignals")).toEqual([]);
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
-    expect(decode(path)).toMatchObject({ balanceInWon: 88000, balanceVersion: 1 });
+    expectNoBalance(memory, root);
     expect(rows()).toHaveLength(0);
     expect(send).not.toHaveBeenCalled();
     expect(unavailable).not.toHaveBeenCalled();
@@ -668,13 +780,13 @@ describe("기기 전용 가구의 결제 수신", () => {
     await expect(submitAndroidRawNotification.run(raw, context)).rejects.toMatchObject({ code: "already-exists" });
   });
 
-  it("취소 또는 결제 중복으로 잔액만 저장한 경우에는 대기 편집창을 열지 않는다", async () => {
+  it("취소 또는 결제 중복에는 대기 편집창을 열지 않는다", async () => {
     const { enqueue, context, submitAndroidRawNotification, submitCaptureEnvelope } = await setup();
     const cancel = { ...typed, paymentObservation: { ...typed.paymentObservation, observationType: "cancellation" } };
     const cancelled = await submitCaptureEnvelope.run(cancel, context);
     expect(cancelled.result.deviceProcessing).toBe("queued");
     expect(cancelled.result.quickEditPending).toBeUndefined();
-    enqueue.mockResolvedValueOnce("balance-only");
+    enqueue.mockResolvedValueOnce("duplicate");
     const duplicate = await submitAndroidRawNotification.run(raw, context);
     expect(duplicate.result.deviceProcessing).toBe("queued");
     expect(duplicate.result.quickEditPending).toBeUndefined();
@@ -737,6 +849,39 @@ describe("기기 전용 가구의 결제 수신", () => {
     expect(current.result.transactionResult).not.toHaveProperty("quickEditSnapshot.nativeQuickEdit");
     expect(await submitAndroidRawNotification.run(raw, context)).toEqual(current);
     expect(JSON.stringify(memory.paths().map(path => memory.document(path)))).not.toContain(request.nativeQuickEdit);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each(["Android", "iOS"])("일반 가구의 %s 지역화폐 결제는 재전송해도 지출 한 건만 저장한다", async platform => {
+    const { memory, submitAndroidRawNotification, context, shortcut, enqueue } = await setup("other");
+    const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
+    snapshot.createTime = Timestamp.fromMillis(1000);
+    onTestFinished(() => { delete snapshot.createTime; });
+    const root = "households/other/";
+    memory.seed(root + "categoryCatalog/current", categoryCatalogDocument("other", [{ categoryId: "etc" }],
+      { defaultCategoryId: "etc" }));
+    memory.seed(root + "registeredCards/경기지역화폐", {
+      householdId: "other", ownerMemberId: "member", companyLabel: "경기지역화폐",
+    });
+    const title = "결제 완료 3,500원";
+    const textLines = ["테스트약국", "희망화성지역화폐 총 보유 잔액 96,500원"];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (platform === "Android") {
+        const response = await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard",
+          notification: { ...raw.notification, title, textLines } }, context);
+        expect(response.result).toMatchObject({ completion: "terminal", transactionResult: { kind: "created",
+          quickEditSnapshot: { amountInWon: 3500 } }, balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } });
+      } else {
+        await expect(shortcut(["[카드알림]", title, ...textLines].join("\n"))).resolves.toMatchObject({
+          status: 200, body: { transaction: { kind: "created" } },
+        });
+      }
+    }
+    expect(memory.documentsInCollection(root + "ledgerTransactions")).toMatchObject([
+      { value: { amountInWon: 3500, localCurrencyType: "gyeonggi" } },
+    ]);
+    expectNoBalance(memory, root);
+    expect(memory.paths("notification_debug_logs/")).toEqual([]);
     expect(enqueue).not.toHaveBeenCalled();
   });
 

@@ -8,14 +8,14 @@
 
 ## 1. 독립 모듈 책임
 
-지역화폐 잔액 모듈은 금융 알림에서 관찰된 경기·대전·세종 지역화폐 잔액을 가구 범위의 최신 잔액으로 저장하고 조회하는 책임을 가집니다. 결제 거래와 잔액은 서로 다른 Aggregate로 다루며, 알림 수집 모듈에서 검증된 잔액 관찰 결과만 입력받습니다.
+기존 경기·대전·세종 잔액 기록은 보존합니다. 모든 가구에서 Android와 iOS 알림으로 잔액을 생성하거나 갱신하지 않습니다. 아래의 쓰기 계약과 관련 테스트는 구버전 호환 동작을 설명합니다. 현재 알림 수집 정책은 [ING-009](../../../payment-capture/modules/android-payment-ingestion/requirements.md)를 따릅니다.
 
 이 모듈이 보장할 핵심 불변식은 다음과 같습니다.
 
 - 잔액은 가구와 통화 유형의 조합으로 식별합니다.
 - 같은 식별자에는 최신 잔액 문서 하나만 존재합니다.
 - 잔액은 원 단위 정수이며 관찰 시각과 함께 저장합니다.
-- 거래 저장 성공 여부와 무관하게 유효한 잔액 관찰은 독립적으로 반영할 수 있습니다.
+- 기존 잔액은 알림의 수신·재처리·중복 판정으로 변경되지 않습니다.
 - Repository 실패와 아직 잔액이 없는 상태를 구분합니다.
 
 [DEC-008](../../../../governance/decisions.md#dec-008)에 따라 잔액 identity는 `가구 ID + 지역화폐 유형`이며, 홈 표시 유형의 선택은 Home Preferences가 소유합니다.
@@ -24,8 +24,8 @@
 
 ### 포함
 
-- 검증된 지역화폐 잔액 관찰 명령 수신
-- 가구·통화 유형별 잔액 생성 또는 갱신
+- 이전 버전에서 저장한 잔액 조회
+- 이전 잔액 저장 계약의 호환성 검증
 - 잔액·통화 유형·갱신 시각 조회와 실시간 구독
 - 구형 통화 유형 누락 문서의 기본값 호환
 
@@ -61,11 +61,11 @@
 ### 의존 모듈·포트
 
 - [가구·접근 모듈](../../../access-household/modules/household-access/requirements.md): 유효한 가구 범위를 제공합니다.
-- [Android 결제 수집 모듈](../../../payment-capture/modules/android-payment-ingestion/requirements.md): 출처와 본문을 검증한 잔액 관찰 명령을 제공합니다.
+- [Android 결제 수집 모듈](../../../payment-capture/modules/android-payment-ingestion/requirements.md): 결제와 함께 온 잔액도 저장 없이 처리를 끝냅니다.
 - Clock: 관찰·갱신 시각을 주입합니다.
 - Balance Repository: 가구·통화 유형 유일 키를 원자적으로 upsert합니다.
 
-[거래 원장 모듈](../ledger/requirements.md)과는 저장 의존성이 없습니다. 하나의 알림에서 결제와 잔액이 함께 추출되어도 두 공개 계약의 결과를 각각 관측합니다.
+[거래 원장 모듈](../ledger/requirements.md)과는 저장 의존성이 없습니다. 결제와 잔액이 함께 추출되면 원장에만 결제 내역을 기록합니다.
 
 Android 알림의 package·title·body 판별과 경기·대전·세종 원문 parsing은 [Android 결제 수집 모듈의 `PARSE-GYEONGGI-001`, `PARSE-DAEJEON-001`, `PARSE-SEJONG-001`](../../../payment-capture/modules/android-payment-ingestion/requirements.md#52-지원-입력-형식)이 소유하고 Canonical `T-PARSE-001`로 검증합니다. 이 모듈의 경계는 parser가 만든 원문 없는 `BalanceObservation.v1`부터 시작하며 parser 규칙을 반복 구현하지 않습니다. 거래·잔액 branch 조정과 부분 재시도는 같은 모듈의 `ING-009`·`T-ING-BAL-001`이 소유하고, Local Currency는 전달받은 balance branch key의 독립 commit·receipt·result replay를 보장합니다.
 
@@ -77,7 +77,7 @@ Android 알림의 package·title·body 판별과 경기·대전·세종 원문 p
 | BAL-002 | 목표 명세 | 가구 ID와 지역화폐 유형을 유일 identity로 사용하여 유형별 최신 잔액 문서를 원자적으로 upsert한다. | 한 가구의 경기·대전·세종 잔액은 서로 덮어쓰지 않는다. 가구 하위의 유형별 문서와 이전 형식의 호환 문서를 함께 갱신한다. | [AndroidCaptureDelivery](../../../../../../android/app/src/main/java/com/household/account/paymentcapture/AndroidCaptureDelivery.kt), [DEC-008](../../../../governance/decisions.md#dec-008) | I |
 | BAL-003 | 현재 명세 | 잔액 문서에는 가구, localCurrency 유형, 정수 잔액, 통화 유형, 관찰·갱신 시각을 저장한다. | 레거시 통화 유형 누락은 `legacy-unknown`·표시명 `지역화폐`로 읽고 특정 지역화폐 유형으로 추정하지 않는다. 음수 전용 거부·0원 보정·마지막 정상값 대체는 하지 않고 정수 관찰값을 그대로 저장한다. | 같은 근거, [DEC-044](../../../../governance/decisions.md#dec-044), [DEC-057](../../../../governance/decisions.md#dec-057) | I |
 | BAL-004 | 현재 명세 | Web app shell은 Canonical 가구 하위 경로에서 지역화폐 최신 잔액을 직접 구독하고 첫 서버 snapshot 뒤 Home Preferences가 선택한 유형을 표시한다. 유형이 하나뿐이면 그 유형을 자동 표시한다. 이 구독은 내부 route와 연·월 변경을 넘어 유지한다. | localStorage 표시 Snapshot과 최초 Firestore cache snapshot은 사용하지 않는다. 구독 key는 `{sessionGeneration, householdId}`이며 로그아웃·SessionScope 변경에서 종료한다. `permission-denied`로 listener가 종료되면 마지막 in-memory 잔액은 유지하고 Session 권위 결과가 같은 scope이면 epoch로 재연결하며, 다른 scope가 확정될 때만 값을 폐기한다. 여러 유형인데 선택이 없을 때 임의의 첫 문서를 표시하지 않는다. | [balanceService](../../../../../../web/src/lib/balanceService.ts), [DEC-008](../../../../governance/decisions.md#dec-008), [DEC-068](../../../../governance/decisions.md#dec-068) | I, UI |
-| BAL-005 | 목표 명세 | `RecordBalanceObservation`은 거래 생성·카드 매칭·가맹점 mapping을 입력으로 요구하지 않고 독립된 balance branch key와 receipt로 commit하며 balance-only 입력을 허용한다. | 거래·잔액 branch의 호출 순서·부분 재시도는 Payment Capture `ING-009`가 소유한다. 거래 branch가 없거나 거부·실패해도 유효한 잔액은 독립 commit되고, 잔액 일시 실패는 이미 확정된 거래를 되돌리지 않는다. 같은 observation 재생은 저장된 결과를 반환하고 잔액 version·Event를 중복 증가시키지 않는다. | [Android 결제 수집 ING-009](../../../payment-capture/modules/android-payment-ingestion/requirements.md#51-수집출처-선택중복-처리), [DEC-008](../../../../governance/decisions.md#dec-008) | U, I, C |
+| BAL-005 | 현재 명세 | 결제·취소·잔액 전용 알림 모두 잔액 저장을 요청하지 않는다. | 기존 잔액과 홈 설정을 유지하고 미완료 잔액 요청도 쓰기 없이 종료한다. | [Android 결제 수집 ING-009](../../../payment-capture/modules/android-payment-ingestion/requirements.md#51-수집출처-선택중복-처리), [DEC-008](../../../../governance/decisions.md#dec-008) | U, I, C |
 
 ## 6. 모듈 결함
 
@@ -102,7 +102,7 @@ Android 알림의 package·title·body 판별과 경기·대전·세종 원문 p
 | T-BAL-005 | 목표 | 한 가구에 경기·대전·세종 잔액 알림 / 저장·유형별 조회 / 세 유형의 최신값을 독립 유지하고 서로 덮어쓰지 않음 | BAL-002, DEC-008 |
 | T-BAL-006 | 목표 | 최초 서버 read 실패와 서버값 표시 뒤 transient/permission-denied listener 실패, 권한 해석의 같은/다른 scope / Web·Android 조회 / 최초 실패는 과거 local 값으로 숨기지 않고 잔액 없음과 구분하며, 이미 표시한 서버값은 해석 중 유지하고 같은 scope면 epoch 재연결·다른 scope 확정 뒤 폐기 | BAL-004 |
 | T-BAL-007 | 목표 | 같은 가구·통화 잔액을 동시에 두 번 upsert / 저장 / 유일 문서 하나에 마지막 정책의 값 반영 | BAL-002, BAL-003 |
-| T-BAL-008 | 목표 | balance-only, 거래 거부·실패+유효 잔액, 거래 성공+잔액 retry, terminal observation 재생 / Payment Capture branch coordinator와 RecordBalanceObservation / 성공 branch rollback·재호출 없이 실패 branch만 같은 key로 재시도하고 Balance version·Event 중복 증가 없음 | BAL-005, ING-009, T-ING-BAL-001 |
+| T-BAL-008 | 현재 | 결제와 잔액이 함께 온 알림, 잔액 전용 및 이전 미처리 알림 재생 시 기존 잔액 보존과 거래 중복 방지 확인 | BAL-005, ING-009, T-ING-BAL-001 |
 
 ## 9. 코드 근거
 

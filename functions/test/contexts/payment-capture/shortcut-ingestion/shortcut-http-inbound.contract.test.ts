@@ -616,8 +616,8 @@ describe("iPhone Shortcut HTTP 인바운드 공개 계약", () => {
     expectNoIntake(subject);
   });
 
-  it("[IOS-016][BAL-005] 잔액만 확인된 앱 알림은 저장 후 본문 없는 204를 재생한다", async () => {
-    const subject = createSubject(fixture({ intakeOutcome: "balance-recorded" }));
+  it("[IOS-016][BAL-005] 잔액 전용 알림은 저장 요청 없이 204를 반환하고 재전송도 처리하지 않는다", async () => {
+    const subject = createSubject(fixture());
     const request = validRequest({
       body: {
         contractVersion: "shortcut-payment.v1",
@@ -626,10 +626,7 @@ describe("iPhone Shortcut HTTP 인바운드 공개 계약", () => {
     });
     expect(await subject.handle(request)).toEqual({ status: 204, body: null });
     expect(await subject.handle(request)).toEqual({ status: 204, body: null });
-    expect(subject.intakeRequests()).toMatchObject([{
-      actor: { householdId: "household-a", actingMemberId: "member-a" },
-      parsed: { kind: "BalanceOnly", balance: { localCurrencyType: "gyeonggi", amountInWon: 88_000 } },
-    }]);
+    expectNoIntake(subject);
   });
 
   it("[T-IOS-002] schema는 맞지만 지원하지 않는 message는 422 parse 오류로 구분한다", async () => {

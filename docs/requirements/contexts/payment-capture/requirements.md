@@ -7,7 +7,7 @@
 
 ## 1. 책임과 경계
 
-Payment Capture Context는 **외부 결제·잔액 관찰을 신뢰 가능한 거래 생성·취소와 잔액 갱신 의도로 변환하는 과정**을 소유한다. 등록 카드와 가맹점 규칙을 기준정보로 관리하고, Android 알림과 iOS Shortcut이라는 서로 다른 입력 채널을 하나의 채널 중립 `CaptureEnvelope.v1`으로 수렴시킨다. Envelope는 선택적 `paymentObservation`·`balanceObservation` 중 하나 이상을 가지며 Shortcut은 payment branch만 사용한다.
+Payment Capture Context는 **외부 결제 알림을 검증하여 거래를 생성하거나 취소하는 과정**을 소유한다. 등록 카드와 가맹점 규칙을 기준정보로 관리하고, Android 알림과 iOS Shortcut이라는 서로 다른 입력 채널을 하나의 채널 중립 `CaptureEnvelope.v1`으로 수렴시킨다. 거래와 잔액을 구별해 결제·취소만 처리한다. 두 채널 모두 잔액을 저장하지 않는다.
 
 논리적으로는 하나의 업무 Context지만 물리 실행 위치는 나뉜다.
 
@@ -85,7 +85,7 @@ CaptureSubmissionReceipt는 원문을 저장하지 않고 정규화된 최소 pa
 6. Android와 Shortcut은 영속 거래 중복을 각자 판정하지 않는다.
 7. fingerprint는 DEC-003 tuple에 카드와 source를 포함하지 않는다.
 8. 거래 생성과 fingerprint claim의 최종 원자성은 Ledger가 보장한다.
-9. 거래 결과와 지역화폐 잔액 결과는 별도로 관측한다.
+9. 지역화폐 잔액은 저장하거나 재시도하지 않는다. 잔액만 확인된 알림은 진단 원문도 남기지 않는다.
 10. 저장이 확인되기 전에 성공 broadcast나 QuickEdit을 실행하지 않는다.
 11. 금액·정규 가맹점·카드 완전 일치 후보가 없으면 아무 원장 데이터도 변경하지 않고, 완전 일치 후보가 여러 건이면 임의 자동 삭제 대신 `NeedsConfirmation`을 표현해야 한다.
 12. 알림 원문은 Wire Contract, Outbox, Domain Event에 포함하지 않는다.
@@ -146,7 +146,7 @@ Android/Shortcut input
   → Ledger.RecordCapturedTransaction
   → Created | Duplicate
   → CaptureSubmissionReceipt typed result 확정
-  → 선택 BalanceObservation 독립 반영
+  → 구버전 잔액 분기는 저장 없이 종결
   → 채널별 typed result
 ```
 

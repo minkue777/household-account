@@ -310,7 +310,7 @@ describe("결제 예외 재처리", () => {
     }
   });
 
-  it("기존 제출 경로로 규칙·잔액·퀵에딧·취소를 반영하고 iOS 자동 및 수동 알림을 한 번씩 보낸다", async () => {
+  it("잔액을 남기지 않고 규칙·퀵에딧·취소를 반영하며 iOS 자동 및 수동 알림을 한 번씩 보낸다", async () => {
     const state = await fixture();
     const { raw, db, android, ios, blocked } = state;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -337,6 +337,7 @@ describe("결제 예외 재처리", () => {
         () => replay(actor, request));
     }
     const request = await received(state, { ...android, envelope: { ...android.envelope, balanceObservation: balance } });
+    expect(JSON.parse(request.payload).envelope).not.toHaveProperty("balanceObservation");
     // 수신 후 발신자가 예외 계정이 되어도 재생은 동반 기기의 권한과 키만 사용한다.
     vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", sha256(JSON.stringify([householdId, "user", "member"])));
     expect(() => replay(caller, request)).toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
@@ -349,12 +350,14 @@ describe("결제 예외 재처리", () => {
     expect(raw.document(dedup + incomingApprovalFingerprint(android))).toBeUndefined();
     expect(await submitDeviceCapture(db, { ...android, rootIdempotencyKey: "different-request" })).toBe("duplicate");
     await expect(replayDeviceCapture(caller, request)).resolves.toEqual({ status: "duplicate" });
-    expect(stored(root + "/localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 9876, balanceVersion: 1 });
+    expect(raw.paths(root + "/localCurrencyBalances/")).toEqual([]);
+    expect(raw.paths(root + "/balanceObservationReceipts/")).toEqual([]);
     const cancellation = await received(state, { ...android, rootIdempotencyKey: "cancel",
-      envelope: { ...android.envelope, observationId: "cancel", paymentObservation: {
+      envelope: { ...android.envelope, observationId: "cancel", balanceObservation: balance, paymentObservation: {
         ...payment, observationType: "cancellation", branchId: "cancel:payment",
       } },
     });
+    expect(JSON.parse(cancellation.payload).envelope).not.toHaveProperty("balanceObservation");
     await expect(replayDeviceCapture(caller, cancellation)).resolves.toEqual({ status: "applied" });
     expect(raw.document(root + "/ledgerTransactions/" + applied.transactionId)).toBeUndefined();
     expect(send).not.toHaveBeenCalled();
@@ -418,8 +421,9 @@ describe("결제 예외 재처리", () => {
 
 describe("기기 전용 결제 수신", () => {
   it.each([
-    ["android", false], ["ios", false], ["android", true], ["ios", true],
-  ] as const)("%s 승인은 기기 재처리 없이 한 번만 기록한다 (잔액 포함 %s)", async (source, withBalance) => {
+    ["android", false, false], ["ios", false, false], ["android", true, false], ["ios", true, false],
+    ["android", true, true], ["ios", true, true],
+  ] as const)("%s 승인만 한 번 기록한다 (잔액 포함 %s, 기존 잔액 %s)", async (source, withBalance, hasPrior) => {
     const state = await fixture();
     const { db, raw, blocked } = state;
     raw.seed(config, { ...settings, publicClassificationReady: true });
@@ -427,6 +431,11 @@ describe("기기 전용 결제 수신", () => {
     raw.seed(root + "/categoryCatalog/current", { ...catalog, categoryOptionsVersion: catalog.catalogVersion,
       categoryOptions: categories.map(({ budgetInWon: _budget, ...row }) => row) });
     raw.seed(root + "/registeredCards/card", { householdId, companyLabel: "국민", lastFour: "1234", ownerMemberId: "member" });
+    const balancePath = root + "/localCurrencyBalances/gyeonggi";
+    const previous = { householdId, localCurrencyType: "gyeonggi", balanceId: "previous", balanceVersion: 7,
+      observationBoundVersion: 7, updatedAt: Timestamp.fromMillis(Date.parse(observedAt) - 60_000), privateFieldsV1: { balanceInWon: "protected" } };
+    if (hasPrior) raw.seed(balancePath, previous);
+    const before = raw.document(balancePath);
     const command = { ...state[source], envelope: { ...state[source].envelope, ...(withBalance ? { balanceObservation: balance } : {}),
       paymentObservation: { ...payment, cardEvidence: { companyLabel: "국민", maskedToken: "1234" } },
     } };
@@ -456,16 +465,18 @@ describe("기기 전용 결제 수신", () => {
       amountInWon: 1234, creatorMemberId: "member", originChannel: command.envelope.originChannel,
     });
     expect(raw.paths(legacyInbox)).toEqual([]);
+    expect(raw.document(balancePath)).toEqual(before);
+    expect(raw.paths(root + "/balanceObservationReceipts/")).toEqual([]);
+    expect(raw.paths(root + "/homePreferences/")).toEqual([]);
+    expect(raw.paths("balances/")).toEqual([]);
+    expect(raw.transactionReads().filter(({ path }) => path.includes("/localCurrencyBalances/") || path.includes("/balanceObservationReceipts/"))).toEqual([]);
     if (withBalance) {
-      const balancePath = root + "/localCurrencyBalances/gyeonggi";
-      expect(raw.document(balancePath)?.balanceInWon).toBeUndefined();
-      expect(decodeProtectedDocument(deviceKey, householdId, balancePath, raw.document(balancePath)!)).toMatchObject({
-        balanceVersion: 1, balanceInWon: 9876,
-      });
-      expect(raw.paths(root + "/balanceObservationReceipts/")).toHaveLength(1);
       const receipt = raw.document(receipts + deviceCaptureMessageId(command));
-      expect(receipt?.status).toBe("applied");
+      expect(receipt).toMatchObject({ status: "applied", fingerprint: command.envelope.rawPayloadHash });
       expect(receipt?.packet).toBeUndefined();
+      expect(receipt?.retryAt).toBeUndefined();
+      expect(raw.document("commandReceipts/payment-capture-ledger/receipts/" + commandReceiptId(householdId, payment.branchId)))
+        .toMatchObject({ status: "completed", deviceReceipt: { messageId: deviceCaptureMessageId(command) } });
     } else {
       expect(raw.paths(receipts)).toEqual([]);
       expect(raw.paths(dedup)).toEqual([]);
@@ -511,24 +522,50 @@ describe("기기 전용 결제 수신", () => {
       paymentObservation: { ...payment, amountInWon: 9999 } } })).toBe("conflict");
   });
 
-  it("잔액 단독 수신은 승인 키를 만들지 않고, 빈 알림과 검증 해시 불일치는 저장하지 않는다", async () => {
-    const { db, raw, android, blocked } = await fixture();
+  it.each(["android", "ios"] as const)("%s 복합 알림은 재처리 봉투에 지역화폐 종류만 보존하고 재전송 지문은 유지한다", async source => {
+    const state = await fixture();
+    const { db, raw } = state;
+    const command = state[source];
+    const id = source === "ios" ? credentialId : undefined;
+    const incoming = { ...command, verifiedRawPayloadHash: undefined, envelope: { ...command.envelope,
+      paymentObservation: { ...payment, localCurrencyType: "gyeonggi" as const }, balanceObservation: balance } };
+    expect(await submitDeviceCapture(db, incoming, id)).toBe("queued");
+    const pending = open(raw, incoming);
+    expect(pending.envelope).not.toHaveProperty("balanceObservation");
+    expect(pending.envelope.paymentObservation).toEqual(incoming.envelope.paymentObservation);
+    expect(await submitDeviceCapture(db, incoming, id)).toBe("duplicate");
+    if (source === "android") {
+      // 구형 APK는 원문 해시를 지정할 수 있어 미저장 잔액까지 원 요청 지문에 포함합니다.
+      expect(await submitDeviceCapture(db, { ...incoming, envelope: { ...incoming.envelope,
+        balanceObservation: { ...balance, balanceInWon: 0 } } })).toBe("conflict");
+    }
+    expect(open(raw, incoming)).toEqual(pending);
+    expect(raw.paths(receipts)).toHaveLength(1);
+    expect(raw.paths(root + "/balanceObservationReceipts/")).toEqual([]);
+    expect(raw.paths(root + "/localCurrencyBalances/")).toEqual([]);
+  });
+
+  it.each(["android", "ios"] as const)("%s 잔액 단독은 재수신해도 쓰기 없이 종료하고 발신 권한은 검증한다", async source => {
+    const state = await fixture();
+    const { db, raw, blocked } = state;
+    const command = state[source];
+    const id = source === "ios" ? credentialId : undefined;
     raw.seed(config, { ...settings, publicClassificationReady: true });
-    const { paymentObservation: _payment, ...empty } = android.envelope;
-    await expect(submitDeviceCapture(db, { ...android, envelope: empty })).rejects.toThrow("DEVICE_CAPTURE_INVALID");
-    await expect(submitDeviceCapture(db, { ...android, verifiedRawPayloadHash: "sha256:" + sha256("wrong") }))
+    const before = raw.paths();
+    const { paymentObservation: _payment, ...empty } = command.envelope;
+    await expect(submitDeviceCapture(db, { ...command, envelope: empty }, id)).rejects.toThrow("DEVICE_CAPTURE_INVALID");
+    await expect(submitDeviceCapture(db, { ...command, verifiedRawPayloadHash: "sha256:" + sha256("wrong") }, id))
       .rejects.toThrow("DEVICE_CAPTURE_INVALID");
-    const incoming = { ...android, envelope: { ...empty, balanceObservation: balance } };
-    expect(await submitDeviceCapture(db, incoming)).toBe("queued");
-    expect(await submitDeviceCapture(db, incoming)).toBe("duplicate");
-    const receipt = raw.document(receipts + deviceCaptureMessageId(incoming));
-    expect(receipt?.status).toBe("applied");
-    expect(receipt?.packet).toBeUndefined();
-    expect(raw.document(root + "/localCurrencyBalances/gyeonggi")).toMatchObject({
-      balanceVersion: 1, privateFieldsV1: expect.any(Object),
-    });
-    expect(raw.paths(legacyInbox)).toEqual([]);
-    expect(raw.paths(dedup)).toHaveLength(0);
+    const incoming = { ...command, envelope: { ...empty, balanceObservation: { ...balance, balanceInWon: 0 } } };
+    const notify = vi.fn(async () => {});
+    const submit = () => submitDeviceCapture(db, incoming, id, notify);
+    expect(await submit()).toBe("balance-only");
+    expect(await submit()).toBe("balance-only");
+    if (source === "ios") raw.seed(credential, { ...grant, capabilities, status: "revoked" });
+    else raw.seed(root + "/memberships/user", { ...membership, capabilities: ["household.read"] });
+    await expect(submit()).rejects.toThrow(CaptureMembershipLost);
+    expect(raw.paths()).toEqual(before);
+    expect(notify).not.toHaveBeenCalled();
     expect(blocked).not.toHaveBeenCalled();
   });
 
@@ -548,7 +585,7 @@ describe("기기 전용 결제 수신", () => {
     expect(blocked).not.toHaveBeenCalled();
   });
 
-  it("다른 채널의 중복 승인과 함께 도착한 잔액은 결제 정보 없이 한 번 보존한다", async () => {
+  it("다른 채널의 중복 승인과 함께 온 잔액은 이전 잔액을 바꾸거나 재처리 봉투를 만들지 않는다", async () => {
     const { db, raw, ios, android } = await fixture();
     await submitDeviceCapture(db, android);
     raw.seed(config, { ...settings, publicClassificationReady: true });
@@ -556,13 +593,13 @@ describe("기기 전용 결제 수신", () => {
     raw.seed(root + "/localCurrencyBalances/gyeonggi", previous);
     const other = { ...ios, approvalAmountInWon: 2300, parsedMemo: "테스트 메모",
       envelope: { ...ios.envelope, balanceObservation: balance } };
-    expect(await submitDeviceCapture(db, other, credentialId)).toBe("balance-only");
-    const { paymentObservation: _payment, ...rest } = other.envelope;
-    expect(open(raw, other)).toEqual({ actor: ios.actor, rootIdempotencyKey: ios.rootIdempotencyKey, envelope: rest });
-    expect(raw.document(receipts + deviceCaptureMessageId(other))?.retryAt).toBeGreaterThan(0);
-    expect(raw.document(root + "/localCurrencyBalances/gyeonggi")).toEqual(previous);
+    const before = raw.paths();
     expect(await submitDeviceCapture(db, other, credentialId)).toBe("duplicate");
-    expect(raw.paths(receipts)).toHaveLength(2);
+    expect(await submitDeviceCapture(db, other, credentialId)).toBe("duplicate");
+    expect(raw.document(receipts + deviceCaptureMessageId(other))).toBeUndefined();
+    expect(raw.document(root + "/localCurrencyBalances/gyeonggi")).toEqual(previous);
+    expect(raw.paths()).toEqual(before);
+    expect(raw.paths(receipts)).toHaveLength(1);
     expect(raw.paths(dedup)).toHaveLength(1);
   });
 

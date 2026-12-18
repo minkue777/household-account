@@ -78,20 +78,12 @@ export async function publishClassification(db: Firestore, id: string) {
       throw new Error("DEVICE_VISIT_REQUIRED");
     }
     if (policy.publicClassificationReady === true) return;
-    const [current, rules, claims, balances] = await Promise.all([
+    const [current, rules, claims] = await Promise.all([
       tx.get(catalog), tx.get(home.collection("merchantRules")), tx.get(home.collection("merchantRuleClaims")),
-      tx.get(home.collection("localCurrencyBalances").select("observedAt", "updatedAt", "balanceVersion", "displayName")),
     ]);
     if (!current.exists) throw new Error("CATEGORY_CATALOG_INVALID");
     const { categories, catalogVersion } = readCategoryCatalogDocument(current.data(), id);
     tx.update(catalog, { categoryOptions: categoryOptions(categories), categoryOptionsVersion: catalogVersion });
-    for (const doc of balances.docs) {
-      const { observedAt, updatedAt, balanceVersion, displayName } = doc.data();
-      if (displayName === undefined && Number.isSafeInteger(balanceVersion) && balanceVersion > 0 &&
-          typeof observedAt === "string" && Date.parse(observedAt) <= updatedAt?.toMillis?.()) {
-        tx.update(doc.ref, { observationBoundVersion: balanceVersion });
-      }
-    }
     // 경로로만 소유자를 표시한 과거 문서에만 보완합니다. 명시된 소유자가 다르면 저장을 거부합니다.
     for (const doc of rules.docs) tx.set(doc.ref, { householdId: id, ...legacyRule(doc.data()) });
     for (const doc of claims.docs) tx.set(doc.ref, { householdId: id, ...doc.data() });

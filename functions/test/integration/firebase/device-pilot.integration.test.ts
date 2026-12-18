@@ -94,6 +94,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
     await db.doc(balance).set({ householdId, balanceVersion: 2, balanceInWon: 35000,
       balanceId: `local-currency-balance:v2:${encodeURIComponent(householdId)}:gyeonggi`, localCurrencyType: "gyeonggi",
       observedAt: "2026-01-01T01:00:00Z", updatedAt: Timestamp.fromMillis(Date.parse("2026-01-01T01:01:00Z")) });
+    const originalBalance = await raw.doc(balance).get();
     await raw.doc(root + "/registeredCards/test").set({ householdId, ownerMemberId: memberId,
       companyLabel: "국민", lastFour: "1234" });
     await raw.doc(root + "/notificationRecipientPreferences/" + memberId).set({
@@ -119,7 +120,8 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       stop();
       expect((await raw.doc(claim).get()).data()).toMatchObject({ householdId, token: "합성", publicRuleVersion: 1 });
       const storedBalance = (await raw.doc(balance).get()).data()!;
-      expect(storedBalance.observationBoundVersion).toBe(2);
+      expect(storedBalance).toEqual(originalBalance.data());
+      expect(storedBalance.balanceVersion).toBe(2);
       expect(storedBalance).not.toHaveProperty("balanceInWon");
       expect(openMap(secret, householdId, balance, storedBalance.privateFieldsV1)).toMatchObject({ balanceInWon: 35000 });
       const display = (await raw.doc(catalog).get()).data()!;
@@ -184,9 +186,14 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       }, undefined, notify);
       await expect(Promise.all([combined(), combined()])).resolves.toEqual(expect.arrayContaining(["queued", "duplicate"]));
       expect((await raw.collection(root + "/ledgerTransactions").get()).size).toBe(2);
-      const updated = (await raw.doc(balance).get()).data()!;
-      expect(updated.balanceVersion).toBe(3);
-      expect(openMap(secret, householdId, balance, updated.privateFieldsV1)).toMatchObject({ balanceInWon: 33500 });
+      const branchReceipt = createHash("sha256").update(householdId + "\0combined-approval").digest("hex");
+      expect((await raw.doc("commandReceipts/payment-capture-ledger/receipts/" + branchReceipt).get()).data())
+        .toMatchObject({ householdId, status: "completed", deviceReceipt: { fingerprint: combinedHash } });
+      const after = await raw.doc(balance).get();
+      expect(after.updateTime).toEqual(originalBalance.updateTime);
+      expect(after.data()).toEqual(originalBalance.data());
+      expect((await raw.collection(root + "/balanceObservationReceipts").get()).empty).toBe(true);
+      expect((await raw.collection("balances").get()).empty).toBe(true);
       await expect(receive()).resolves.toEqual({ ...empty, quickEditIds: [expect.any(String)] });
       await expect(receive()).resolves.toEqual(empty);
       expect((await raw.collection(root + "/deviceCaptureInbox").get()).empty).toBe(true);
@@ -195,7 +202,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
     } finally { stop(); vi.unstubAllEnvs(); }
   }, 30000);
 
-  it("기기가 닫힌 동안 지역화폐를 갱신하고 재전송이나 늦은 잔액으로 덮어쓰지 않는다", async () => {
+  it("기기가 닫힌 동안 잔액 단독·중복·지연 알림은 영수증과 재처리 신호도 남기지 않는다", async () => {
     const key = Buffer.alloc(32, 1);
     const receiver = await createInboxReceiver(await crypto.subtle.importKey("raw", key, "HKDF", false, ["deriveKey"]), householdId);
     await raw.doc("operations/devicePrivacyPilot").update({
@@ -217,34 +224,23 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
           balanceObservation: { branchId: observationId, currencyType: "gyeonggi", balanceInWon, observedAt } },
       });
     };
-    const balance = raw.doc(root + "/localCurrencyBalances/gyeonggi");
     vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
     try {
       const early = new Date(Date.now() - 86400000).toISOString();
-      expect(await send("first", early, 99000)).toBe("queued");
-      const firstBalance = (await balance.get()).data()!;
-      expect(firstBalance).toMatchObject({ observationBoundVersion: 1, balanceVersion: 1 });
-      const latest = new Date(firstBalance.updatedAt.toMillis() + 1).toISOString();
-      expect(await send("second", latest, 91000)).toBe("queued");
-      expect(await send("second", latest, 91000)).toBe("duplicate");
-      expect(await send("older", early, 97000)).toBe("queued");
-      const stored = (await balance.get()).data()!;
-      expect(stored.balanceVersion).toBe(2);
-      expect(stored.balanceInWon).toBeUndefined();
-      expect(stored.observedAt).toBeUndefined();
-      expect(openMap(key, householdId, balance.path, stored.privateFieldsV1)).toMatchObject({
-        balanceInWon: 91000, observedAt: latest,
-      });
-      expect((await raw.collection(root + "/balanceObservationReceipts").get()).size).toBe(2);
-      expect((await raw.collection(root + "/deviceCaptureInbox").get()).empty).toBe(true);
-      const retries = await raw.collection(root + "/captureSubmissionReceipts").where("retryAt", ">", 0).get();
-      expect(retries.size).toBe(1);
-      const result = await accessDevicePilot(isolated, uid, { action: "inbox", householdId, memberId });
-      expect(result).toMatchObject({ action: "inbox", rows: [{ messageId: retries.docs[0].id }] });
-      const pending = retries.docs[0];
-      expect(JSON.parse(await receiver.open(pending.id, pending.get("packet")))).toMatchObject({
-        envelope: { observationId: "older", balanceObservation: { balanceInWon: 97000 } },
-      });
+      const latest = new Date().toISOString();
+      expect(await send("first", early, 99000)).toBe("balance-only");
+      expect(await send("second", latest, 91000)).toBe("balance-only");
+      expect(await send("second", latest, 91000)).toBe("balance-only");
+      expect(await send("older", early, 97000)).toBe("balance-only");
+      for (const collection of ["localCurrencyBalances", "balanceObservationReceipts", "deviceCaptureInbox",
+        "captureSubmissionReceipts", "deviceCaptureDedup", "deviceSignals", "ledgerTransactions", "homePreferences"]) {
+        expect((await raw.collection(root + "/" + collection).get()).empty, collection).toBe(true);
+      }
+      expect((await raw.collection("balances").get()).empty).toBe(true);
+      await expect(accessDevicePilot(isolated, uid, { action: "inbox", householdId, memberId }))
+        .resolves.toEqual({ action: "inbox", rows: [] });
+      await raw.doc(binding).update({ capabilities: ["household.read"] });
+      await expect(send("unauthorized", latest, 10000)).rejects.toThrow();
       expect(deny).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
   });

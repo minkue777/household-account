@@ -9,7 +9,7 @@
 
 이 모듈은 Android 시스템 알림을 서버 권위의 결제 입력으로 변환하는 단일 유스케이스 경계를 소유합니다. Android는 등록 패키지 확인, 다목적 앱의 최소 전송 admission, 원문 envelope 생성·암호화 Queue만 담당합니다. Functions가 서버 Source Registry로 출처·parser를 선택하고 공급자별 파싱, 승인 저장 결정, 취소 대상 탐색을 수행하며 UI, Firestore SDK, FCM 전송 방식과 분리되어야 합니다.
 
-핵심 출력은 선택적인 승인·취소 후보와 선택적인 지역화폐 잔액 후보입니다. 한 알림에 두 후보가 함께 있거나 잔액만 있어도 각각 독립 branch로 제출하며, 실제 거래와 잔액 변경은 거래 원장·지역화폐 모듈의 공개 포트를 통해 요청합니다. 파서 개선용 원문 수집은 운영 Domain 규칙이 아니라 교체·제거 가능한 Diagnostic Adapter입니다.
+지역화폐 알림에서 승인·취소와 잔액을 구분합니다. 원장에는 결제 수단과 거래만 기록합니다. 잔액 전용 알림은 재시도하거나 진단 원문을 저장하지 않습니다.
 
 ## 2. 포함·제외 범위
 
@@ -62,7 +62,7 @@ Android→Functions 공개 입력 계약은 observation ID, 알림 패키지명,
 - 가구·카테고리: 가구 키와 기본 카테고리 조회
 - Android Host: 알림 접근 권한과 알림 전달
 - QuickEdit: 저장 성공 결과만 소비
-- 지역화폐 잔액: 거래 branch와 독립된 `RecordBalanceObservation` 결과 제공
+- 지역화폐 잔액은 거래 금액과 구분한 뒤 저장 없이 처리 종료
 - 진단 Adapter: 임시 원문 보관이며 Domain 출력이나 저장 성공 여부에 영향을 주지 않음
 
 ### 4.1 출처 패키지 계약
@@ -109,7 +109,7 @@ Android→Functions 공개 입력 계약은 observation ID, 알림 패키지명,
 | ING-006 | 현재 명세 | Google 메시지·Samsung 메시지·Android MMS와 카카오톡은 본문에 정수 원화 금액이 있는 메시지만 보낸다. 카카오톡은 현재 메시지를 독립 후보로 분리하고 과거 메시지는 제외한다. | 제목에만 금액이 있거나 민감정보가 있는 알림은 보내지 않는다. 거래 여부와 카드사·금액·가맹점은 서버에서 판정한다. | [알림 수집 Service](../../../../../../android/app/src/main/java/com/household/account/service/CardNotificationListenerService.kt), [Android 원문 후보 분리](../../../../../../android/app/src/main/java/com/household/account/paymentcapture/RawNotificationCandidateFactory.kt), [Android admission](../../../../../../android/app/src/main/java/com/household/account/paymentcapture/RawNotificationForwardingPolicy.kt), [카카오톡 복합 parser](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/kakaoTalkFinancialMessageProviderParser.ts), [서버 SMS parser](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts) | U, I |
 | ING-007 | 현재 명세 | Android와 단축어는 같은 서버 진입점에서 판정한다. 문자·카카오톡의 한 메시지와 앱 식별자가 없는 단축어 입력은 공통 공급자 목록으로 해석한다. 하나카드 괄호형 번호는 다섯 행 전체만 검증한다. 나머지는 KB → NH → 네이버페이 → 토스 → 카카오페이 → 온누리 → Paybooc → 삼성 → 롯데 → 경기 → 대전 → 세종 → 일반 카드 문자 → NH 납부 순으로 첫 성공을 사용한다. | 지역화폐는 서비스명 또는 지갑 표기를 확인한다. 은행 입출금·이체, 지역 혼합, 불완전한 거래는 지출과 잔액 모두 제외한다. 전용 앱은 등록 패키지에 대응하는 공급자만 실행한다. | [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts) | U, I, E2E |
 | ING-008 | 현재 명세 | Android는 `AndroidRawNotification.v1`과 observation ID를 원격 호출 직전 Android Keystore 키 기반 AES-256-GCM write-ahead journal에 먼저 저장하고 Functions에 즉시 제출한다. 정상 온라인 경로는 WorkManager를 예약하지 않으며 네트워크·일시 서버 오류 또는 `partial-retryable`일 때만 entry를 남기고 같은 idempotency key로 재시도한다. | terminal 응답은 서버의 QuickEdit follow-up을 표시 FIFO에 먼저 내구화한 뒤 journal entry를 삭제한다. 실패 entry의 최대 보존은 `queuedAt`부터 72시간이다. 로그아웃·멤버·가구 변경, 만료, 키 무효화·복호화 실패 시 삭제한다. 부분 retryable이면 entry와 terminal branch 표식을 유지하고 이미 생성된 거래의 QuickEdit 후속 효과는 반복하지 않는다. 전환 전 `CaptureEnvelope.v1` entry도 기존 callable로 전달해 유실하지 않는다. | [Android delivery](../../../../../../android/app/src/main/java/com/household/account/paymentcapture/AndroidCaptureDelivery.kt), [Android Queue](../../../../../../android/app/src/main/java/com/household/account/paymentcapture/CaptureDeliveryQueue.kt), [DEC-032](../../../../governance/decisions.md#dec-032), [DEC-066](../../../../governance/decisions.md#dec-066), [DEC-068](../../../../governance/decisions.md#dec-068) | U, I, 보안 E2E |
-| ING-009 | 목표 명세 | 한 알림에서 거래 후보와 잔액 후보를 독립 branch로 만들고 서버 receipt에 각 branch의 상태·결과·downstream key를 따로 보존한다. | balance-only는 Payment Configuration·Ledger를 호출하지 않는다. 카드 미등록·거래 parse 실패·Ledger 실패가 유효한 잔액 제출을 막지 않고, 잔액 실패도 이미 확정된 거래를 되돌리거나 실패로 바꾸지 않는다. 지역화폐 payment branch에는 parser가 검증한 localCurrencyType만 전달하고 홈 선택값으로 추정하지 않는다. | [알림 수집 Service](../../../../../../android/app/src/main/java/com/household/account/service/CardNotificationListenerService.kt), [지역화폐 잔액 요구사항](../../../household-finance/modules/local-currency/requirements.md#5-요구사항), [DEC-057](../../../../governance/decisions.md#dec-057) | U, I, C |
+| ING-009 | 현재 명세 | 지역화폐 결제·취소와 검증된 localCurrencyType을 유지한다. 잔액과 그 이력은 저장하지 않는다. | 구버전 복합 요청의 원래 거래 키와 지문은 유지한다. 잔액 전용 알림은 원장·진단·대기열을 만들지 않는다. 잔액 결과를 요구하는 구버전에는 BALANCE_TRACKING_DISABLED로 종결한다. | [알림 수집 Service](../../../../../../android/app/src/main/java/com/household/account/service/CardNotificationListenerService.kt), [지역화폐 잔액 요구사항](../../../household-finance/modules/local-currency/requirements.md#5-요구사항), [DEC-057](../../../../governance/decisions.md#dec-057) | U, I, C |
 
 ### 5.2 지원 입력 형식
 
@@ -180,7 +180,7 @@ Android→Functions 공개 입력 계약은 observation ID, 알림 패키지명,
 1. Android는 등록 package와 다목적 앱 admission을 통과한 알림의 raw DTO와 안정 observation ID를 만든다. 카카오톡 `MessagingStyle` 알림은 현재 메시지마다 독립 후보·observation을 만들고 과거 메시지는 수집하지 않으며, 본문에 원화 금액이 없는 대화는 raw DTO 생성 전에 제외한다.
 2. 후보별 30초 process-local 중복을 통과하면 raw DTO를 암호화 write-ahead journal에 먼저 기록하고 raw callable을 바로 호출한다. 정상 경로에서는 WorkManager를 예약하지 않으며 진단 원문 전송은 결제 경로와 경쟁하지 않도록 5초 뒤 best-effort로 시작한다.
 3. Functions는 매 호출의 Firebase Auth·App Check를 검증하고 UID의 권위 `PrincipalMembershipClaim` 한 문서로 현재 householdId·creatorMemberId를 정한다. Native token의 가구·멤버 claim은 발급 당시의 신원 힌트이며 현재 권위 결과와 다르면 수집을 거절한다. 메모리 Membership TTL이나 token claim만으로 권한을 승인하지 않는다. 전역 claim이 없는 전환 데이터만 기존 view·canonical 검증 경로를 사용한다.
-4. 서버 Source Registry의 package 전용 parser가 거래·잔액 후보를 만들고, Payment Configuration과 Ledger·Local Currency 공개 Port가 각 branch를 처리한다. `com.kakao.talk`은 `kakao-talk-financial-message`/`kakao-talk-financial-message-parser` 한 쌍으로만 선택되며, parser가 분류한 카드 결과와 도시가스 고지서 결과를 서로 다른 downstream 정책으로 보낸다.
+4. 서버 Source Registry의 package 전용 parser가 거래·잔액 후보를 만들고, Payment Configuration과 Ledger가 거래만 처리한다. `com.kakao.talk`은 `kakao-talk-financial-message`/`kakao-talk-financial-message-parser` 한 쌍으로만 선택되며, parser가 분류한 카드 결과와 도시가스 고지서 결과를 서로 다른 downstream 정책으로 보낸다.
 5. 일반 Android 승인 하나는 Ledger의 원자 멱등 receipt를 그대로 사용해 중복 root receipt를 만들지 않는다. 잔액을 함께 가진 복합 입력·취소는 root receipt와 하위 branch 고정 key로 중단 재시도를 복구한다. 거래가 있는 요청은 각 저장·재생 트랜잭션에서 현재 소속을 대조한다. 권한 상실은 `permission-denied`로 반환한다.
 6. 새 거래 성공 응답은 `quickEditSnapshot`을 포함한다. Android는 expected SessionScope가 그대로인지 확인하고 이를 암호화 QuickEdit 표시 FIFO에 내구화한 뒤 capture journal entry를 ack/delete하고, 별도 거래 Query 없이 Activity를 연다.
 7. 직접 호출이 실패하거나 일부 branch가 retryable이면 raw DTO와 terminal branch 표식을 journal에 남기고 `APPEND_OR_REPLACE` unique WorkManager로 최대 72시간 재시도한다. terminal direct 응답은 journal을 제거하고 Worker를 만들지 않는다.
@@ -246,7 +246,7 @@ Android→Functions 공개 입력 계약은 observation ID, 알림 패키지명,
 | T-ING-003 | 현재 명세 | 등록 KB package+KB 본문, 등록 KB package+토스 본문, 미등록 package+KB 본문, `com.kakao.talk`의 단일 Registry 항목, client parser/source 주입 / 서버 출처 판별·parse / KB fallback 없음, 미등록 parser 미실행, 카카오톡은 `kakao-talk-financial-message`와 `kakao-talk-financial-message-parser`만 선택, spoof 필드 계약 거부 | ING-002, DEC-005, DEC-066 |
 | T-QUEUE-001 | 현재 명세 | 온라인 terminal·원격 호출 중 process 종료·offline·앱 재시작·72시간 경계·partial 결과·follow-up enqueue 실패·레거시 entry·로그아웃·키 무효화 / write-ahead journal·direct submit·WorkManager 처리 / 항상 원격 호출 전 암호문 journal 존재, 온라인 terminal은 FIFO enqueue 뒤 journal 제거·Worker 없음, 실패는 같은 observation 재시도, partial 유지, QuickEdit 중복 없음, 레거시 callable 호환 | ING-008, DEC-032, DEC-066, DEC-068 |
 | T-DIAG-001 | 목표 | 인증 누락·전송 전 계정 전환·미등록 출처·민감정보·파싱 성공과 무결과·카드 미등록·중복·저장 실패·장기 경과 / 진단 수집·조회 / 허용된 파서 무결과의 원문만 보존, 비관리자 접근 거부, 별도 Secret 비수집, 업무 결과 불변 | ING-005, DEC-047 |
-| T-ING-BAL-001 | 목표 | balance-only, 카드 미등록+유효 잔액, 거래 성공+잔액 일시 실패, 거래 실패+잔액 성공, retry / submit / branch별 stable key·result 재생, 성공 branch 재호출·거짓 rollback 없음 | ING-008, ING-009 |
+| T-ING-BAL-001 | 현재 | 잔액 단독·복합 승인·취소·중복·구버전 재시도에서 거래만 반영하며 기존 잔액·표시 설정은 보존한다. | ING-008, ING-009 |
 | T-PARSE-001 | 현재 명세 | 각 공급자 승인 골든 원문, Google·Samsung·MMS 후보, 카카오톡 일반 대화·현재 메시지 3개·과거 메시지·보낸이/수신 시각 접두사·후행 누적 / Android 분리·Functions parse·승인 분기 / 금액 없는 대화·과거 메시지 미전송, 금액만 있는 대화는 서버에서 거래 제외, 현재 메시지별 독립 observation, 카드 본문 시각·거래액 사용, 공개 정규화 결과와 내부 Capture 입력 일치, 승인 Port만 선택 | ING-003, ING-006, PARSE-KB-001, PARSE-NH-001, PARSE-NAVER-001, PARSE-TOSS-001, PARSE-KAKAO-001, PARSE-ONNURI-001, PARSE-PAYBOOC-001, PARSE-SAMSUNG-001, PARSE-HANA-001, PARSE-LOTTE-001, PARSE-GYEONGGI-001, PARSE-DAEJEON-001, PARSE-SEJONG-001, PARSE-CITYGAS-001, PARSE-SMSBILL-001 |
 | T-PARSE-002 | 현재 명세 | 각 지원 취소 원문, 경기지역화폐 취소·잔액 독립성, 삼성 양수·음수 취소 및 잘못된 음수 승인·0·상한 초과·부호, Google·Samsung·MMS·카카오톡 현재 메시지 후보 / Functions parse·취소 분기 / 카카오톡 복합 parser를 포함해 취소와 원 금액·카드·가맹점 추출, 취소 Port만 선택 | ING-003, ING-006, PARSE-KB-001, PARSE-NH-001, PARSE-TOSS-001, PARSE-PAYBOOC-001, PARSE-SAMSUNG-001, PARSE-HANA-001, PARSE-LOTTE-001, PARSE-GYEONGGI-001 |
 | T-PARSE-TIME-001 | 목표 | 기기 timezone이 서울과 다름, 게시 시각 있음·없음, 지연 재처리, 연말·연초 / 모든 parser 실행 / 서울 postedAt 또는 주입 Clock 기준의 동일 결과 | PARSE-COMMON-001, DEC-023, DEC-029 |
