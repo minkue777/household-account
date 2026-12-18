@@ -232,6 +232,12 @@ test('[T-LED-009][T-STAT-005][STAT-001][STAT-002][STAT-003][STAT-004][LED-006] 3
   await expect(detail.getByText('통계 0개월', { exact: true })).toBeVisible();
   await months.nth(0).hover();
   await expect(months.nth(0)).toHaveCSS('background-color', 'rgb(236, 253, 245)');
+  // hover 가능한 기기에서 포인터가 같은 자리에 머물러도 접은 월에 회색이 남지 않습니다.
+  await months.nth(0).click();
+  await expect(months.nth(0)).toHaveAttribute('aria-expanded', 'false');
+  await expect(months.nth(0)).toHaveCSS('background-color', monthBackground);
+  await months.nth(0).click();
+  await expect(detail.getByText('통계 0개월', { exact: true })).toBeVisible();
   await months.nth(1).click();
   await expect(detail.getByText('통계 -2개월', { exact: true })).toBeVisible();
   await expect(months.nth(0)).toHaveCSS('background-color', monthBackground);

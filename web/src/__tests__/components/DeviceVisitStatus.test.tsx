@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DeviceVisitStatus from '@/components/DeviceVisitStatus';
+import HouseholdGuard from '@/components/HouseholdGuard';
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import type { DeviceVisitIssue } from '@/platform/privacy/deviceSession';
 
@@ -10,6 +11,13 @@ const mockStart = jest.fn();
 const mockRetry = jest.fn();
 const mockStop = jest.fn();
 const mockAfterPaint = jest.fn();
+jest.mock('@/contexts/HouseholdContext', () => ({
+  useHousehold: () => ({
+    isAuthenticated: true, isSessionVerified: true,
+    household: { id: 'home', devicePilot: true }, currentMember: { id: 'member' },
+    adminHouseholdView: null,
+  }),
+}));
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => window.location.pathname }));
 jest.mock('@/platform/performance/webStartupPerformance', () => ({
   scheduleAfterWebFirstHomeCompletePaint: (...args: unknown[]) => mockAfterPaint(...args),
@@ -45,6 +53,30 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
 });
 afterEach(() => clearClientSessionScope());
+
+it('개인 가계부의 기기 연결 안내와 동기화는 관리자 화면에서 중단하고 가계부로 돌아오면 재개한다', async () => {
+  function page(path: string) {
+    window.history.replaceState({}, '', path);
+    return <HouseholdGuard><main>{path}</main></HouseholdGuard>;
+  }
+  const view = render(page('/admin'));
+  expect(screen.getByRole('main')).toBeVisible();
+  expect(mockAfterPaint).not.toHaveBeenCalled();
+
+  view.rerender(page('/'));
+  await waitFor(() => expect(mockAfterPaint).toHaveBeenCalledTimes(1));
+  act(() => mockAfterPaint.mock.calls[0][0]());
+  report('missing');
+  expect(screen.getByRole('button', { name: '초대 코드 입력' })).toBeVisible();
+
+  view.rerender(page('/admin'));
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('status')).toBeNull();
+  view.rerender(page('/admin/households'));
+  expect(mockAfterPaint).toHaveBeenCalledTimes(1);
+  view.rerender(page('/'));
+  await waitFor(() => expect(mockAfterPaint).toHaveBeenCalledTimes(2));
+});
 
 it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', () => {
   const view = mount();

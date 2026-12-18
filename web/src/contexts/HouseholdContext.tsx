@@ -1,7 +1,6 @@
 'use client';
 
 import { clearDeviceLedgerCache } from '@/platform/privacy/deviceLedgerCache';
-import dynamic from 'next/dynamic';
 import {
   createContext,
   useCallback,
@@ -772,9 +771,6 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
     if (logoutError) throw logoutError;
   }, [beginAuthAction, clearResolvedSession]);
 
-  const deviceSession = household?.devicePilot && isSessionVerified && !adminHouseholdView
-    ? getClientSessionScope() : undefined;
-
   return (
     <HouseholdContext.Provider value={{
       household,
@@ -798,16 +794,10 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       logout,
       renameMember,
     }}>
-      {deviceSession?.accessMode === 'member' && deviceSession.householdId === household?.id &&
-        deviceSession.memberId === currentMember?.id && (
-          <DeviceVisitStatus key={deviceSession.sessionGeneration} scope={deviceSession} />
-        )}
       {children}
     </HouseholdContext.Provider>
   );
 }
-
-const DeviceVisitStatus = dynamic(() => import('@/components/DeviceVisitStatus'), { ssr: false });
 
 export function useHousehold() {
   const context = useContext(HouseholdContext);

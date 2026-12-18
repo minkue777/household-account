@@ -59,9 +59,14 @@ export default function MonthlyTransactionList({
             <button
               type="button"
               aria-expanded={expanded}
-              onClick={() => onExpandedMonthChange(expanded ? null : month)}
+              // 터치 기기도 :hover가 남을 수 있어 마우스가 진입한 뒤 클릭하기 전까지만 강조합니다.
+              onPointerEnter={event => event.currentTarget.toggleAttribute('data-mouse', event.pointerType === 'mouse')}
+              onClick={event => {
+                event.currentTarget.removeAttribute('data-mouse');
+                onExpandedMonthChange(expanded ? null : month);
+              }}
               className={`flex min-h-12 w-full flex-wrap items-center gap-x-1.5 rounded-lg px-1.5 py-2 text-left text-sm transition-colors ${
-                expanded ? 'bg-emerald-50' : '[@media(hover:hover)]:hover:bg-slate-100'
+                expanded ? 'bg-emerald-50' : 'data-[mouse]:hover:bg-slate-100'
               }`}
             >
               <ChevronRight aria-hidden="true" className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-90' : ''}`} />

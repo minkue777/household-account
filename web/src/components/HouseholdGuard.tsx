@@ -4,14 +4,19 @@ import { Suspense, useEffect } from 'react';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
 import AppLoadingScreen from './AppLoadingScreen';
 import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 
 const loadLogin = () => import('./HouseholdLogin');
 const HouseholdLogin = dynamic(loadLogin, { loading: AppLoadingScreen });
+const DeviceVisitStatus = dynamic(() => import('./DeviceVisitStatus'), { ssr: false });
 
 export default function HouseholdGuard({ children }: { children: React.ReactNode }) {
-  const { isLoading, isAuthenticated, sessionError, remoteSessionStatus, retrySession } = useHousehold();
+  const {
+    isLoading, isAuthenticated, sessionError, remoteSessionStatus, retrySession,
+    household, currentMember, isSessionVerified, adminHouseholdView,
+  } = useHousehold();
   const startupDisplayReady = useStartupDisplayReady();
   const pathname = usePathname();
   const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/');
@@ -23,7 +28,7 @@ export default function HouseholdGuard({ children }: { children: React.ReactNode
     void loadLogin().catch(() => {});
   }, [isAdmin, isLoading, isAuthenticated, sessionError, startupDisplayReady]);
 
-  // 관리자 페이지와 게스트 페이지는 로그인 없이 접근 가능
+  // 관리자 대시보드에서는 로그인한 사용자의 개인 가계부를 정산하거나 기기 연결을 요청하지 않습니다.
   if (isAdmin) {
     return content;
   }
@@ -39,7 +44,13 @@ export default function HouseholdGuard({ children }: { children: React.ReactNode
     return <HouseholdLogin />;
   }
 
+  const deviceSession = household?.devicePilot && isSessionVerified && !adminHouseholdView
+    ? getClientSessionScope() : undefined;
   return <>
+    {deviceSession?.accessMode === 'member' && deviceSession.householdId === household?.id &&
+      deviceSession.memberId === currentMember?.id && (
+        <DeviceVisitStatus key={deviceSession.sessionGeneration} scope={deviceSession} />
+      )}
     {remoteSessionStatus === 'degraded' && sessionError && (
       <div role="alert" className="sticky top-0 z-[70] flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-950">
         <span>{sessionError}</span>
