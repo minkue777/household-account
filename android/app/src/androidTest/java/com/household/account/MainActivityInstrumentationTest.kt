@@ -13,11 +13,14 @@ import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -70,7 +73,8 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.json.JSONTokener
 import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayingAtLeast
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -356,10 +360,22 @@ class MainActivityInstrumentationTest {
                 val task = context.getSystemService(ActivityManager::class.java).appTasks.single {
                     it.taskInfo.baseActivity == ComponentName(context, MainActivity::class.java)
                 }
-                scenario.onActivity { assertTrue("가로 화면을 배경으로 이동", it.moveTaskToBack(true)) }
-                waitUntil("회전한 앱이 실제로 정지") { scenario.state == Lifecycle.State.CREATED }
+                // ActivityScenario.state는 STOPPED → RESTARTED → STARTED 사이의 RESTARTED를 표현하지 못합니다.
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                lateinit var rotated: MainActivity
+                scenario.onActivity {
+                    rotated = it
+                    assertTrue("가로 화면을 배경으로 이동", it.moveTaskToBack(true))
+                }
+                fun currentStage(): Stage {
+                    lateinit var stage: Stage
+                    instrumentation.runOnMainSync { stage = monitor.getLifecycleStageOf(rotated) }
+                    return stage
+                }
+                waitUntil("회전한 앱이 실제로 정지") { currentStage() == Stage.STOPPED }
                 task.moveToFront()
-                waitUntil("같은 앱 작업이 전경으로 복귀") { scenario.state == Lifecycle.State.RESUMED }
+                waitUntil("같은 앱 작업이 전경으로 복귀") { currentStage() == Stage.RESUMED }
                 waitUntil("복귀한 화면의 시작 문서 준비") {
                     evaluateWebView(scenario, "!document.hidden", afterPage = document.url) == "true"
                 }
@@ -1223,7 +1239,31 @@ class MainActivityInstrumentationTest {
                 document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id === 'navigation'
             """.trimIndent()) == "true"
         }
-        onView(withId(R.id.webView)).perform(click())
+        onView(withId(R.id.webView)).check(matches(isDisplayingAtLeast(90)))
+        val center = IntArray(2)
+        scenario.onActivity {
+            assertSame(tappedView, it.findViewById<WebView>(R.id.webView))
+            assertTrue(tappedView.hasWindowFocus())
+            tappedView.getLocationOnScreen(center)
+            center[0] += tappedView.width / 2
+            center[1] += tappedView.height / 2
+        }
+        // Espresso가 DOWN 처리 후 대기하는 동안 에뮬레이터가 밀리면 탭이 길게 누르기로 바뀝니다.
+        // 한 프레임 간격의 두 입력을 실제 안드로이드 터치 경로로 보내고 UP에서만 완료를 기다립니다.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val up = SystemClock.uptimeMillis()
+        val down = up - 16L
+        fun inject(action: Int, time: Long) {
+            val event = MotionEvent.obtain(down, time, action, center[0].toFloat(), center[1].toFloat(), 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue("WebView 터치 전달", automation.injectInputEvent(event, action == MotionEvent.ACTION_UP))
+            } finally {
+                event.recycle()
+            }
+        }
+        inject(MotionEvent.ACTION_DOWN, down)
+        inject(MotionEvent.ACTION_UP, up)
         waitUntil("실제 터치로 WebView history 생성") {
             scenario.onActivity { activity ->
                 assertSame("탭 후 경로 확인 전에 WebView가 교체됨", tappedView, activity.findViewById<WebView>(R.id.webView))
