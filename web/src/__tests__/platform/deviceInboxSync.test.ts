@@ -13,9 +13,24 @@ const mockReceiver = jest.fn();
 const mockSubscribe = jest.fn();
 const mockUnsubscribe = jest.fn();
 const mockOperation = jest.fn();
+const mockEnroll = jest.fn();
+const mockReadiness = jest.fn();
+const mockProbe = jest.fn();
+const mockPrepare = jest.fn();
+jest.mock('@/platform/privacy/automaticRecovery', () => ({
+  ensureAutomaticRecovery: (...args: unknown[]) => mockEnroll(...args),
+}));
+jest.mock('@/platform/privacy/recoveryMarker', () => ({
+  ...jest.requireActual('@/platform/privacy/recoveryMarker'),
+  pendingReadinessCheck: (...args: unknown[]) => mockReadiness(...args),
+}));
 jest.mock('firebase/functions', () => ({ httpsCallable: () => mockCall }));
 jest.mock('@/platform/functions-api/fidSafeFirebaseFunctions', () => ({ getFidSafeFirebaseFunctions: () => ({}) }));
-jest.mock('@/platform/privacy/recoverySession', () => ({ activeRecoveryKey: () => mockKey() }));
+jest.mock('@/platform/privacy/recoverySession', () => ({
+  activeRecoveryKey: () => mockKey(),
+  probeRecoveryInbox: (...args: unknown[]) => mockProbe(...args),
+  prepareRecoveryInbox: (...args: unknown[]) => mockPrepare(...args),
+}));
 jest.mock('@/platform/privacy/deviceInbox', () => ({ createInboxReceiver: (...args: unknown[]) => mockReceiver(...args) }));
 jest.mock('@/platform/privacy/deviceOperation', () => ({
   withDeviceOperation: (...args: unknown[]) => mockOperation(...args),
@@ -73,6 +88,38 @@ it('일반 가구는 visit 한 번으로 끝나고 별도 구독이나 기기 �
   expect(mockSubscribe).not.toHaveBeenCalled();
   expect(mockKey).not.toHaveBeenCalled();
   expect(mockCall).toHaveBeenCalledTimes(1);
+});
+
+it('정산이 지연되어도 허용된 기기는 먼저 연결하고 정산만 다시 시도한다', async () => {
+  const done = jest.fn();
+  mockReadiness.mockResolvedValueOnce(done);
+  mockCall.mockResolvedValueOnce({ data: { action: 'visit', settled: false, autoEnroll: true } })
+    .mockResolvedValueOnce({ data: { action: 'visit', settled: true, autoEnroll: true } });
+  await start();
+  expect(mockEnroll).toHaveBeenCalledWith(requireClientSessionScope());
+  expect(mockProbe).toHaveBeenCalledTimes(1);
+  expect(mockPrepare).toHaveBeenCalledTimes(1);
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(actions('visit')).toHaveLength(1);
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(actions('visit')).toHaveLength(2);
+  expect(mockEnroll).toHaveBeenCalledTimes(1);
+  expect(issue).toHaveBeenLastCalledWith();
+});
+
+it('검증 실패 시 완료로 표시하지 않고 다음 복귀 때 자동 연결을 반복하지 않고 다시 확인한다', async () => {
+  const done = jest.fn();
+  mockReadiness.mockResolvedValue(done);
+  mockPrepare.mockRejectedValueOnce(new Error('offline'));
+  mockCall.mockResolvedValue({ data: { action: 'visit', settled: true, autoEnroll: true } });
+  await start();
+  expect(done).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+  await flush();
+  expect(mockEnroll).toHaveBeenCalledTimes(1);
+  expect(mockPrepare).toHaveBeenCalledTimes(2);
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(issue).toHaveBeenLastCalledWith();
 });
 
 it('신호로 누락분을 순서대로 처리하고 다른 기기의 선반영은 편집에서 제외한다', async () => {

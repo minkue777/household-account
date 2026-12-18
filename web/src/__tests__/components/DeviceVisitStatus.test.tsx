@@ -49,7 +49,8 @@ afterEach(() => clearClientSessionScope());
 it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', () => {
   const view = mount();
   report('missing');
-  expect(screen.getByRole('status')).toHaveTextContent('이 기기 관리');
+  expect(screen.getByRole('status')).toHaveTextContent('초대 코드');
+  expect(screen.getByRole('status')).not.toHaveTextContent('이 기기 관리');
   expect(screen.getByRole('status')).not.toHaveTextContent('복구 키');
   expect(screen.getByRole('link', { name: '설정 열기' })).toHaveAttribute('href', '/settings');
   expect(screen.getByRole('button', { name: '초대 코드 입력' })).toBeVisible();

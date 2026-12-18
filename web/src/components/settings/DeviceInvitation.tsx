@@ -1,14 +1,57 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
-import { getRecoverySession } from '@/platform/privacy/recoverySession';
+import { getRecoverySession, hasRecoveryKey } from '@/platform/privacy/recoverySession';
+import { RECOVERY_CHANGE_EVENT, recoveryStatus } from '@/platform/privacy/recoveryMarker';
 import { issueDeviceInvitation, joinDeviceInvitation } from '@/platform/privacy/deviceInvitation';
 
 const primary = 'min-h-11 rounded-xl bg-[#096147] px-4 text-sm font-semibold text-white disabled:opacity-50';
 const cancel = 'min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700';
-const validCode = /^[A-Z0-9]{8}$/;
+const validCode = /^[A-HJ-NP-Z2-9]{8}$/;
+
+export function ExistingMemberInvitation({ scope, onClose, onDone }: {
+  scope: ClientSessionScope;
+  onClose: () => void;
+  onDone: (notice: string) => void;
+}) {
+  const [mode, setMode] = useState<'issue' | 'join' | 'failed'>();
+  useEffect(() => {
+    let generation = 0;
+    async function refresh(reconnect = false) {
+      const attempt = ++generation;
+      const current = () => attempt === generation && getRecoverySession(scope.householdId, scope.memberId) === scope;
+      try {
+        let connected = await hasRecoveryKey(scope);
+        // 사용자가 직접 기존 가구원 연결을 연 경우에만 과거에 해제한 기기의 연결을 다시 시도합니다.
+        if (!connected && reconnect && await recoveryStatus(scope) === 'removed' && current()) {
+          const { ensureAutomaticRecovery } = await import('@/platform/privacy/automaticRecovery');
+          if (!current()) return;
+          await ensureAutomaticRecovery(scope, true).catch(() => {});
+          if (!current()) return;
+          connected = await hasRecoveryKey(scope);
+        }
+        if (current()) setMode(connected ? 'issue' : 'join');
+      } catch {
+        if (attempt === generation) setMode('failed');
+      }
+    }
+    const onChange = () => void refresh();
+    window.addEventListener(RECOVERY_CHANGE_EVENT, onChange);
+    void refresh(true);
+    return () => {
+      generation++;
+      window.removeEventListener(RECOVERY_CHANGE_EVENT, onChange);
+    };
+  }, [scope]);
+
+  if (mode === 'failed') return <p role="alert">연결을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
+  if (!mode) return <p role="status">확인 중…</p>;
+  if (mode === 'issue') return <InviteDevice scope={scope} onClose={onClose}
+    onSent={() => onDone('새 기기에 연결 승인을 보냈습니다.')} />;
+  return <DeviceInvitationForm scope={scope} onConnected={() => onDone('이 기기가 가계부에 연결되었습니다.')} />;
+}
 
 // 화면이나 계정이 바뀌면 진행 중인 요청을 중지하고 이전 응답을 무시합니다.
 function useInvitationRequest(scope: ClientSessionScope) {
@@ -57,17 +100,15 @@ function useInvitationRequest(scope: ClientSessionScope) {
   return { busy, run, stop, error, setError };
 }
 
-export function DeviceInvitationForm({ scope, onConnected, disabled, children }: {
+export function DeviceInvitationForm({ scope, onConnected }: {
   scope: ClientSessionScope;
   onConnected: () => void;
-  disabled?: boolean;
-  children?: ReactNode;
 }) {
   const { busy, run, stop, error, setError } = useInvitationRequest(scope);
   const input = useRef<HTMLInputElement>(null);
 
   function join() {
-    if (disabled || busy || !input.current) return;
+    if (busy || !input.current) return;
     const code = input.current.value.trim().toUpperCase();
     if (!validCode.test(code)) {
       setError('초대 코드 8자리를 입력해 주세요.');
@@ -82,7 +123,7 @@ export function DeviceInvitationForm({ scope, onConnected, disabled, children }:
 
   return (
     <div className="space-y-2 text-sm text-slate-800">
-      <fieldset className="min-w-0 space-y-2" disabled={disabled || busy}>
+      <fieldset className="min-w-0 space-y-2" disabled={busy}>
         <label className="block font-medium">
           초대 코드
           <input ref={input} type="text" autoComplete="off" autoCapitalize="characters" autoCorrect="off"
@@ -90,11 +131,10 @@ export function DeviceInvitationForm({ scope, onConnected, disabled, children }:
             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); join(); } }}
             className="mt-1.5 block min-h-11 w-full rounded-xl border border-slate-200 px-3 text-center text-base font-semibold uppercase tracking-widest placeholder:font-normal placeholder:tracking-normal" />
         </label>
-        <p className="break-keep text-[13px] text-slate-600">다른 가구원의 기기에서 설정 → 이 기기 관리 → 새 기기 초대를 눌러 주세요.</p>
+        <p className="break-keep text-[13px] text-slate-600">다른 가구원의 기기에서 설정 → 가구원 초대 → 코드 생성 → 기존 가구원 연결을 눌러 주세요.</p>
         <button type="button" className={primary + ' w-full'} onClick={join}>
           {busy ? '연결 중…' : '연결하기'}
         </button>
-        {children}
       </fieldset>
       {busy && <button type="button" className={cancel + ' w-full'} onClick={stop}>취소</button>}
       {error && <p role="alert" className="break-keep text-red-700">{error}</p>}
@@ -102,7 +142,7 @@ export function DeviceInvitationForm({ scope, onConnected, disabled, children }:
   );
 }
 
-export function InviteDevice({ scope, onClose, onSent }: {
+function InviteDevice({ scope, onClose, onSent }: {
   scope: ClientSessionScope;
   onClose: () => void;
   onSent: () => void;
@@ -149,7 +189,7 @@ export function InviteDevice({ scope, onClose, onSent }: {
 
   return (
     <div className="space-y-3">
-      <p className="font-semibold">새 기기 초대</p>
+      <p className="font-semibold">기존 가구원 연결</p>
       {invitation ? (
         <>
           <div className="rounded-xl bg-emerald-50 p-3 text-center text-emerald-950">

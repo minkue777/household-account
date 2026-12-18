@@ -83,6 +83,10 @@ describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () 
     const unwrap = vi.spyOn(kms, "unwrap");
     const token = { uid: "user", firebase: { sign_in_provider: "google.com" } };
     const verifyIdToken = vi.fn().mockResolvedValue(token);
+    const info = vi.fn();
+    vi.doMock("firebase-functions/v1", async importOriginal => ({
+      ...await importOriginal<typeof import("firebase-functions/v1")>(), logger: { info },
+    }));
     vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3" }));
     vi.doMock("firebase-admin/auth", () => ({ getAuth: () => ({ verifyIdToken }) }));
     try {
@@ -109,10 +113,22 @@ describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () 
       const deviceOperation = { memberId: "member", session: "a".repeat(64) };
       await expect(syncDevicePrivacy.run({ ...request, deviceOperation }, context)).rejects.toMatchObject({ code: "invalid-argument" });
       await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject({ code: "failed-precondition" });
+      await expect(syncDevicePrivacy.run({ ...request, action: "unknown-private-input" }, context))
+        .rejects.toMatchObject({ code: "invalid-argument" });
+      const visit = { action: "visit", householdId, memberId: "member" };
+      await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: true });
+      expect(info).toHaveBeenCalledWith("device-privacy-step", { action: "enroll", success: false });
+      expect(info).toHaveBeenLastCalledWith("device-privacy-step", {
+        action: "visit", settled: true, autoEnroll: false, deviceInbox: false,
+      });
+      for (const call of info.mock.calls.slice(0, -1)) {
+        expect(call).toEqual(["device-privacy-step", { action: "enroll", success: false }]);
+      }
       expect(verifyIdToken).toHaveBeenLastCalledWith("session", true);
       expect(unwrap).not.toHaveBeenCalled();
       expect(snapshot()).toEqual(before);
     } finally {
+      vi.doUnmock("firebase-functions/v1");
       vi.doUnmock("firebase-admin/auth");
       vi.doUnmock("../../src/config");
     }

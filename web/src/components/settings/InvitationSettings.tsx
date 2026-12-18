@@ -1,9 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Copy, UserPlus } from 'lucide-react';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { householdCommands } from '@/features/access-household/application/householdCommands';
+
+const ExistingMemberInvitation = dynamic(() => import('./DeviceInvitation').then(module => module.ExistingMemberInvitation),
+  { ssr: false });
 
 interface InvitationView {
   invitationCode: string;
@@ -11,11 +16,28 @@ interface InvitationView {
 }
 
 export default function InvitationSettings() {
-  const { householdKey } = useHousehold();
+  const { householdKey, household, currentMember, isAuthenticated, isSessionVerified, adminHouseholdView } = useHousehold();
+  const session = getClientSessionScope();
+  const scope = household?.devicePilot && isAuthenticated && isSessionVerified && !adminHouseholdView
+    && session?.accessMode === 'member' && !isClientSessionWriteBlocked(session)
+    && session.householdId === household.id && session.memberId === currentMember?.id ? session : undefined;
+  return <InvitationPanel key={JSON.stringify([householdKey, scope?.sessionGeneration])}
+    householdKey={household?.devicePilot && !scope ? undefined : householdKey} scope={scope} />;
+}
+
+function InvitationPanel({ householdKey, scope }: { householdKey?: string | null; scope?: ClientSessionScope }) {
+  const [mode, setMode] = useState<'choose' | 'existing'>();
+  const [notice, setNotice] = useState('');
   const [invitation, setInvitation] = useState<InvitationView | null>(null);
   const [isIssuing, setIsIssuing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copyResult, setCopyResult] = useState<{ target: InvitationView; success: boolean } | null>(null);
+
+  useEffect(() => {
+    const close = () => { setMode(undefined); setInvitation(null); setCopyResult(null); setNotice(''); };
+    window.addEventListener('pagehide', close);
+    return () => window.removeEventListener('pagehide', close);
+  }, []);
 
   useEffect(() => {
     if (!invitation) return;
@@ -25,7 +47,8 @@ export default function InvitationSettings() {
   }, [invitation]);
 
   const issueInvitation = async () => {
-    if (!householdKey) return;
+    if (!householdKey || (scope && (getClientSessionScope() !== scope || isClientSessionWriteBlocked(scope)))) return;
+    setMode(undefined);
     setIsIssuing(true);
     setError(null);
     try {
@@ -38,6 +61,15 @@ export default function InvitationSettings() {
       setIsIssuing(false);
     }
   };
+
+  function toggle() {
+    if (!scope) return void issueInvitation();
+    setInvitation(null);
+    setCopyResult(null);
+    setNotice('');
+    setError(null);
+    setMode(mode ? undefined : 'choose');
+  }
 
   const copyInvitation = async () => {
     if (!invitation) return;
@@ -64,14 +96,30 @@ export default function InvitationSettings() {
         </div>
         <button
           type="button"
-          onClick={() => void issueInvitation()}
+          onClick={toggle}
+          aria-expanded={scope ? !!mode : undefined}
           disabled={isIssuing || !householdKey}
           className="winter-dialog-primary min-h-10 shrink-0 rounded-lg px-3 text-sm font-medium text-white disabled:bg-slate-300"
         >
-          {isIssuing ? '생성 중...' : invitation ? '새로 생성' : '코드 생성'}
+          {isIssuing ? '생성 중...' : mode ? '닫기' : invitation ? '새로 생성' : '코드 생성'}
         </button>
       </div>
 
+      {scope && mode === 'choose' && (
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm font-semibold">
+          <button type="button" className="min-h-11 rounded-xl bg-emerald-50 text-emerald-900"
+            onClick={() => void issueInvitation()}>새 가구원 초대</button>
+          <button type="button" className="min-h-11 rounded-xl bg-slate-100 text-slate-800"
+            onClick={() => setMode('existing')}>기존 가구원 연결</button>
+        </div>
+      )}
+      {scope && mode === 'existing' && (
+        <div className="mt-3 text-sm text-slate-800">
+          <ExistingMemberInvitation scope={scope} onClose={() => setMode(undefined)}
+            onDone={message => { setMode(undefined); setNotice(message); }} />
+        </div>
+      )}
+      {notice && <p role="status" className="mt-3 text-sm text-emerald-800">{notice}</p>}
       {invitation && (
         <div className="mt-3 rounded-xl bg-slate-50 p-3">
           <div className="flex items-center gap-2">

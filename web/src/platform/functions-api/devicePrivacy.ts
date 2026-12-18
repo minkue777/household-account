@@ -89,9 +89,14 @@ export async function settleDeviceVisit(scope: ClientSessionScope) {
   );
   const { data } = await call({ action: 'visit', householdId: scope.householdId, memberId: scope.memberId });
   checkDeviceSession(scope);
-  if (data?.action === 'visit' && data.deviceInbox === true) return 'inbox' as const;
-  if (data?.action !== 'visit' || data.settled !== true) throw new Error('DEVICE_VISIT_INCOMPLETE');
-  return data.autoEnroll === true ? 'enroll' as const : 'session' as const;
+  if (data?.action !== 'visit') throw new Error('DEVICE_VISIT_INCOMPLETE');
+  if (data.deviceInbox === true) return { mode: 'inbox' } as const;
+  // 정기지출 처리 결과와 기기 연결 허용 여부는 독립적입니다.
+  if (data.autoEnroll === true && typeof data.settled === 'boolean') {
+    return { mode: 'enroll', settled: data.settled } as const;
+  }
+  if (data.settled !== true) throw new Error('DEVICE_VISIT_INCOMPLETE');
+  return { mode: 'session', settled: true } as const;
 }
 
 export async function readDeviceInbox(scope: ClientSessionScope) {

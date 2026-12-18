@@ -13,7 +13,7 @@ const DeviceInvitationForm = dynamic(() => import('./settings/DeviceInvitation')
   { ssr: false });
 
 const notices = {
-  missing: '결제 내역을 받으려면 설정의 ‘이 기기 관리’에서 가계부를 연결해 주세요.',
+  missing: '이미 연결된 가족의 휴대폰에서 초대 코드를 받아 가계부를 연결해 주세요.',
   unsupported: '이 브라우저에서는 결제 알림을 열 수 없습니다. 다른 등록 기기에서 확인해 주세요.',
   retry: '결제 내역을 동기화하지 못했습니다.',
   connect: '이 기기를 자동으로 연결하지 못했습니다.',

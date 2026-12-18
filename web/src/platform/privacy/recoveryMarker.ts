@@ -35,5 +35,17 @@ export async function markRecovery(scope: ClientSessionScope, enabled: boolean) 
   const previous = window.localStorage.getItem(name);
   // 사용자가 직접 연결을 해제한 기기는 다음 로그인 때도 자동으로 연결하지 않습니다.
   window.localStorage.setItem(name, enabled ? '1' : 'removed');
-  if ((previous === '1') !== enabled) window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
+  if ((previous === '1') !== enabled) {
+    window.localStorage.removeItem(name + ':checked');
+    window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
+  }
+}
+
+// 서버의 준비 증명은 7일간 유효합니다. 기기별로 만료 하루 전부터 다음 방문 때 갱신합니다.
+export async function pendingReadinessCheck(scope: ClientSessionScope) {
+  if (!await recoveryEnabled(scope)) return;
+  const name = await marker(scope) + ':checked';
+  const age = Date.now() - Number(window.localStorage.getItem(name));
+  if (age >= 0 && age < 6 * 86400_000) return;
+  return () => window.localStorage.setItem(name, String(Date.now()));
 }

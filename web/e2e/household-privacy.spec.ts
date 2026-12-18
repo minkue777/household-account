@@ -58,6 +58,7 @@ test('로그인 때 한 번 등록한 키로 다시 접속해 지출과 카테�
   });
   const visit = waitForAction('visit');
   const enrolled = waitForAction('enroll');
+  const confirmation = waitForAction('confirm');
   await page.goto('/');
   expect((await (await visit).json()).result).toMatchObject({ action: 'visit', autoEnroll: true });
   const reply = await enrolled;
@@ -71,6 +72,14 @@ test('로그인 때 한 번 등록한 키로 다시 접속해 지출과 카테�
   await page.waitForFunction(() => Object.keys(localStorage).some(key =>
     key.startsWith('household-recovery-v1:') && localStorage.getItem(key) === '1'));
   expect(actions.slice(0, 4)).toEqual(['visit', 'enroll', 'authorize', 'authorize']);
+  expect((await (await confirmation).json()).result).toMatchObject({ action: 'confirm', ready: true });
+  const receipts = await readFirestoreCollection(request, 'households/' + householdId + '/deviceReadiness');
+  const receipt = receipts.find(doc => documentId(doc) === uid)?.fields;
+  expect(receipt?.confirmedAt?.timestampValue).toBeTruthy();
+  expect(receipt?.memberId?.stringValue).toBe(memberId);
+  expect(receipt).not.toHaveProperty('proofHash');
+  await page.waitForFunction(() => Object.keys(localStorage).some(key =>
+    key.startsWith('household-recovery-v1:') && key.endsWith(':checked') && Number(localStorage.getItem(key)) > 0));
 
   await page.goto('about:blank');
   const remoteReads: string[] = [];
@@ -89,6 +98,8 @@ test('로그인 때 한 번 등록한 키로 다시 접속해 지출과 카테�
   await expect(row).toContainText('12,720');
   await expect(row.getByRole('img', { name: '식비', exact: true })).toBeVisible();
   expect(actions.filter(name => name === 'enroll')).toHaveLength(1);
+  expect(actions.filter(name => name === 'confirm')).toHaveLength(1);
+  expect(actions.filter(name => name === 'prepare')).toHaveLength(1);
   expect(remoteReads).toEqual([]);
   expect((await readHouse()).encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect((await readExpenseDocuments(request))[0].fields?.privateFieldsV1).toEqual(original);
@@ -117,17 +128,18 @@ test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 �
     expect((await (await visit).json()).result).toEqual({ action: 'visit', settled: true });
     for (const device of [other, page]) {
       await device.goto('/settings');
-      await device.getByRole('button', { name: /이 기기 관리/ }).click();
+      await device.getByRole('button', { name: '코드 생성', exact: true }).click();
+      await device.getByRole('button', { name: '기존 가구원 연결', exact: true }).click();
+      await expect(device.getByText('이 기기 관리', { exact: true })).toHaveCount(0);
     }
     const input = other.getByLabel('초대 코드', { exact: true });
     await expect(input).toBeVisible();
-    await page.getByRole('button', { name: '새 기기 초대', exact: true }).click();
     await page.getByRole('button', { name: '초대 코드 생성', exact: true }).click();
     const code = await page.locator('code').filter({ hasText: /^[A-Z0-9]{8}$/ }).innerText();
     await input.fill(code);
     await other.getByRole('button', { name: '연결하기', exact: true }).click();
     await expect(page.getByText('새 기기에 연결 승인을 보냈습니다.')).toBeVisible();
-    await expect(other.getByText('이 기기가 가계부에 연결되어 있습니다.')).toBeVisible();
+    await expect(other.getByText('이 기기가 가계부에 연결되었습니다.')).toBeVisible();
     expect(await readFirestoreCollection(request, 'households/' + householdId + '/devicePairings')).toEqual([]);
 
     await other.goto('about:blank');
@@ -371,6 +383,8 @@ test('미접속 3일의 자산 변동은 날짜별 확정 기록만 읽고 별�
   expect(await documents(request, root + '/deviceAssetClosings')).toEqual([]);
   const actions: string[] = [];
   const fetched = new Set<string>();
+  // 첫 화면을 그린 뒤에 방문 처리가 시작되므로 차트 표시와 별도로 응답을 기다립니다.
+  const visit = page.waitForResponse(res => deviceAction(res.request()) === 'visit');
   page.on('request', req => {
     if (req.method() !== 'POST') return;
     if (req.url().endsWith('/syncDevicePrivacy')) actions.push(req.postDataJSON().data.action);
@@ -385,6 +399,7 @@ test('미접속 3일의 자산 변동은 날짜별 확정 기록만 읽고 별�
   await chart.getByRole('button', { name: '일별 자산 변동' }).click();
   await expect(chart.getByRole('table').getByText('+50,000원', { exact: true })).toBeVisible();
   expect(Array.from(fetched).sort()).toEqual(dates.map(date => root + '/assetSnapshots/' + date));
+  expect((await (await visit).json()).result).toEqual({ action: 'visit', settled: true });
   expect(actions).toEqual(['visit']);
   expect(await documents(request, root + '/assetSnapshots')).toEqual(history);
 });

@@ -6,6 +6,12 @@ import { settleRecurringOnDeviceVisit } from "../operations/scheduling/recurring
 import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
 import { receiveDeviceAnswer, withDeviceOperation } from "./deviceOperation";
 
+function logKeyStep(action: unknown, success: boolean) {
+  if (action === "enroll" || action === "probe" || action === "prepare" || action === "confirm") {
+    functions.logger.info("device-privacy-step", { action, success });
+  }
+}
+
 export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512MB", timeoutSeconds: 90 })
   .https.onCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "LOGIN_REQUIRED");
@@ -19,7 +25,9 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
           throw new DeviceRequestError("permission-denied");
         }
         // 기기 작업용 추가 필드도 허용하지 않도록 원래 요청을 그대로 검사합니다.
-        return await accessDevicePilot(db, uid, data);
+        const result = await accessDevicePilot(db, uid, data);
+        logKeyStep(result.action, true);
+        return result;
       }
       if (data?.action === "answer") return await receiveDeviceAnswer(db, uid, data);
       return await withDeviceOperation(db, uid, data, async request => {
@@ -38,13 +46,21 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
           return { action: result.action, applied: processed.status === "applied",
             ...("transactionId" in processed && processed.transactionId ? { transactionId: processed.transactionId } : {}) };
         }
-        if (result.action !== "visit") return result;
-        if (isDeviceOnlyHousehold(result.householdId)) return { action: result.action, deviceInbox: true, settled: false };
-        const settled = await settleRecurringOnDeviceVisit(db, result.householdId)
+        if (result.action !== "visit") {
+          logKeyStep(result.action, true);
+          return result;
+        }
+        const deviceInbox = isDeviceOnlyHousehold(result.householdId);
+        const settled = !deviceInbox && await settleRecurringOnDeviceVisit(db, result.householdId)
           .then(() => true, () => false);
+        functions.logger.info("device-privacy-step", {
+          action: "visit", settled, autoEnroll: !deviceInbox && result.autoEnroll === true, deviceInbox,
+        });
+        if (deviceInbox) return { action: result.action, deviceInbox: true, settled: false };
         return { action: result.action, settled, ...(result.autoEnroll ? { autoEnroll: true } : {}) };
       });
     } catch (error) {
+      logKeyStep(data?.action, false);
       const code = error instanceof DeviceRequestError ? error.code : "internal";
       throw new functions.https.HttpsError(code, "DEVICE_PRIVACY_UNAVAILABLE");
     }
