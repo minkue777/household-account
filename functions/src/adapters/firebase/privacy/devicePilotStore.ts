@@ -20,7 +20,7 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
-  if (action !== "visit" && action !== "page") invalid();
+  if (action !== "visit" && action !== "page" && action !== "authorize") invalid();
   const request = object(input, ["action", "householdId", "memberId",
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
   const { householdId, memberId, after } = request;
@@ -41,7 +41,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     const data = house.data();
     const actor = await adapter.resolveActor({ principalUid: uid, householdId }, { transaction, claim });
     const canAccess = (capabilities: readonly string[]) => capabilities.includes("household.read") &&
-      (action === "page" || capabilities.includes("household.write"));
+      (action !== "visit" || capabilities.includes("household.write"));
     if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId ||
         actor.kind !== "active" || actor.actor.actingMemberId !== memberId ||
         !canAccess(actor.actor.capabilities) || !canAccess(memberCapabilities(member)) ||
@@ -51,6 +51,8 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
         person.householdId !== householdId || person.memberId !== memberId) {
       throw new DeviceRequestError("permission-denied");
     }
+    // 등록 기기는 매 묶음의 읽기 권한만 확인한다. 키 조회와 정산을 실행하지 않는다.
+    if (action === "authorize") return { action, householdId, memberId, principalUid: uid } as const;
     if (action === "visit") return { action, householdId } as const;
     let pilot;
     try { pilot = parseDevicePublicKey(request.devicePublicKey); } catch { return invalid(); }

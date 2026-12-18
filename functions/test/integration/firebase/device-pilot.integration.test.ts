@@ -17,6 +17,7 @@ const claim = `principalMembershipClaims/${principalClaimId(uid)}`;
 const binding = `${root}/memberships/${uid}`;
 const person = `${root}/members/${memberId}`;
 const visit = { action: "visit", householdId, memberId };
+const authorize = { action: "authorize", householdId, memberId };
 const capabilities = ["household.read", "household.write"];
 type Device = Awaited<ReturnType<typeof createSessionKey>>;
 
@@ -86,8 +87,26 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
     } finally { vi.doUnmock("../../../src/config"); }
   });
 
+  it("기기 읽기 권한만 확인할 때는 KMS, 정산, 이전 마감 조회를 실행하지 않는다", async () => {
+    const unwrap = vi.fn(async (): Promise<Buffer> => { throw new Error("KMS_BLOCKED"); });
+    const blocked = privacyFirestore(raw, { unwrap, wrap: async () => { throw new Error("KMS_BLOCKED"); } });
+    await raw.doc(`${closings}/bad`).set({ closing: {} });
+    await expect(accessDevicePilot(blocked, uid, authorize)).resolves.toEqual({ ...authorize, principalUid: uid });
+    vi.doMock("../../../src/config", () => ({ db: blocked, REGION: "asia-northeast3" }));
+    try {
+      const { syncDevicePrivacy } = await import("../../../src/bootstrap/firebaseDevicePrivacy");
+      const recurring = await import("../../../src/operations/scheduling/recurringScheduledPages");
+      const settle = vi.spyOn(recurring, "settleRecurringOnDeviceVisit").mockClear();
+      const context = { auth: { uid } } as Parameters<typeof syncDevicePrivacy.run>[1];
+      await expect(syncDevicePrivacy.run(authorize, context)).resolves.toEqual({ ...authorize, principalUid: uid });
+      expect(settle).not.toHaveBeenCalled();
+      expect(unwrap).not.toHaveBeenCalled();
+    } finally { vi.doUnmock("../../../src/config"); }
+  });
+
   it("등록·복구, 잘못된 공개키, 경로, 날짜 및 지정 외 속성을 거부한다", async () => {
     for (const request of [
+      { ...authorize, code: "unused" }, { ...authorize, principalUid: uid },
       { ...visit, action: "status" }, { ...visit, action: "enroll", backup: {} },
       { ...visit, householdId: "other/sub" }, { ...visit, memberId: ".." },
       { ...visit, devicePublicKey: first.publicKey }, { ...page(), limit: 100 },
@@ -111,6 +130,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       const before = (await ref.get()).data()!;
       await ref.update(changes);
       await rejected(visit, "permission-denied");
+      await rejected(authorize, "permission-denied");
       await rejected(page(), "permission-denied");
       await ref.set(before);
     }
@@ -118,9 +138,11 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
 
   it.each([claim, binding])("권한이 달라진 %s의 조회 및 변경 권한을 각각 재검사한다", async path => {
     await raw.doc(path).update({ capabilities: ["household.read"] });
+    expect((await run(authorize)).action).toBe("authorize");
     expect((await run(page())).action).toBe("page");
     await rejected(visit, "permission-denied");
     await raw.doc(path).update({ capabilities: ["household.write"] });
+    await rejected(authorize, "permission-denied");
     await rejected(page(), "permission-denied");
     await rejected(visit, "permission-denied");
   });
