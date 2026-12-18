@@ -53,11 +53,15 @@ export async function readMemberLedgerPage(
   db: Firestore, id: string, uid: string, memberId: string,
   transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, devicePublicKey?: string,
   knownMonths?: Record<string, string>, gzipHeader = false,
+  options: { overview?: boolean; monthCache?: boolean } = {},
 ) {
+  if ((options.overview || options.monthCache) && (!devicePublicKey || !knownMonths)) return undefined;
   const access = await memberAccess(db, id, uid, memberId, false, devicePublicKey);
   if (!access || (devicePublicKey !== undefined && (access.kind !== "protected" || !access.pilot))) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range, access.pilot, knownMonths, gzipHeader);
+  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range, access.pilot, knownMonths, gzipHeader, {
+    overview: options.overview, monthCache: options.monthCache ? { uid, memberId } : undefined,
+  });
 }
 
 export async function readMemberAssetStatistics(

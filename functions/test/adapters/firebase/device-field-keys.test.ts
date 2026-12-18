@@ -163,9 +163,10 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
   function ledger() {
     vi.spyOn(FieldPath, "documentId").mockReturnValue("__name__" as unknown as FieldPath);
     const fixture = setup();
-    const request = (mode: "search" | "range", payload: Record<string, unknown>) =>
+    const request = (mode: "search" | "range", payload: Record<string, unknown>,
+      principalUid = "uid", actingMemberId = "member") =>
       searchPageQuery(fixture.db, mode).execute({
-        principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member",
+        principalUid, actor: { principalUid, householdId: "alpha", actingMemberId,
           capabilities: ["household.read"] },
         envelope: { contractVersion: "household-query.v1", queryId: "ledger-device",
           query: "ledger.get-" + mode + "-page.v1", householdId: "alpha",
@@ -176,21 +177,35 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
         transactions: Array<{ id: string; data: Record<string, unknown>; fields: Record<string, string> }>;
         sealedKeys: Record<string, string>; nextAfterId: string | null;
       }>;
-    const compact = (mode: "search" | "range", payload: Record<string, unknown> = {}) =>
-      request(mode, { deviceFormat: "compact-v1", ...payload }) as Promise<CompactPage>;
+    const compact = (mode: "search" | "range", payload: Record<string, unknown> = {}, uid?: string, memberId?: string) =>
+      request(mode, { deviceFormat: "compact-v1", ...payload }, uid, memberId) as Promise<CompactPage>;
     return { ...fixture, page, compact };
   }
 
   type CompactPage = {
     scanned: number; nextAfterId: string | null; nextAfterDate?: string | null;
     months: Record<string, string>; reusedMonths: string[]; sealedRows: Record<string, string>;
+    sealedMonthKeys?: Record<string, string>;
   };
+
+  function compactPurpose(page: CompactPage, query: Record<string, unknown>) {
+    const options = query.overview || query.monthCache ? [!!query.overview, !!query.monthCache] : [];
+    return JSON.stringify(["ledger-compact-v1", query.transactionType ?? "expense", query.startDate ?? null,
+      query.endDate ?? null, query.afterId ?? null, query.afterDate ?? null, page.scanned, page.nextAfterId,
+      page.nextAfterDate ?? null, ...options, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
+  }
+
+  function readMonthKeys(page: CompactPage, query: Record<string, unknown>, recipient = privateKey) {
+    const sealed = page.sealedMonthKeys!;
+    const purpose = "ledger-month-keys-v1:" + compactPurpose(page, query);
+    const key = privateDecrypt({ key: recipient, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
+    return decrypt(key, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", purpose, sealed.keyId],
+      Buffer.from(sealed.ciphertext, "base64")) as Record<string, string>;
+  }
 
   function readCompactBody(page: CompactPage, query: Record<string, unknown> = {}) {
     const sealed = page.sealedRows;
-    const purpose = JSON.stringify(["ledger-compact-v1", query.transactionType ?? "expense", query.startDate ?? null,
-      query.endDate ?? null, query.afterId ?? null, query.afterDate ?? null, page.scanned, page.nextAfterId,
-      page.nextAfterDate ?? null, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
+    const purpose = compactPurpose(page, query);
     const key = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
     return decryptBytes(key, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", purpose, deviceKeyId],
       Buffer.from(sealed.ciphertext, "base64"));
@@ -216,6 +231,95 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
     expect(offset).toBe(body.length);
     return opened;
   }
+
+  it("통계 요약은 금액과 카테고리만 보내되 전체 월의 메모가 달라져도 재사용을 중단한다", async () => {
+    const { db, compact, key, unwrap } = ledger();
+    const summary = { ...expense, amountInWon: 2300, categoryId: "food", category: "식비", aggregateVersion: 3 };
+    const detail = { ...summary, merchant: "가게", tags: ["간식"], memo: "사용처", cardDisplay: "표시" };
+    await db.doc(path).set(detail);
+    const full = { monthCache: true };
+    const partial = { ...bounds, overview: true };
+    const both = { ...partial, monthCache: true };
+    const month = "2026-12";
+    const first = await compact("search", full);
+    const keys = readMonthKeys(first, full);
+    expect(Buffer.from(keys[month], "base64")).toHaveLength(32);
+    expect(keys[month]).not.toBe(key.toString("base64"));
+    expect(JSON.stringify(first)).not.toContain(keys[month]);
+    expect(openCompact(first, full)).toEqual([{ id: "txn", data: detail }]);
+    const overview = await compact("range", partial);
+    expect(overview.months).toEqual(first.months);
+    expect(overview).not.toHaveProperty("sealedMonthKeys");
+    expect(openCompact(overview, partial)).toEqual([{ id: "txn", data: summary }]);
+    expect(() => openCompact(overview, bounds)).toThrow();
+    expect(() => openCompact(overview, both)).toThrow();
+    const known = { ...both, knownMonths: first.months };
+    const hit = await compact("range", known);
+    expect(hit.reusedMonths).toEqual([month]);
+    expect(openCompact(hit, both)).toEqual([]);
+    expect(readMonthKeys(hit, both)).toEqual(keys);
+    expect(() => readMonthKeys(hit, partial)).toThrow();
+    expect(() => readMonthKeys({ ...hit, reusedMonths: [] }, both)).toThrow();
+    await db.doc(path).update({ memo: "다른 메모" });
+    const miss = await compact("range", known);
+    expect(miss.months).not.toEqual(first.months);
+    expect(miss.reusedMonths).toEqual([]);
+    expect(readMonthKeys(miss, both)).toEqual({});
+    expect(openCompact(miss, both)).toEqual([{ id: "txn", data: summary }]);
+    expect(readMonthKeys(await compact("search", full), full)[month]).not.toBe(keys[month]);
+    expect(unwrap).toHaveBeenCalledTimes(1);
+  });
+
+  it("세션이 바뀌면 같은 회원의 월 키만 새 기기 공개키로 보호하고 다른 UID나 회원에게 공유하지 않는다", async () => {
+    const { db, compact, raw } = ledger();
+    await db.doc(path).set({ ...expense, amountInWon: 15 });
+    const query = { monthCache: true };
+    const first = await compact("search", query);
+    const original = readMonthKeys(first, query);
+    const restart = generateKeyPairSync("rsa", { modulusLength: 3072 });
+    const next = await compact("search", { ...query, knownMonths: first.months,
+      devicePublicKey: restart.publicKey.export({ format: "der", type: "spki" }).toString("base64") });
+    expect(readMonthKeys(next, query, restart.privateKey)).toEqual(original);
+    expect(() => readMonthKeys(next, query)).toThrow();
+    for (const [uid, memberId] of [["uid2", "member"], ["uid", "member2"]]) {
+      raw.seed(home + "/memberships/" + uid, { lifecycleState: "active", householdId: "alpha", memberId });
+      const other = await compact("search", query, uid, memberId);
+      expect(other.months).toEqual(first.months);
+      expect(readMonthKeys(other, query)).not.toEqual(original);
+    }
+    await expect(compact("search", { ...query, knownMonths: first.months })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+
+  it("120개 한도에서는 재사용한 달이 오래되어도 먼저 제공하고 수입 검색도 지원한다", async () => {
+    const { db, compact } = ledger();
+    const query = { monthCache: true, transactionType: "income" };
+    for (let i = 1900; i <= 2020; i++) {
+      await db.doc(path + i).set({ ...expense, accountingDate: i + "-01-01", transactionType: "income", amountInWon: i });
+    }
+    const first = await compact("search", query);
+    const oldest = "1900-01";
+    const keys = readMonthKeys(first, query);
+    expect(Object.keys(keys)).toHaveLength(120);
+    expect(keys).not.toHaveProperty(oldest);
+    const second = await compact("search", { ...query, knownMonths: { [oldest]: first.months[oldest] } });
+    expect(second.reusedMonths).toEqual([oldest]);
+    expect(Object.keys(readMonthKeys(second, query))).toHaveLength(120);
+    expect(readMonthKeys(second, query)).toHaveProperty(oldest);
+    expect(openCompact(second, query)).toHaveLength(120);
+  });
+
+  it("기기 형식 밖의 옵션, 수입 통계와 검색 요약, 위조 소속 인수를 거절한다", async () => {
+    const { page, compact, unwrap } = ledger();
+    for (const option of ["overview", "monthCache"]) {
+      await expect(page("range", { [option]: true })).rejects.toThrow("INVALID_PAYLOAD");
+      await expect(compact("range", { [option]: true, transactionType: "income" })).rejects.toThrow("INVALID_PAYLOAD");
+      for (const invalid of [false, 1, "true", { uid: "other", memberId: "member" }]) {
+        await expect(compact("range", { [option]: invalid })).rejects.toThrow("INVALID_PAYLOAD");
+      }
+    }
+    await expect(compact("search", { overview: true })).rejects.toThrow("INVALID_PAYLOAD");
+    expect(unwrap).not.toHaveBeenCalled();
+  });
 
   it("압축을 요청한 큰 헤더만 줄이며 원장 키·암호문과 월별 해시, 소형 헤더는 그대로 둔다", async () => {
     const { db, compact, page } = ledger();
@@ -403,6 +507,9 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
     const firstPacked = await compact("search");
     expect(firstPacked).toMatchObject({ nextAfterId: "txn20", scanned: 11 });
     expect(Buffer.byteLength(JSON.stringify(firstPacked))).toBeLessThanOrEqual(8_000_000);
+    const summary = await compact("range", { overview: true, monthCache: true });
+    expect(summary).toMatchObject({ nextAfterId: firstPacked.nextAfterId, scanned: 11, months: firstPacked.months });
+    expect(Buffer.byteLength(JSON.stringify(summary))).toBeLessThan(10_000);
     const samePage = await compact("search", { knownMonths: firstPacked.months });
     expect(samePage).toMatchObject({ nextAfterId: "txn20", scanned: 11, reusedMonths: ["2026-12"] });
     const cursor = { afterId: firstPacked.nextAfterId };

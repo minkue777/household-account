@@ -26,6 +26,10 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
         : ["transactionType", "afterId"];
       if (compact) fields.push("deviceFormat", "knownMonths");
       if (compact && payload.gzipHeader === true) fields.push("gzipHeader");
+      const overview = compact && mode === "range" && transactionType === "expense" && payload.overview === true;
+      const monthCache = compact && (mode === "search" || transactionType === "expense") && payload.monthCache === true;
+      if (overview) fields.push("overview");
+      if (monthCache) fields.push("monthCache");
       if ((transactionType !== "expense" && transactionType !== "income" && !(mode === "range" && transactionType === "all")) ||
           (compact && (!devicePublicKey || transactionType === "all")) ||
           (knownMonths !== undefined && !validMonths(knownMonths)) ||
@@ -46,7 +50,7 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
       }
       const result = await readMemberLedgerPage(
         db, householdId, actor.principalUid, actor.actingMemberId, transactionType, afterId, range, devicePublicKey,
-        knownMonths, payload.gzipHeader === true,
+        knownMonths, payload.gzipHeader === true, { overview, monthCache },
       ).catch(error => {
         if (error instanceof Error && error.message === "DEVICE_PUBLIC_KEY_INVALID") {
           throw new HouseholdQueryRejection("INVALID_PAYLOAD");

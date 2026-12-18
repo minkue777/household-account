@@ -1,6 +1,6 @@
 import { FieldPath, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
 import type { DevicePilotKey } from "./devicePilot";
-import { CompactLedger } from "./compactLedger";
+import { CompactLedger, type CompactOptions } from "./compactLedger";
 import { decodeProtectedDocument, sealFieldKeys } from "./fieldCipher";
 import { deviceTransaction, ledgerDigest, transactionData } from "./ledgerDisplay";
 
@@ -20,8 +20,11 @@ export async function readProtectedLedgerPage(
   root: DocumentReference, pendingKey: Promise<Buffer | undefined>,
   transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, pilot?: DevicePilotKey,
   knownMonths?: Record<string, string>, gzipHeader = false,
+  options: CompactOptions = {},
 ) {
   if (knownMonths && (!pilot || transactionType === "all")) throw new Error("PRIVATE_DEVICE_REQUIRED");
+  if ((options.overview || options.monthCache) && (!knownMonths || (range && transactionType !== "expense") ||
+      (options.overview && !range))) throw new Error("PRIVATE_DEVICE_REQUIRED");
   const compact = knownMonths && new CompactLedger(gzipHeader);
   let query = root.collection("ledgerTransactions").where("householdId", "==", root.id);
   // transactionType이 없는 이전 지출도 포함해야 합니다.
@@ -52,7 +55,8 @@ export async function readProtectedLedgerPage(
       }
       const purpose = ["ledger-compact-v1", transactionType, range?.startDate ?? null, range?.endDate ?? null,
         afterId ?? null, range?.afterDate ?? null, count, cursor.nextAfterId, cursor.nextAfterDate ?? null];
-      return { kind: "compact" as const, ...cursor, scanned: count, ...compact.seal(key, root.id, pilot, purpose, knownMonths) };
+      return { kind: "compact" as const, ...cursor, scanned: count,
+        ...compact.seal(key, root.id, pilot, purpose, knownMonths, options) };
     }
     if (pilot) return {
       kind: "device" as const, transactions, ...cursor, scanned: count, sealedKeys: sealFieldKeys(key, root.id, pilot, items),
