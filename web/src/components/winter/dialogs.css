@@ -84,6 +84,8 @@
 .winter-expense-editor .expense-row:focus-within { box-shadow: inset 0 -1.5px var(--entry-accent); }
 .winter-expense-editor .expense-row:has(.expense-monthly-split:focus-within) { box-shadow: none; }
 .winter-expense-editor .expense-split-item .expense-row { min-height: 46px; }
+.winter-expense-editor .expense-split-item .expense-row:last-child { border-bottom: 0; }
+.winter-expense-editor .expense-split-item .expense-categories { padding-block: 12px; }
 .winter-expense-editor .expense-row input:not([min]),
 .expense-date-display {
   min-width: 0;

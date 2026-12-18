@@ -156,7 +156,7 @@ function ExpenseSplitForm({
             key={index}
             role="group"
             aria-labelledby={`${itemId}-title`}
-            className="expense-split-item -mx-3 mt-4 rounded-2xl border border-slate-200 px-3 pb-3"
+            className="expense-split-item -mx-3 mt-4 rounded-2xl border border-slate-200 px-3"
           >
             <div className="-mx-3 flex min-h-11 items-center gap-2 rounded-t-[15px] border-b border-rose-100 bg-rose-50 px-3">
               <h4 id={`${itemId}-title`} className="shrink-0 rounded-md bg-[#b61d34] px-2 py-1 text-sm font-semibold leading-5 text-white">
@@ -202,6 +202,13 @@ function ExpenseSplitForm({
                 <span className="text-sm text-slate-500">원</span>
               </div>
             </div>
+            <div className="expense-categories" role="group" aria-labelledby={`${itemId}-categories`}>
+              <h5 id={`${itemId}-categories`} className="mb-2 text-sm font-semibold text-slate-600">카테고리</h5>
+              <CategorySelector
+                value={split.category}
+                onChange={(category) => handleUpdateSplit(index, 'category', category)}
+              />
+            </div>
             <div className="expense-row">
               <label htmlFor={`${itemId}-memo`}><NotebookPen aria-hidden />메모</label>
               <input
@@ -210,13 +217,6 @@ function ExpenseSplitForm({
                 value={split.memo || ''}
                 onChange={(e) => handleUpdateSplit(index, 'memo', e.target.value)}
                 placeholder="메모 입력"
-              />
-            </div>
-            <div className="mt-3" role="group" aria-label="카테고리">
-              <p className="mb-2 text-sm font-medium text-slate-600">카테고리</p>
-              <CategorySelector
-                value={split.category}
-                onChange={(category) => handleUpdateSplit(index, 'category', category)}
               />
             </div>
           </section>

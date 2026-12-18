@@ -14,10 +14,19 @@ test('[SPL-001][LED-008][LED-009][T-LED-012][LED-012] 항목 분할은 합계·�
   const split = page.getByRole('dialog', { name: '지출 내역 분리', exact: true });
   const firstItem = split.getByRole('group', { name: '항목 1', exact: true });
   const secondItem = split.getByRole('group', { name: '항목 2', exact: true });
+  for (const item of [firstItem, secondItem]) {
+    const amount = (await item.getByRole('textbox', { name: /금액$/ }).boundingBox())!;
+    const categories = (await item.getByRole('group', { name: '카테고리', exact: true }).boundingBox())!;
+    const memo = (await item.getByLabel('메모').boundingBox())!;
+    expect(amount.y + amount.height).toBeLessThanOrEqual(categories.y);
+    expect(categories.y + categories.height).toBeLessThanOrEqual(memo.y);
+  }
   await firstItem.getByLabel('가맹점명').fill('분할 식품');
   await firstItem.getByLabel('항목 1 금액').fill('4000');
   await firstItem.getByRole('button', { name: '식비', exact: true }).click();
+  await firstItem.getByLabel('메모').fill('과일');
   await secondItem.getByLabel('가맹점명').fill('분할 생활');
+  await secondItem.getByLabel('메모').fill('주방세제');
   await expect(secondItem.getByLabel('항목 2 금액')).toHaveValue('6001');
   await expect(firstItem.getByRole('heading', { name: '항목 1' })).toBeVisible();
   await expect(firstItem.getByText('4,000원', { exact: true })).toBeVisible();
@@ -31,6 +40,7 @@ test('[SPL-001][LED-008][LED-009][T-LED-012][LED-012] 항목 분할은 합계·�
   }).toBe(2);
   expect(children.map(doc => integerField(doc, 'amount')).sort((a, b) => a - b)).toEqual([4000, 6001]);
   expect(children.map(doc => textField(doc, 'category')).sort()).toEqual(['food', 'living']);
+  expect(Object.fromEntries(children.map(doc => [textField(doc, 'category'), textField(doc, 'memo')]))).toEqual({ food: '과일', living: '주방세제' });
   expect(textField((await findExpense(request, sourceId))!, 'lifecycleState')).toBe('superseded');
   for (const child of children) {
     expect(child.fields?.tags?.arrayValue?.values).toEqual(expectedTags);
