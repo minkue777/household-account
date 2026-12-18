@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
 import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
+import { homeMonthQuery } from "../../../src/bootstrap/queries/homeMonthQuery";
+import { searchPageQuery } from "../../../src/bootstrap/queries/searchPageQuery";
+import { assetStatisticsQuery } from "../../../src/bootstrap/queries/assetStatisticsQuery";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
@@ -22,14 +25,15 @@ function setup() {
   raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
   const key = randomBytes(32);
   const unwrap = vi.fn(async () => key);
-  const handler = privateFieldsQuery(privacyFirestore(raw as unknown as Firestore, { unwrap, wrap: async () => "wrapped" }));
+  const db = privacyFirestore(raw as unknown as Firestore, { unwrap, wrap: async () => "wrapped" });
+  const handler = privateFieldsQuery(db);
   const query = (payload: Record<string, unknown>, read = true) => handler.execute({
     principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member",
       capabilities: read ? ["household.read"] : [] },
     envelope: { contractVersion: "household-query.v1", queryId: "field-test",
       query: "privacy.open-fields.v1", householdId: "alpha", payload },
   });
-  return { raw, key, query, unwrap };
+  return { db, raw, key, query, unwrap };
 }
 
 function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
@@ -40,6 +44,25 @@ function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
 }
 
 describe("기기에서 여는 구독 필드", () => {
+  it("회원 문서가 활성 상태여도 로그인 주체의 조회 권한이 없으면 기존 API로도 복호화할 수 없다", async () => {
+    const { db, unwrap } = setup();
+    const queries = [
+      [homeMonthQuery(db), { month: "2026-12" }],
+      [searchPageQuery(db), { transactionType: "expense" }],
+      [searchPageQuery(db, "range"), { transactionType: "all", startDate: "2026-12-01", endDate: "2026-12-31" }],
+      [assetStatisticsQuery(db, "history"), { endDate: "2026-12-31" }],
+      [assetStatisticsQuery(db, "dividends"), { year: 2026 }],
+    ] as const;
+    for (const [handler, payload] of queries) {
+      await expect(handler.execute({
+        principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] },
+        envelope: { contractVersion: "household-query.v1", queryId: "revoked",
+          query: "private-read", householdId: "alpha", payload },
+      })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    }
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+
   it("기기 등록 없이 임시 키로 여러 문서의 기존 암호문을 요청 순서대로 열고 다른 필드 키는 거부한다", async () => {
     const { key, query } = setup();
     const rows = [

@@ -57,6 +57,16 @@ export function requireHouseholdQueryActor(
   return context.actor;
 }
 
+/** 서버에서 직접 열거나 기기에 필드 키를 보낼 때 동일한 회원 권한을 확인합니다. */
+export function requirePrivateReadActor(context: HouseholdQueryExecutionContext): HouseholdCommandActor {
+  const actor = requireHouseholdQueryActor(context);
+  if (actor.householdId !== context.envelope.householdId || actor.principalUid !== context.principalUid ||
+      !actor.capabilities.includes("household.read")) {
+    throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
+  }
+  return actor;
+}
+
 export function requireHouseholdReadScope(
   context: HouseholdQueryExecutionContext,
 ): { readonly householdId: string; readonly actingMemberId?: string } {

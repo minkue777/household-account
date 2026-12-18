@@ -230,8 +230,12 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
           throw readError('data-loss');
         }
         const path = doc.ref.path;
-        if (data && /\/(ledgerTransactions|assets|positions|assetSnapshots|recurringPlans|categoryCatalog|dividendAnnualViews)\/[^/]+$/.test(path)
-            && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'quantity', 'averagePrice', 'total', 'categories', 'monthlyData', 'memo']
+        const financialDocument = /\/(ledgerTransactions|assets|positions|positionHistory|assetSnapshots|recurringPlans|localCurrencyBalances|merchantRules|categoryCatalog|categorySettings|dividendEvents|dividendAnnualViews)\/[^/]+$/.test(path)
+          || /^(recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path);
+        if (data && financialDocument
+            && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'balance', 'quantity', 'averagePrice', 'total',
+              'categories', 'monthlyData', 'memo', 'keyword', 'merchantName', 'displayMerchantName', 'budget', 'budgetInWon',
+              'budgets', 'eligibleQuantity', 'totalAmount', 'events']
               .some(name => Object.hasOwn(data, name))) throw readError('data-loss');
       }
       if (fields === undefined || (isRecord(fields) && !Object.keys(fields).length)) {

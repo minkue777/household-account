@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto';
 import * as sdk from 'firebase/firestore';
 import * as lite from 'firebase/firestore/lite';
-import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
+import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
+import { prepareDevice, preparingDevice } from '@/platform/privacy/deviceBinding';
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
 import * as live from '@/platform/read-model/firestoreReadModel';
 import * as server from '@/platform/read-model/firestoreServerReadModel';
@@ -552,6 +553,28 @@ it.each(['admin', 'other', 'missing'])('권한 없는 %s 세션은 암호문을 
   await expect(live.getDocFromServer(live.doc(source, 'one'))).rejects.toMatchObject({ code: 'permission-denied' });
   expect(mockExecute).not.toHaveBeenCalled();
 });
+
+it('기기에서 읽을 때 가구 및 이전 경로의 금액·규칙이 평문으로 섞이면 렌더링하지 않는다', async () => {
+  setClientSessionScope({ ...member, accessMode: 'member' });
+  const scope = requireClientSessionScope();
+  prepareDevice(scope, true);
+  await preparingDevice(scope);
+  for (const [path, field] of [
+    ['households/home/localCurrencyBalances', 'balance'],
+    ['households/home/merchantRules', 'keyword'],
+    ['households/home/dividendEvents', 'totalAmount'],
+    ['recurring_expenses', 'amount'],
+    ['dividend_events', 'eligibleQuantity'],
+    ['dividend_snapshots', 'events'],
+  ]) {
+    for (const other of [{}, { privateFieldsV1: { memo: 'encrypted' } }]) {
+      const stored = storedRow(path, 'one', { householdId: 'home', [field]: 100, ...other });
+      (sdk.getDocFromServer as jest.Mock).mockResolvedValue(stored);
+      await expect(live.getDocFromServer(live.doc(live.db, path, 'one'))).rejects.toMatchObject({ code: 'data-loss' });
+    }
+  }
+  expect(mockExecute).not.toHaveBeenCalled();
+}, 30000);
 
 it('단발 조회 중 사용자 변경 시 이전 결과를 전달하지 않는다', async () => {
   (sdk.getDoc as jest.Mock).mockResolvedValue(row('one', 'secret'));

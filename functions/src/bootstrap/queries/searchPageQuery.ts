@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { readMemberLedgerPage } from "../../adapters/firebase/privacy/householdPrivacy";
-import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
+import { requirePrivateReadActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
 // 월 조회에서는 모든 달의 상한을 31일로 지정합니다.
 function dateBound(value: unknown): value is string {
@@ -10,11 +10,8 @@ function dateBound(value: unknown): value is string {
 export function searchPageQuery(db: Firestore, mode: "search" | "range" = "search"): HouseholdQueryHandler {
   return {
     async execute(context) {
-      const actor = requireHouseholdQueryActor(context);
+      const actor = requirePrivateReadActor(context);
       const { householdId, payload } = context.envelope;
-      if (actor.householdId !== householdId || actor.principalUid !== context.principalUid) {
-        throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
-      }
       const { transactionType, afterId, startDate, endDate, afterDate } = payload;
       const fields = mode === "range"
         ? ["transactionType", "afterId", "startDate", "endDate", "afterDate"]

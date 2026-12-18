@@ -1,7 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { AssetStatisticsRequest } from "../../adapters/firebase/privacy/assetStatistics";
 import { readMemberAssetStatistics } from "../../adapters/firebase/privacy/householdPrivacy";
-import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
+import { requirePrivateReadActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
 function dateBound(value: unknown): value is string {
   return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u.test(value);
@@ -10,11 +10,8 @@ function dateBound(value: unknown): value is string {
 export function assetStatisticsQuery(db: Firestore, kind: AssetStatisticsRequest["kind"]): HouseholdQueryHandler {
   return {
     async execute(context) {
-      const actor = requireHouseholdQueryActor(context);
+      const actor = requirePrivateReadActor(context);
       const { householdId, payload } = context.envelope;
-      if (actor.householdId !== householdId || actor.principalUid !== context.principalUid) {
-        throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
-      }
       const fields = kind === "history" ? ["endDate", "afterDate", "afterId"] : ["year", "afterId"];
       const { endDate, afterDate, afterId, year } = payload;
       if (Object.keys(payload).some(key => !fields.includes(key)) ||

@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { validFieldSalts } from "../../adapters/firebase/privacy/fieldCipher";
 import { webReadablePrivatePath } from "../../adapters/firebase/privacy/fieldPolicy";
 import { openMemberFields } from "../../adapters/firebase/privacy/householdPrivacy";
-import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
+import { requirePrivateReadActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
 function memberReadPath(path: string, householdId: string): boolean {
   // 최상위 정기 지출·배당 문서는 openMemberFields가 가구 키와 원래 문서 경로로 검증합니다.
@@ -13,12 +13,9 @@ function memberReadPath(path: string, householdId: string): boolean {
 export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
   return {
     async execute(context) {
-      const { householdId, actingMemberId, capabilities } = requireHouseholdQueryActor(context);
+      const { householdId, actingMemberId } = requirePrivateReadActor(context);
       const { items, devicePublicKey } = context.envelope.payload;
-      if (!capabilities.includes("household.read")) {
-        throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
-      }
-      if (householdId !== context.envelope.householdId || !Array.isArray(items) ||
+      if (!Array.isArray(items) ||
           items.length < 1 || items.length > 100 ||
           Object.keys(context.envelope.payload).length !== (devicePublicKey === undefined ? 1 : 2) ||
           (devicePublicKey !== undefined && (typeof devicePublicKey !== "string" || !devicePublicKey || devicePublicKey.length > 640))) {
