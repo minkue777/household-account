@@ -1,6 +1,7 @@
 import { getHouseholdQueryClient } from '@/composition/webQueryRuntime';
 import type { HouseholdQueryPayloads } from '@/platform/functions-api/householdQueryContract';
 import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
+import { recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
@@ -38,6 +39,13 @@ async function request(scope: ClientSessionScope, items: Items, current?: () => 
     if (getClientSessionScope() !== scope || isClientSessionWriteBlocked(scope) ||
         scope.accessMode !== 'member' || deviceBindings.get(scope) !== device) throw new Error('SESSION_CHANGED');
   };
+  check();
+  if (await recoveryEnabled(scope)) {
+    const { tryLocalFields } = await import('@/platform/privacy/recoverySession');
+    const local = await tryLocalFields(scope, items);
+    check();
+    if (local) return local;
+  }
   const opened = await openDeviceFields(householdId, device, items, async salts => {
     check();
     const result = await client.execute('privacy.open-fields.v1',

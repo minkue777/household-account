@@ -7,11 +7,12 @@
 import {
   getDoc as firebaseGetDoc, getDocs as firebaseGetDocs,
   getDocFromServer as firebaseGetDocFromServer, getDocsFromServer as firebaseGetDocsFromServer,
-  onSnapshot as firebaseOnSnapshot, Timestamp,
+  onSnapshot as firebaseOnSnapshot, Timestamp, doc as firebaseDoc,
   type DocumentData, type DocumentReference, type DocumentSnapshot,
   type FirestoreError, type Query, type QuerySnapshot, type SnapshotListenOptions,
 } from 'firebase/firestore';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
+import { db as firestore } from '@/lib/firebase';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import { listenWithPrivateFields, readWithPrivateFields, type InitialLedgerRows } from './privateFieldSnapshots';
 import type { QuerySnapshot as ServerQuerySnapshot } from './firestoreServerReadModel';
@@ -36,6 +37,15 @@ export {
 } from 'firebase/firestore';
 
 export { db } from '@/lib/firebase';
+
+/** 같은 가구의 현재 카테고리 암호문만 읽어 기기에 보관한 키를 검증합니다. */
+export async function readRecoveryChallenge(householdId: string) {
+  const ref = firebaseDoc(firestore, 'households', householdId, 'categoryCatalog', 'current');
+  const data = (await firebaseGetDocFromServer(ref)).data();
+  if (data?.householdId !== householdId || data.schemaVersion !== 1 || 'categories' in data ||
+      typeof data.privateFieldsV1?.categories !== 'string') throw new Error('RECOVERY_CHALLENGE_INVALID');
+  return { path: ref.path, fields: { categories: data.privateFieldsV1.categories as string } };
+}
 
 export const getDoc = readWithPrivateFields(firebaseGetDoc, Timestamp);
 export const getDocs = readWithPrivateFields(firebaseGetDocs, Timestamp);

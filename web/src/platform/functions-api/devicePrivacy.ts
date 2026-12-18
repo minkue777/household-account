@@ -7,6 +7,18 @@ export function checkDeviceSession(scope: ClientSessionScope) {
       || scope.accessMode !== 'member') throw new Error('DEVICE_SESSION_CHANGED');
 }
 
+export async function authorizeDeviceRead(scope: ClientSessionScope): Promise<void> {
+  checkDeviceSession(scope);
+  const { householdId, memberId, principalUid } = scope;
+  const call = httpsCallable<unknown, Record<string, unknown>>(
+    getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 15000 }
+  );
+  const { data } = await call({ action: 'authorize', householdId, memberId });
+  checkDeviceSession(scope);
+  if (data?.action !== 'authorize' || data.householdId !== householdId ||
+      data.memberId !== memberId || data.principalUid !== principalUid) throw new Error('DEVICE_ACCESS_DENIED');
+}
+
 export async function settleDeviceVisit(scope: ClientSessionScope): Promise<void> {
   checkDeviceSession(scope);
   const call = httpsCallable<unknown, { action: string; settled: boolean }>(

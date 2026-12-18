@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { House, LogOut } from 'lucide-react';
 import WinterPageHeader from '@/components/WinterPageHeader';
 import { useCategoryContext } from '@/contexts/CategoryContext';
@@ -17,6 +18,8 @@ import {
   ShortcutSettings,
 } from '@/components/settings';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
+
+const HouseholdRecoverySettings = dynamic(() => import('@/components/settings/HouseholdRecoverySettings'), { ssr: false });
 
 function LogoutButton() {
   const { logout, sessionError } = useHousehold();
@@ -53,7 +56,7 @@ function LogoutButton() {
 
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
-  const { currentMember, household } = useHousehold();
+  const { currentMember, household, isAuthenticated, isSessionVerified, adminHouseholdView } = useHousehold();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -116,6 +119,9 @@ export default function SettingsPage() {
               memberId={currentMember?.id}
               memberName={currentMember?.name}
             />
+            {household?.devicePilot && isAuthenticated && isSessionVerified && currentMember && !adminHouseholdView && (
+              <HouseholdRecoverySettings householdId={household.id} memberId={currentMember.id} />
+            )}
           </div>
 
           {appVersionLabel && (

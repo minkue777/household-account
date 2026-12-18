@@ -40,6 +40,7 @@ jobs:
       # npm test above already includes the architecture suite for this checkout.
       - run: npm --ignore-scripts run build
         working-directory: functions
+      - run: node --test functions/scripts/device-recovery.test.mjs
       - run: node -e "require('./lib/index.js')"
         working-directory: functions
       - run: npm run test:runtime-boundaries
