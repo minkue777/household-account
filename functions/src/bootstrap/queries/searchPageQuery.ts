@@ -12,12 +12,13 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
     async execute(context) {
       const actor = requirePrivateReadActor(context);
       const { householdId, payload } = context.envelope;
-      const { transactionType, afterId, startDate, endDate, afterDate } = payload;
+      const { transactionType, afterId, startDate, endDate, afterDate, devicePublicKey } = payload;
       const fields = mode === "range"
         ? ["transactionType", "afterId", "startDate", "endDate", "afterDate"]
         : ["transactionType", "afterId"];
       if ((transactionType !== "expense" && transactionType !== "income" && !(mode === "range" && transactionType === "all")) ||
-          Object.keys(payload).some(key => !fields.includes(key)) ||
+          Object.keys(payload).some(key => key !== "devicePublicKey" && !fields.includes(key)) ||
+          (devicePublicKey !== undefined && (typeof devicePublicKey !== "string" || !devicePublicKey || devicePublicKey.length > 640)) ||
           (afterId !== undefined && (typeof afterId !== "string" || !afterId.trim() || afterId === "." ||
             afterId === ".." || afterId.includes("/") || Buffer.byteLength(afterId) > 1500))) {
         throw new HouseholdQueryRejection("INVALID_PAYLOAD");
@@ -32,8 +33,13 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
         range = { startDate, endDate, ...(afterDate !== undefined ? { afterDate } : {}) };
       }
       const result = await readMemberLedgerPage(
-        db, householdId, actor.principalUid, actor.actingMemberId, transactionType, afterId, range,
-      ).catch(() => { throw new HouseholdQueryRejection("PRIVATE_DATA_UNAVAILABLE", true); });
+        db, householdId, actor.principalUid, actor.actingMemberId, transactionType, afterId, range, devicePublicKey,
+      ).catch(error => {
+        if (error instanceof Error && error.message === "DEVICE_PUBLIC_KEY_INVALID") {
+          throw new HouseholdQueryRejection("INVALID_PAYLOAD");
+        }
+        throw new HouseholdQueryRejection("PRIVATE_DATA_UNAVAILABLE", true);
+      });
       if (!result) throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
       return result;
     },

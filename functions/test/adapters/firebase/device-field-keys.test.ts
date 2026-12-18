@@ -1,5 +1,5 @@
 import { createDecipheriv, createHash, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldPath, type Firestore } from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
@@ -43,6 +43,12 @@ function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
   return JSON.parse(Buffer.concat([aes.update(value.subarray(0, -16)), aes.final()]).toString("utf8"));
 }
 
+function openKeys(sealed: Record<string, string>) {
+  const aes = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
+  return decrypt(aes, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", "field-keys", deviceKeyId],
+    Buffer.from(sealed.ciphertext, "base64")) as Record<string, string>[];
+}
+
 describe("기기에서 여는 구독 필드", () => {
   it("회원 문서가 활성 상태여도 로그인 주체의 조회 권한이 없으면 기존 API로도 복호화할 수 없다", async () => {
     const { db, unwrap } = setup();
@@ -78,10 +84,7 @@ describe("기기에서 여는 구독 필드", () => {
     const response = await query({ devicePublicKey, items }) as { sealedKeys: Record<string, string> };
     expect(response).toEqual({ sealedKeys: { version: 1, keyId: deviceKeyId, wrappedKey: expect.any(String),
       iv: expect.any(String), ciphertext: expect.any(String) } });
-    const sealed = response.sealedKeys;
-    const aes = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
-    const maps = decrypt(aes, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", "field-keys", deviceKeyId],
-      Buffer.from(sealed.ciphertext, "base64")) as Record<string, string>[];
+    const maps = openKeys(response.sealedKeys);
     expect(maps).toHaveLength(rows.length);
     expect(JSON.stringify(maps)).not.toContain(key.toString("base64"));
     for (const [i, fields] of encrypted.entries()) {
@@ -145,5 +148,102 @@ describe("기기에서 여는 구독 필드", () => {
     await expect(query({ items: payload.items })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
     raw.remove(membership);
     await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+});
+
+describe("기기에서 여는 원장 검색과 기간 조회", () => {
+  const expense = { householdId: "alpha", accountingDate: "2026-12-01", transactionType: "expense" };
+  const bounds = { startDate: "2026-12-01", endDate: "2026-12-31" };
+
+  function ledger() {
+    vi.spyOn(FieldPath, "documentId").mockReturnValue("__name__" as unknown as FieldPath);
+    const fixture = setup();
+    const page = (mode: "search" | "range", payload: Record<string, unknown> = {}) =>
+      searchPageQuery(fixture.db, mode).execute({
+        principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member",
+          capabilities: ["household.read"] },
+        envelope: { contractVersion: "household-query.v1", queryId: "ledger-device",
+          query: "ledger.get-" + mode + "-page.v1", householdId: "alpha",
+          payload: { transactionType: "expense", devicePublicKey, ...(mode === "range" ? bounds : {}), ...payload } },
+      }) as Promise<{
+        transactions: Array<{ id: string; fields: Record<string, string> }>;
+        sealedKeys: Record<string, string>; nextAfterId: string | null;
+      }>;
+    return { ...fixture, page };
+  }
+
+  it("표시 필드 암호문과 그 순서의 키만 반환하며 검색과 기간 정렬이 달라도 기기에서 열린다", async () => {
+    const { raw, db, page, key } = ledger();
+    const splitGroup = { groupId: "g", index: 1, total: 2, originalId: "z" };
+    for (const [id, date] of [["b", "2026-12-01"], ["a", "2026-12-02"]]) {
+      await db.doc(path + id).set({ ...expense, accountingDate: date, merchant: "상점" + id, amountInWon: 300,
+        captureId: "제외", rawText: "제외", splitGroup: { ...splitGroup, internal: "제외" } });
+    }
+    for (const [id, patch] of Object.entries({ income: { transactionType: "income" }, removed: { deletedAt: 123 },
+      deleted: { lifecycleState: "deleted" }, merged: { lifecycleState: "superseded" }, foreign: { householdId: "other" } })) {
+      raw.seed(path + id, { ...expense, ...patch });
+    }
+    for (const mode of ["search", "range"] as const) {
+      const response = await page(mode);
+      const ids = mode === "search" ? ["a", "b"] : ["b", "a"];
+      const maps = openKeys(response.sealedKeys);
+      expect(response).toMatchObject({ kind: "device", scanned: 6, nextAfterId: null });
+      expect(maps).toHaveLength(2);
+      expect(JSON.stringify(maps)).not.toContain(key.toString("base64"));
+      for (const [i, id] of ids.entries()) {
+        const stored = raw.document(path + id)!;
+        const { merchant, amountInWon } = stored.privateFieldsV1 as Record<string, string>;
+        expect(response.transactions[i]).toEqual({ id: "txn" + id, data: { ...expense, accountingDate: stored.accountingDate, splitGroup },
+          fields: { merchant, amountInWon } });
+        expect(Object.keys(maps[i]).sort()).toEqual(["amountInWon", "merchant"]);
+        const value = Buffer.from(response.transactions[i].fields.merchant, "base64");
+        expect(decrypt(Buffer.from(maps[i].merchant, "base64"), value.subarray(16, 28),
+          ["household-field-v1", "alpha", path + id, "merchant"], value.subarray(28))).toBe("상점" + id);
+      }
+    }
+  });
+
+  it("제외된 1,000건 뒤에 빈 키 배열과 커서를 주며 다음 페이지에서도 회원·파일럿을 재확인한다", async () => {
+    const { raw, db, page } = ledger();
+    for (let i = 0; i < 1000; i++) raw.seed(path + i, { ...expense, lifecycleState: "deleted" });
+    await db.doc(path + "z").set({ ...expense, amountInWon: 10 });
+    const first = await page("range");
+    expect(first).toMatchObject({ transactions: [], nextAfterId: "txn999", nextAfterDate: bounds.startDate, scanned: 1000 });
+    expect(openKeys(first.sealedKeys)).toEqual([]);
+    const cursor = { afterId: first.nextAfterId, afterDate: bounds.startDate };
+    await expect(page("range", cursor)).resolves.toMatchObject({ transactions: [{ id: "txnz" }], scanned: 1, nextAfterId: null });
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "other" });
+    await expect(page("range", cursor)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
+    raw.remove(membership);
+    await expect(page("range", cursor)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+
+  it("잘못된 공개키, 평문 가구, 평문 혼재, 잘못된 암호문에 일반 응답을 주지 않는다", async () => {
+    const { raw, page, unwrap } = ledger();
+    for (const invalid of [null, "", "xx", devicePublicKey + " "]) {
+      await expect(page("search", { devicePublicKey: invalid })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    raw.seed(home, { lifecycleState: "active" });
+    await expect(page("search")).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    expect(unwrap).not.toHaveBeenCalled();
+    raw.seed(home, pilot);
+    for (const patch of [{ merchant: "평문" }, { privateHouseholdIdV1: "other" }, { privateFieldsV1: { amount: "훼손" } }]) {
+      raw.seed(path, { ...expense, ...patch });
+      await expect(page("search")).rejects.toThrow("PRIVATE_DATA_UNAVAILABLE");
+    }
+  });
+
+  it("봉인한 키까지 8MB 안에 들어오는 원장 문서 단위로 이어 읽는다", async () => {
+    const { page, db } = ledger();
+    const memo = "가".repeat(180_000);
+    for (let i = 10; i < 22; i++) await db.doc(path + i).set({ ...expense, amountInWon: i, memo });
+    const first = await page("search");
+    expect(first).toMatchObject({ nextAfterId: "txn20", scanned: 11 });
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(8_000_000);
+    expect(openKeys(first.sealedKeys)).toHaveLength(11);
+    const last = await page("search", { afterId: first.nextAfterId });
+    expect(last).toMatchObject({ nextAfterId: null, scanned: 1, transactions: [{ id: "txn21" }] });
+    expect(openKeys(last.sealedKeys)).toHaveLength(1);
   });
 });

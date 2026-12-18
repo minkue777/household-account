@@ -67,9 +67,15 @@ export function sealField(key: Buffer, householdId: string, path: string, name: 
   return Buffer.concat([salt, iv, data, cipher.final(), cipher.getAuthTag()]).toString("base64");
 }
 
-export function openField(key: Buffer, householdId: string, path: string, name: string, encoded: string, wire = false): unknown {
+export function fieldBytes(encoded: string) {
+  if (typeof encoded !== "string") throw new Error("PRIVATE_FIELD_INVALID");
   const bytes = Buffer.from(encoded, "base64");
   if (bytes.length <= 44 || bytes.toString("base64") !== encoded) throw new Error("PRIVATE_FIELD_INVALID");
+  return bytes;
+}
+
+export function openField(key: Buffer, householdId: string, path: string, name: string, encoded: string, wire = false): unknown {
+  const bytes = fieldBytes(encoded);
   const { aad, derived } = fieldContext(key, bytes.subarray(0, 16), householdId, path, name);
   const cipher = createDecipheriv("aes-256-gcm", derived, bytes.subarray(16, 28));
   cipher.setAAD(aad);
@@ -89,14 +95,20 @@ export function openMap(key: Buffer, id: string, path: string, fields: DocumentD
 }
 
 /** 보호 가구의 표시용 조회는 이관 전 평문, 혼합 저장, 미인증 필드를 허용하지 않습니다. */
-export function decodeProtectedDocument(key: Buffer, householdId: string, path: string, stored: DocumentData) {
+export function protectedFields(householdId: string, path: string, stored: DocumentData): DocumentData {
   if (privacyHouseholdId(path, stored) !== householdId || privateFieldNames(path, stored).length) {
     throw new Error("PRIVATE_FIELD_CONFLICT");
   }
-  const { privateFieldsV1: fields, ...clear } = stored;
-  const values = openMap(key, householdId, path, fields);
-  if (!Object.keys(values).length || privateFieldNames(path, values).length !== Object.keys(values).length) {
+  const fields = stored.privateFieldsV1;
+  if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
+      !Object.keys(fields).length || privateFieldNames(path, fields).length !== Object.keys(fields).length) {
     throw new Error("PRIVATE_FIELDS_INVALID");
   }
-  return { ...clear, ...values };
+  return fields;
+}
+
+export function decodeProtectedDocument(key: Buffer, householdId: string, path: string, stored: DocumentData) {
+  const fields = protectedFields(householdId, path, stored);
+  const { privateFieldsV1, ...clear } = stored;
+  return { ...clear, ...openMap(key, householdId, path, fields) };
 }

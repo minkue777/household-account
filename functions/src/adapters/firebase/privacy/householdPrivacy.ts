@@ -51,12 +51,12 @@ export async function readMemberHomeMonth(db: Firestore, id: string, uid: string
 
 export async function readMemberLedgerPage(
   db: Firestore, id: string, uid: string, memberId: string,
-  transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange,
+  transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, devicePublicKey?: string,
 ) {
-  const access = await memberAccess(db, id, uid, memberId);
-  if (!access) return undefined;
+  const access = await memberAccess(db, id, uid, memberId, false, devicePublicKey);
+  if (!access || (devicePublicKey !== undefined && (access.kind !== "protected" || !access.pilot))) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range);
+  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range, access.pilot);
 }
 
 export async function readMemberAssetStatistics(
