@@ -60,8 +60,14 @@ it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 �
   report('unsupported');
   expect(screen.getByRole('status')).toHaveTextContent('다른 등록 기기');
   report('retry');
+  expect(screen.getByRole('status')).toHaveTextContent('결제 내역을 동기화하지 못했습니다.');
   fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
-  expect(mockRetry).toHaveBeenCalled();
+  expect(mockRetry).toHaveBeenCalledTimes(1);
+  report('settlement');
+  expect(screen.getByRole('status')).toHaveTextContent('가계부 정산을 완료하지 못했습니다.');
+  expect(screen.getByRole('status')).not.toHaveTextContent('결제 내역');
+  fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(mockRetry).toHaveBeenCalledTimes(2);
   report(undefined);
   expect(screen.queryByRole('status')).toBeNull();
   view.unmount();

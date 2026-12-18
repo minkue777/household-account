@@ -12,9 +12,32 @@ function logKeyStep(action: unknown, success: boolean) {
   }
 }
 
+// 예외 전문에는 문서 경로나 거래 정보가 섞일 수 있어 정해진 진단 코드만 남깁니다.
+const syncReasons = new Set([
+  "DEVICE_WORK_UNAVAILABLE", "DEVICE_VISIT_REQUIRED", "DEVICE_INBOX_INVALID", "DEVICE_DISCLOSURE_UNAVAILABLE",
+  "DEVICE_DIVIDEND_SETTLEMENT_INCOMPLETE", "DEVICE_MARKET_SETTLEMENT_INCOMPLETE", "DEVICE_MARKET_CODE_MISSING",
+  "DEVICE_MARKET_DATE_MISMATCH", "DEVICE_MARKET_PRICE_MISSING", "RECURRING_VISIT_INCOMPLETE",
+  "RECURRING_TARGET_PROCESS_FAILED", "RECURRING_PLAN_REPOSITORY_UNAVAILABLE", "RECURRING_UOW_COMMIT_FAILED",
+  "RECURRING_LEDGER_ID_COLLISION", "CATEGORY_NOT_USABLE", "CATEGORY_REPOSITORY_UNAVAILABLE",
+  "AUTOMATION_PLAN_CHANGED", "AUTOMATION_TARGET_INVALID", "AUTOMATION_UOW_COMMIT_FAILED",
+  "MERCHANT_RULE_INVALID", "MERCHANT_RULE_SCOPE_INVALID", "CATEGORY_CATALOG_INVALID", "PRIVACY_HOUSEHOLD_MISMATCH",
+  "PRIVATE_DEVICE_KEY_REQUIRED", "PRIVATE_FIELD_CONFLICT", "PRIVATE_FIELDS_INVALID", "PRIVATE_FIELD_INVALID",
+  "PRIVATE_FIELD_INVALID_TIMESTAMP", "PRIVATE_FIELD_NAME_INVALID", "PRIVATE_FIELD_UNSUPPORTED_TYPE",
+]);
+
+function logSyncFailure(action: unknown, stage: string, error: unknown) {
+  if (action !== "settle" && action !== "apply" && action !== "inbox" && action !== "answer" && action !== "visit") return;
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  const reason = error instanceof DeviceRequestError ? error.code
+    : error instanceof Error && syncReasons.has(error.message) ? error.message
+    : typeof code === "number" && Number.isInteger(code) && code > 0 && code <= 16 ? "grpc-" + code : "internal";
+  functions.logger.warn("device-sync-failed", { action, stage, reason });
+}
+
 export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512MB", timeoutSeconds: 90 })
   .https.onCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "LOGIN_REQUIRED");
+    let reported = false;
     try {
       const uid = context.auth.uid;
       if (data?.action === "enroll" || data?.action === "pair") {
@@ -36,7 +59,11 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
           if (!data?.deviceOperation) throw new DeviceRequestError("failed-precondition");
           if (result.action === "settle") {
             const { settleDeviceVisit } = await import("../operations/scheduling/deviceVisit");
-            return { action: result.action, settled: await settleDeviceVisit(db, result.householdId, undefined, result.captureFieldVersion) };
+            const settled = await settleDeviceVisit(db, result.householdId, undefined, result.captureFieldVersion, (stage, cause) => {
+              logSyncFailure("settle", stage, cause);
+              reported = true;
+            });
+            return { action: result.action, settled };
           }
           const { replayDeviceCapture } = await import("./firebaseCaptureSubmission");
           const processed = await replayDeviceCapture({
@@ -54,7 +81,7 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
         if (result.kmsAccount) return { action: result.action, settled: true };
         const deviceInbox = isDeviceOnlyHousehold(result.householdId);
         const settled = !deviceInbox && await settleRecurringOnDeviceVisit(db, result.householdId)
-          .then(() => true, () => false);
+          .then(() => true, error => { logSyncFailure("visit", "recurring", error); return false; });
         functions.logger.info("device-privacy-step", {
           action: "visit", settled, autoEnroll: !deviceInbox && result.autoEnroll === true, deviceInbox,
         });
@@ -63,6 +90,7 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
       });
     } catch (error) {
       logKeyStep(data?.action, false);
+      if (!reported) logSyncFailure(data?.action, "request", error);
       const code = error instanceof DeviceRequestError ? error.code : "internal";
       throw new functions.https.HttpsError(code, "DEVICE_PRIVACY_UNAVAILABLE");
     }

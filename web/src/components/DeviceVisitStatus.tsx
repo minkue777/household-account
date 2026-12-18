@@ -16,6 +16,7 @@ const notices = {
   missing: '이미 연결된 가족의 휴대폰에서 초대 코드를 받아 가계부를 연결해 주세요.',
   unsupported: '이 브라우저에서는 결제 알림을 열 수 없습니다. 다른 등록 기기에서 확인해 주세요.',
   retry: '결제 내역을 동기화하지 못했습니다.',
+  settlement: '가계부 정산을 완료하지 못했습니다.',
   connect: '이 기기를 자동으로 연결하지 못했습니다.',
 };
 
@@ -103,7 +104,7 @@ export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope
     <div role="status" className="sticky top-0 z-[70] flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-950">
       {issue ? <>
         <span>{notices[issue]}</span>
-        {(issue === 'retry' || issue === 'connect') &&
+        {(issue === 'retry' || issue === 'settlement' || issue === 'connect') &&
           <button type="button" className="shrink-0 font-semibold underline" onClick={() => visits.current?.retry()}>다시 시도</button>}
       </> : <>
         <button type="button" className="font-semibold underline" onClick={openNext}>새 결제 {queue.ids.length}건 편집</button>

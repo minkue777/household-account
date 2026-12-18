@@ -107,6 +107,18 @@ it('정산이 지연되어도 허용된 기기는 먼저 연결하고 정산만 
   expect(issue).toHaveBeenLastCalledWith();
 });
 
+it('방문 정산이 계속 미완료이면 결제 수신 오류와 구분해 안내한다', async () => {
+  mockCall.mockResolvedValue({ data: { action: 'visit', settled: false, autoEnroll: true } });
+  await start();
+  await jest.advanceTimersByTimeAsync(35000);
+  expect(issue).toHaveBeenLastCalledWith('settlement');
+  expect(actions('inbox')).toHaveLength(0);
+  mockCall.mockResolvedValueOnce({ data: { action: 'visit', settled: true, autoEnroll: true } });
+  visits.retry();
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith();
+});
+
 it('검증 실패 시 완료로 표시하지 않고 다음 복귀 때 자동 연결을 반복하지 않고 다시 확인한다', async () => {
   const done = jest.fn();
   mockReadiness.mockResolvedValue(done);
@@ -226,6 +238,59 @@ it('정산 미완료가 10회 이어지면 쉬었다가 이어서 처리하고 �
   signal(2);
   await flush();
   expect(actions('settle')).toHaveLength(11);
+});
+
+it('정산이 재시도 한도까지 미완료이면 알리고 수동으로 정산만 재개한다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([]));
+  for (let i = 0; i < 40; i++) mockCall.mockResolvedValueOnce({ data: { action: 'settle', settled: false } });
+  signal(1);
+  await jest.advanceTimersByTimeAsync(155000);
+  expect(issue).toHaveBeenLastCalledWith('settlement');
+  visits.retry();
+  await flush();
+  expect(actions('settle')).toHaveLength(41);
+  expect(actions('inbox')).toHaveLength(1);
+  expect(issue).toHaveBeenLastCalledWith();
+});
+
+it('두 작업이 실패한 뒤 수신만 복구되면 정산 오류가 남고 다시 시도는 정산만 실행한다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([])).mockRejectedValueOnce(new Error('정산 실패'));
+  signal(1);
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith('settlement');
+  mockCall.mockRejectedValueOnce(new Error('수신 실패'));
+  signal(2);
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  mockCall.mockResolvedValueOnce(response([row(1)]));
+  signal(3);
+  await flush();
+  expect(edits).toHaveBeenCalledWith(['new-event']);
+  expect(issue).toHaveBeenLastCalledWith('settlement');
+  expect(actions('settle')).toHaveLength(1);
+  visits.retry();
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith();
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(actions('inbox')).toHaveLength(3);
+  expect(actions('settle')).toHaveLength(2);
+});
+
+it('정산이 먼저 복구돼도 남은 결제 수신 오류를 지우지 않는다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([])).mockRejectedValueOnce(new Error('정산 실패'));
+  signal(1);
+  await jest.advanceTimersByTimeAsync(1000);
+  mockCall.mockRejectedValueOnce(new Error('수신 실패'));
+  signal(2);
+  await jest.advanceTimersByTimeAsync(4000);
+  expect(actions('settle')).toHaveLength(2);
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  await jest.advanceTimersByTimeAsync(1000);
+  expect(actions('inbox')).toHaveLength(3);
+  expect(issue).toHaveBeenLastCalledWith();
 });
 
 it('긴 정산 응답을 기다리는 동안 새 결제를 먼저 반영하고 실패한 정산만 재시도한다', async () => {

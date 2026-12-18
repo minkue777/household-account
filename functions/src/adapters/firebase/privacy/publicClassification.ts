@@ -47,6 +47,23 @@ export function classificationStorage(path: string, data: DocumentData, full: bo
   return { ...data, publicRuleVersion: 1 };
 }
 
+// 이전 규칙 조회에서는 선택 항목의 null을 미입력으로 해석했습니다.
+// 알 수 없는 필드나 잘못된 값은 그대로 두어 저장 검증을 우회하지 않습니다.
+function legacyRule(data: DocumentData) {
+  const rule = { ...data };
+  for (const field of ["keyword", "merchantKeyword", "category", "categoryId", "lifecycle", "exactMatch", "normalizedKeywords", "mapping"]) {
+    if (rule[field] === null) delete rule[field];
+  }
+  if (typeof rule.keyword === "string" && !rule.keyword.trim() && rule.merchantKeyword) delete rule.keyword;
+  if (rule.mapping && Object.getPrototypeOf(rule.mapping) === Object.prototype) {
+    rule.mapping = { ...rule.mapping };
+    for (const field of ["merchant", "categoryId", "category", "memo"]) {
+      if (rule.mapping[field] === null) delete rule.mapping[field];
+    }
+  }
+  return rule;
+}
+
 /** 현재 버전의 등록 기기가 직접 연 설정만 전환합니다. 예산이 든 기존 암호문은 건드리지 않습니다. */
 export async function publishClassification(db: Firestore, id: string) {
   const session = deviceWorkFor(id);
@@ -75,7 +92,9 @@ export async function publishClassification(db: Firestore, id: string) {
         tx.update(doc.ref, { observationBoundVersion: balanceVersion });
       }
     }
-    for (const doc of [...rules.docs, ...claims.docs]) tx.set(doc.ref, doc.data());
+    // 경로로만 소유자를 표시한 과거 문서에만 보완합니다. 명시된 소유자가 다르면 저장을 거부합니다.
+    for (const doc of rules.docs) tx.set(doc.ref, { householdId: id, ...legacyRule(doc.data()) });
+    for (const doc of claims.docs) tx.set(doc.ref, { householdId: id, ...doc.data() });
     invalidateCaptureConfigurationProjection(tx, db, id);
     tx.update(config, { publicClassificationReady: true });
   });

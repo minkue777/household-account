@@ -129,6 +129,30 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     expect(kms).not.toHaveBeenCalled();
   });
 
+  it("기존 가맹점 규칙의 경로상 소유자와 비어 있는 선택 항목을 접속 시 한 번만 정리한다", async () => {
+    const { raw, db, key, device, kms } = await fixture();
+    const catalog = root + "/categoryCatalog/current";
+    const rule = root + "/merchantRules/legacy";
+    const claim = root + "/merchantRuleClaims/old";
+    raw.seed(catalog, { householdId: id, schemaVersion: 1, catalogVersion: 1, defaultCategoryId: null,
+      privateFieldsV1: { categories: sealField(key, id, catalog, "categories", []) } });
+    raw.seed(rule, { active: true, privateFieldsV1: {
+      keyword: sealField(key, id, rule, "keyword", null),
+      merchantKeyword: sealField(key, id, rule, "merchantKeyword", "카페"),
+      mapping: sealField(key, id, rule, "mapping", { categoryId: "food", merchant: null, memo: null }),
+    } });
+    raw.seed(claim, { privateFieldsV1: { token: sealField(key, id, claim, "token", "카페") } });
+    const run = () => device(() => settleDeviceVisit(db, id, now, 1));
+    await expect(run()).resolves.toBe(true);
+    expect(raw.document(rule)).toMatchObject({ householdId: id, publicRuleVersion: 1, merchantKeyword: "카페" });
+    expect(raw.document(rule)?.mapping).toEqual({ categoryId: "food" });
+    expect(raw.document(claim)).toMatchObject({ householdId: id, publicRuleVersion: 1, token: "카페" });
+    const migrated = raw.document(rule);
+    await expect(run()).resolves.toBe(true);
+    expect(raw.document(rule)).toEqual(migrated);
+    expect(kms).not.toHaveBeenCalled();
+  });
+
   it("잘못된 규칙의 중첩 정보는 평문으로 내리지 않고 전체 공개 전환을 취소한다", async () => {
     const { raw, db, key, device } = await fixture();
     const catalog = root + "/categoryCatalog/current";
@@ -139,9 +163,14 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
       keyword: sealField(key, id, rule, "keyword", "카페"),
       mapping: sealField(key, id, rule, "mapping", { amountInWon: 12345 }),
     } });
-    await expect(device(() => publishClassification(db, id))).rejects.toThrow("MERCHANT_RULE_INVALID");
+    const report = vi.fn();
+    await expect(device(() => settleDeviceVisit(db, id, now, 1, report))).rejects.toThrow("MERCHANT_RULE_INVALID");
+    expect(report).toHaveBeenCalledWith("classification", expect.objectContaining({ message: "MERCHANT_RULE_INVALID" }));
     expect(raw.document(catalog)).not.toHaveProperty("categoryOptions");
     expect(raw.document(rule)).not.toHaveProperty("keyword");
+    expect(raw.document("operations/devicePrivacyPilot")).not.toHaveProperty("publicClassificationReady");
+    raw.seed(rule, { householdId: "other", keyword: "다른 가구" });
+    await expect(device(() => publishClassification(db, id))).rejects.toThrow(/MERCHANT_RULE_SCOPE_INVALID|PRIVACY_HOUSEHOLD_MISMATCH/);
     expect(raw.document("operations/devicePrivacyPilot")).not.toHaveProperty("publicClassificationReady");
   });
 

@@ -57,7 +57,7 @@ export function startDeviceVisits(
       checking = false;
     }
   }
-  async function resume(attempt: number) {
+  async function resume(attempt: number, manualRetry = false) {
     const id = ++generation;
     window.clearTimeout(timer);
     if (document.visibilityState === 'hidden' || !navigator.onLine) {
@@ -65,7 +65,7 @@ export function startDeviceVisits(
       return;
     }
     timer = window.setTimeout(onResume, 86400000 - ((Date.now() + 9 * 3600000) % 86400000) + 1000);
-    let problem: DeviceVisitIssue = 'retry';
+    let problem: DeviceVisitIssue = 'settlement';
     try {
       const selected = await visitDevice(scope);
       if (id !== generation) return;
@@ -82,12 +82,13 @@ export function startDeviceVisits(
         mode = selected.mode;
         void checkReadiness();
         if (!selected.settled) {
-          problem = 'retry';
+          problem = 'settlement';
           throw new Error('DEVICE_VISIT_INCOMPLETE');
         }
         report();
         return;
       }
+      problem = 'retry';
       mode = undefined;
       if (!inbox) {
         const { startDeviceInboxSync } = await import('./deviceInboxSync');
@@ -95,7 +96,7 @@ export function startDeviceVisits(
         checkDeviceSession(scope);
         inbox = startDeviceInboxSync(scope, report, onNewExpenses);
       }
-      inbox.resume();
+      inbox.resume(manualRetry);
     } catch {
       if (id !== generation) return;
       inbox?.pause();
@@ -123,5 +124,5 @@ export function startDeviceVisits(
     window.removeEventListener(ANDROID_NATIVE_RESUME_EVENT, onResume);
     window.removeEventListener(RECOVERY_CHANGE_EVENT, checkReadiness);
   }
-  return { stop, retry: onResume };
+  return { stop, retry: () => void resume(0, true) };
 }

@@ -84,8 +84,9 @@ describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () 
     const token = { uid: "user", firebase: { sign_in_provider: "google.com" } };
     const verifyIdToken = vi.fn().mockResolvedValue(token);
     const info = vi.fn();
+    const warn = vi.fn();
     vi.doMock("firebase-functions/v1", async importOriginal => ({
-      ...await importOriginal<typeof import("firebase-functions/v1")>(), logger: { info },
+      ...await importOriginal<typeof import("firebase-functions/v1")>(), logger: { info, warn },
     }));
     vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3" }));
     vi.doMock("firebase-admin/auth", () => ({ getAuth: () => ({ verifyIdToken }) }));
@@ -115,6 +116,9 @@ describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () 
       await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject({ code: "failed-precondition" });
       await expect(syncDevicePrivacy.run({ ...request, action: "unknown-private-input" }, context))
         .rejects.toMatchObject({ code: "invalid-argument" });
+      expect(warn).not.toHaveBeenCalled();
+      const recurring = await import("../../src/operations/scheduling/recurringScheduledPages");
+      const settle = vi.spyOn(recurring, "settleRecurringOnDeviceVisit");
       const visit = { action: "visit", householdId, memberId: "member" };
       await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: true });
       expect(info).toHaveBeenCalledWith("device-privacy-step", { action: "enroll", success: false });
@@ -124,6 +128,10 @@ describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () 
       for (const call of info.mock.calls.slice(0, -1)) {
         expect(call).toEqual(["device-privacy-step", { action: "enroll", success: false }]);
       }
+      settle.mockRejectedValueOnce(new Error("가맹점명 등 기록하면 안 되는 오류 본문"));
+      await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: false });
+      expect(warn.mock.calls).toEqual([["device-sync-failed", { action: "visit", stage: "recurring", reason: "internal" }]]);
+      settle.mockRestore();
       expect(verifyIdToken).toHaveBeenLastCalledWith("session", true);
       expect(unwrap).not.toHaveBeenCalled();
       expect(snapshot()).toEqual(before);

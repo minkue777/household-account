@@ -7,7 +7,8 @@ import { createInboxReceiver } from './deviceInbox';
 import { RECOVERY_CHANGE_EVENT } from './recoveryMarker';
 import { activeRecoveryKey } from './recoverySession';
 
-export type DeviceInboxIssue = 'missing' | 'unsupported' | 'retry';
+type ReceiptIssue = 'missing' | 'unsupported' | 'retry';
+export type DeviceInboxIssue = ReceiptIssue | 'settlement';
 const settled = new WeakMap<ClientSessionScope, string>();
 const delays = [5000, 30000, 120000];
 
@@ -26,6 +27,15 @@ export function startDeviceInboxSync(
   let settlementRetries = 0;
   let settlementTimer: number;
   let unsubscribe: (() => void) | undefined;
+  let inboxIssue: ReceiptIssue | undefined;
+  let settlementFailed = false;
+
+  // 수신과 정산은 동시에 끝날 수 있습니다. 수신 문제를 먼저 알리고 각 작업이 성공해야 해당 안내를 지웁니다.
+  function reportStatus() {
+    if (inboxIssue) report(inboxIssue);
+    else if (settlementFailed) report('settlement');
+    else report();
+  }
 
   function current(id: number) {
     if (!active || generation !== id) return false;
@@ -80,20 +90,24 @@ export function startDeviceInboxSync(
         if (!current(id)) return;
         if (done) {
           settled.set(scope, day);
-          if (settlementRetries && !retries && unsubscribe) report();
           settlementRetries = 0;
+          if (settlementFailed) {
+            settlementFailed = false;
+            reportStatus();
+          }
           return;
         }
       }
     } catch {
       if (!current(id)) return;
-      report('retry');
+      settlementFailed = true;
     } finally {
       if (settling === id) settling = undefined;
     }
     if (settlementRetries < delays.length) {
       settlementTimer = window.setTimeout(() => void settle(id), delays[settlementRetries++]);
-    } else report('retry');
+    } else settlementFailed = true;
+    if (settlementFailed) reportStatus();
   }
 
   async function refresh() {
@@ -105,14 +119,19 @@ export function startDeviceInboxSync(
     try {
       if (!unsubscribe) watch(id);
       await drain(id);
-      if (current(id) && unsubscribe) { retries = 0; report(); }
-      void settle(id);
+      if (current(id) && unsubscribe) {
+        retries = 0;
+        inboxIssue = undefined;
+        reportStatus();
+      }
+      if (!settlementRetries) void settle(id);
     } catch (error) {
       if (!current(id)) return;
       const code = error instanceof Error ? error.message : '';
-      if (code === 'RECOVERY_KEY_MISSING') report('missing');
-      else if (code === 'DEVICE_INBOX_UNSUPPORTED') report('unsupported');
-      else retry();
+      if (code === 'RECOVERY_KEY_MISSING') inboxIssue = 'missing';
+      else if (code === 'DEVICE_INBOX_UNSUPPORTED') inboxIssue = 'unsupported';
+      else return retry();
+      reportStatus();
     } finally {
       running = false;
       if (pending) { pending = false; void refresh(); }
@@ -120,7 +139,8 @@ export function startDeviceInboxSync(
   }
 
   function retry() {
-    report('retry');
+    inboxIssue = 'retry';
+    reportStatus();
     window.clearTimeout(timer);
     if (retries < delays.length) timer = window.setTimeout(refresh, delays[retries++]);
   }
@@ -146,10 +166,14 @@ export function startDeviceInboxSync(
     if (event.key == null || event.key.startsWith('household-recovery-v1:')) restart();
   }
   function restart() { pause(); resume(); }
-  function resume() {
+  function resume(manualRetry = false) {
     retries = 0;
     settlementRetries = 0;
-    if (active) { void refresh(); return; }
+    if (active) {
+      if (manualRetry && settlementFailed && !inboxIssue) void settle(generation);
+      else void refresh();
+      return;
+    }
     active = true;
     window.addEventListener(RECOVERY_CHANGE_EVENT, restart);
     window.addEventListener('storage', onStorage);

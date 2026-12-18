@@ -5,7 +5,7 @@ import { principalClaimId } from "../../../src/adapters/firebase/access/firebase
 import { enqueueDeviceCapture } from "../../../src/adapters/firebase/payment-capture/deviceCaptureInbox";
 import { FirebaseCaptureMembershipResolver } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
 import { openMap } from "../../../src/adapters/firebase/privacy/fieldCipher";
-import { publishClassification } from "../../../src/adapters/firebase/privacy/publicClassification";
+import { settleDeviceVisit } from "../../../src/operations/scheduling/deviceVisit";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../../../src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
 import { runWithKmsAccount } from "../../../src/adapters/firebase/privacy/deviceOnly";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
@@ -86,6 +86,13 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
         budgetInWon: 150000 }] });
     await db.doc(rule).set({ householdId, keyword: "합성", priority: 1, matchType: "contains",
       mapping: { categoryId: "food", merchant: "분류한 상점", memo: "자동 메모" } });
+    const claim = root + "/merchantRuleClaims/cafe";
+    const balance = root + "/localCurrencyBalances/gyeonggi";
+    await db.doc(claim).set({ token: "합성", kind: "contains" });
+    await db.doc(root + "/merchantRules/legacy").set({ keyword: "기존", matchType: "exact",
+      mapping: { categoryId: "food", memo: null } });
+    await db.doc(balance).set({ householdId, balanceVersion: 2, balanceInWon: 35000,
+      observedAt: "2026-01-01T01:00:00Z", updatedAt: Timestamp.fromMillis(Date.parse("2026-01-01T01:01:00Z")) });
     await raw.doc(root + "/registeredCards/test").set({ householdId, ownerMemberId: memberId,
       companyLabel: "국민", lastFour: "1234" });
     await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: receiver.publicKey });
@@ -103,9 +110,14 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       await receiveDeviceAnswer(isolated, uid, { action: "answer", householdId, memberId, messageId, session, answer });
     });
     try {
-      await withDeviceOperation(isolated, uid, { householdId, deviceOperation: { memberId, session } },
-        () => publishClassification(isolated, householdId));
+      await expect(withDeviceOperation(isolated, uid, { householdId, deviceOperation: { memberId, session } },
+        () => settleDeviceVisit(isolated, householdId, new Date("2026-12-12T00:30:00Z"), 1))).resolves.toBe(true);
       stop();
+      expect((await raw.doc(claim).get()).data()).toMatchObject({ householdId, token: "합성", publicRuleVersion: 1 });
+      const storedBalance = (await raw.doc(balance).get()).data()!;
+      expect(storedBalance.observationBoundVersion).toBe(2);
+      expect(storedBalance).not.toHaveProperty("balanceInWon");
+      expect(openMap(secret, householdId, balance, storedBalance.privateFieldsV1)).toMatchObject({ balanceInWon: 35000 });
       const display = (await raw.doc(catalog).get()).data()!;
       expect(display.categoryOptions[0]).not.toHaveProperty("budgetInWon");
       expect(openMap(secret, householdId, catalog, display.privateFieldsV1)).toMatchObject({
