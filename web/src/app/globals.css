@@ -210,6 +210,11 @@ body {
   transition: background 0.3s ease, color 0.3s ease;
 }
 
+/* 홈에서 배경을 고정하면 모달의 스크롤 잠금마다 밤하늘과 곰돌이가 있는 레이어가 교체된다. */
+body:has(.winter-page[data-transaction-type]) {
+  background-attachment: scroll;
+}
+
 /* 모바일 WebView/PWA가 double-tap 확대 여부를 판정하느라 click을 늦추지 않게 합니다. */
 button,
 a,

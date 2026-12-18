@@ -43,9 +43,19 @@ test('[BAL-003][BAL-004][LED-010][HOME-002] 지역화폐 잔액은 유형별 서
   await expect(balance).toContainText('27,000');
   const scrollY = await page.evaluate(() => { window.scrollTo(0, 40); return window.scrollY; });
   expect(scrollY).toBeGreaterThan(0);
+  // 고정 배경은 화면을 잠갔다 풀 때마다 홈 상단까지 다시 합성한다.
+  const body = page.locator('body');
+  await expect(body).toHaveCSS('background-attachment', 'scroll');
+  const mascot = page.getByRole('img', { name: '자산으로 이동' });
+  const position = await mascot.boundingBox();
+  expect(position).not.toBeNull();
   await balance.click();
   const detail = page.locator('div.fixed').filter({ has: page.getByRole('heading', { name: '지역화폐 지출내역' }) });
   await expect(detail.getByRole('heading', { name: '지역화폐 지출내역' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '닫기' })).toBeFocused();
+  await expect(body).toHaveCSS('background-attachment', 'scroll');
+  await expect(body).toHaveCSS('overflow', 'hidden');
+  expect(await mascot.boundingBox()).toEqual(position);
   await expect(detail.getByText('경기 결제', { exact: true })).toBeVisible();
   await expect(detail.getByText('대전 결제', { exact: true })).toHaveCount(0);
   await expect(detail.getByText('유형 없는 결제', { exact: true })).toHaveCount(0);

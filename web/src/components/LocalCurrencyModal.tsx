@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import { CreditCard, X } from 'lucide-react';
 import ModalOverlay, { ledgerOverlayClass } from '@/components/common/ModalOverlay';
 import { compareLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
@@ -21,6 +22,11 @@ export default function LocalCurrencyModal({
   onClose,
   onExpenseClick,
 }: LocalCurrencyModalProps) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const expenses = currencyType === 'legacy-unknown' ? [] : monthlyExpenses
     .filter(expense => expense.localCurrencyType === currencyType)
     .sort(compareLedgerTransactions);
@@ -42,7 +48,7 @@ export default function LocalCurrencyModal({
               {currentMonth}월 · {expenses.length}건 · {total.toLocaleString()}원
             </p>
           </div>
-          <button type="button" autoFocus onClick={onClose} className="winter-dialog-icon shrink-0 rounded-lg" aria-label="닫기">
+          <button type="button" ref={closeRef} onClick={onClose} className="winter-dialog-icon shrink-0 rounded-lg" aria-label="닫기">
             <X className="h-5 w-5" />
           </button>
         </div>

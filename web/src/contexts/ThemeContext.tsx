@@ -121,8 +121,6 @@ function applyTheme(theme: ThemeType): boolean {
     root.style.setProperty('--theme-text-muted', config.textMuted);
     root.style.setProperty('--theme-accent', config.accent);
     root.style.setProperty('--theme-accent-hover', config.accentHover);
-    document.body.style.background = config.background;
-    document.body.style.backgroundAttachment = 'fixed';
     return true;
   } catch { return false; }
 }
