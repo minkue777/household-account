@@ -149,7 +149,7 @@ describe("가구별 보호 저장", () => {
     expect(saved).toMatchObject({ defaultCategoryId: "Food-A", privateFieldsV1: { categories: expect.any(String) } });
     raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
-    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] };
     expect(await handler.execute({ principalUid: "uid", actor, envelope: {
       contractVersion: "household-query.v1", queryId: "android:catalog", query: "privacy.open-fields.v1",
       householdId: "alpha", payload: { items: [{ path: catalog, fields: saved.privateFieldsV1 }] },
@@ -162,7 +162,7 @@ describe("가구별 보호 저장", () => {
     const { raw, sdk, kms, codec, key } = setup();
     raw.seed("households/alpha/memberships/uid", { ...active, memberId: "member" });
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
-    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] };
     const request = (...items: { path: string; fields: Record<string, string> }[]) => ({
       principalUid: "uid", actor, envelope: {
         contractVersion: "household-query.v1" as const, queryId: "member-fields", query: "privacy.open-fields.v1",
@@ -204,7 +204,7 @@ describe("가구별 보호 저장", () => {
   it("첫 조회에서 가구를 두 번 읽지 않고 키를 재사용해도 회원 상태는 항상 확인한다", async () => {
     const { raw, sdk, kms, key } = setup();
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
-    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] };
     const fields = { amount: sealField(key, "alpha", path, "amount", 2000) };
     const request = () => handler.execute({ principalUid: "uid", actor, envelope: {
       contractVersion: "household-query.v1", queryId: "op", query: "privacy.open-fields.v1",
@@ -232,7 +232,7 @@ describe("가구별 보호 저장", () => {
     const { raw, sdk, kms, codec } = setup();
     const handler = privateFieldsQuery(privacyFirestore(sdk, kms));
     const fields = (await codec.encode(path, { amount: 2000 }, "set")).privateFieldsV1;
-    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: [] };
+    const actor = { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] };
     const request = (doc = path) => ({ principalUid: "uid", actor, envelope: {
       contractVersion: "household-query.v1" as const, queryId: "op", query: "privacy.open-fields.v1",
       householdId: "alpha", payload: { items: [{ path: doc, fields }] },

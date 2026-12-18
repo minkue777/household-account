@@ -9,9 +9,9 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
     try {
       const result = await accessDevicePilot(db, context.auth.uid, data);
       if (result.action !== "visit") return result;
-      const settled = !result.keyId || await settleRecurringOnDeviceVisit(db, result.householdId)
+      const settled = await settleRecurringOnDeviceVisit(db, result.householdId)
         .then(() => true, () => false);
-      return { action: result.action, keyId: result.keyId, settled };
+      return { action: result.action, settled };
     } catch (error) {
       const code = error instanceof DeviceRequestError ? error.code : "internal";
       throw new functions.https.HttpsError(code, "DEVICE_PRIVACY_UNAVAILABLE");

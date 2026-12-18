@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { randomBytes } from 'node:crypto';
 import { openDeviceFields } from '@/platform/privacy/deviceFields';
-import { createDeviceKey, type DeviceBackup, type SealedPayload } from '@/platform/privacy/deviceKeys';
+import { createSessionKey, type SealedPayload } from '@/platform/privacy/deviceKeys';
 
 // 웹 단독 CI에는 Admin SDK가 없으므로 동일한 시각 형식의 웹 SDK를 사용합니다.
 jest.mock('firebase-admin/firestore', () => ({
@@ -9,23 +9,23 @@ jest.mock('firebase-admin/firestore', () => ({
 }), { virtual: true });
 jest.mock('../../../../functions/src/observability/interactiveLatency', () => ({}));
 
+type PublicKey = { keyId: string; publicKey: string };
 type Fields = { path: string; fields: Record<string, string> };
 const { sealField, sealFieldKeys } = jest.requireActual<{
   sealField(master: Buffer, id: string, path: string, name: string, value: unknown): string;
-  sealFieldKeys(master: Buffer, id: string, device: DeviceBackup, items: Fields[]): SealedPayload;
+  sealFieldKeys(master: Buffer, id: string, device: PublicKey, items: Fields[]): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/fieldCipher');
 const { sealDevicePayload } = jest.requireActual<{
-  sealDevicePayload(device: DeviceBackup, id: string, purpose: string, value: unknown): SealedPayload;
+  sealDevicePayload(device: PublicKey, id: string, purpose: string, value: unknown): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/devicePilot');
 
 const householdId = 'alpha';
 const master = randomBytes(32);
-let device: { key: CryptoKey; keyId: string };
-let backup: DeviceBackup;
+let device: Awaited<ReturnType<typeof createSessionKey>>;
+let recipient: PublicKey;
 beforeAll(async () => {
-  const generated = await createDeviceKey(householdId);
-  backup = generated.backup;
-  device = { key: generated.key, keyId: backup.keyId };
+  device = await createSessionKey();
+  recipient = { keyId: device.keyId, publicKey: device.publicKey };
 }, 30_000);
 
 function item(path: string, data: Record<string, unknown>): Fields {
@@ -34,7 +34,7 @@ function item(path: string, data: Record<string, unknown>): Fields {
 }
 const first = item('households/alpha/ledgerTransactions/1', { amountInWon: 9100 });
 const second = item('households/alpha/ledgerTransactions/2', { amountInWon: 3000 });
-const keys = async (salts: Fields[]) => sealFieldKeys(master, householdId, backup, salts);
+const keys = async (salts: Fields[]) => sealFieldKeys(master, householdId, recipient, salts);
 
 it('서버에 경로와 필드별 salt만 전달하고 가구·레거시 문서의 JSON과 시각을 요청 순서로 복원한다', async () => {
   const when = new Date('2026-12-18T00:00:00.125Z');
@@ -77,11 +77,20 @@ it('필드 바꿔치기, 순서·키 세대·가구·용도 불일치, 손상된
     async salts => keys(salts.reverse()),
     async salts => keys(salts.slice(0, 1)),
     async salts => ({ ...await keys(salts), keyId: '0'.repeat(64) }),
-    async salts => sealFieldKeys(master, 'another', backup, salts),
-    async salts => sealDevicePayload(backup, householdId, 'other-purpose', salts),
-    async () => sealDevicePayload(backup, householdId, 'field-keys', [{ amountInWon: 'bad' }, {}]),
+    async salts => sealFieldKeys(master, 'another', recipient, salts),
+    async salts => sealDevicePayload(recipient, householdId, 'other-purpose', salts),
+    async () => sealDevicePayload(recipient, householdId, 'field-keys', [{ amountInWon: 'bad' }, {}]),
   ];
   for (const response of responses) await expect(open(response)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
   const swapped = { ...first, fields: { memo: first.fields.amountInWon } };
   await expect(openDeviceFields(householdId, device, [swapped], keys)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
 });
+
+it('가족의 다른 세션은 동일한 원장 암호문을 자기 공개키로 새로 받은 응답으로만 연다', async () => {
+  const next = await createSessionKey();
+  await expect(openDeviceFields(householdId, next, [first], keys)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
+  const nextRecipient = { keyId: next.keyId, publicKey: next.publicKey };
+  const opened = await openDeviceFields(householdId, next, [first],
+    async salts => sealFieldKeys(master, householdId, nextRecipient, salts));
+  expect(opened).toEqual({ items: [{ amountInWon: 9100 }] });
+}, 30_000);

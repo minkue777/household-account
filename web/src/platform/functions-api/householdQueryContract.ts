@@ -33,7 +33,7 @@ export interface HouseholdQueryPayloads {
     instrumentCodes: string[];
   };
   'access.list-asset-owner-profiles.v1': { includeArchived?: boolean };
-  'privacy.open-fields.v1': { deviceKeyId?: string; items: Array<{ path: string; fields: Record<string, string> }> };
+  'privacy.open-fields.v1': { devicePublicKey?: string; items: Array<{ path: string; fields: Record<string, string> }> };
 }
 
 export type PortfolioQueryMarket =

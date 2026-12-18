@@ -63,9 +63,9 @@ function decodeHousehold(
     name: value.name,
     createdAt: value.createdAt,
     ...(typeof value.protectedHome === 'boolean' ? { protectedHome: value.protectedHome } : {}),
-    ...(isRecord(value.devicePilot) && value.protectedHome === true &&
-      (value.devicePilot.keyId === null || (typeof value.devicePilot.keyId === 'string' && /^[a-f0-9]{64}$/.test(value.devicePilot.keyId)))
-      ? { devicePilot: { keyId: value.devicePilot.keyId } } : {}),
+    // 이전 배포의 미등록 표시도 같은 가구로 복원해 첫 조회부터 기기에서 엽니다.
+    ...(value.protectedHome === true && (value.devicePilot === true ||
+      (isRecord(value.devicePilot) && value.devicePilot.keyId === null)) ? { devicePilot: true } : {}),
     ...(typeof value.defaultCategoryKey === 'string'
       ? { defaultCategoryKey: value.defaultCategoryKey }
       : {}),

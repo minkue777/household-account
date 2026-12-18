@@ -1,4 +1,4 @@
-import { createDecipheriv, createHash, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,8 @@ import {
   FirebaseAssetSnapshotProjectionStore,
 } from "../../../src/adapters/firebase/portfolio/firebaseAssetSnapshotProjection";
 import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
+import { openField } from "../../../src/adapters/firebase/privacy/fieldCipher";
+import { webReadablePrivatePath } from "../../../src/adapters/firebase/privacy/fieldPolicy";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createAssetSnapshotProjectionApplication } from "../../../src/contexts/portfolio/core/application/assetSnapshotProjectionApplication";
 import { createAssetValuationScheduledPages } from "../../../src/operations/scheduling/assetValuationScheduledPages";
@@ -172,14 +174,18 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
   });
 
   it("파일럿의 마감 원본과 활성 계좌 암호문을 한 번에 확정하고 실패 시 함께 되돌립니다", async () => {
-    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
-    const spki = publicKey.export({ format: "der", type: "spki" });
-    const keyId = createHash("sha256").update(spki).digest("hex");
     const key = randomBytes(32);
-    const db = privacyFirestore(database, { wrap: async () => "test-key", unwrap: async () => key });
+    const db = privacyFirestore(database, {
+      wrap: async () => { throw new Error("UNEXPECTED_KEY_CREATION"); },
+      unwrap: async (id, wrappedKey) => {
+        if (id !== HOUSEHOLD_ID || wrappedKey !== "test-key") throw new Error("UNEXPECTED_KEY");
+        return key;
+      },
+    });
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     const closings = household.collection("deviceAssetClosings");
-    await database.doc("operations/devicePrivacyPilot").set({ version: 1, householdId: HOUSEHOLD_ID });
+    const configuration = database.doc("operations/devicePrivacyPilot");
+    await configuration.set({ version: 1, householdId: HOUSEHOLD_ID });
     await household.update({ householdId: HOUSEHOLD_ID, encryptionVersion: 1, encryptedHouseholdKey: "test-key", devicePilot: true });
     const common = { ownerRef: { kind: "household" } as const, ownerDisplayName: "가구" };
     await seedAsset({ ...common, assetId: "stock", type: "stock", balance: 100 }, db);
@@ -190,18 +196,16 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     }).nextPage("asset-valuation:snapshot", undefined,
       targetIdHash => ({ targetIdHash, kind: "SUCCEEDED", receipt: "refreshed" }));
 
-    await close("2026-07-20");
+    expect((await close("2026-07-20"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await closings.get()).empty).toBe(true);
-    await household.update({ devicePilotKey: {
-      keyId, publicKey: spki.toString("base64"), registeredAt: new Date("2026-07-21T14:54:59.000Z"),
-    } });
-    // 키 등록 전 마감의 지연 실행과 재실행은 기기 기록을 소급 생성하지 않습니다.
+    await configuration.update({ enabledAt: new Date("2026-07-21T14:55:00.000Z") });
+    // 활성화 전 마감의 지연 실행과 재실행은 기기 기록을 소급 생성하지 않습니다.
     expect((await close("2026-07-19"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await close("2026-07-20"))?.targets[0].outcome.kind).toBe("SKIPPED");
     const runs = await Promise.all([close("2026-07-21"), close("2026-07-21")]);
     expect(runs.map(run => run?.targets[0].outcome.kind).sort()).toEqual(["SKIPPED", "SUCCEEDED"]);
     const original = (await closings.doc("2026-07-21").get()).data();
-    expect(original).toEqual({ localDate: "2026-07-21", keyId, sealed: expect.any(Object) });
+    expect(original).toEqual({ localDate: "2026-07-21", privateFieldsV1: { closing: expect.any(String) } });
     await db.doc(`${household.path}/assets/stock`).update({ currentBalance: 180, aggregateVersion: 2 });
     await db.doc(`${household.path}/assets/loan`).update({ lifecycleState: "deleted", aggregateVersion: 2 });
     await close("2026-07-22");
@@ -209,16 +213,16 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     const days = await closings.orderBy("localDate").get();
     expect(days.docs.map(doc => doc.id)).toEqual(["2026-07-21", "2026-07-22"]);
     for (const doc of days.docs) {
-      const { sealed } = doc.data();
-      const aes = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
-      const ciphertext = Buffer.from(sealed.ciphertext, "base64");
-      const cipher = createDecipheriv("aes-256-gcm", aes, Buffer.from(sealed.iv, "base64"));
-      cipher.setAAD(Buffer.from(JSON.stringify(["device-payload-v1", HOUSEHOLD_ID, `asset-closing:${doc.id}`, keyId])));
-      cipher.setAuthTag(ciphertext.subarray(-16));
-      const input = JSON.parse(Buffer.concat([cipher.update(ciphertext.subarray(0, -16)), cipher.final()]).toString());
+      expect(webReadablePrivatePath(doc.ref.path)).toBe(false);
+      const { privateFieldsV1 } = doc.data();
+      expect(doc.data()).toEqual({ localDate: doc.id, privateFieldsV1: { closing: expect.any(String) } });
+      const input = (await db.doc(doc.ref.path).get()).get("closing");
+      expect(openField(key, HOUSEHOLD_ID, doc.ref.path, "closing", privateFieldsV1.closing)).toEqual(input);
+      expect(() => openField(randomBytes(32), HOUSEHOLD_ID, doc.ref.path, "closing", privateFieldsV1.closing)).toThrow();
       expect(input).toMatchObject({
         localDate: doc.id, calculatedAt: `${doc.id}T14:55:00.000Z`,
         ownerDisplayNames: { household: "가구" }, sourceCheckpoint: expect.any(String),
+        typeKeys: expect.arrayContaining(["stock", "loan"]),
       });
       const stock = { assetId: "stock", type: "stock", ownerRef: common.ownerRef, lifecycleState: "active" };
       const first = doc.id === "2026-07-21";
@@ -252,13 +256,13 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     expect((await db.doc(`${household.path}/assetSnapshots/2026-07-23`).get()).get("total")).toBe(180);
     expect((await closings.doc("2026-07-23").get()).get("localDate")).toBe("2026-07-23");
 
-    await household.update({ "devicePilotKey.keyId": "0".repeat(64) });
-    expect((await close("2026-07-24"))?.targets[0].outcome.kind).toBe("FAILED");
-    expect((await db.doc(`${household.path}/assetSnapshots/2026-07-24`).get()).exists).toBe(false);
-    expect((await closings.doc("2026-07-24").get()).exists).toBe(false);
-    await database.doc("operations/devicePrivacyPilot").update({ householdId: "elsewhere" });
+    await household.update({ devicePilot: false });
     expect((await close("2026-07-24"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await closings.doc("2026-07-24").get()).exists).toBe(false);
+    await household.update({ devicePilot: true });
+    await configuration.update({ householdId: "elsewhere" });
+    expect((await close("2026-07-25"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
+    expect((await closings.doc("2026-07-25").get()).exists).toBe(false);
   }, 30_000);
 
   it('[T-AST-004][AST-008] 이력이 없는 첫 snapshot도 단일 문서로 저장하고 직전 날짜 조회를 중복하지 않습니다', async () => {

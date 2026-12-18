@@ -219,7 +219,7 @@ export interface HouseholdCommandResults {
           defaultCategoryKey?: string;
           categoryCatalogVersion?: number;
           protectedHome?: boolean;
-          devicePilot?: { keyId: string | null };
+          devicePilot?: boolean;
           initializationStatus?: 'pending' | 'failed' | 'completed';
           homeSummaryConfig?: {
             leftCard: string;

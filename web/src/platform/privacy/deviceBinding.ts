@@ -1,24 +1,26 @@
 import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import type { createSessionKey } from './deviceKeys';
 
-// 로그아웃이나 가구 전환으로 새 세션이 생기면 직전 키를 사용하지 않습니다.
-export const deviceBindings = new WeakMap<ClientSessionScope, { keyId: string; key: CryptoKey }>();
+// 키는 로그인 세션과 수명을 같이합니다. 다른 가구·다른 로그인에서는 재사용하지 않습니다.
+export const deviceBindings = new WeakMap<ClientSessionScope, Awaited<ReturnType<typeof createSessionKey>>>();
 const loading = new WeakMap<ClientSessionScope, Promise<void>>();
 
-export function prepareDevice(scope: ClientSessionScope, keyId: string | null | undefined) {
-  if (keyId === undefined) {
+export function prepareDevice(scope: ClientSessionScope, enabled: boolean | undefined) {
+  if (!enabled || scope.accessMode !== 'member' || getClientSessionScope() !== scope) {
     deviceBindings.delete(scope);
     loading.delete(scope);
     return;
   }
-  if (!keyId || scope.accessMode !== 'member' || loading.has(scope) || deviceBindings.has(scope)) return;
-  const pending = import('./deviceVault').then(async ({ readDeviceKey }) => {
-    const key = await readDeviceKey({ ...scope, keyId });
-    if (key && loading.get(scope) === pending && getClientSessionScope() === scope && !deviceBindings.has(scope)) {
-      deviceBindings.set(scope, { keyId, key });
-    }
-  }).finally(() => { if (loading.get(scope) === pending) loading.delete(scope); });
+  if (loading.has(scope) || deviceBindings.has(scope)) return;
+  const pending = import('./deviceKeys').then(async ({ createSessionKey }) => {
+    const device = await createSessionKey();
+    if (loading.get(scope) !== pending || getClientSessionScope() !== scope) return;
+    deviceBindings.set(scope, device);
+    loading.delete(scope);
+  });
   loading.set(scope, pending);
-  void pending.catch(() => { /* 키 저장소 오류는 설정에서 재확인합니다. */ });
+  // 준비 실패는 이후 조회에도 전달합니다. 일반 복호화 요청으로 전환하지 않습니다.
+  void pending.catch(() => {});
 }
 
 export function preparingDevice(scope: ClientSessionScope) { return loading.get(scope); }

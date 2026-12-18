@@ -1,11 +1,10 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
-import { sealDevicePayload } from "../../../src/adapters/firebase/privacy/devicePilot";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
-import { createDeviceKey, openDevicePayload, recoverDeviceKey } from "../../../../web/src/platform/privacy/deviceKeys";
+import { createSessionKey, openDevicePayload } from "../../../../web/src/platform/privacy/deviceKeys";
 
 const projectId = "demo-household-device-pilot";
 const householdId = "selected";
@@ -17,12 +16,11 @@ const memberId = "member-a";
 const claim = `principalMembershipClaims/${principalClaimId(uid)}`;
 const binding = `${root}/memberships/${uid}`;
 const person = `${root}/members/${memberId}`;
-const status = { action: "status", householdId, memberId };
-const visit = { ...status, action: "visit" };
+const visit = { action: "visit", householdId, memberId };
 const capabilities = ["household.read", "household.write"];
-type Device = Awaited<ReturnType<typeof createDeviceKey>>;
+type Device = Awaited<ReturnType<typeof createSessionKey>>;
 
-describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가구 등록·복구·마감 조회", () => {
+describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하는 시험 가구의 방문 및 마감 조회", () => {
   let app: App;
   let raw: Firestore;
   let db: Firestore;
@@ -31,7 +29,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가�
   beforeAll(async () => {
     app = initializeApp({ projectId }, projectId);
     raw = getFirestore(app);
-    [first, second] = await Promise.all([createDeviceKey(householdId), createDeviceKey(householdId)]);
+    [first, second] = await Promise.all([createSessionKey(), createSessionKey()]);
   }, 30_000);
   afterAll(() => deleteApp(app));
 
@@ -41,7 +39,11 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가�
       { method: "DELETE" },
     );
     if (!cleared.ok) throw new Error("EMULATOR_RESET_FAILED");
-    db = privacyFirestore(raw, { wrap: async () => "fixture", unwrap: async () => Buffer.alloc(32, 1) });
+    db = privacyFirestore(raw, { wrap: async () => { throw new Error("UNEXPECTED_KEY_CREATION"); },
+      unwrap: async (id, wrapped) => {
+        if (id !== householdId || wrapped !== "fixture") throw new Error("WRONG_KEY");
+        return Buffer.alloc(32, 1);
+      } });
     const batch = raw.batch();
     batch.set(raw.doc("operations/devicePrivacyPilot"), { version: 1, householdId });
     batch.set(raw.doc(root), {
@@ -59,79 +61,46 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가�
   });
 
   const run = (request: unknown) => accessDevicePilot(db, uid, request);
-  const enroll = () => ({ ...status, action: "enroll", backup: first.backup });
-  const page = (after = "") => ({ ...status, action: "page", keyId: first.backup.keyId, after });
+  const page = (after = "", device = first) => ({ ...visit, action: "page", devicePublicKey: device.publicKey, after });
   async function rejected(request: unknown, code: DeviceRequestError["code"]) {
     await expect(run(request)).rejects.toMatchObject({ code });
   }
 
-  it("첫 등록과 동일 요청의 재전송은 한 번 저장하고, 다른 가족 기기가 코드로 복구한다", async () => {
-    expect(await run(status)).toEqual({ action: "status", backup: null });
-    expect(await run(visit)).toEqual({ action: "visit", householdId, keyId: null });
-    await rejected(page(), "failed-precondition");
-    const registration = await run(enroll());
-    expect(registration).toEqual({ action: "enroll", keyId: first.backup.keyId });
-    const before = await raw.doc(recovery).get();
-    const registeredAt = (await raw.doc(root).get()).get("devicePilotKey.registeredAt");
-    expect(registeredAt.toMillis()).toBeGreaterThan(0);
-    expect(await run(enroll())).toEqual(registration);
-    expect((await raw.doc(recovery).get()).updateTime?.isEqual(before.updateTime!)).toBe(true);
-    expect(await run(visit)).toEqual({ action: "visit", householdId, keyId: first.backup.keyId });
-    const house = (await raw.doc(root).get()).data()!;
-    expect(house.encryptedHouseholdKey === "fixture").toBe(true);
-    expect(Object.keys(house.devicePilotKey).sort()).toEqual(["keyId", "publicKey", "registeredAt"]);
-    expect(house.devicePilotKey.registeredAt.isEqual(registeredAt)).toBe(true);
-    expect(Object.keys(before.data()!).sort()).toEqual(["keyId", "publicKey", "recovery"]);
-    expect(JSON.stringify([house, before.data()]).includes(first.code)).toBe(false);
+  function closing(localDate: string) {
+    return { localDate, calculatedAt: localDate + "T14:55:00.000Z", sourceCheckpoint: "fixture",
+      assets: [{ assetId: "asset", type: "stock", lifecycleState: "active", currentBalance: 12345,
+        ownerRef: { kind: "household" }, aggregateVersion: 1 }],
+      ownerDisplayNames: { household: "가구" }, typeKeys: ["stock"] };
+  }
 
-    const result = await accessDevicePilot(db, "account-b", { ...status, memberId: "member-b" });
-    if (result.action !== "status" || !result.backup) throw new Error("MISSING_BACKUP");
-    const key = await recoverDeviceKey(householdId, result.backup, first.code);
-    const sealed = sealDevicePayload(house.devicePilotKey, householdId, "verification", 123);
-    expect(await openDevicePayload(key, householdId, "verification", sealed) === 123).toBe(true);
-    await expect(recoverDeviceKey(householdId, result.backup, second.code)).rejects.toThrow("DEVICE_RECOVERY_FAILED");
+  it("방문 시 등록 없이 정기지출 처리 결과만 표시하고 실패를 숨기지 않는다", async () => {
+    vi.doMock("../../../src/config", () => ({ db, REGION: "asia-northeast3" }));
+    try {
+      const { syncDevicePrivacy } = await import("../../../src/bootstrap/firebaseDevicePrivacy");
+      const recurring = await import("../../../src/operations/scheduling/recurringScheduledPages");
+      const context = { auth: { uid } } as Parameters<typeof syncDevicePrivacy.run>[1];
+      await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: true });
+      vi.spyOn(recurring, "settleRecurringOnDeviceVisit").mockRejectedValueOnce(new Error("INTERRUPTED"));
+      await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: false });
+      await expect(syncDevicePrivacy.run(page(), context)).resolves.toEqual({ action: "page", rows: [] });
+    } finally { vi.doUnmock("../../../src/config"); }
   });
 
-  it("서로 다른 동시 등록은 공개키와 복구본을 한 쌍만 확정하고 덮어쓰기를 거부한다", async () => {
-    const attempts = await Promise.allSettled([
-      run(enroll()),
-      accessDevicePilot(db, "account-b", { ...enroll(), memberId: "member-b", backup: second.backup }),
-    ]);
-    expect(attempts.filter(item => item.status === "fulfilled")).toHaveLength(1);
-    const failure = attempts.find(item => item.status === "rejected");
-    expect(failure?.reason).toBeInstanceOf(DeviceRequestError);
-    expect(failure?.reason.code).toBe("already-exists");
-    const winner = attempts[0].status === "fulfilled" ? first : second;
-    const result = await run(status);
-    if (result.action !== "status" || !result.backup) throw new Error("MISSING_BACKUP");
-    expect(result.backup.keyId === winner.backup.keyId).toBe(true);
-    expect(result.backup.recovery.ciphertext === winner.backup.recovery.ciphertext).toBe(true);
-    await rejected({ ...enroll(), backup: { ...winner.backup, recovery: { ...winner.backup.recovery,
-      iv: Buffer.alloc(12, 9).toString("base64") } } }, "already-exists");
-  }, 30_000);
-
-  it("추가 속성, 잘못된 키·복구본과 경로는 저장 전에 거절한다", async () => {
-    const { backup } = first;
+  it("등록·복구, 잘못된 공개키, 경로, 날짜 및 지정 외 속성을 거부한다", async () => {
     for (const request of [
-      { ...status, householdId: "other/sub" }, { ...visit, memberId: ".." },
-      { ...enroll(), code: "forbidden" }, { ...page(), limit: 100 },
-      page("2026-02-30"), page("20261201"),
-      ...[
-        { ...backup, privateKey: "forbidden" }, { ...backup, keyId: second.backup.keyId },
-        { ...backup, publicKey: "invalid" }, { ...backup, recovery: { ...backup.recovery, code: "forbidden" } },
-        { ...backup, recovery: { ...backup.recovery, iv: "AAAA" } },
-        { ...backup, recovery: { ...backup.recovery, ciphertext: "AAAA" } },
-      ].map(value => ({ ...enroll(), backup: value })),
+      { ...visit, action: "status" }, { ...visit, action: "enroll", backup: {} },
+      { ...visit, householdId: "other/sub" }, { ...visit, memberId: ".." },
+      { ...visit, devicePublicKey: first.publicKey }, { ...page(), limit: 100 },
+      { ...visit, action: "page", after: "", keyId: first.keyId },
+      { ...page(), devicePublicKey: "invalid" }, { ...page(), devicePublicKey: null },
+      { ...page(), after: null }, page("2026-02-30"), page("20261201"),
     ]) await rejected(request, "invalid-argument");
-    expect((await raw.doc(recovery).get()).exists).toBe(false);
-    expect((await raw.doc(root).get()).get("devicePilotKey")).toBeUndefined();
   });
 
-  it("선정 취소·가구 삭제·남의 가구원·이전 계정 연결로 등록하거나 복구할 수 없다", async () => {
-    await rejected({ ...enroll(), memberId: "member-b" }, "permission-denied");
-    await rejected({ ...status, householdId: "other" }, "permission-denied");
-    await expect(accessDevicePilot(db, "outsider", status)).rejects.toMatchObject({ code: "permission-denied" });
-    await run(enroll());
+  it("선정 취소·가구 삭제·남의 가구원·이전 계정 연결로 접근할 수 없다", async () => {
+    await rejected({ ...page(), memberId: "member-b" }, "permission-denied");
+    await rejected({ ...visit, householdId: "other" }, "permission-denied");
+    await expect(accessDevicePilot(db, "outsider", page())).rejects.toMatchObject({ code: "permission-denied" });
     for (const [path, changes] of [
       ["operations/devicePrivacyPilot", { householdId: "other" }],
       [root, { devicePilot: false }], [root, { lifecycleState: "deleted" }],
@@ -141,7 +110,6 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가�
       const ref = raw.doc(path);
       const before = (await ref.get()).data()!;
       await ref.update(changes);
-      await rejected(status, "permission-denied");
       await rejected(visit, "permission-denied");
       await rejected(page(), "permission-denied");
       await ref.set(before);
@@ -149,62 +117,71 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보호 시험 가�
   });
 
   it.each([claim, binding])("권한이 달라진 %s의 조회 및 변경 권한을 각각 재검사한다", async path => {
-    await run(enroll());
     await raw.doc(path).update({ capabilities: ["household.read"] });
-    expect((await run(status)).action).toBe("status");
     expect((await run(page())).action).toBe("page");
     await rejected(visit, "permission-denied");
-    await rejected(enroll(), "permission-denied");
     await raw.doc(path).update({ capabilities: ["household.write"] });
-    await rejected(status, "permission-denied");
     await rejected(page(), "permission-denied");
-    await rejected(enroll(), "permission-denied");
+    await rejected(visit, "permission-denied");
   });
 
-  it("마감 12일을 10+2일로 조회하며 다른 가구·잘못된 키·손상된 마감이 섞이지 않는다", async () => {
-    await run(enroll());
-    const { keyId } = first.backup;
+  it("기존 가구 키로 저장한 12일을 10+2일로 열고 각 회원의 세션 키로만 봉인한다", async () => {
+    const original = (await raw.doc(root).get()).data();
     const dates = Array.from({ length: 12 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
-    const batch = raw.batch();
+    const batch = db.batch();
     for (const localDate of dates.slice().reverse()) {
-      const sealed = sealDevicePayload(first.backup, householdId, `asset-closing:${localDate}`, { localDate, note: "a".repeat(4096) });
-      batch.set(raw.doc(`${closings}/${localDate}`), { localDate, keyId, sealed: { ...sealed, unexpected: true } });
+      batch.set(db.doc(`${closings}/${localDate}`), { localDate, closing: closing(localDate) });
     }
-    await batch.set(raw.doc("households/other/deviceAssetClosings/2026-11-30"), { localDate: "2026-11-30", keyId }).commit();
+    await batch.commit();
+    await raw.doc("households/other/deviceAssetClosings/2026-11-30").set({ localDate: "2026-11-30" });
+    const ref = raw.doc(`${closings}/${dates[0]}`);
+    const stored = (await ref.get()).data();
+    expect(stored).toEqual({ localDate: dates[0], privateFieldsV1: { closing: expect.any(String) } });
     const request = async (after = "") => {
       const result = await run(page(after));
       if (result.action !== "page") throw new Error("MISSING_PAGE");
       return result.rows;
     };
+    await run(visit);
     const start = await request();
     const rest = await request(start[9].localDate);
     expect(start).toHaveLength(10);
     expect([...start, ...rest].map(row => row.localDate)).toEqual(dates);
-    expect(Object.keys(start[0].sealed).sort()).toEqual(["ciphertext", "iv", "keyId", "version", "wrappedKey"]);
-    const { version, ...envelope } = start[0].sealed;
-    if (version !== 1) throw new Error("UNEXPECTED_CLOSING_VERSION");
-    const payload = await openDevicePayload(first.key, householdId, `asset-closing:${dates[0]}`, { version, ...envelope });
-    expect((payload as { localDate: string }).localDate === dates[0]).toBe(true);
     expect(await request(rest[1].localDate)).toEqual([]);
-    await rejected({ ...page(), keyId: second.backup.keyId }, "failed-precondition");
-    const ref = raw.doc(`${closings}/${dates[0]}`);
-    const original = (await ref.get()).data()!;
-    for (const changes of [
-      { localDate: "2026-11-30" }, { keyId: second.backup.keyId },
-      { "sealed.version": 2 }, { "sealed.keyId": second.backup.keyId }, { "sealed.wrappedKey": "AAAA" },
-      { "sealed.iv": "AAAA" }, { "sealed.ciphertext": "AAAA" },
-    ]) {
-      await ref.update(changes);
-      await rejected(page(), "failed-precondition");
-      await ref.set(original);
-    }
+    expect(Object.keys(start[0]).sort()).toEqual(["localDate", "sealed"]);
+    const { sealed } = start[0];
+    expect(sealed.keyId).toBe(first.keyId);
+    const purpose = "asset-closing:" + dates[0];
+    await expect(openDevicePayload(first.key, householdId, purpose, sealed)).resolves.toEqual(closing(dates[0]));
+    await expect(openDevicePayload(second.key, householdId, purpose, sealed)).rejects.toThrow("DEVICE_PAYLOAD_INVALID");
+    const next = await accessDevicePilot(db, "account-b", { ...page("", second), memberId: "member-b" });
+    if (next.action !== "page") throw new Error("MISSING_PAGE");
+    await expect(openDevicePayload(second.key, householdId, purpose, next.rows[0].sealed)).resolves.toEqual(closing(dates[0]));
+    expect((await ref.get()).data()).toEqual(stored);
+    expect((await raw.doc(root).get()).data()).toEqual(original);
+    expect((await raw.doc(recovery).get()).exists).toBe(false);
   });
 
-  it("공개키와 복구본이 일치하지 않으면 임의로 새 키를 만들 수 없다", async () => {
-    await run(enroll());
-    await raw.doc(recovery).update({ keyId: second.backup.keyId });
-    await rejected(status, "failed-precondition");
-    await raw.doc(recovery).delete();
-    await rejected(enroll(), "failed-precondition");
+  it("날짜·가구 불일치, 손상된 암호문, 평문 마감은 기기에 넘기지 않는다", async () => {
+    const localDate = "2026-12-12";
+    const ref = raw.doc(`${closings}/${localDate}`);
+    const row = { localDate, closing: closing(localDate) };
+    await db.doc(ref.path).set(row);
+    const stored = (await ref.get()).data()!;
+    for (const [wrong, expected] of [
+      [{ ...stored, localDate: "2026-11-11" }, "failed-precondition"],
+      [{ privateFieldsV1: stored.privateFieldsV1 }, "failed-precondition"],
+      [{ ...stored, householdId: "other" }, "PRIVACY_HOUSEHOLD_MISMATCH"],
+      [{ localDate, sealed: {} }, "failed-precondition"],
+      [{ localDate, privateFieldsV1: { closing: "invalid" } }, "PRIVATE_FIELD_INVALID"],
+      [row, "PRIVATE_FIELD_CONFLICT"],
+    ] as const) {
+      await ref.set(wrong);
+      await expect(run(page())).rejects.toThrow(expected);
+    }
+    for (const wrong of [{ localDate: "2026-12-11" }, { householdId: "other" }, { assets: null }]) {
+      await db.doc(ref.path).set({ localDate, closing: { ...row.closing, ...wrong } });
+      await rejected(page(), "failed-precondition");
+    }
   });
 });

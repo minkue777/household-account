@@ -42,6 +42,21 @@ describe('로그인 Membership cache 계약', () => {
     window.localStorage.clear();
   });
 
+  it('보호 가구의 이전 미등록 표시와 새 적용 표시를 복원하되 키 정보는 넘기지 않는다', () => {
+    for (const devicePilot of [true, { keyId: null }]) {
+      const household = { ...resolutionWithHousehold.household!, protectedHome: true, devicePilot };
+      window.localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+        version: 5, principalUid: 'uid-1', resolution: { ...resolution, household },
+      }));
+      expect(readSignedInMembershipCache('uid-1')?.household).toEqual({ ...household, devicePilot: true });
+      expect(readSignedInMembershipCache('uid-2')).toBeUndefined();
+    }
+    writeSignedInMembershipCache('uid-1', {
+      ...resolution, household: { ...resolutionWithHousehold.household!, protectedHome: false, devicePilot: true },
+    });
+    expect(readSignedInMembershipCache('uid-1')?.household?.devicePilot).toBeUndefined();
+  });
+
   it('저장과 삭제가 동시에 막혀도 폐기한 가구 힌트는 다음 복원에 재사용하지 않는다', () => {
     writeSignedInMembershipCache('uid-1', resolutionWithHousehold);
     const remove = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked'); });

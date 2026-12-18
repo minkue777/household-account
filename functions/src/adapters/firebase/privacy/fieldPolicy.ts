@@ -89,6 +89,7 @@ const automation = except(
 );
 const receipt = only("result", "transaction", "balance", "plan", "payloadSignature", "payloadFingerprint", "quickEditSnapshot");
 const householdWrites = new Map<string, PrivateField>([
+  ["deviceAssetClosings", only("closing")],
   ["operationsDataRepairs", except("operationId", "transactionId", "completedAt")],
   ["captureRecords", except(
     "captureId", "captureLineageId", "transactionId", "observationId", "observationType", "approvalDate",

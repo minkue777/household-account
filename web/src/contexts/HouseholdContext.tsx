@@ -359,7 +359,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         const { self, nextHousehold, householdChanged } = updateProfile(
           loadedHousehold, resolvedSelf, membership.householdId
         );
-        prepareDevice(scope, nextHousehold.devicePilot?.keyId);
+        prepareDevice(scope, nextHousehold.devicePilot);
         setLegacyCandidate(null);
         clearLegacySessionCandidate();
         if (persist && (householdChanged || forcePersist)) {
@@ -769,7 +769,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
     let stop: (() => void) | undefined;
     void import('@/platform/privacy/deviceSession').then(({ startDeviceVisits }) => {
       if (!disposed && getClientSessionScope() === scope) stop = startDeviceVisits(scope);
-    }).catch(() => { /* 기존 가계부 로딩은 유지하며 설정에서 다시 시도할 수 있습니다. */ });
+    }).catch(() => { /* 가계부 로딩은 유지하고 다음 접속 때 마감 조회를 재개합니다. */ });
     return () => { disposed = true; stop?.(); };
   }, [deviceSession, household?.id, currentMember?.id]);
 

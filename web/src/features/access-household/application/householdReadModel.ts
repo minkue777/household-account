@@ -55,7 +55,7 @@ export function sameHousehold(left: Household | null, right: Household): boolean
     left === null
     || left.id !== right.id
     || left.protectedHome !== right.protectedHome
-    || left.devicePilot?.keyId !== right.devicePilot?.keyId
+    || left.devicePilot !== right.devicePilot
     || left.name !== right.name
     || left.createdAt.getTime() !== right.createdAt.getTime()
     || left.defaultCategoryKey !== right.defaultCategoryKey

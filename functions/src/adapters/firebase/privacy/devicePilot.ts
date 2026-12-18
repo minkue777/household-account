@@ -1,5 +1,5 @@
 import { constants, createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes } from "node:crypto";
-import type { DocumentData, Firestore, Transaction } from "firebase-admin/firestore";
+import type { DocumentData, Firestore } from "firebase-admin/firestore";
 
 export interface DevicePilotKey {
   readonly publicKey: string;
@@ -14,14 +14,10 @@ export function matchesDevicePilot(id: string, configuration?: DocumentData, hou
     (house.lifecycleState ?? "active") === "active" && house.deletedAt == null;
 }
 
-async function pilotHouse(db: Firestore, id: string, transaction?: Transaction) {
-  const [configuration, house] = await (transaction ?? db).getAll(db.doc("operations/devicePrivacyPilot"),
-    db.collection("households").doc(id));
-  return matchesDevicePilot(id, configuration.data(), house.data()) ? house.data() : undefined;
-}
-
 export async function isDevicePilot(db: Firestore, id: string) {
-  return Boolean(await pilotHouse(db, id));
+  const [configuration, house] = await db.getAll(db.doc("operations/devicePrivacyPilot"),
+    db.collection("households").doc(id));
+  return matchesDevicePilot(id, configuration.data(), house.data());
 }
 
 export function parseDevicePublicKey(value: unknown): DevicePilotKey {
@@ -34,23 +30,6 @@ export function parseDevicePublicKey(value: unknown): DevicePilotKey {
     throw new Error("DEVICE_PUBLIC_KEY_INVALID");
   }
   return { publicKey: value, keyId: createHash("sha256").update(der).digest("hex") };
-}
-
-export async function getDevicePilot(
-  db: Firestore, id: string, closing?: { transaction: Transaction; calculatedAt: string },
-): Promise<DevicePilotKey | null> {
-  const record = (await pilotHouse(db, id, closing?.transaction))?.devicePilotKey;
-  if (!record) return null;
-  if (closing) {
-    // 지연 실행이라도 예약 시각에 등록되지 않은 키로 과거 마감을 만들지 않습니다.
-    const registeredAt = record.registeredAt?.toMillis();
-    const scheduledAt = Date.parse(closing.calculatedAt);
-    if (!Number.isFinite(registeredAt) || !Number.isFinite(scheduledAt)) throw new Error("DEVICE_CLOSING_TIME_INVALID");
-    if (registeredAt > scheduledAt) return null;
-  }
-  const pilot = parseDevicePublicKey(record.publicKey);
-  if (pilot.keyId !== record.keyId) throw new Error("DEVICE_PUBLIC_KEY_MISMATCH");
-  return pilot;
 }
 
 export function sealDevicePayload(pilot: DevicePilotKey, householdId: string, purpose: string, value: unknown) {

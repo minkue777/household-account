@@ -67,10 +67,61 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("[REC-003] 보호 가구 �
   });
 
   it("접속과 자정 예약이 겹쳐도 한 달에 한 번만 기록한다", async () => {
-    await Promise.all([settleRecurringOnDeviceVisit(db, "selected", now), midnight()]);
-    expect((await db.collection(`${selected}/ledgerTransactions`).get()).size).toBe(3);
-    expect((await db.collection(`${selected}/recurringExecutions`).get()).size).toBe(3);
+    // 두 경로 모두 같은 첫 달의 쓰기를 준비한 뒤 실제 SDK 커밋을 경합시킵니다.
+    const runTransaction = raw.runTransaction.bind(raw);
+    const attempts: number[] = [];
+    const prepared: unknown[] = [];
+    let release!: () => void;
+    const bothPrepared = new Promise<void>(resolve => { release = resolve; });
+    let finish!: () => void;
+    const firstPageDone = new Promise<void>(resolve => { finish = resolve; });
+    const observed = vi.spyOn(raw, "runTransaction").mockImplementation((operation, options) => {
+      const index = attempts.push(0) - 1;
+      return runTransaction(async transaction => {
+        const attempt = ++attempts[index];
+        // 양쪽이 함께 중단된 경우 두 번째 SDK 재시도는 읽기 잠금을 잡기 전에 기다립니다.
+        if (index === 1 && attempt > 1) await firstPageDone;
+        const result = await operation(transaction).catch(error => { release(); throw error; });
+        if (index < 2 && attempt === 1) {
+          prepared.push(result);
+          if (prepared.length === 2) release();
+          await bothPrepared;
+        }
+        return result;
+      }, options);
+    });
+    const done = () => { release(); finish(); };
+    const [visit, scheduled] = await Promise.allSettled([
+      settleRecurringOnDeviceVisit(db, "selected", now).finally(done), midnight().finally(done),
+    ]).finally(() => observed.mockRestore());
+    if (visit.status === "rejected") throw visit.reason;
+    if (scheduled.status === "rejected") throw scheduled.reason;
+    const january = { kind: "created", planId: "phone", targetMonth: "2026-01" };
+    expect(prepared).toMatchObject([january, january]);
+    expect(attempts.slice(0, 2).some(count => count > 1)).toBe(true);
+    const outcomes = scheduled.value?.targets.map(target => target.outcome.kind) ?? [];
+    expect(outcomes).toHaveLength(3);
+    expect(outcomes).not.toContain("FAILED");
+    expect(visit.value + outcomes.filter(kind => kind === "SUCCEEDED").length).toBe(3);
+
+    const rows = await db.collection(`${selected}/ledgerTransactions`).orderBy("accountingDate").get();
+    const executions = await db.collection(`${selected}/recurringExecutions`).get();
+    const receipts = await db.collection(`${selected}/recurringExecutionReceipts`).get();
+    expect(rows.docs.map(doc => doc.get("accountingDate"))).toEqual(["2026-01-31", "2026-02-28", "2026-03-31"]);
+    expect(executions.size).toBe(3);
+    expect(receipts.size).toBe(3);
+    for (const row of rows.docs) {
+      const key = `phone:${row.get("accountingDate").slice(0, 7)}`;
+      expect(executions.docs.map(doc => doc.data())).toContainEqual(expect.objectContaining({
+        executionKey: key, ledgerTransactionId: row.id, status: "completed",
+      }));
+      expect(receipts.docs.map(doc => doc.data())).toContainEqual(expect.objectContaining({
+        idempotencyKey: key, ledgerTransactionId: row.id, status: "completed",
+      }));
+    }
     expect((await db.collection("outboxEvents").get()).size).toBe(6);
+    expect((await db.doc(legacy).get()).get("processedThroughMonth")).toBe("2026-03");
+    expect((await db.doc(`${selected}/recurringPlans/phone`).get()).get("processedThroughMonth")).toBe("2026-03");
   }, 30_000);
 
   it("참여가 해제되거나 가구가 삭제되면 건너뛰고 복원 뒤에는 다음 페이지까지 정산한다", async () => {
@@ -98,5 +149,27 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("[REC-003] 보호 가구 �
     const rows = await db.collection(`${selected}/ledgerTransactions`).orderBy("accountingDate").get();
     expect(rows.docs.map(row => row.get("accountingDate"))).toEqual(["2026-02-28", "2026-03-31"]);
     expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(0);
+  });
+
+  it("자정 예약에서 중간 달을 저장하지 못하면 실패를 보고하고 접속 시 그 달부터 복구한다", async () => {
+    const append = FirebaseTransactionalOutbox.prototype.append;
+    const fault = vi.spyOn(FirebaseTransactionalOutbox.prototype, "append")
+      .mockImplementation(function (this: FirebaseTransactionalOutbox, transaction, event) {
+        append.call(this, transaction, event);
+        if (event.payload.targetMonth === "2026-02") throw new Error("TEST_COMMIT_FAILED");
+      });
+    const page = await midnight();
+    fault.mockRestore();
+    expect(page?.targets).toMatchObject([
+      { targetId: "phone:2026-01", outcome: { kind: "SUCCEEDED" } },
+      { targetId: "phone:2026-02", outcome: { kind: "FAILED", retryable: true, code: "RECURRING_TARGET_PROCESS_FAILED" } },
+    ]);
+    expect((await db.doc(legacy).get()).get("processedThroughMonth")).toBe("2026-01");
+    expect((await db.collection(`${selected}/recurringExecutionReceipts`).get()).size).toBe(1);
+    expect((await db.collection("outboxEvents").get()).size).toBe(2);
+    expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(2);
+    const rows = await db.collection(`${selected}/ledgerTransactions`).orderBy("accountingDate").get();
+    expect(rows.docs.map(doc => doc.get("accountingDate"))).toEqual(["2026-01-31", "2026-02-28", "2026-03-31"]);
+    expect((await db.collection("outboxEvents").get()).size).toBe(6);
   });
 });

@@ -61,7 +61,7 @@ async function openFields(items: Item[], opened: Opened, current: () => boolean)
   const scope = getClientSessionScope();
   if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
   // 긴 검색에서 키 요청을 한 묶음씩 직렬로 대기하지 않습니다. 기존 호출당 제한은 그대로 적용합니다.
-  if (deviceBindings.has(scope) && items.length > MAX_ITEMS) {
+  if ((deviceBindings.has(scope) || preparingDevice(scope)) && items.length > MAX_ITEMS) {
     let next = 0;
     const readBatch = async () => {
       while (next < items.length) {

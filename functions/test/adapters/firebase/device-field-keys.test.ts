@@ -8,12 +8,12 @@ import { InMemoryFirestore } from "../../support/in-memory-firestore";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
 const der = publicKey.export({ format: "der", type: "spki" });
+const devicePublicKey = der.toString("base64");
 const deviceKeyId = createHash("sha256").update(der).digest("hex");
 const home = "households/alpha";
 const membership = home + "/memberships/uid";
 const path = home + "/ledgerTransactions/txn";
-const pilot = { lifecycleState: "active", encryptionVersion: 1, encryptedHouseholdKey: "wrapped", devicePilot: true,
-  devicePilotKey: { keyId: deviceKeyId, publicKey: der.toString("base64") } };
+const pilot = { lifecycleState: "active", encryptionVersion: 1, encryptedHouseholdKey: "wrapped", devicePilot: true };
 
 function setup() {
   const raw = new InMemoryFirestore();
@@ -23,8 +23,9 @@ function setup() {
   const key = randomBytes(32);
   const unwrap = vi.fn(async () => key);
   const handler = privateFieldsQuery(privacyFirestore(raw as unknown as Firestore, { unwrap, wrap: async () => "wrapped" }));
-  const query = (payload: Record<string, unknown>) => handler.execute({
-    principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] },
+  const query = (payload: Record<string, unknown>, read = true) => handler.execute({
+    principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member",
+      capabilities: read ? ["household.read"] : [] },
     envelope: { contractVersion: "household-query.v1", queryId: "field-test",
       query: "privacy.open-fields.v1", householdId: "alpha", payload },
   });
@@ -39,7 +40,7 @@ function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
 }
 
 describe("기기에서 여는 구독 필드", () => {
-  it("등록된 기기만 여러 문서의 기존 암호문을 요청 순서대로 열고 다른 필드 키는 거부한다", async () => {
+  it("기기 등록 없이 임시 키로 여러 문서의 기존 암호문을 요청 순서대로 열고 다른 필드 키는 거부한다", async () => {
     const { key, query } = setup();
     const rows = [
       { path, values: { amountInWon: 7219, merchant: "테스트 상점" } },
@@ -51,7 +52,7 @@ describe("기기에서 여는 구독 필드", () => {
     const items = rows.map((row, i) => ({ path: row.path, fields: Object.fromEntries(
       encrypted[i].map(({ name, bytes }) => [name, bytes.subarray(0, 16).toString("base64")]),
     ) }));
-    const response = await query({ deviceKeyId, items }) as { sealedKeys: Record<string, string> };
+    const response = await query({ devicePublicKey, items }) as { sealedKeys: Record<string, string> };
     expect(response).toEqual({ sealedKeys: { version: 1, keyId: deviceKeyId, wrappedKey: expect.any(String),
       iv: expect.any(String), ciphertext: expect.any(String) } });
     const sealed = response.sealedKeys;
@@ -79,25 +80,38 @@ describe("기기에서 여는 구독 필드", () => {
     for (const invalid of [
       { ...item, path: "households/beta/ledgerTransactions/other" },
       { ...item, path: home + "/captureRecords/row" },
+      { ...item, path: home + "/assetAutomationPlans/plan" },
+      { ...item, path: "shortcutReceipts/row" },
+      { ...item, path: "outboxEvents/row" },
       { ...item, fields: {} }, { ...item, fields: { accountingDate: salt } },
       { ...item, fields: { "amount.nested": salt } }, { ...item, ciphertext: full },
       ...[full, 1, salt.slice(0, -2), salt.slice(0, 21) + "B==", Buffer.alloc(17).toString("base64")]
         .map(amountInWon => ({ path, fields: { amountInWon } })),
     ]) {
-      await expect(query({ deviceKeyId, items: [item, invalid] })).rejects.toThrow("INVALID_PAYLOAD");
-    }
-    for (const bad of ["", null, false, "xx", deviceKeyId + "0"]) {
-      await expect(query({ deviceKeyId: bad, items: [item] })).rejects.toThrow("INVALID_PAYLOAD");
+      await expect(query({ devicePublicKey, items: [item, invalid] })).rejects.toThrow("INVALID_PAYLOAD");
     }
     expect(unwrap).not.toHaveBeenCalled();
   });
 
-  it("키가 캐시되어도 잘못된 기기, 미등록 키, 파일럿 변경, 탈퇴에 평문을 반환하지 않는다", async () => {
+  it("잘못된 임시 키와 구형 키 ID 요청을 KMS 조회나 일반 응답 없이 거부한다", async () => {
+    const { query, unwrap } = setup();
+    const items = [{ path, fields: { merchant: randomBytes(16).toString("base64") } }];
+    const shortKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ format: "der", type: "spki" });
+    for (const bad of ["", null, false, "xx", devicePublicKey + " ", shortKey.toString("base64")]) {
+      await expect(query({ devicePublicKey: bad, items })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    await expect(query({ deviceKeyId, items })).rejects.toThrow("INVALID_PAYLOAD");
+    await expect(query({ deviceKeyId, devicePublicKey, items })).rejects.toThrow("INVALID_PAYLOAD");
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+
+  it("가구 키가 캐시되어도 매번 파일럿과 회원 권한을 확인한다", async () => {
     const { raw, query } = setup();
-    const payload = { deviceKeyId, items: [{ path, fields: { merchant: randomBytes(16).toString("base64") } }] };
+    const payload = { devicePublicKey, items: [{ path, fields: { merchant: randomBytes(16).toString("base64") } }] };
     await expect(query(payload)).resolves.toHaveProperty("sealedKeys");
-    await expect(query({ ...payload, deviceKeyId: "0".repeat(64) })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
-    raw.seed(home, { ...pilot, devicePilotKey: null });
+    await expect(query(payload, false)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    await expect(query({ items: payload.items }, false)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed(home, { ...pilot, devicePilot: false });
     await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
     raw.seed(home, pilot);
     raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "other" });
@@ -105,6 +119,7 @@ describe("기기에서 여는 구독 필드", () => {
     raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
     raw.seed(membership, { lifecycleState: "active", householdId: "alpha", memberId: "member", capabilities: [] });
     await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    await expect(query({ items: payload.items })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
     raw.remove(membership);
     await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
   });

@@ -1,14 +1,11 @@
 import { httpsCallable } from 'firebase/functions';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
-import type { DeviceBackup, SealedPayload } from '@/platform/privacy/deviceKeys';
+import type { SealedPayload } from '@/platform/privacy/deviceKeys';
 import { getFidSafeFirebaseFunctions } from './fidSafeFirebaseFunctions';
 
-type Request = { action: 'status' } | { action: 'visit' } |
-  { action: 'enroll'; backup: DeviceBackup } | { action: 'page'; keyId: string; after: string };
+type Request = { action: 'visit' } | { action: 'page'; after: string; devicePublicKey: string };
 interface Response {
-  status: { backup: DeviceBackup | null };
-  visit: { keyId: string | null; settled: boolean };
-  enroll: { keyId: string };
+  visit: { settled: boolean };
   page: { rows: Array<{ localDate: string; sealed: SealedPayload }> };
 }
 

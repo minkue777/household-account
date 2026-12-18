@@ -23,7 +23,7 @@ async function request(scope: ClientSessionScope, items: Items): Promise<Result>
   const preparing = preparingDevice(scope);
   if (preparing) {
     await preparing;
-    if (getClientSessionScope() !== scope) throw new Error('SESSION_CHANGED');
+    if (getClientSessionScope() !== scope || !deviceBindings.has(scope)) throw new Error('SESSION_CHANGED');
   }
   const device = deviceBindings.get(scope);
   const client = getHouseholdQueryClient();
@@ -40,7 +40,7 @@ async function request(scope: ClientSessionScope, items: Items): Promise<Result>
   const opened = await openDeviceFields(householdId, device, items, async salts => {
     check();
     const result = await client.execute('privacy.open-fields.v1',
-      { items: salts, deviceKeyId: device.keyId }, { householdId });
+      { items: salts, devicePublicKey: device.publicKey }, { householdId });
     check();
     return result.sealedKeys;
   });

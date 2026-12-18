@@ -1,5 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
-import { FieldPath, FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import type {
   AssetSnapshotProjectionView,
@@ -12,7 +12,7 @@ import type {
   AssetSnapshotWrite,
 } from "../../../contexts/portfolio/core/application/ports/out/assetSnapshotProjectionPorts";
 import type { PortfolioRuntimeStorePort } from "../../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
-import { getDevicePilot, sealDevicePayload } from "../privacy/devicePilot";
+import { matchesDevicePilot } from "../privacy/devicePilot";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -151,26 +151,29 @@ export class FirebaseAssetSnapshotProjectionStore
     const { householdId, localDate, calculatedAt, sourceCheckpoint } = snapshot;
     const household = this.database.collection("households").doc(householdId);
     const canonical = household.collection("assetSnapshots").doc(localDate);
-    const closing = household.collection("deviceAssetClosings").doc(localDate);
+    const closingRef = household.collection("deviceAssetClosings").doc(localDate);
     return this.database.runTransaction(async transaction => {
       const existing = (await transaction.get(canonical)).data();
       if (existing) {
         const stored = canonicalProjection(existing);
         // 기기와 한 쌍으로 마감한 날은 이후 잔액이 달라져도 최초 확정값을 반환합니다.
-        if (stable(stored) === stable(snapshot) || (await transaction.get(closing)).exists) {
+        if (stable(stored) === stable(snapshot) || (await transaction.get(closingRef)).exists) {
           return { kind: "replayed", snapshot: stored };
         }
       } else {
-        const pilot = await getDevicePilot(this.database, householdId, { transaction, calculatedAt });
-        if (pilot) {
-          const sealed = sealDevicePayload(pilot, householdId, `asset-closing:${localDate}`, {
+        const [house, configuration] = await transaction.getAll(household, this.database.doc("operations/devicePrivacyPilot"));
+        const enabledAt = configuration.get("enabledAt");
+        // 지연 실행도 예약 시각에 활성화된 가구만 마감 근거를 남깁니다.
+        if (matchesDevicePilot(householdId, configuration.data(), house.data()) &&
+            enabledAt instanceof Timestamp && enabledAt.toMillis() <= Date.parse(calculatedAt)) {
+          const closing = {
             localDate, calculatedAt, sourceCheckpoint,
             assets: source.assets.filter(asset => asset.lifecycleState === "active"),
             // 직전 마감 한 건만 열어도 사라진 명의와 유형의 0원을 이어갈 수 있습니다.
             ownerDisplayNames: snapshot.ownerDisplayNames,
             typeKeys: Object.keys(snapshot.byType),
-          });
-          transaction.create(closing, { localDate, keyId: pilot.keyId, sealed });
+          };
+          transaction.create(closingRef, { localDate, closing });
         }
       }
 

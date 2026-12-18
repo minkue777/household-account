@@ -15,7 +15,7 @@ export interface SignedInUserHouseholdView {
   readonly name: string;
   readonly createdAt: string;
   readonly protectedHome: boolean;
-  readonly devicePilot?: { readonly keyId: string | null };
+  readonly devicePilot?: boolean;
   readonly defaultCategoryKey?: string;
   readonly categoryCatalogVersion?: number;
   readonly homeSummaryConfigVersion?: number;
@@ -134,7 +134,7 @@ function householdView(
     createdAt,
     protectedHome: data.encryptionVersion === 1,
     ...(data.devicePilot === true && data.encryptionVersion === 1
-      ? { devicePilot: { keyId: stringField(data.devicePilotKey, "keyId") ?? null } } : {}),
+      ? { devicePilot: true } : {}),
     ...(defaultCategoryKey === undefined ? {} : { defaultCategoryKey }),
     categoryCatalogVersion: Number.isInteger(data.categoryCatalogVersion) ? data.categoryCatalogVersion : 0,
     homeSummaryConfigVersion: Number.isInteger(data.homeSummaryConfigVersion) ? data.homeSummaryConfigVersion : 0,

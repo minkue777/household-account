@@ -24,10 +24,10 @@ export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
   return db;
 }
 
-function memberAccess(db: Firestore, id: string, uid: string, memberId: string, includeCatalog = false, deviceKeyId?: string) {
+function memberAccess(db: Firestore, id: string, uid: string, memberId: string, includeCatalog = false, devicePublicKey?: string) {
   const keys = keyStores.get(db);
   if (!keys) throw new Error("PRIVATE_KEY_MISSING");
-  return keys.forMember(id, uid, memberId, includeCatalog, deviceKeyId);
+  return keys.forMember(id, uid, memberId, includeCatalog, devicePublicKey);
 }
 
 export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {
@@ -70,16 +70,15 @@ export async function readMemberAssetStatistics(
 
 export async function openMemberFields(
   db: Firestore, id: string, uid: string, memberId: string,
-  items: Array<{ path: string; fields: Record<string, string> }>, deviceKeyId?: string,
+  items: Array<{ path: string; fields: Record<string, string> }>, devicePublicKey?: string,
 ) {
-  const access = await memberAccess(db, id, uid, memberId, false, deviceKeyId);
+  const access = await memberAccess(db, id, uid, memberId, false, devicePublicKey);
   if (!access) return undefined;
   const key = access.kind === "protected" && await access.key;
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
-  if (deviceKeyId !== undefined) {
-    const pilot = access.pilot;
-    if (pilot?.keyId !== deviceKeyId) return undefined;
-    return { sealedKeys: sealFieldKeys(key, id, pilot, items) };
+  if (devicePublicKey !== undefined) {
+    if (!access.pilot) return undefined;
+    return { sealedKeys: sealFieldKeys(key, id, access.pilot, items) };
   }
   return { items: items.map(({ path, fields }) => openMap(key, id, path, fields, true)) };
 }
@@ -132,6 +131,9 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
       if (root.test(path)) {
         const { encryptedHouseholdKey: _wrapped, ...metadata } = data;
         return metadata;
+      }
+      if ("closing" in data && /^households\/[^/]+\/deviceAssetClosings\/[^/]+$/.test(path)) {
+        throw new Error("PRIVATE_FIELD_CONFLICT");
       }
       if (!("privateFieldsV1" in data) && !("privateHouseholdIdV1" in data)) return data;
       const id = privacyHouseholdId(path, data);
