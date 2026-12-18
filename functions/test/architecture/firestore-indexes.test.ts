@@ -61,6 +61,7 @@ describe("Firestore 운영 인덱스 계약", () => {
   });
 
   it.each([
+    ["recurringPlans", "planId", ["ASCENDING"]],
     ["assetSnapshots", "localDate", ["ASCENDING", "DESCENDING"]],
     ["assetSnapshots", "householdId", ["ASCENDING"]],
     ["dividend_snapshots", "householdId", ["ASCENDING"]],
