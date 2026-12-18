@@ -234,7 +234,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
         const publicRule = data?.publicRuleVersion === 1 && member?.accessMode === 'member'
           && data.householdId === member.householdId && path.startsWith('households/' + member.householdId + '/merchantRules/')
           && path.split('/').length === 4 && typeof data.keyword === 'string';
-        const financialDocument = /\/(ledgerTransactions|assets|positions|positionHistory|assetSnapshots|recurringPlans|localCurrencyBalances|merchantRules|categoryCatalog|categorySettings|dividendEvents|dividendAnnualViews)\/[^/]+$/.test(path)
+        const financialDocument = /\/(ledgerTransactions|assets|positions|positionHistory|assetSnapshots|recurringPlans|merchantRules|categoryCatalog|categorySettings|dividendEvents|dividendAnnualViews)\/[^/]+$/.test(path)
           || /^(recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path);
         if (data && financialDocument
             && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'balance', 'quantity', 'averagePrice', 'total',

@@ -36,7 +36,7 @@
 
 기준 `functions/src/contexts/household-finance/local-currency/application/balanceSubscriptionApplication.ts`는 미리 받은 occurrence 배열에서 상태 목록을 구성하는 모델이었습니다. src/test 소비자는 없고 전용 Port와 public type export만 남았습니다. 유형 선택·조회 실패의 의미를 이 파일에서 고쳐도 실제 홈은 달라지지 않습니다.
 
-이 Application과 전용 input/source Port 2개 및 public export를 제거했습니다. 실제 [balanceService](../../web/src/lib/balanceService.ts) → [LedgerReadModelContext](../../web/src/contexts/LedgerReadModelContext.tsx)를 구독 경로로 design에 명시했습니다. 서버 관측 intake·잔액 저장·독립 receipt·Home 최초 유형 선택의 transaction 참여는 그대로입니다.
+이 Application과 전용 input/source Port 2개 및 public export를 제거했습니다. 실제 balanceService (당시 경로) → [LedgerReadModelContext](../../web/src/contexts/LedgerReadModelContext.tsx)를 구독 경로로 design에 명시했습니다. 서버 관측 intake·잔액 저장·독립 receipt·Home 최초 유형 선택의 transaction 참여는 그대로입니다.
 
 ## 기능별 변경 시나리오와 판정
 

@@ -99,8 +99,8 @@ Pending 제품 결정은 이 문서가 임의로 확정하지 않는다. 대신 
 - Google 계정이 없는 아이 등은 Member가 아니라 Access의 `dependent AssetOwnerProfile`로만 추가한다. Member에는 연결된 `member` 프로필 하나를 제공하되 Asset은 memberId가 아닌 profileId를 참조한다.
 - 기존 사용자는 localStorage의 householdKey·currentMemberId를 첫 로그인 migration 단서로 사용해 기존 householdId·memberId를 같은 UID Membership에 연결한다. 데이터는 복사하지 않는다.
 - 모든 Command는 서버가 만든 `ActorContext`로 인가한다.
-- Web·Android의 보호된 요청·cache·구독은 Firebase Auth UID와 일치하는 `SessionScope(sessionGeneration, principalUid, householdId, memberId)`를 명시적으로 받는다. 같은 UID의 마지막 검증 Membership·Household metadata bootstrap cache가 있으면 scope와 가구 표시 정보를 즉시 복원하고 월 원장·카테고리·지역화폐의 Rules 보호 listener를 시작한다. cache miss에서만 `ResolveSignedInUser`를 동기 실행한다. Household 한 문서의 최신 서버 read는 listener와 병렬인 비차단 갱신이며 정규화 결과가 실제로 다를 때만 UI·cache를 교체한다. 월 원장·카테고리·지역화폐는 localStorage나 Firestore cache 값을 선표시하지 않고 첫 서버 snapshot부터 표시한다. Firestore Rules가 매 read의 active Membership을 권위 판정한다. `permission-denied`이면 bootstrap cache를 즉시 지우고 오류 listener를 종료한 뒤 같은 UID의 Membership 권위 해석을 하나로 병합하되 마지막 in-memory 화면은 저하 상태로 유지한다. Android token 복구와 병렬 실행하지 않고, 이 권위 해석의 transient transport 실패 동안에만 2~30초 backoff로 재시도한다. 같은 scope가 확인되면 새 cache를 저장하고 read epoch로 재연결하며, first visit·다른 scope이면 그때 이전 scope·화면·나머지 구독을 폐기한다. 정상 세션의 시간 기반·주기적 Membership 해석은 두지 않고, 공용 Command·Query와 endpoint 등록은 Auth·서버 Membership 인가에 수렴한다. App Check는 Native 결제 수집·세션 교환처럼 안정적으로 플랫폼 증명을 공급하는 진입점에서 추가 검증하며 `guest` fallback은 허용하지 않는다.
-- 첫 가계부 route는 월 원장·카테고리·지역화폐·저장된 홈 카드 설정과 선택된 연간 합계가 모두 준비된 뒤 헤더·카드·달력을 함께 표시한다. 조회의 병렬성은 유지하고 인증 확인부터 첫 표시까지 같은 전체 화면 “로딩중...”을 유지하고 중간 빈 화면 없이 완성된 홈으로 전환하며 조회 실패 시 오류·재시도를 제공한다. 0원·빈 원장·문서 없음은 정상 결과로 처리한다. 같은 가구의 후속 갱신은 화면 전체를 다시 숨기지 않으며 가구 변경·인증 해제 시 최초 대기를 다시 적용한다. 계산 책임은 원장·카테고리·지역화폐에 그대로 두고 이 표시 조건은 LedgerPage가 소유한다.
+- Web·Android의 보호된 요청·cache·구독은 Firebase Auth UID와 일치하는 `SessionScope(sessionGeneration, principalUid, householdId, memberId)`를 명시적으로 받는다. 같은 UID의 마지막 검증 Membership·Household metadata bootstrap cache가 있으면 scope와 가구 표시 정보를 즉시 복원하고 월 원장·카테고리의 Rules 보호 listener를 시작한다. cache miss에서만 `ResolveSignedInUser`를 동기 실행한다. Household 한 문서의 최신 서버 read는 listener와 병렬인 비차단 갱신이며 정규화 결과가 실제로 다를 때만 UI·cache를 교체한다. 월 원장·카테고리는 localStorage나 Firestore cache 값을 선표시하지 않고 첫 서버 snapshot부터 표시한다. Firestore Rules가 매 read의 active Membership을 권위 판정한다. `permission-denied`이면 bootstrap cache를 즉시 지우고 오류 listener를 종료한 뒤 같은 UID의 Membership 권위 해석을 하나로 병합하되 마지막 in-memory 화면은 저하 상태로 유지한다. Android token 복구와 병렬 실행하지 않고, 이 권위 해석의 transient transport 실패 동안에만 2~30초 backoff로 재시도한다. 같은 scope가 확인되면 새 cache를 저장하고 read epoch로 재연결하며, first visit·다른 scope이면 그때 이전 scope·화면·나머지 구독을 폐기한다. 정상 세션의 시간 기반·주기적 Membership 해석은 두지 않고, 공용 Command·Query와 endpoint 등록은 Auth·서버 Membership 인가에 수렴한다. App Check는 Native 결제 수집·세션 교환처럼 안정적으로 플랫폼 증명을 공급하는 진입점에서 추가 검증하며 `guest` fallback은 허용하지 않는다.
+- 첫 가계부 route는 월 원장·카테고리·저장된 홈 카드 설정과 선택된 연간 합계가 모두 준비된 뒤 헤더·카드·달력을 함께 표시한다. 조회의 병렬성은 유지하고 인증 확인부터 첫 표시까지 같은 전체 화면 “로딩중...”을 유지하고 중간 빈 화면 없이 완성된 홈으로 전환하며 조회 실패 시 오류·재시도를 제공한다. 0원·빈 원장·문서 없음은 정상 결과로 처리한다. 같은 가구의 후속 갱신은 화면 전체를 다시 숨기지 않으며 가구 변경·인증 해제 시 최초 대기를 다시 적용한다. 계산 책임은 원장·카테고리에 그대로 두고 이 표시 조건은 LedgerPage가 소유한다.
 - 로그아웃·Firebase UID 변경·가구/멤버 scope 전환은 이전 listener·요청·cache를 먼저 폐기하며 세대가 다른 늦은 callback은 화면·저장·endpoint 등록에 반영하지 않는다. UID 변경 뒤에는 새 UID의 cache hit/miss 절차를 적용한다.
 
 ### 3.4 원자성·재시도·부분 실패
@@ -163,11 +163,11 @@ flowchart LR
 - 현재 함수 이름과 배포 지역은 전환 중 Facade로 유지할 수 있다.
 - Gen1→Gen2, TypeScript target 변경, 폴더 재구성, 업무 로직 이전을 한 변경에 묶지 않는다.
 - 브라우저 Web·PWA·Android WebView의 Firestore 직접 접근은 명시적으로 공개한 읽기 계약에만 허용한다.
-- 모든 Web runtime의 월·연 원장 목록은 Ledger가 소유한 같은 Firestore Read Contract를 사용한다. app shell이 소유한 월 원장은 `{sessionGeneration, householdId, year, month}` 단위의 실시간 원본 listener 하나로 지출과 수입을 함께 받고, 화면별 거래 유형은 메모리에서 파생한다. 같은 월의 지출↔수입 전환과 홈·자산·통계·설정 등 내부 route 이동은 listener 재생성이나 서버 재조회를 유발하지 않는다. 첫 화면의 원장·카테고리·지역화폐 서버 결과가 모두 정착한 뒤 idle 시점에는 선택 월의 앞뒤 한 달을 listener 없는 일회성 조회로 받아 현재 SessionScope 메모리에만 보관한다. 월을 이동하면 이 값을 즉시 표시하면서 실시간 listener를 새 선택 월 하나로 교체하고, 최신 서버 snapshot으로 수렴한 뒤 이미 보관된 안쪽 월은 건너뛰고 새로 생긴 바깥쪽 한 달만 보충한다. 이 인접 월 힌트는 localStorage·IndexedDB에 영속하지 않으며 가구·SessionScope 전환과 로그아웃에서 폐기한다. 연·월 또는 SessionScope가 바뀌거나 로그아웃으로 scope가 끝날 때 월 원장 listener를 교체·종료한다. `permission-denied`로 listener가 종료되면 in-memory 원본은 유지하고 Session 권위 해석 결과가 같은 scope일 때 read epoch로 다시 연다. 지역화폐 최신 잔액 listener도 app shell에서 내부 route와 연·월 변경을 넘어 유지하며 `{sessionGeneration, householdId}` 변경·로그아웃 또는 자체 권한 오류에서만 종료하고 같은-scope 복구에서는 재연결한다. SessionScope의 `householdId`와 날짜 범위로 복합 index를 사용하고 거래 유형과 lifecycle 가시성은 Ledger Read Adapter가 동일하게 적용한다. Android Activity에서 WebView로 복귀할 때는 인증 갱신 제한과 별도의 Ledger 전용 읽기 epoch로 월 원장·연 원장·지역화폐 listener만 즉시 다시 연다. 자산·카테고리·통계 등 다른 Context의 read model은 이 epoch를 구독하지 않는다. 같은 scope의 마지막 서버 snapshot을 유지하여 빈 화면이나 오래된 cache snapshot으로 되돌아가지 않되, 재연결 실패는 저하 상태로 사용자에게 알린다.
+- 모든 Web runtime의 월·연 원장 목록은 Ledger가 소유한 같은 Firestore Read Contract를 사용한다. app shell이 소유한 월 원장은 `{sessionGeneration, householdId, year, month}` 단위의 실시간 원본 listener 하나로 지출과 수입을 함께 받고, 화면별 거래 유형은 메모리에서 파생한다. 같은 월의 지출↔수입 전환과 홈·자산·통계·설정 등 내부 route 이동은 listener 재생성이나 서버 재조회를 유발하지 않는다. 첫 화면의 원장·카테고리 서버 결과가 모두 정착한 뒤 idle 시점에는 선택 월의 앞뒤 한 달을 listener 없는 일회성 조회로 받아 현재 SessionScope 메모리에만 보관한다. 월을 이동하면 이 값을 즉시 표시하면서 실시간 listener를 새 선택 월 하나로 교체하고, 최신 서버 snapshot으로 수렴한 뒤 이미 보관된 안쪽 월은 건너뛰고 새로 생긴 바깥쪽 한 달만 보충한다. 이 인접 월 힌트는 localStorage·IndexedDB에 영속하지 않으며 가구·SessionScope 전환과 로그아웃에서 폐기한다. 연·월 또는 SessionScope가 바뀌거나 로그아웃으로 scope가 끝날 때 월 원장 listener를 교체·종료한다. `permission-denied`로 listener가 종료되면 in-memory 원본은 유지하고 Session 권위 해석 결과가 같은 scope일 때 read epoch로 다시 연다. SessionScope의 `householdId`와 날짜 범위로 복합 index를 사용하고 거래 유형과 lifecycle 가시성은 Ledger Read Adapter가 동일하게 적용한다. Android Activity에서 WebView로 복귀할 때는 인증 갱신 제한과 별도의 Ledger 전용 읽기 epoch로 월 원장·연 원장 listener만 즉시 다시 연다. 자산·카테고리·통계 등 다른 Context의 read model은 이 epoch를 구독하지 않는다. 같은 scope의 마지막 서버 snapshot을 유지하여 빈 화면이나 오래된 cache snapshot으로 되돌아가지 않되, 재연결 실패는 저하 상태로 사용자에게 알린다.
 - 일반 자산 화면의 활성 명의자 디렉터리는 Access가 공개한 `assetOwnerProfiles` Firestore Read Contract를 사용한다. 로컬 캐시를 먼저 내보내는 실시간 listener로 표시하고, 생성·이름 변경·보관은 Access Command를 통과시키며 관리자·과거 해석용 archived 포함 조회만 서버 Query를 사용한다.
 - 자산 화면의 당일 전체·명의자별 변동은 명의자 수만큼 별도 조회하지 않는다. Portfolio의 `assetSnapshots/{localDate}` Read Contract에서 오늘 이전 최신 Canonical 요약 한 건을 읽고, 현재 자산 source snapshot과의 전체·안정 `profileId`별 차이를 Web 메모리에서 한 번에 파생한다. 명의자 이름은 표시값일 뿐 조회 key로 사용하지 않으며, 같은 날짜 안의 자산 변경은 추가 전일 조회 없이 메모리에서 재계산한다.
 - 원장·자산 변경은 인증된 Functions Command를 통과시키되 client는 Command 전송과 동시에 변경 필드와 예상 다음 `aggregateVersion`을 낙관적 Projection에 반영한다. 이 version 예측은 저장 직후 다시 열린 화면이 이미 진행 중인 자기 변경의 이전 version을 재사용하는 경쟁 조건을 막는다. 동일 Client의 같은 자산 수정·삭제가 선행 응답 전에 연속되면 화면 Projection은 모두 즉시 합성하고 서버 Command만 자산별 FIFO로 직렬화한다. 후속 Command는 선행 성공 version을 사용하며 선행 실패 시 미전송 후속 변경도 함께 rollback한다. 자산 재진입 cache는 표시 전용이므로 첫 권위 서버 snapshot 전 편집은 UI에 즉시 Projection하되 전송을 대기한다. 서버 version이 달라도 사용자가 편집을 시작한 원본과 최신 권위 상태를 필드별로 비교하여, 사용자가 실제로 바꾼 필드가 서버에서 먼저 바뀌지 않았을 때만 최소 patch를 최신 version에 안전하게 이어 붙인다. 같은 필드가 먼저 바뀐 stale 요청과 삭제 대상 내용이 달라진 요청은 conflict로 거부한다. 서버가 반환한 Canonical 결과와 실시간 snapshot으로 확정·수렴하고 typed rejection이나 version conflict에서는 해당 변경만 rollback한다. 낙관적 Projection은 화면 전용이며 재진입 snapshot·일일 합계 같은 영속 cache에는 서버 source snapshot만 기록한다. 변경 뒤 별도 기간 Query를 호출하거나 30초 polling으로 화면을 갱신하지 않는다.
-- Android에서는 Native Firebase Principal과 같은 UID의 Web Firebase Auth가 인증 권위다. 최초 설치·명시적 로그아웃 뒤에는 짧은 custom-token exchange를 사용하고, 이후 실행은 Web Auth local persistence와 같은 UID의 마지막 검증 Membership·Household metadata를 복원해 반복 exchange·Membership callable을 줄인다. cache hit이면 가구 metadata를 즉시 표시하고 월 원장·가구별 카테고리·지역화폐 listener를 시작하며, Household 한 문서 서버 refresh는 이를 막지 않는다. cache miss와 Rules `permission-denied`만 Membership 권위 해석을 실행하고 주기적 background 해석은 두지 않는다. 월 원장·카테고리·지역화폐는 서버 snapshot부터 표시한다. Command 모듈은 첫 화면의 정적 import에서 분리하고, App Check는 Native 결제 수집·세션 교환 callable 직전에 초기화한다.
+- Android에서는 Native Firebase Principal과 같은 UID의 Web Firebase Auth가 인증 권위다. 최초 설치·명시적 로그아웃 뒤에는 짧은 custom-token exchange를 사용하고, 이후 실행은 Web Auth local persistence와 같은 UID의 마지막 검증 Membership·Household metadata를 복원해 반복 exchange·Membership callable을 줄인다. cache hit이면 가구 metadata를 즉시 표시하고 월 원장·가구별 카테고리 listener를 시작하며, Household 한 문서 서버 refresh는 이를 막지 않는다. cache miss와 Rules `permission-denied`만 Membership 권위 해석을 실행하고 주기적 background 해석은 두지 않는다. 월 원장·카테고리는 서버 snapshot부터 표시한다. Command 모듈은 첫 화면의 정적 import에서 분리하고, App Check는 Native 결제 수집·세션 교환 callable 직전에 초기화한다.
 - Native Android 코드의 Domain 컬렉션 직접 읽기·쓰기는 최종적으로 제거한다. Android WebView 안의 Web runtime은 다른 Web runtime과 같은 공개 Firestore Read Contract만 사용한다.
 - 운영 artifact는 [배포 안전성](../requirements/supporting-platform/modules/delivery-assurance/requirements.md) gate가 명시적 Firebase project, 계약 호환 순서, Rules·index·test·smoke를 검증한 뒤에만 배포한다.
 
@@ -187,7 +187,6 @@ flowchart LR
       Category[Category Catalog]
       Ledger[Ledger]
       Recurring[Recurring]
-      Balance[Local Currency Balance]
       Budget[Budget Query]
     end
 
@@ -221,7 +220,6 @@ flowchart LR
     ShortcutParser --> Intake
     Intake --> Config
     Intake --> Ledger
-    Intake --> Balance
     Ledger --> Category
     Config --> Category
     Recurring --> Ledger
@@ -243,7 +241,6 @@ flowchart LR
 flowchart LR
     Access[Access & Household]
     Ledger[Household Finance / Ledger]
-    Balance[Household Finance / Local Currency]
     Portfolio[Portfolio]
     Dividend[Portfolio / Dividends]
     Outbox[(Append-only Outbox)]
@@ -253,7 +250,6 @@ flowchart LR
 
     Access -.Member / lifecycle Event.-> Outbox
     Ledger -.Transaction Event.-> Outbox
-    Balance -.Balance Event.-> Outbox
     Portfolio -.Valuation Event.-> Outbox
     Dividend -.Dividend Event.-> Outbox
     Outbox -.at-least-once.-> Notify
@@ -272,7 +268,7 @@ flowchart LR
 | [카테고리와 예산](../requirements/contexts/household-finance/modules/categories-budget/requirements.md) | Command Domain + Query Calculation | Household Finance | Category Catalog, Monthly Budget View |
 | [정기 거래](../requirements/contexts/household-finance/modules/recurring-transactions/requirements.md) | Domain + Workflow | Household Finance | RecurringPlan, 월 처리 checkpoint |
 | [결제 설정](../requirements/contexts/payment-capture/modules/payment-configuration/requirements.md) | 기준정보 Domain | Payment Capture | Card Registry, MerchantRuleSet |
-| [지역화폐](../requirements/contexts/household-finance/modules/local-currency/requirements.md) | 독립 Aggregate | Household Finance | LocalCurrencyBalance |
+| [지역화폐](../requirements/contexts/household-finance/modules/local-currency/requirements.md) | 결제 수단 호환 | Household Finance | 거래 유형 보존 |
 | [Android 결제 수집](../requirements/contexts/payment-capture/modules/android-payment-ingestion/requirements.md) | Android Raw Adapter + Functions parser/Application | Payment Capture | raw 전달·서버 출처/parser·후보, 임시 Diagnostic Adapter |
 | [Shortcut 결제 수집](../requirements/contexts/payment-capture/modules/shortcut-ingestion/requirements.md) | HTTP Inbound Adapter + parser | Payment Capture (Functions Adapter) | 요청·응답·Shortcut parser 계약 |
 | [알림](../requirements/contexts/notifications/modules/notifications/requirements.md) | 지원 Domain/Application | Notifications | Member Notification Endpoint, Delivery |
@@ -290,7 +286,6 @@ flowchart LR
 중요한 분리 기준:
 
 - `merchant_rules`는 예산이 아니라 Payment Configuration이 소유한다.
-- `balances`는 Portfolio가 아니라 독립 LocalCurrencyBalance가 소유한다.
 - 보유수량·평균단가는 Portfolio의 Position 업무 모델이고, Naver·Upbit·KIND 응답은 Market Data Anti-Corruption Layer다.
 - QuickEdit 설정과 권한은 Android Host, 홈 카드 구성은 Preferences, 테마는 Web Presentation Adapter가 소유한다.
 - External Operations는 자산·배당 업무 정책을 소유하지 않고 Scheduler·retry·관측만 구현한다.
@@ -304,9 +299,8 @@ flowchart LR
 |---|---|---|
 | Access | `ResolveActorContext`, `AuthorizeHouseholdAction`, `ResolveSignedInUser`, `ClaimLegacyMembership`, `CreateHouseholdWithSelf`, `CreateInvitationCode`, `JoinHouseholdAsSelf`, `RenameSelf`, `Create/RenameAssetOwnerProfile`, 관리자 전용 `ArchiveAssetOwnerProfile`, `RemoveHouseholdMember`, `RestoreRemovedHouseholdMember`, `ListAssetOwnerProfiles`, `RequestHouseholdDeletion`, `RestoreDeletedHousehold`, `RequestPermanentHouseholdPurge`, `RecordAppVisit`, `GetAdminOperationsDashboard`, `GetMembership`, `ListHouseholds` | 모든 가구 범위 Command와 Session Adapter, Portfolio·자산 UI, 승인된 관리자·운영 도구 |
 | Category/Budget | `GetCategoryReference`, `ListActiveCategories`, `UpdateCategoryCatalog`, `ContinueCategoryArchiveProcess`, `SetDefaultCategory`, `GetMonthlyBudget`, `GetBudgetStatus` | Ledger, Recurring, Payment Configuration, archive worker, Home·Reporting read adapter |
-| Ledger | `RecordManualTransaction`, `RecordCapturedTransaction`, `RecordRecurringTransaction`, `Update`, `Delete`, `Split`, `Merge`, `Unmerge`, `FindCancellationCandidates`, `CancelCapturedLineage`, `SearchLedger`, `SubscribeLedger`, `ListLocalCurrencyTransactions` | Web, QuickEdit, Payment Capture, Recurring, Reporting, Home 지역화폐 상세 |
+| Ledger | `RecordManualTransaction`, `RecordCapturedTransaction`, `RecordRecurringTransaction`, `Update`, `Delete`, `Split`, `Merge`, `Unmerge`, `FindCancellationCandidates`, `CancelCapturedLineage`, `SearchLedger`, `SubscribeLedger` | Web, QuickEdit, Payment Capture, Recurring, Reporting |
 | Recurring | `ManageRecurringPlan`, `ProcessDueRecurringPlans`, `ProcessRecurringMonth`, `RemapRecurringCategoryReferences` | Web, 일일 Scheduler, Category Archive Process |
-| Local Currency | `RecordBalanceObservation`, `GetBalance`, `SubscribeBalance` | Payment Capture, Home query composition |
 | Payment Configuration | `RegisterCard`, `UpdateRegisteredCard`, `DeleteRegisteredCard`, `ReorderCards`, `ResolveCard`, `ManageMerchantRules`, `ResolveMerchantMapping`, `RemapMerchantRuleCategoryReferences` | Web settings, Payment Capture, Category Archive Process |
 | Payment Capture | `SubmitCaptureEnvelopeV1` | Android queue, Shortcut Adapter |
 | Portfolio Core | 사용자: `CreateAsset`, `UpdateAsset`, `DeleteAsset`, `QueryPortfolio`; 운영 전용: `ListDeletedAssets`, `RestoreDeletedAsset`, `RequestPermanentAssetPurge`; 내부: `ApplyAssetValuation` | Web, Holdings, Automation, Reporting, 승인된 운영 도구 |
@@ -494,9 +488,9 @@ Command 모델과 화면 모델을 분리하되 모든 조회를 처음부터 �
 2. Web의 Firebase import는 `features/<module>/adapters/firestore-read-model` 안에만 둔다.
 3. 민감 조회, 여러 Aggregate 조합, 비용이 큰 조회는 서버 Query Port를 사용한다.
 4. 예산·지출 통계·홈 요약은 요청 시 Canonical Query에서 계산하고 별도 영속 Projection을 만들지 않는다. 일일 자산 Snapshot·연간 배당처럼 생성 시점과 Writer가 명확한 조회 모델만 물리화한다.
-5. 홈 카드 configuration은 Preferences의 versioned Aggregate다. 모든 활성 가구원은 서로 다른 left·right 유형만 저장할 수 있고, 기존 중복 구성은 읽기 호환하되 자동 보정하지 않는다. 카드 구성과 선택 지역화폐 유형은 독립 필드이며 한 Command가 다른 필드를 암묵적으로 바꾸지 않는다.
+5. 홈 카드 configuration은 Preferences의 versioned Aggregate다. 모든 활성 가구원은 서로 다른 left·right 유형만 저장할 수 있고, 기존 중복 구성은 읽기 호환하되 자동 보정하지 않는다. 이전 잔액 카드 구성은 기본 월 지출과 잔여 예산으로 표시한다.
 6. 물리 Projection은 Canonical 데이터가 아니며 재구축 가능해야 한다.
-7. client Query·listener는 `SessionScope`와 명시적 householdId를 받고 `sessionGeneration`이 바뀌면 취소·폐기한다. localStorage는 composition 경계에서 legacy claim, 같은 UID의 Membership·Household metadata bootstrap, 별도 허용된 자산 재진입·종목 검색 cache에만 사용한다. Household metadata는 즉시 표시할 수 있지만 월 원장·카테고리·지역화폐 payload, Repository의 독자적인 tenant 선택 또는 서버 권한 근거로 사용하지 않는다.
+7. client Query·listener는 `SessionScope`와 명시적 householdId를 받고 `sessionGeneration`이 바뀌면 취소·폐기한다. localStorage는 composition 경계에서 legacy claim, 같은 UID의 Membership·Household metadata bootstrap, 별도 허용된 자산 재진입·종목 검색 cache에만 사용한다. Household metadata는 즉시 표시할 수 있지만 월 원장·카테고리 payload, Repository의 독자적인 tenant 선택 또는 서버 권한 근거로 사용하지 않는다.
 8. 목록·검색·이력 Query는 서버 조건, 결정적 정렬, opaque cursor와 최대 page 크기를 가지며 전체 가구 데이터를 내려 client에서 필터링하지 않는다.
 9. `NoData`, 유효한 0, `Forbidden`, provider/query 실패를 typed 결과로 구분한다. 물리 Projection에서만 필요할 때 stale/rebuilding metadata를 추가한다.
 
@@ -615,23 +609,19 @@ sequenceDiagram
     participant P as Payment Capture
     participant PC as Payment Configuration
     participant L as Ledger
-    participant B as Local Currency
     participant O as Outbox
 
     C->>SP: AndroidRawNotification.v1 또는 Shortcut message
     SP->>P: 내부 CaptureEnvelope.v1 + idempotencyKey
     P->>P: receipt claim; present branch 확인
-    par payment branch가 있을 때
+    opt 결제 또는 취소인 경우
       P->>PC: ResolveCard / ResolveMerchantMapping
       PC-->>P: deterministic mapping result
       P->>L: RecordCapturedTransaction(fingerprint, draft, captureRef)
       L->>L: fingerprint claim + transaction + lineage + outbox atomic commit
       L-->>P: Created / Duplicate / Rejected / NeedsConfirmation
-    and balance branch가 있을 때
-      P->>B: RecordBalanceObservation
-      B-->>P: Updated / AlreadyCurrent / Failed
     end
-    P-->>C: paymentResult? + balanceResult?
+    P-->>C: 거래 처리 결과 또는 처리 종료
     O-->>O: async projection / notification delivery
 ```
 
@@ -640,15 +630,15 @@ sequenceDiagram
 - Android는 OS 알림 접근, 등록 package allowlist, 다목적 앱의 개인정보 최소화 admission, 암호화 Queue만 소유한다. 공급자별 정규식과 parser ID/version은 소유하지 않는다.
 - Functions Android Raw Adapter는 strict raw schema를 검증하고 서버 Source Registry로 출처·parser를 확정한 뒤 공급자 TypeScript parser를 실행한다. 클라이언트 `householdId`, creator, source, parser 주장은 받지 않는다.
 - Shortcut HTTP Adapter는 요청 인증과 Shortcut message parser를 소유한다.
-- Android는 `AndroidRawNotification.v1`으로 Functions에 들어오고 서버 parser가 결제 후보와 잔액 관찰 중 하나 이상을 가진 내부 `CaptureEnvelope.v1`을 만든다. Shortcut parser도 같은 내부 Intake 계약을 만든다. balance-only 입력을 정상 계약으로 허용한다.
+- Android와 단축어는 공통 파서로 결제와 취소를 판정한다. 잔액 단독 알림은 거래 없이 종료한다.
 - `CaptureEnvelope.v1.sourceEvidence`는 channel-discriminated union이다. Android는 등록 package·Registry version, Shortcut은 검증된 credential 식별 hash를 보존하며 Shortcut에 가짜 package를 채우거나 Android evidence에 credential을 섞지 않는다.
 - 두 채널 parser는 DEC-029의 연도 Policy 계약을 공유해 미래 연도의 결제일을 만들지 않는다. 채널별 현재월 휴리스틱은 Legacy Adapter에만 둔다.
 - 카드 eligibility·가맹점 mapping은 Payment Configuration이 한 번만 판정한다. 카드 조회는 `ActorContext.actingMemberId` 범위로 먼저 제한하며 본인 카드가 하나 이상 일치하면 허용한다.
 - [DEC-003](../requirements/governance/decisions.md#dec-003)의 fingerprint는 Payment Capture가 한 번만 계산한다.
 - Ledger는 fingerprint 예약과 거래 생성을 같은 Firestore transaction으로 강제한다.
 - 결과는 반드시 `Created(transactionId)`와 `Duplicate(existingTransactionId)`를 구분한다.
-- 유효한 지역화폐 잔액 관찰은 결제 parse·카드 매칭·거래 생성의 성공, 중복, 거부, 실패와 독립적으로 한 번 처리한다. 결제 branch 실패가 balance branch를 억제하거나 그 반대가 되어서는 안 된다.
-- 지역화폐 결제 거래는 검증된 capture의 `localCurrencyType`을 immutable하게 보존한다. 홈 카드 상세는 클릭 시 선택 type 하나를 Ledger Query에 고정 전달하고 내부 전체·유형 전환 UI를 두지 않으며, legacy unknown은 일반 원장에서만 조회한다.
+- 지역화폐는 원장에 결제 수단만 기록한다. [가구별 암호화 설계](private-household-encryption.md)에 따라 기기 키 가구의 승인도 바로 기록하고 추가 확인이 필요한 경우만 영수증에 남긴다.
+- 지역화폐 결제 거래는 검증된 capture의 `localCurrencyType`을 immutable하게 보존한다. 유형을 알 수 없는 기존 거래도 날짜별 원장에서 함께 조회한다.
 - Android QuickEdit은 `Created` 또는 편집 가능한 확정 ID를 받은 뒤에만 연다.
 - 연속 QuickEdit은 Android Host의 Keystore 암호화 표시 FIFO에 session scope·거래 ID·sequence와 선택적 서버 확정 `quickEditSnapshot`을 저장한다. 한 번에 하나만 표시하고 명시 닫기 또는 별도 command outbox의 영속 접수 뒤 다음 항목으로 진행한다. 새 snapshot entry는 두 번째 Ledger Query 없이 표시하고 구버전 ID-only entry만 최신 snapshot을 조회하며, 동시 변경은 후속 Command의 expectedVersion이 최종 검증한다.
 - QuickEdit은 별도 Domain 기능이 아니라 일반 Ledger Update·Delete·Split·알림 요청 use case의 Android 입력·전달 Adapter다. 고정 commandId·idempotencyKey와 versioned payload를 별도 Keystore 암호화 command outbox에 commit하고 WorkManager 영속 예약까지 완료한 뒤 Activity에서 분리한다. commit부터 영속 예약·접수 판정까지는 session purge와 같은 짧은 lifecycle 임계 구역으로 보호하되 서버 왕복은 그 밖에서 실행하여 다음 QuickEdit 접수를 막지 않는다. WorkManager가 같은 envelope로 접수 후 정확히 72시간 전까지 FIFO 재시도하며 앞 명령을 뒤 명령이 추월하지 않는다. Success·AlreadyProcessed는 즉시 삭제하고, 충돌·영구 거부·계약 실패·만료는 Command 자동 재시도 없이 실패 알림 전달 전까지만 needs-attention으로 보존한 뒤 민감값 없는 알림 성공 시 payload를 삭제한다. 알림 차단은 Worker 재시도를 유지하고, 복호화·codec 손상은 payload를 fail-closed 삭제하되 비민감 손상 신호를 남긴다. Activity 종료를 업무 성공 Toast나 완료 event로 해석하지 않는다.
@@ -657,13 +647,13 @@ sequenceDiagram
 - Android 자동 등록은 로컬 QuickEdit만 실행하고 푸시를 만들지 않으며, iPhone Shortcut 자동 등록은 creator 본인의 iPhone endpoint에 편집 링크 푸시를 만든다.
 - 타 멤버의 동일 카드사·wildcard 카드는 자동 등록 eligibility에 참여하지 않는다. 본인 카드가 여러 건 일치하면 거래는 생성하되 특정 카드를 저장 순서로 임의 선택하지 않고 parser evidence를 유지한다.
 - 명시적 `알림 보내기`는 requester를 제외한 활성 가구원 전체를 대상으로 하며 자동 거래 생성 알림과 별도 Policy로 처리한다.
-- Payment Capture의 취소·잔액 동시 처리·Shortcut 같은 복합 envelope는 `observationId + idempotencyKey`의 payload hash와 branch별 stable downstream key·typed 결과를 `CaptureSubmissionReceipt`로 보존한다. root claim 뒤 정상 한 실행에서는 중간 processing/branch 상태를 매번 직렬 저장하지 않고 모든 branch 결과를 마지막에 한 번 저장한다. 최종 `partial-retryable`에 이미 기록된 terminal branch는 다음 시도에서 건너뛴다.
-- 단일 Android 승인 branch는 Ledger가 거래·fingerprint claim·Outbox·멱등 receipt를 한 transaction에서 확정하므로 별도 Capture root receipt를 만들지 않는다. 복합 경로에서 Ledger·Local Currency commit 뒤 최종 `CaptureSubmissionReceipt` 저장 전에 중단되면 재시도는 같은 fingerprint·downstream key로 각 Context의 멱등 결과를 복구한 뒤 receipt를 완성한다.
+- Payment Capture의 취소·Shortcut 같은 복합 envelope는 `observationId + idempotencyKey`의 payload hash와 branch별 stable downstream key·typed 결과를 `CaptureSubmissionReceipt`로 보존한다. root claim 뒤 정상 한 실행에서는 중간 processing/branch 상태를 매번 직렬 저장하지 않고 모든 branch 결과를 마지막에 한 번 저장한다. 최종 `partial-retryable`에 이미 기록된 terminal branch는 다음 시도에서 건너뛴다.
+- 단일 Android 승인 branch는 Ledger가 거래·fingerprint claim·Outbox·멱등 receipt를 한 transaction에서 확정하므로 별도 Capture root receipt를 만들지 않는다. 복합 경로에서 Ledger commit 뒤 최종 `CaptureSubmissionReceipt` 저장 전에 중단되면 재시도는 같은 fingerprint·downstream key로 각 Context의 멱등 결과를 복구한 뒤 receipt를 완성한다.
 - `submitAndroidRawNotification`, `executeHouseholdCommand`, `executeHouseholdQuery`는 현재 소규모·비용 우선 운영에서 `minInstances=0`을 사용한다. Android 세션 교환이 발급한 Native token의 householdId·memberId는 신원 힌트이며 현재 권한을 대신하지 않는다. 모든 capture는 UID 전역 `PrincipalMembershipClaim` 한 문서를 새로 읽어 ActorContext를 만들고 Native 힌트가 있으면 현재 가구·멤버와 일치하는지 확인한다. 전역 claim이 없는 전환 데이터만 기존 Membership view·canonical 검증으로 fallback한다. 완료된 Membership·결제 설정 결과의 process-local TTL cache는 두지 않는다. Auth·Membership 검증은 모든 요청에서 유지하고 App Check는 Native capture·세션 경계에서 유지하며, 단계별 latency 계측 뒤 cold start가 목표 지연을 지배할 때에만 특정 Function의 warm instance를 재검토한다.
 - Android capture의 카드·가맹점 규칙·활성 카테고리는 `runtimeProjections/payment-capture-configuration-v1` 단일 문서로 조합한다. projection miss는 원본과 projection을 한 transaction에서 읽고 쓰며, Payment Configuration·Category Catalog Writer가 변경 transaction에서 projection을 삭제한다. 따라서 cold instance도 정상 steady state에서는 설정 문서 하나만 읽고, 변경과 재생성이 겹쳐도 오래된 projection이 변경 뒤 다시 살아나지 않는다.
 - 2026-09-11 변경: 결제 설정의 1분·32개 process-local cache를 제거했다. 카드 끝번호 수정 직후 다음 수집이 이전 설정으로 거절되는 E2E 재현을 해결하기 위해 모든 새 수집이 projection을 읽는다. 완료 전 동일 scope 조회의 Promise 병합은 유지하며, 설정 원본 전체 조회는 projection이 무효화됐을 때만 수행한다. 이어 관리자 제거 뒤 같은 JWT의 신규 수집이 저장되는 문제가 확인되어 Membership 5분 cache와 Native JWT 직접 승인도 제거했다. 제거 transaction 완료 후 다음 요청은 권위 claim 부재를 확인해 거절하고 같은 ID 복구 뒤 다시 허용한다.
 - 서버 parser가 결제 branch를 만든 직후 설정 projection prefetch를 시작해 root receipt claim과 병렬 실행한다. transaction gateway가 같은 in-flight 조회를 재사용하므로 이 병렬화가 설정을 이중 조회하거나 Domain 판정 순서를 바꾸지 않는다.
-- 대화형 경계는 Web Performance mark/measure, Functions 구조화 `interactive-latency`, Android 단조 시계와 `HHCaptureLatency`를 사용한다. 앱 시작 체감 시간은 Android Activity 생성 또는 iPhone 홈 화면 PWA Navigation 시작부터 월 원장·카테고리·지역화폐와 현재 설정이 노출하는 연간 합계가 최신 서버 결과로 성공한 뒤 실제 paint된 시점까지를 플랫폼별 독립 operation으로 측정한다. 일반 Web과 Android custom-token 세션 생성 시간은 앱 시작 표본에 포함하지 않는다. 푸시 알림은 요청 Command의 Outbox 저장 시간이 아니라 Outbox 생성부터 trigger 대기·FCM provider 응답·terminal 저장까지를 측정한다. FCM 성공은 provider 접수이며 OS 표시 완료를 뜻하지 않는다. `NoTarget`은 알림 미전송 terminal 결과로 끝내고 provider 호출 지표에서 제외하며, Outbox 재전달 로그는 `(endpoint, operation, correlationId)`별 최신 결과 하나로 축약한다. FCM 평균·P95·최대 지연은 실제 provider 성공 표본만 사용한다. 사용자·가구·거래·금액·원문은 기록하지 않으며 Android와 Functions는 결제 수집에서만 `SHA-256(observationId).slice(0, 16)` 상관키를 공유한다.
+- 대화형 경계는 Web Performance mark/measure, Functions 구조화 `interactive-latency`, Android 단조 시계와 `HHCaptureLatency`를 사용한다. 앱 시작 체감 시간은 Android Activity 생성 또는 iPhone 홈 화면 PWA Navigation 시작부터 월 원장·카테고리와 현재 설정이 노출하는 연간 합계가 최신 서버 결과로 성공한 뒤 실제 paint된 시점까지를 플랫폼별 독립 operation으로 측정한다. 일반 Web과 Android custom-token 세션 생성 시간은 앱 시작 표본에 포함하지 않는다. 푸시 알림은 요청 Command의 Outbox 저장 시간이 아니라 Outbox 생성부터 trigger 대기·FCM provider 응답·terminal 저장까지를 측정한다. FCM 성공은 provider 접수이며 OS 표시 완료를 뜻하지 않는다. `NoTarget`은 알림 미전송 terminal 결과로 끝내고 provider 호출 지표에서 제외하며, Outbox 재전달 로그는 `(endpoint, operation, correlationId)`별 최신 결과 하나로 축약한다. FCM 평균·P95·최대 지연은 실제 provider 성공 표본만 사용한다. 사용자·가구·거래·금액·원문은 기록하지 않으며 Android와 Functions는 결제 수집에서만 `SHA-256(observationId).slice(0, 16)` 상관키를 공유한다.
 - 승인 후보의 원 금액, 정규화 전후 가맹점 증거, 카드 증거, 발생 시각, source·parser version, observation/capture ID는 immutable `CaptureProvenance`로 보존한다. Ledger의 사용자가 편집하는 표시 필드와 분리하고 split·merge 파생 거래가 같은 capture lineage를 잃지 않게 한다.
 
 권장 `CaptureEnvelope.v1` 개념:
@@ -860,7 +850,6 @@ active → deleted → purging → purged
 | Finance | `MergedTransaction` | superseded 원본과 lineage별 복원 정책 | 합친 거래·원본 그룹·lineage + outbox |
 | Finance | `CategoryCatalog` | 안정 categoryId, 순서, 기본 참조, 예산 값 | 가구 카테고리 집합 또는 결정 ID 문서 |
 | Finance | `RecurringPlan` | 월말 보정, plan/month 한 번 | Finance Workflow가 plan checkpoint + Ledger posting commit |
-| Finance | `LocalCurrencyBalance` | 원 단위 정수, 관찰 시각, 결정적 식별자 | 가구·통화 유형 단일 문서 |
 | Capture | `CardRegistry` | member/cardCompany/lastDigits 유일성, 순서 | 카드 문서 + uniqueness claim |
 | Capture | `MerchantRuleSet` | 좁은 match type 우선, exact token 유일성, non-exact 유형별 고유 priority | 규칙 + exact token/priority uniqueness claim |
 | Capture | `CaptureEnvelope` | 선택적 payment·balance 관찰, 채널 중립 증거와 parser version | 영속 Aggregate가 아닌 Application 입력 값 |
@@ -909,7 +898,6 @@ Portfolio의 `PositionChanged.v1`과 `AssetValuationChanged.v1`도 역할을 나
 | 정기 월 처리 | `ProcessRecurringMonthWorkflow` | checkpoint, 거래, receipt, outbox | `planId:YYYY-MM` | `source=recurring` Event |
 | 카테고리 초기화 | Category Catalog | 결정적 category 문서 집합 | `householdId:catalogVersion` | Catalog changed Event |
 | 카드·규칙 생성 | Payment Configuration | 본문 + uniqueness claim | 정규화 조합 hash | 없음 |
-| 잔액 관찰 | Local Currency | 결정적 잔액 문서 | `householdId:currencyType` | Balance changed Event |
 | Position 평가 | `RevalueAssetWorkflow` | 대상 Position, Asset valuation/version, receipt, outbox | asset/version 또는 quote batch key | Reporting·Snapshot Event |
 | 자동 납입·상환 | `ApplyAssetAutomationWorkflow` | execution claim, Asset 변경, receipt, outbox | `assetId:type:YYYY-MM` | Snapshot/Reporting Event |
 | 자산 운영 복구 | `RestoreAssetWorkflow` | Asset active, Automation suspension·resume revision, receipt, outbox | command key + Asset version | 일반 사용자 capability 없음, 감사 사유 필수 |
@@ -968,7 +956,6 @@ households/{householdId}
   ledgerDedupKeys/{fingerprintHash}              # Ledger
   recurringPlans/{planId}                       # Recurring
   recurringExecutions/{planId_yyyyMM}            # Recurring
-  localCurrencyBalances/{currencyType}           # Local Currency
   registeredCards/{cardId}                      # Payment Configuration
   registeredCardClaims/{claimHash}              # Payment Configuration uniqueness
   merchantRules/{ruleId}                        # Payment Configuration
@@ -1022,7 +1009,7 @@ market-catalog/v1/snapshots/{asOfDate}/{version}.json.gz  # Holdings; 최근 성
 - Asset의 `ownerRef`는 `{kind:'household'}` 또는 `{kind:'profile', profileId}`만 허용한다. 도넛 그래프 필터는 `전체 / 활성 명의자들 / +`를 표시하고 `+`는 dependent 프로필 생성으로 연결한다.
 - [DEC-021](../requirements/governance/decisions.md#dec-021)에 따라 신규 진입은 Google 로그인만 허용한다. 첫 방문자는 새 가계부+자기 Member를 만들거나 5분 일회용 코드로 가입하면서 자기 Member를 만든다.
 - 기존 localStorage householdKey·currentMemberId는 첫 로그인 `ClaimLegacyMembership`에만 사용하고 성공 뒤 legacy 로그인 상태를 제거한다. 기존 householdId·memberId와 모든 업무 데이터는 유지한다.
-- 인증 완료 뒤 Web·Android의 client state는 `SessionScope` 전체를 한 번에 교체·삭제한다. app shell의 원장·카테고리·지역화폐 listener와 cache·endpoint 등록에는 sessionGeneration을 포함하고 이전 세대 callback을 폐기한다. 내부 route 이동은 이 세대를 바꾸지 않는다.
+- 인증 완료 뒤 Web·Android의 client state는 `SessionScope` 전체를 한 번에 교체·삭제한다. app shell의 원장·카테고리 listener와 cache·endpoint 등록에는 sessionGeneration을 포함하고 이전 세대 callback을 폐기한다. 내부 route 이동은 이 세대를 바꾸지 않는다.
 - [DEC-019](../requirements/governance/decisions.md#dec-019)에 따라 Android·PWA는 FID 등록 API만 사용하고 FCM Adapter는 `fid`·`fids`로 직접 전송한다. registration token API와 fallback은 목표 구조에 두지 않는다.
 - [DEC-020](../requirements/governance/decisions.md#dec-020)에 따라 한 멤버는 Android·iPhone 홈 화면 PWA endpoint를 여러 개 가질 수 있고, endpoint 하나는 현재 household/member 하나에만 연결한다. 데스크톱은 등록하지 않는다.
 - [DEC-038](../requirements/governance/decisions.md#dec-038)에 따라 제거된 Membership은 endpoint cleanup 지연과 무관하게 recipient 계산과 FCM 호출 직전 모두 제외하고, 복구해도 과거 endpoint를 되살리지 않는다.
@@ -1160,7 +1147,7 @@ Android 금융 알림 원문 형식은 Functions의 Android Raw Adapter parser�
 - FCM FID와 금융 원문을 일반 로그에 남기지 않는다.
 - 잠금 화면 QuickEdit 정보 노출은 DEC-024의 `SensitiveOverlayPolicy`로 허용하되 keyguard 유지, Activity non-exported, 유효 거래 ID·현재 session 조건을 강제한다. DEC-045에 따라 `FLAG_SECURE`와 별도 최근 앱 마스킹은 적용하지 않아 사용자 화면 캡처를 허용하며, 앱 로그 민감값 금지는 유지한다.
 - Android cloud backup·device transfer는 Firebase Installation persistence, legacy 가구 키, 인증/session mirror, WebView 보호 저장소, 암호화 Queue와 key material을 제외한다. 복원된 앱은 이전 Actor/FID binding을 상속하지 않는다.
-- PWA·CDN runtime cache는 navigation HTML, 인증 응답, 가구·금융 API와 session 데이터를 저장하지 않는다. DEC-051에 따라 현재 build hash 정적 asset과 공개 비민감 아이콘·폰트·이미지만 최대 7일 허용하고 임의 cross-origin 응답은 cache하지 않는다. DEC-068의 first-party localStorage에는 같은 UID의 Membership 연결·Household 표시 metadata bootstrap과 별도 허용된 자산·자산 명의자 재진입 snapshot을 둘 수 있지만 현재 월 원장·카테고리·지역화폐 payload는 두지 않는다. 어떤 cache도 서버 권한 근거로 사용하지 않으며 로그아웃·SessionScope 불일치·`permission-denied` 뒤 재사용하지 않는다.
+- PWA·CDN runtime cache는 navigation HTML, 인증 응답, 가구·금융 API와 session 데이터를 저장하지 않는다. DEC-051에 따라 현재 build hash 정적 asset과 공개 비민감 아이콘·폰트·이미지만 최대 7일 허용하고 임의 cross-origin 응답은 cache하지 않는다. DEC-068의 first-party localStorage에는 같은 UID의 Membership 연결·Household 표시 metadata bootstrap과 별도 허용된 자산·자산 명의자 재진입 snapshot을 둘 수 있지만 현재 월 원장·카테고리 payload는 두지 않는다. 어떤 cache도 서버 권한 근거로 사용하지 않으며 로그아웃·SessionScope 불일치·`permission-denied` 뒤 재사용하지 않는다.
 
 ### 13.4 외부 HTTP와 브라우저 경계
 
@@ -1178,7 +1165,7 @@ Android 금융 알림 원문 형식은 Functions의 Android Raw Adapter parser�
 - 기능 제거 전까지 시간 TTL·자동 개별 삭제 없이 전체 보존
 - 비식별 fixture로 이전한 사례 추적
 - Android Writer, Rules, index, collection의 공동 제거 체크리스트
-- 등록된 source와 인증된 활성 SessionScope가 없으면 write하지 않고, 진단 실패를 결제·잔액 처리 실패로 바꾸지 않음
+- 등록된 source와 인증된 활성 SessionScope가 없으면 write하지 않고, 진단 실패를 결제 처리 실패로 바꾸지 않음
 - 결제 저장·QuickEdit의 네트워크와 App Check token을 경쟁하지 않도록 정상 수집 경로 뒤 5초 지연 best-effort 실행
 
 ## 14. 목표 소스 구조
@@ -1215,7 +1202,6 @@ functions/src/
       ledger/
       category-budget/
       recurring/
-      local-currency/
       workflows/
         process-recurring-month/
     payment-capture/
@@ -1273,7 +1259,6 @@ web/src/
     category-budget/
     recurring/
     payment-configuration/
-    local-currency/
     portfolio/
     dividends/
     reporting/
@@ -1338,7 +1323,6 @@ adapters/
 | [DEC-005](../requirements/governance/decisions.md#dec-005) 출처 허용 | 서버 `PaymentSourceRegistry`, `AllowedPaymentSourcePolicy` | 등록 package만 전용 parser에 연결하고 client source/parser 주장과 미등록 package를 거부 |
 | [DEC-019](../requirements/governance/decisions.md#dec-019), [DEC-020](../requirements/governance/decisions.md#dec-020) 다중 FID 알림 endpoint | `EndpointRegistrationPolicy`, `NotificationEndpoint`, FCM FID Adapter | 설치별 endpoint 등록, 로그아웃 삭제, 404 조건부 inactive, 활성 endpoint fan-out; 데스크톱 제외 |
 | [DEC-007](../requirements/governance/decisions.md#dec-007) 도시가스 일자 | `AccountingDatePolicy` | due date를 회계일로 선택하고 observed timestamp를 별도 보존 |
-| [DEC-008](../requirements/governance/decisions.md#dec-008) 잔액 단위 | `BalanceIdentityPolicy`, Home Preferences 선택 | 가구·currencyType별 잔액을 분리하고 홈은 선택된 유형만 조회 |
 | [DEC-009](../requirements/governance/decisions.md#dec-009) 정기 소급 | `ProcessDueRecurringPlans`, `AutomaticBackfillPolicy` | 매일 실행하고 firstApplicableMonth 이후 누락 execution을 자동 복구 |
 | [DEC-010](../requirements/governance/decisions.md#dec-010) 합치기 복원 | `UnmergeRestorationPolicy` | 원본별 표시 필드와 합친 거래의 공통 날짜·시각·카드 값을 조합 |
 | [DEC-011](../requirements/governance/decisions.md#dec-011) 최초 자동화 월 | `FirstAutomationMonthPolicy` | 신규·기존 자산의 최초 활성화가 실행일 이후면 활성화 월을 현재 잔액 포함으로 표시하고 다음 달부터 적용 |
@@ -1373,7 +1357,6 @@ adapters/
 | [DEC-041](../requirements/governance/decisions.md#dec-041) 결제 취소의 lineage 전체 삭제 | Payment Capture `CancellationLineagePolicy`, Ledger `CancelCapturedLineage` | 구조 변경 원본 superseded 보존, 유일한 완전 일치 시 대상 원본·파생 자동 원자 삭제, 다른 lineage 복원, 최소 tombstone 유지 |
 | [DEC-042](../requirements/governance/decisions.md#dec-042) 가맹점 규칙 선택 순서 | Payment Configuration `MerchantRuleSelectionPolicy`, exact token/priority claims | match type 범위를 priority보다 먼저 비교, exact token 중복 금지, non-exact 유형별 priority 고유·원자 재정렬 |
 | [DEC-043](../requirements/governance/decisions.md#dec-043) 배당 공시 정정·취소 | Dividends `DividendDisclosureIdentityPolicy`, `DividendEvent` lifecycle, Annual Projector | 미지급 최신 값만 유지·지급 전 명시 취소 제거·Provider 실패 무변경·paid 불변 |
-| [DEC-044](../requirements/governance/decisions.md#dec-044) 지역화폐 음수 잔액 비고려 | Local Currency `MoneyWon`, Web balance read model | 정수만 검증하고 음수 전용 거부·0원 보정·마지막 정상값 대체·경고 UI를 두지 않음 |
 | [DEC-045](../requirements/governance/decisions.md#dec-045) QuickEdit 화면 캡처 허용 | Android `SensitiveOverlayPolicy` | `FLAG_SECURE`·최근 앱 마스킹 미적용, keyguard·외부 진입·앱 로그 보호 유지 |
 | [DEC-046](../requirements/governance/decisions.md#dec-046) 처리·운영 기록 보존 | 공통 receipt/Outbox/Inbox TTL, Operations, Automation, Delivery Assurance | 정상 terminal 30일, unresolved 해결 전 보존, AutomationExecution 수동 purge까지, release manifest 장기 보존 |
 | [DEC-047](../requirements/governance/decisions.md#dec-047) 임시 알림 진단 보존 | Android `DiagnosticSink`, Rules, 진단 컬렉션 제거 절차 | 기능 제거 전 TTL 없이 전부 보존, 관리자 전용, 제거 시 Writer·Rules·index·컬렉션 일괄 제거 |
@@ -1388,11 +1371,11 @@ adapters/
 | [DEC-067](../requirements/governance/decisions.md#dec-067) QuickEdit 비동기 Command 전달 | 일반 Ledger Command의 Android Adapter, `QuickEditCommandOutbox`, versioned codec, Keystore Crypto Adapter, WorkManager | 암호화 commit·영속 예약 뒤 Activity 종료, 같은 envelope 최대 72시간 FIFO 재시도, terminal·만료는 실패 알림 성공 전까지 보존, 손상 비민감 신호, session 격리 |
 | [DEC-068](../requirements/governance/decisions.md#dec-068) 소규모 운영 저지연 경로 | Web server-first home read·route 내 완성 모달·mutation runtime preload·가구 단위 Position snapshot, Domain-owned atomic receipt, Native capture 권위 Membership 조회, Android capture journal·QuickEdit snapshot | 첫 가계부 화면의 stale 선표시 제거, 자주 쓰는 모달의 chunk/fallback 없는 첫 클릭 표시, 단순 Command 중복 receipt 제거, capture 권위 Membership 한 문서·설정 projection 한 문서·단일 승인 outer receipt 제거, callable minInstances=0, 공용 Auth·Membership 및 Native capture App Check·가구 격리·멱등성 유지 |
 | [DEC-056](../requirements/governance/decisions.md#dec-056) 재병합 계보 평탄화 | Ledger `NestedMergePolicy`, 평탄 leaf snapshot·중간 history ref | merge ancestry만 non-merge leaf까지 펼침, 중복 leaf·순환 전체 거부, Unmerge·취소는 leaf 집합 사용 |
-| [DEC-057](../requirements/governance/decisions.md#dec-057) 선택 지역화폐 상세 | Ledger `LocalCurrencyTransactionPolicy`·단일 type Query, Home detail navigation | 홈 선택 type만 표시, 상세 내부 전환 없음, legacy 임의 귀속 없음, split type 유지·모호한 merge 거부 |
+| 지역화폐 거래 | 원장의 결제 수단 | 날짜별 목록에서 조회하고 항목 분리 시 유형을 보존한다. |
 | [DEC-058](../requirements/governance/decisions.md#dec-058) 과거 자산 통계 dimension | Portfolio `AssetHistoryView.dimensions`, Reporting `HistoricalAssetScopeVisibilityPolicy`, Access historical display | 기간 Snapshot·baseline의 type·ownerRef 필터 보존, 현재 목록과 분리, 기간 변경 시 없는 선택은 전체 초기화 |
 | [DEC-059](../requirements/governance/decisions.md#dec-059) 등록 카드 identity·퇴역 | Payment Configuration `RegisteredCardIdentityPolicy`, active uniqueness claim, lifecycle state | 카드사·소유자 immutable, 사용자 별칭 없음, 끝 번호만 수정, 끝 번호 claim 원자 교체, 삭제는 retired 전환·claim 해제·과거 증거 보존 |
 | [DEC-060](../requirements/governance/decisions.md#dec-060) 단일 환율 공급자·무기한 마지막 성공값 | Holdings `FrankfurterExchangeRateAdapter`, `ExchangeRateObservationRepository`, Operations Health | Frankfurter v2만 호출, rateDate·observedAt 보존, 기간 제한 없이 마지막 성공값 사용, 네이버·보조 공급자 fallback 없음, 실패 이메일 경보 |
-| [DEC-061](../requirements/governance/decisions.md#dec-061) 홈 카드 공유 구성 | Preferences `HomeCardSelectionPolicy`, versioned `SaveHomeConfiguration`, 설정 UI | 활성 가구원이 서로 다른 left·right 유형 저장, 기본값 유지, 기존 중복 read 호환·신규 저장 거부, 지역화폐 선택 독립, 동시 stale write 0건 |
+| [DEC-061](../requirements/governance/decisions.md#dec-061) 홈 카드 공유 구성 | Preferences `HomeCardSelectionPolicy`, versioned `SaveHomeConfiguration`, 설정 UI | 활성 가구원이 서로 다른 left·right 유형 저장, 기본값 유지, 기존 중복 read 호환·신규 저장 거부, 동시 stale write 0건 |
 | [DEC-062](../requirements/governance/decisions.md#dec-062) 배당 시간별 갱신 | Dividends `RefreshDividendEvents`, Operations Scheduler·JobRun | 매일 09:00~20:00 매시 discovery·lifecycle sweep, 시간별 execution key, 늦은 공시는 다음 정각 반영 |
 | [DEC-063](../requirements/governance/decisions.md#dec-063) 정기 거래 creator | Recurring `RecurringCreatorPolicy`, immutable Plan creator, migration receipt, Ledger posting participant | 최초 등록자 고정, Scheduler SystemActor 대입 금지, legacy 명시 mapping 전 posting 차단, 기존 거래 불변 |
 | [DEC-074](../requirements/governance/decisions.md#dec-074) 배포·전체 CI 분리 | Delivery Assurance wrapper의 immutable 후보 검증과 독립 CI summary | 배포는 build·대상·hash·actor·호환·smoke 검증을 유지하고 CI를 기다리지 않음. CI 실패는 별도 check로 기록하며 pass로 위장하지 않음 |
@@ -1424,7 +1407,7 @@ Human in the loop 항목은 [미결정 사항 단일 목록](../requirements/gov
 - claim finalization page 중단·재실행 → 일치 claim만 한 번 해제, 모든 page 뒤 purged Event 한 번
 - 카테고리 초기화 동시 2회 → 기본 집합 한 벌
 - 같은 카드·가맹점 규칙 동시 생성 → 한 문서
-- 같은 잔액 observation 동시 upsert → 최신 version 한 문서
+- 같은 지역화폐 결제를 동시에 보내도 거래 한 건만 저장하고 잔액은 쓰지 않음
 - 같은 정기 plan/month 재실행 → 거래와 checkpoint 한 번
 - 같은 자산 자동화 month 재실행 → 잔액 한 번 반영
 - split/merge/cancel 중간 실패 → 원본 전체 유지
@@ -1468,7 +1451,7 @@ TypeScript는 ESLint 경계 규칙 또는 dependency graph 도구, Kotlin은 Gra
 5. Contract schema, Composition Root, Outbox/Inbox, Clock, IdGenerator, UnitOfWork seam을 만든다.
 6. Ledger의 수동 거래 생성 하나를 첫 Vertical Slice로 전환한다.
 7. 분할·합치기·취소와 정기 거래를 Ledger/Finance 경계로 옮긴다.
-8. Android·Shortcut을 CaptureEnvelope로 통합하고 결제·잔액 독립 branch와 영속 중복을 서버 한 곳으로 옮긴다.
+8. Android·Shortcut을 CaptureEnvelope로 통합하고 결제 처리와 영속 중복을 서버 한 곳으로 옮긴다.
 9. Payment Configuration과 Local Currency Writer를 서버로 옮긴다.
 10. Portfolio Core → Holdings/Market → Automation → Dividends 순으로 Writer를 단일화한다.
 11. Notifications와 Projection을 Outbox 소비자로 전환한다.
@@ -1491,7 +1474,7 @@ TypeScript는 ESLint 경계 규칙 또는 dependency graph 도구, Kotlin은 Gra
 - FCM·HTTP 실패가 원 거래 commit을 거짓 실패나 부분 성공으로 만들지 않는가?
 - 멤버 이름 변경이 카드·자산·FCM 문서의 연쇄 수정을 일으키지 않는가?
 - 외부 공급자 실패와 유효한 0원을 구분하는가?
-- 결제 branch 실패와 유효한 balance-only 입력이 서로를 억제하지 않는가?
+- 잔액만 들어온 알림을 지출로 잘못 처리하지 않는가?
 - 수정·분할·합치기 뒤에도 immutable capture reference와 lineage가 남는가?
 - 모든 영속 Projection에 단일 Writer, checkpoint, rebuild 계약이 있고 조회 시 계산 View는 완전한 page 집계를 보장하는가?
 - Framework 없이 Domain/Application 테스트를 실행할 수 있는가?

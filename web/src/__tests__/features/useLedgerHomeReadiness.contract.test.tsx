@@ -19,26 +19,26 @@ describe('ledger home readiness diagnostic timing', () => {
     jest.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => window.clearTimeout(id));
     const input = {
       visible: false, periodKey: 'expense:2026:9', ledgerReady: false, categoriesLoading: true,
-      categoriesReady: false, currencySettled: false, currencyReady: false,
+      categoriesReady: false, preferencesReady: false,
       yearSummaryReady: false, yearSummaryRequired: true, readRefreshKey: 'current',
       prefetchAdjacentPeriods: jest.fn(() => jest.fn()),
     };
     const view = renderHook((props) => useLedgerHomeReadiness(props), { initialProps: input });
     view.rerender({ ...input, categoriesLoading: false, categoriesReady: true });
     expect(markWebHomeReadiness).toHaveBeenLastCalledWith({
-      ledgerReady: false, categoriesReady: true, currencyReady: false, yearSummaryReady: false, yearSummaryRequired: true,
+      ledgerReady: false, categoriesReady: true, preferencesReady: false, yearSummaryReady: false, yearSummaryRequired: true,
     });
     act(() => jest.advanceTimersByTime(100));
     expect(markWebFirstLedgerPaint).not.toHaveBeenCalled();
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
-    const loaded = { ...input, ledgerReady: true, categoriesLoading: false, categoriesReady: true, currencyReady: true, currencySettled: true };
+    const loaded = { ...input, ledgerReady: true, categoriesLoading: false, categoriesReady: true };
     view.rerender(loaded);
     act(() => jest.advanceTimersByTime(32));
     expect(markWebFirstLedgerPaint).not.toHaveBeenCalled();
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
-    view.rerender({ ...loaded, visible: true, yearSummaryReady: true });
+    view.rerender({ ...loaded, visible: true, preferencesReady: true, yearSummaryReady: true });
     expect(markWebHomeReadiness).toHaveBeenLastCalledWith({
-      ledgerReady: true, categoriesReady: true, currencyReady: true, yearSummaryReady: true, yearSummaryRequired: true,
+      ledgerReady: true, categoriesReady: true, preferencesReady: true, yearSummaryReady: true, yearSummaryRequired: true,
     });
     act(() => jest.advanceTimersByTime(16));
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();

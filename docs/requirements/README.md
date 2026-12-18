@@ -51,7 +51,7 @@ System Contract
 |---|---|---|---|---:|---|
 | [Access & Household](contexts/access-household/requirements.md) | Principal·가구·멤버·Membership·명의자 프로필·초대·권한 | [가구와 접근](contexts/access-household/modules/household-access/requirements.md) | HH-*, HH-JOIN-*, ADM-* | 19 | Household, Member, Membership, AssetOwnerProfile, Invitation |
 | [Household Finance](contexts/household-finance/requirements.md) | 거래·분류·예산·정기 계획·지역화폐 | [원장](contexts/household-finance/modules/ledger/requirements.md), [카테고리·예산](contexts/household-finance/modules/categories-budget/requirements.md), [정기 거래](contexts/household-finance/modules/recurring-transactions/requirements.md), [지역화폐](contexts/household-finance/modules/local-currency/requirements.md) | LED-*, SPL-*, MRG-*, SEA-*, CAT-*, BUD-*, REC-*, BAL-* | 43 | Transaction, CategoryCatalog, RecurringPlan, LocalCurrencyBalance |
-| [Payment Capture](contexts/payment-capture/requirements.md) | 카드·가맹점 설정과 Android·Shortcut 결제·잔액 관찰 수렴 | [결제 설정](contexts/payment-capture/modules/payment-configuration/requirements.md), [Android 수집](contexts/payment-capture/modules/android-payment-ingestion/requirements.md), [Shortcut 수집](contexts/payment-capture/modules/shortcut-ingestion/requirements.md) | CARD-*, MER-*, ING-*, PARSE-*, ING-SAVE-*, CAN-*, IOS-* | 65 | CardRegistry, MerchantRuleSet, CaptureEnvelope |
+| [Payment Capture](contexts/payment-capture/requirements.md) | 카드·가맹점 설정과 Android·Shortcut 결제·취소 처리 | [결제 설정](contexts/payment-capture/modules/payment-configuration/requirements.md), [Android 수집](contexts/payment-capture/modules/android-payment-ingestion/requirements.md), [Shortcut 수집](contexts/payment-capture/modules/shortcut-ingestion/requirements.md) | CARD-*, MER-*, ING-*, PARSE-*, ING-SAVE-*, CAN-*, IOS-* | 65 | CardRegistry, MerchantRuleSet, CaptureEnvelope |
 | [Portfolio](contexts/portfolio/requirements.md) | 자산·명의 참조·Position·평가·자동화·배당 | [포트폴리오](contexts/portfolio/modules/portfolio/requirements.md), [보유종목·시세](contexts/portfolio/modules/holdings-market-data/requirements.md), [자동화](contexts/portfolio/modules/asset-automation/requirements.md), [배당](contexts/portfolio/modules/dividends/requirements.md) | AST-*, HOLD-*, GOLD-*, MARKET-*, JOB-AST-*, AUTO-*, LOAN-*, DIV-*, JOB-DIV-* | 39 | AssetAccount, Position, InstrumentCatalog, AutomationPlan, DividendEvent |
 | [Notifications](contexts/notifications/requirements.md) | endpoint·대상·payload·delivery·가구 purge | [푸시 알림](contexts/notifications/modules/notifications/requirements.md) | PUSH-* | 14 | NotificationEndpoint, NotificationDelivery |
 | 합계 |  | 13개 기능 모듈 |  | 180 |  |
@@ -138,7 +138,7 @@ Portfolio ──valuation·dividend Outbox Event──▶ Read Side
 | [DEC-005](governance/decisions.md#dec-005) | Payment Capture | 등록된 Android package만 전용 parser로 처리한다. |
 | [DEC-006](governance/decisions.md#dec-006) | Notifications | Superseded — 멤버별 endpoint 한 개 정책은 DEC-020으로 대체됐다. |
 | [DEC-007](governance/decisions.md#dec-007) | Payment Capture | 도시가스 납부마감일을 지출 회계일로 사용한다. |
-| [DEC-008](governance/decisions.md#dec-008) | Household Finance | 지역화폐 잔액은 가구·유형별로 분리하고 홈은 선택 유형을 표시한다. |
+| [DEC-008](governance/decisions.md#dec-008) | Household Finance | 지역화폐 결제 수단을 유지하고 잔액 저장은 종료한다. |
 | [DEC-009](governance/decisions.md#dec-009) | Household Finance | 서버 Scheduler가 매일 정기 거래를 처리하고 기존 계획의 누락 월을 자동 복구한다. |
 | [DEC-010](governance/decisions.md#dec-010) | Household Finance | 합치기 해제 시 날짜·시각·카드는 합친 거래의 공통 값을 적용한다. |
 | [DEC-011](governance/decisions.md#dec-011) | Portfolio | 신규·기존 자산에서 자동화를 처음 활성화한 날이 실행일 이후이면 당월분이 현재 잔액에 포함된 것으로 본다. |
@@ -174,7 +174,7 @@ Portfolio ──valuation·dividend Outbox Event──▶ Read Side
 | [DEC-041](governance/decisions.md#dec-041) | Payment Capture·Household Finance | 완전 일치하는 결제 취소는 같은 capture lineage의 원본·모든 파생 지출을 자동으로 원자 삭제하고 다른 결제 lineage는 보존한다. |
 | [DEC-042](governance/decisions.md#dec-042) | Payment Capture | 가맹점 규칙은 exact 등 좁은 match type을 먼저 적용하고, 겹칠 수 있는 non-exact 규칙은 유형별 고유 우선순위로 하나를 선택한다. |
 | [DEC-043](governance/decisions.md#dec-043) | Portfolio | 미지급 배당은 같은 공시의 최신 값으로 덮어쓰되 이전 값은 보관하지 않고, 지급 완료 배당은 이후 정정·취소에도 변경하지 않는다. |
-| [DEC-044](governance/decisions.md#dec-044) | Household Finance | 지역화폐 잔액은 음수 전용 거부·보정·경고 없이 원 단위 정수 관찰값으로 처리한다. |
+| [DEC-044](governance/decisions.md#dec-044) | Household Finance | 잔액 저장 종료로 적용하지 않는다. |
 | [DEC-045](governance/decisions.md#dec-045) | 지원·플랫폼 | Android QuickEdit에는 `FLAG_SECURE`를 적용하지 않아 화면 캡처를 허용하고 기존 keyguard·외부 진입·로그 보호만 유지한다. |
 | [DEC-046](governance/decisions.md#dec-046) | 지원·플랫폼 | 정상 처리·JobRun은 30일, 미해결 작업은 해결까지, AutomationExecution은 수동 영구 purge까지, release manifest는 장기 보존한다. |
 | [DEC-047](governance/decisions.md#dec-047) | Payment Capture | `notification_debug_logs`에 허용된 파싱 실패만 임시 보관하고 파서 점검을 마친 문서는 삭제한다. |
@@ -187,7 +187,7 @@ Portfolio ──valuation·dividend Outbox Event──▶ Read Side
 | [DEC-054](governance/decisions.md#dec-054) | 지원·플랫폼 | Android QuickEdit은 현재 편집을 보호하고 후속 거래를 내구성 있는 FIFO로 보존하여 저장 완료 순서대로 하나씩 표시한다. |
 | [DEC-055](governance/decisions.md#dec-055) | Household Finance·지원 플랫폼 | QuickEdit 분할은 현재 미저장 form 전체를 한 원자 Command로 사용하고 동시 변경의 stale 요청은 덮어쓰지 않고 전체 거부한다. |
 | [DEC-056](governance/decisions.md#dec-056) | Household Finance | 이미 합친 거래를 다시 합치면 merge 계보를 non-merge 원본까지 평탄화하고 중간 merge는 감사 이력으로만 보존한다. |
-| [DEC-057](governance/decisions.md#dec-057) | Household Finance·지원 플랫폼 | 지역화폐 상세는 홈에서 선택한 한 유형만 표시하고 상세 내부의 전체·다른 유형 전환 UI와 legacy 임의 귀속을 두지 않는다. |
+| [DEC-057](governance/decisions.md#dec-057) | Household Finance·지원 플랫폼 | 결제 수단은 보존하고 일반 원장에서 조회한다. |
 | [DEC-058](governance/decisions.md#dec-058) | Portfolio·지원 플랫폼 | 과거 자산 통계 필터는 현재 자산이 아니라 선택 기간 Snapshot의 유형·명의자 차원으로 구성한다. |
 | [DEC-059](governance/decisions.md#dec-059) | Payment Capture | 등록 카드의 카드사·소유자는 immutable identity로 두고 사용자 별칭 없이 표준 카드사 라벨·끝 번호로 표시하며, 끝 번호만 수정하고 삭제는 과거 증거를 보존하는 퇴역 처리로 수행한다. |
 | [DEC-060](governance/decisions.md#dec-060) | Portfolio·지원 플랫폼 | 환율은 Frankfurter v2 단일 공급자를 사용하고 마지막 성공값을 기간 제한 없이 평가에 계속 사용하며 네이버·보조 공급자 fallback을 두지 않는다. |

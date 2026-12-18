@@ -26,7 +26,6 @@ function cloneReceipt(receipt: CaptureSubmissionReceipt): CaptureSubmissionRecei
   return {
     ...receipt,
     transaction: cloneBranch(receipt.transaction),
-    balance: cloneBranch(receipt.balance),
   };
 }
 
@@ -62,13 +61,6 @@ export class InMemoryCaptureSubmissionReceiptStore
           : {
               stage: "pending",
               downstreamKey: input.envelope.transactionBranch.branchKey,
-            },
-      balance:
-        input.envelope.balanceBranch === undefined
-          ? { stage: "absent" }
-          : {
-              stage: "pending",
-              downstreamKey: input.envelope.balanceBranch.branchKey,
             },
     };
     this.receipts.set(key, cloneReceipt(receipt));

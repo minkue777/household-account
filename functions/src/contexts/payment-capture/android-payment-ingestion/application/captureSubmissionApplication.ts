@@ -1,5 +1,4 @@
 import type {
-  CaptureBalanceBranchResult,
   CaptureBranchEnvelope,
   CaptureBranchSubmissionInputPort,
   CaptureTransactionBranchResult,
@@ -9,7 +8,6 @@ import type {
   CaptureSubmissionCommand,
   CaptureSubmissionInputPort,
   CaptureSubmissionOutcome,
-  CaptureSubmittedBalanceResult,
   CaptureSubmittedTransactionResult,
 } from "./ports/in/captureSubmissionInputPort";
 import { authorizeCaptureSubmission } from "./captureSubmissionAuthorization";
@@ -71,6 +69,13 @@ function validatePaymentKind(
   });
 }
 
+// 구버전 복합 요청은 같은 결제도 별도 거래 ID와 지문을 사용했습니다.
+// 원문이 확인된 요청은 이 표기로 거래 ID만 선택하며 기존 영수증과 충돌할 때만 옛 지문을 대조합니다.
+export function v1ReceiptSuffix(text: string, currency: string): string | undefined {
+  const pattern = currency === "sejong" ? /여민전\s*총\s*보유\s*잔액\s*([\d,]+)원/u : /(?:잔액\s*|보유\s*잔액\s*[:\s]*)([\d,]+)원/u;
+  return pattern.exec(text.replace(/\p{Cf}/gu, ""))?.[1];
+}
+
 export function branchEnvelope(
   command: CaptureSubmissionCommand,
   householdId: string,
@@ -78,6 +83,9 @@ export function branchEnvelope(
 ): CaptureBranchEnvelope {
   const envelope = command.envelope;
   const payment = envelope.paymentObservation;
+  const legacyReceipt = envelope.balanceObservation ?? command.v1ReceiptSuffix;
+  // 단축어의 기존 원장 지문은 유지하고, 복합 입력의 접수 영수증에만 서버 원문 해시를 씁니다.
+  const payloadHash = command.verifiedRawPayloadHash ?? (command.v1ReceiptSuffix ? envelope.rawPayloadHash : undefined);
   const occurredAt =
     payment?.occurredLocalDate !== undefined &&
     payment.occurredLocalTime !== undefined
@@ -87,9 +95,7 @@ export function branchEnvelope(
   return {
     rootIdempotencyKey: command.rootIdempotencyKey,
     householdId,
-    ...(command.verifiedRawPayloadHash === undefined ? {} : {
-      verifiedRawInput: { creatorMemberId, payloadHash: command.verifiedRawPayloadHash },
-    }),
+    ...(payloadHash ? { verifiedRawInput: { creatorMemberId, payloadHash } } : {}),
     captureEnvelopeIdentity: {
       contractVersion: envelope.contractVersion,
       observationId: envelope.observationId,
@@ -145,23 +151,7 @@ export function branchEnvelope(
             },
           },
         }),
-    ...(envelope.balanceObservation === undefined
-      ? {}
-      : {
-          balanceBranch: {
-            branchKey: envelope.balanceObservation.branchId,
-            observation: {
-              contractVersion: "balance-observation.v1" as const,
-              observationId: envelope.balanceObservation.branchId,
-              localCurrencyType: envelope.balanceObservation.currencyType,
-              balanceInWon: envelope.balanceObservation.balanceInWon,
-              observedAt: envelope.balanceObservation.observedAt,
-              sourceType: envelope.sourceEvidence.sourceType,
-              parser: envelope.parser,
-              rawPayloadHash: envelope.rawPayloadHash,
-            },
-          },
-        }),
+    ...(legacyReceipt ? { legacyReceipt } : {}),
   };
 }
 
@@ -192,13 +182,7 @@ export function toCaptureSubmittedTransactionResult(
   }
 }
 
-export function toCaptureSubmittedBalanceResult(
-  result: CaptureBalanceBranchResult,
-): CaptureSubmittedBalanceResult {
-  return result.kind === "retryable-failure"
-    ? { kind: "retryableFailure", code: result.code }
-    : result;
-}
+export const retiredBalanceResult = { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } as const;
 
 // 기기 처리 대기와 즉시 반영에 같은 검증을 적용한다.
 export function validateCaptureSubmission(command: CaptureSubmissionCommand) {
@@ -214,6 +198,13 @@ export function validateCaptureSubmission(command: CaptureSubmissionCommand) {
         completion: "terminal",
       },
     } as const;
+  }
+  // 예전 앱의 잔액 단독 제출과 이미 봉인된 재시도는 권한 확인 후 무기록으로 끝냅니다.
+  if (!command.envelope.paymentObservation && command.envelope.balanceObservation) {
+    return { kind: "success", value: {
+      observationId: command.envelope.observationId, completion: "terminal",
+      balanceResult: retiredBalanceResult,
+    } } as const;
   }
   return authorization;
 }
@@ -247,13 +238,7 @@ class DefaultCaptureSubmissionApplication implements CaptureSubmissionInputPort 
                 result.transactionResult,
               ),
             }),
-        ...(result.balanceResult === undefined
-          ? {}
-          : {
-              balanceResult: toCaptureSubmittedBalanceResult(
-                result.balanceResult,
-              ),
-            }),
+        ...(command.envelope.balanceObservation ? { balanceResult: retiredBalanceResult } : {}),
         completion: result.completion,
       },
     };

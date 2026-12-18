@@ -48,7 +48,6 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
       ? { initializationStatus: data.initializationStatus } : {}),
     homeSummaryConfig: resolveHomeSummaryConfig(data.homeSummaryConfig),
     homeSummaryConfigVersion: Number.isInteger(data.homeSummaryConfigVersion) ? data.homeSummaryConfigVersion : 0,
-    selectedLocalCurrencyType: typeof data.selectedLocalCurrencyType === 'string' ? data.selectedLocalCurrencyType : undefined,
     members: Array.isArray(data.members)
       ? data.members.map((member: Record<string, unknown>) => ({
           id: String(member.id || ''),

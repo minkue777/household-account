@@ -25,11 +25,11 @@ export async function recordDeviceApproval(
 ): Promise<ImmediateApproval | "conflict" | undefined> {
   const { householdId, actingMemberId } = command.actor;
   if (!householdId || !actingMemberId || claim.exists || command.envelope.paymentObservation?.observationType !== "approval") return;
-  const { transactionBranch: branch, balanceBranch } = branchEnvelope(command, householdId, actingMemberId);
+  const { transactionBranch: branch, legacyReceipt } = branchEnvelope(command, householdId, actingMemberId);
   if (!branch) return;
   const config = await readPublicCaptureConfiguration(transaction, db, householdId);
   if (!config) return;
-  const downstreamKey = command.envelope.originChannel === "android-notification" && !balanceBranch
+  const downstreamKey = command.envelope.originChannel === "android-notification" && !legacyReceipt
     ? command.rootIdempotencyKey : branch.branchKey;
   let forwardToFamily = false;
   const gateway = createCaptureTransactionGatewayApplication({

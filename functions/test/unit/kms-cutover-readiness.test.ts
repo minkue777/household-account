@@ -189,29 +189,35 @@ describe("KMS로만 포장한 기존 가구 키에 접근할 수 없을 때", ()
     expect(unwrap).toHaveBeenCalledWith("other", expect.any(String));
   });
 
-  it("기기 수신 시험은 권한을 확인하고 어떤 키도 열거나 저장하지 않는다", async () => {
+  it("수신 준비는 권한과 공개키를 확인한 뒤 KMS 없이 일회성 증명만 발급한다", async () => {
     const { db, raw, kms, snapshot } = await pilot();
     const key = generateKeyPairSync("x25519").publicKey.export({ format: "jwk" }).x!;
-    const request = { action: "probe", householdId, memberId: "member", publicKey: key };
+    const request = { action: "prepare", householdId, memberId: "member", publicKey: key };
     const unwrap = vi.spyOn(kms, "unwrap");
     const before = snapshot();
     vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
-    await expect(accessDevicePilot(db, "user", request)).resolves.toMatchObject({
-      action: "probe", messageId: expect.stringMatching(/^[0-9a-f]{64}$/),
-      packet: { ciphertext: expect.any(String), iv: expect.any(String), ephemeral: expect.any(String) },
-    });
+    await expect(accessDevicePilot(db, "user", { ...request, action: "probe" })).rejects.toMatchObject({ code: "invalid-argument" });
     await expect(accessDevicePilot(db, "user", { ...request, publicKey: "invalid" })).rejects.toMatchObject({ code: "invalid-argument" });
     await expect(accessDevicePilot(db, "user", { ...request, payload: "test" })).rejects.toMatchObject({ code: "invalid-argument" });
     expect(snapshot()).toEqual(before);
+    await expect(accessDevicePilot(db, "user", request)).resolves.toMatchObject({
+      action: "prepare", messageId: expect.stringMatching(/^[0-9a-f]{64}$/),
+      packet: { ciphertext: expect.any(String), iv: expect.any(String), ephemeral: expect.any(String) },
+    });
+    const pending = (await db.doc(root + "/deviceReadiness/user").get()).data();
+    expect(pending).toEqual({ memberId: "member", messageId: expect.stringMatching(/^[0-9a-f]{64}$/),
+      keyHash: expect.stringMatching(/^[0-9a-f]{64}$/), proofHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      expiresAt: expect.anything() });
     raw.seed(root + "/memberships/user", { ...membership, status: "removed" });
     await expect(accessDevicePilot(db, "user", request)).rejects.toMatchObject({ code: "permission-denied" });
+    expect((await db.doc(root + "/deviceReadiness/user").get()).data()).toEqual(pending);
     expect(unwrap).not.toHaveBeenCalled();
   });
 
   it.each([
     ["ledger.get-home-month.v1", { month: "2026-12" }, {
       transactions: [{ data: expense }], catalog: { categories: [{ budgetInWon: 9000 }] },
-      balances: [{ data: { balanceInWon: 2100 } }],
+      balances: [],
     }],
     ["ledger.get-search-page.v1", device, { scanned: 1, sealedRows: { ciphertext: expect.any(String) } }],
     ["ledger.get-range-page.v1", { ...device, startDate: "2026-12-01", endDate: "2026-12-31", overview: true },

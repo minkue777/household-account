@@ -14,7 +14,6 @@ import {
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { useLedgerYearSummary } from '@/features/ledger/useLedgerYearSummary';
 import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
-import type { LocalCurrencyBalance } from '@/lib/balanceService';
 import type { Expense, TransactionType } from '@/types/expense';
 import { getSeoulCalendarParts } from '@/lib/utils/date';
 
@@ -47,8 +46,6 @@ interface LedgerReadModelContextValue extends LedgerDisplay {
   readonly transactions: Expense[];
   readonly status: LedgerReadStatus;
   readonly error: unknown;
-  readonly localCurrencyBalance: LocalCurrencyBalance | null;
-  readonly localCurrencyStatus: LedgerReadStatus;
   readonly readRefreshKey: string;
   selectPeriod(period: LedgerPeriod): void;
   prefetchAdjacentPeriods(): () => void;
@@ -60,9 +57,6 @@ interface LedgerReadModelView extends LedgerDisplay {
   readonly isLoading: boolean;
   readonly serverSnapshotReady: boolean;
   readonly readError: unknown;
-  readonly localCurrencyBalance: LocalCurrencyBalance | null;
-  readonly localCurrencySettled: boolean;
-  readonly localCurrencyReady: boolean;
   readonly readRefreshKey: string;
   prefetchAdjacentPeriods(): () => void;
 }
@@ -101,7 +95,7 @@ function periodCacheKey(
 }
 
 /**
- * 현재 월 원장과 지역화폐 read model을 Household 화면보다 먼저 구독합니다.
+ * 현재 월 원장을 Household 화면보다 먼저 구독합니다.
  *
  * Membership이 확정되면 Household 문서와 독립적으로 서버 구독을 시작하므로, 과거 화면
  * snapshot을 표시하지 않으면서도 두 원격 왕복이 직렬화되지 않습니다.
@@ -118,14 +112,9 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Expense[]>([]);
   const [status, setStatus] = useState<LedgerReadStatus>('idle');
   const [error, setError] = useState<unknown>(null);
-  const [localCurrencyBalance, setLocalCurrencyBalance] =
-    useState<LocalCurrencyBalance | null>(null);
-  const [localCurrencyStatus, setLocalCurrencyStatus] =
-    useState<LedgerReadStatus>('idle');
   const [nativeResumeEpoch, setNativeResumeEpoch] = useState(0);
   const sourceHouseholdRef = useRef<string | null>(null);
   const readyQueryRef = useRef<string | null>(null);
-  const balanceHouseholdRef = useRef<string | null>(null);
   const activePeriodRef = useRef(activePeriod);
   const periodCacheRef = useRef(new Map<string, Expense[]>());
   const pendingPeriodsRef = useRef(new Map<string, Promise<Expense[]>>());
@@ -339,52 +328,6 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     readRefreshKey,
   ]);
 
-  useEffect(() => {
-    if (
-      !isSessionVerified
-      || !householdKey
-    ) {
-      balanceHouseholdRef.current = null;
-      setLocalCurrencyBalance(null);
-      setLocalCurrencyStatus('idle');
-      return undefined;
-    }
-
-    let cancelled = false;
-    let unsubscribe: (() => void) | undefined;
-    const householdChanged = balanceHouseholdRef.current !== householdKey;
-    balanceHouseholdRef.current = householdKey;
-    if (householdChanged) {
-      setLocalCurrencyBalance(null);
-      setLocalCurrencyStatus('loading');
-    } else {
-      setLocalCurrencyStatus((current) =>
-        current === 'idle' || current === 'error' ? 'loading' : current
-      );
-    }
-    void import('@/lib/balanceService')
-      .then(({ subscribeToLocalCurrencyBalance }) => {
-        if (cancelled) return;
-        unsubscribe = subscribeToLocalCurrencyBalance((balance) => {
-          if (cancelled) return;
-          setLocalCurrencyBalance(balance);
-          setLocalCurrencyStatus('ready');
-        }, {
-          onError: () => {
-            if (!cancelled) setLocalCurrencyStatus('error');
-          },
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setLocalCurrencyStatus('error');
-      });
-
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, [householdKey, isSessionVerified, readRefreshKey]);
-
   const value = useMemo<LedgerReadModelContextValue>(() => ({
     activePeriod,
     displayedHousehold,
@@ -396,8 +339,6 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     transactions,
     status,
     error,
-    localCurrencyBalance,
-    localCurrencyStatus,
     readRefreshKey,
     selectPeriod,
     prefetchAdjacentPeriods,
@@ -409,8 +350,6 @@ export function LedgerReadModelProvider({ children }: { children: ReactNode }) {
     selectYearlyType,
     error,
     transactions,
-    localCurrencyBalance,
-    localCurrencyStatus,
     readRefreshKey,
     selectPeriod,
     prefetchAdjacentPeriods,
@@ -463,15 +402,6 @@ export function useLedgerReadModel(query: LedgerQuery): LedgerReadModelView {
     isLoading: !matches || context.status === 'idle' || context.status === 'loading',
     serverSnapshotReady: matches && context.status === 'ready',
     readError: matches ? context.error : null,
-    localCurrencyBalance:
-      query.transactionType === 'expense' ? context.localCurrencyBalance : null,
-    localCurrencySettled:
-      query.transactionType !== 'expense'
-      || context.localCurrencyStatus === 'ready'
-      || context.localCurrencyStatus === 'error',
-    localCurrencyReady:
-      query.transactionType !== 'expense'
-      || context.localCurrencyStatus === 'ready',
     readRefreshKey: context.readRefreshKey,
     prefetchAdjacentPeriods: context.prefetchAdjacentPeriods,
   };

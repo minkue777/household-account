@@ -77,7 +77,6 @@ export type ShortcutHttpRequestProcessingResult =
 
 export type ShortcutHttpPaymentIntakeResult =
   | { readonly kind: "device-saved" }
-  | { readonly kind: "balance-recorded" }
   | { readonly kind: "created"; readonly transactionId: string }
   | { readonly kind: "duplicate"; readonly existingTransactionId: string }
   | { readonly kind: "cancelled"; readonly transactionIds: readonly string[] }

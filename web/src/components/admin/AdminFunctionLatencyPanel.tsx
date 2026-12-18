@@ -66,7 +66,6 @@ const operationGroups = {
   },
   '첫 화면': {
     'home.update-summary-preferences.v1': '첫 화면 요약 카드 변경',
-    'home.select-local-currency.v1': '표시할 지역화폐 선택',
   },
   '자산': {
     'portfolio.create-asset.v1': '자산 추가',

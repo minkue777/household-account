@@ -1,13 +1,12 @@
 'use client';
 
-import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useLedgerHomeReadiness } from '@/features/ledger/useLedgerHomeReadiness';
 import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
 import CalendarLights from '@/components/CalendarLights';
 import CategorySummary from '@/components/CategorySummary';
 import CategoryDetailModal from '@/components/CategoryDetailModal';
-import LocalCurrencyModal from '@/components/LocalCurrencyModal';
 import { Expense, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import BalanceCards from '@/components/BalanceCards';
@@ -96,9 +95,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     isLoading,
     serverSnapshotReady,
     readError,
-    localCurrencyBalance,
-    localCurrencySettled,
-    localCurrencyReady,
     readRefreshKey,
     prefetchAdjacentPeriods,
   } = useLedgerReadModel({
@@ -110,7 +106,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
 
   // 첫 가계부는 연간 합계까지 기다리고, 같은 가구의 내부 이동은 이미 연 홈을 유지합니다.
   const homeReady = isSessionVerified && serverSnapshotReady && categoriesServerSnapshotReady
-    && localCurrencyReady && preferencesReady && (!needsYearlyTotal || yearlyTotal !== null);
+    && preferencesReady && (!needsYearlyTotal || yearlyTotal !== null);
   const homeVisible = isSessionVerified && householdKey !== null
     && ((homeReady && startupDisplayReady) || displayedHousehold === householdKey);
   const prepareYear = !isIncome && homeReady && homeVisible && expenses.length >= 40;
@@ -141,7 +137,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     return () => clearTimeout(timer);
   }, [householdKey, homeVisible, isSessionVerified]);
   const initialReadFailed = readError != null || categoriesError != null || preferencesError
-    || (localCurrencySettled && !localCurrencyReady) || (needsYearlyTotal && yearlyError)
+    || (needsYearlyTotal && yearlyError)
     || (householdKey !== null && timedOutHousehold === householdKey);
   const needsTags = !isIncome && (modal?.kind === 'add' || showSearchModal || selectedDate !== null);
   const availableTags = useMemo(() => {
@@ -160,8 +156,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     visible: homeVisible,
     periodKey: `${transactionType}:${currentYear}:${currentMonth}`,
     ledgerReady: serverSnapshotReady, categoriesLoading, categoriesReady: categoriesServerSnapshotReady,
-    currencySettled: localCurrencySettled, currencyReady: localCurrencyReady,
-    yearSummaryReady: !needsYearlyTotal || yearlyTotal !== null, yearSummaryRequired: needsYearlyTotal,
+    preferencesReady, yearSummaryReady: !needsYearlyTotal || yearlyTotal !== null, yearSummaryRequired: needsYearlyTotal,
     readRefreshKey, prefetchAdjacentPeriods,
   });
   const openExpense = useCallback((expense: Expense) => {
@@ -381,7 +376,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         )}
 
         <div className={`grid gap-x-6 gap-y-5 ${isIncome ? '' : 'lg:grid-cols-4'}`}>
-          <LedgerBalanceCards
+          <BalanceCards
             key={householdKey}
             currentYear={currentYear}
             currentMonth={currentMonth}
@@ -389,18 +384,14 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             yearlySpent={yearlyTotal}
             summaryConfig={homeSummaryConfig}
             transactionType={transactionType}
-            localCurrencyBalance={localCurrencyBalance}
             ledgerReady={serverSnapshotReady}
             categoriesReady={!categoriesLoading}
-            localCurrencyReady={localCurrencyReady}
             sourceErrors={{ monthlySpent: readError != null, monthlyIncome: readError != null,
               monthlyRemainingBudget: readError != null || categoriesError != null,
-              yearlySpent: yearlyError, yearlyIncome: yearlyError,
-              localCurrencyBalance: localCurrencySettled && !localCurrencyReady }}
+              yearlySpent: yearlyError, yearlyIncome: yearlyError }}
             className={isIncome
               ? 'order-1'
               : 'order-1 lg:col-span-3 lg:col-start-2 lg:row-start-1'}
-            onExpenseClick={openExpense}
             onMonthlyIncomeClick={isIncome ? handleMonthlyIncomeClick : undefined}
             onYearlyIncomeClick={isIncome ? handleYearlyIncomeClick : undefined}
           />
@@ -507,25 +498,6 @@ function useSummarySelection(expenses: Expense[], openExpense: (expense: Expense
     close: () => { setPending(null); select(null); },
     edit: (expense: Expense) => setPending({ id: expense.id, session: getClientSessionScope() }),
   };
-}
-
-function LedgerBalanceCards({ onExpenseClick, ...props }: ComponentProps<typeof BalanceCards> & {
-  onExpenseClick: (expense: Expense) => void;
-}) {
-  const { selection: currency, select, close, edit } = useSummarySelection(props.expenses, onExpenseClick);
-  const canOpen = props.transactionType === 'expense';
-  return <>
-    <BalanceCards {...props} onLocalCurrencyClick={canOpen ? select : undefined} />
-    {canOpen && currency && (
-      <LocalCurrencyModal
-        currencyType={currency}
-        expenses={props.expenses}
-        currentMonth={props.currentMonth}
-        onClose={close}
-        onExpenseClick={edit}
-      />
-    )}
-  </>;
 }
 
 function LedgerCategorySummary({ expenses, currentMonth, loading, failed, onExpenseClick }: {

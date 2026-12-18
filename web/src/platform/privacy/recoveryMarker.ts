@@ -3,13 +3,14 @@ import type { ClientSessionScope } from '@/composition/clientSessionScope';
 // 아직 등록하지 않은 사용자의 첫 화면에서는 복구 모듈과 IndexedDB를 열지 않습니다.
 // 표시는 조회 최적화에만 사용하며 매번 실제 키와 서버 권한을 별도로 검사합니다.
 const names = new WeakMap<ClientSessionScope, Promise<string>>();
+const prefix = 'household-recovery-v1:';
 export const RECOVERY_CHANGE_EVENT = 'household:recovery-changed';
 function marker(scope: ClientSessionScope) {
   const prior = names.get(scope);
   if (prior) return prior;
   const value = new TextEncoder().encode(JSON.stringify([scope.principalUid, scope.householdId, scope.memberId]));
   const name = crypto.subtle.digest('SHA-256', value).then(hash =>
-    'household-recovery-v1:' + btoa(String.fromCharCode(...Array.from(new Uint8Array(hash)))));
+    prefix + btoa(String.fromCharCode(...Array.from(new Uint8Array(hash)))));
   names.set(scope, name);
   return name;
 }
@@ -31,14 +32,20 @@ export async function recoveryEnabled(scope: ClientSessionScope) {
   return await recoveryStatus(scope) === 'enabled';
 }
 
+// 다른 가구의 연결 상태나 준비 검사 시각은 현재 구독에 영향을 주지 않습니다.
+export async function affectsRecovery(scope: ClientSessionScope, key: string | null) {
+  if (key === null) return true;
+  if (!key.startsWith(prefix) || key.endsWith(':checked')) return false;
+  try { return key === await marker(scope); }
+  catch { return true; } // 소유자를 확인할 수 없으면 구독에서 저장 상태를 다시 검사합니다.
+}
+
 export async function markRecovery(scope: ClientSessionScope) {
   const name = await marker(scope);
-  const previous = window.localStorage.getItem(name);
+  if (window.localStorage.getItem(name) === '1') return;
   window.localStorage.setItem(name, '1');
-  if (previous !== '1') {
-    window.localStorage.removeItem(name + ':checked');
-    window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
-  }
+  window.localStorage.removeItem(name + ':checked');
+  window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
 }
 
 // 서버의 준비 증명은 7일간 유효합니다. 기기별로 만료 하루 전부터 다음 방문 때 갱신합니다.

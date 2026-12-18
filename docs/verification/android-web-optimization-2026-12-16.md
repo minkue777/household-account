@@ -501,10 +501,10 @@
 <summary>W16 · 홈 카드와 지역화폐 (6)</summary>
 
 - [`web/src/components/BalanceCards.tsx`](../../web/src/components/BalanceCards.tsx)
-- [`web/src/components/LocalCurrencyModal.tsx`](../../web/src/components/LocalCurrencyModal.tsx)
+- `web/src/components/LocalCurrencyModal.tsx` (당시 경로)
 - [`web/src/features/home-preferences/application/homeSummaryConfig.ts`](../../web/src/features/home-preferences/application/homeSummaryConfig.ts)
 - [`web/src/features/home-preferences/homePreferences.ts`](../../web/src/features/home-preferences/homePreferences.ts)
-- [`web/src/lib/balanceService.ts`](../../web/src/lib/balanceService.ts)
+- `web/src/lib/balanceService.ts` (당시 경로)
 - [`web/src/platform/read-model/homePreferencesReadModel.ts`](../../web/src/platform/read-model/homePreferencesReadModel.ts)
 
 </details>

@@ -50,8 +50,6 @@ export function createAndroidProviderParser(): AndroidProviderParserInputPort {
 }
 
 export type {
-  CaptureBalanceBranch,
-  CaptureBalanceBranchResult,
   CaptureBranchEnvelope,
   CaptureBranchSubmissionInputPort,
   CaptureBranchSubmissionOutcome,
@@ -82,4 +80,5 @@ export type {
   CaptureSubmittedTransactionResult,
 } from "./application/ports/in/captureSubmissionInputPort";
 
+export { v1ReceiptSuffix } from "./application/captureSubmissionApplication";
 export { convertForeignPayment } from "./application/androidRawNotificationSubmissionApplication";

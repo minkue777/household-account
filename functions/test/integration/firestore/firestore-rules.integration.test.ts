@@ -83,6 +83,9 @@ beforeAll(async () => {
         transactionId: "transaction-a",
       },
     );
+    const archived = { householdId: HOUSEHOLD_ID, balance: 5000 };
+    await setDoc(doc(firestore, "balances", "old"), archived);
+    await setDoc(doc(firestore, "households", HOUSEHOLD_ID, "localCurrencyBalances", "local"), archived);
     await setDoc(doc(firestore, "expenses", "legacy-expense-a"), {
       householdId: HOUSEHOLD_ID,
       amount: 1000,
@@ -127,6 +130,15 @@ const describeWithFirestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST
   : describe.skip;
 
 describeWithFirestoreEmulator("서버 권위형 Firestore Rules", () => {
+  it("현재 가구원도 사용 종료된 두 잔액 경로를 읽거나 쓸 수 없다", async () => {
+    const db = environment.authenticatedContext(MEMBER_UID).firestore();
+    for (const ref of [doc(db, "balances", "old"), doc(db, "households", HOUSEHOLD_ID, "localCurrencyBalances", "local")]) {
+      await assertFails(getDoc(ref));
+      await assertFails(updateDoc(ref, { balance: 6000 }));
+    }
+  });
+
+
   it("보호 가구의 일반·구형·컬렉션 그룹 조회는 관리자에게도 현재 가구원 자격을 요구한다", async () => {
     const id = "household-private";
     const path = `households/${id}`;

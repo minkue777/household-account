@@ -18,9 +18,6 @@ let ledgerRead = {
   isLoading: true,
   serverSnapshotReady: false,
   readError: null as unknown,
-  localCurrencyBalance: null,
-  localCurrencySettled: false,
-  localCurrencyReady: false,
   readRefreshKey: 'read-1',
   prefetchAdjacentPeriods,
 };
@@ -98,10 +95,6 @@ jest.mock('@/components/CategoryDetailModal', () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock('@/components/LocalCurrencyModal', () => ({
-  __esModule: true,
-  default: () => null,
-}));
 jest.mock('@/components/expense/AddExpenseModal', () => ({
   __esModule: true,
   default: () => null,
@@ -136,9 +129,6 @@ describe('first home complete paint contract', () => {
       isLoading: true,
       serverSnapshotReady: false,
       readError: null,
-      localCurrencyBalance: null,
-      localCurrencySettled: false,
-      localCurrencyReady: false,
       readRefreshKey: 'read-1',
       prefetchAdjacentPeriods,
     };
@@ -174,7 +164,7 @@ describe('first home complete paint contract', () => {
     ));
   }
 
-  it('[T-ANDROID-STARTUP-001][AND-014/ADM-005] 월 원장·카테고리·지역화폐가 모두 성공하고 실제 두 frame이 지난 뒤 한 번 완료한다', () => {
+  it('[T-ANDROID-STARTUP-001][AND-014/ADM-005] 월 원장·카테고리가 모두 성공하고 실제 두 frame이 지난 뒤 한 번 완료한다', () => {
     const view = render(<LedgerPage transactionType="expense" />);
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
 
@@ -182,7 +172,6 @@ describe('first home complete paint contract', () => {
       ...ledgerRead,
       isLoading: false,
       serverSnapshotReady: true,
-      localCurrencySettled: true,
     };
     view.rerender(<LedgerPage transactionType="expense" />);
     flushFrame();
@@ -194,10 +183,6 @@ describe('first home complete paint contract', () => {
       serverSnapshotReady: true,
       readError: null,
     };
-    ledgerRead = {
-      ...ledgerRead,
-      localCurrencyReady: true,
-    };
     view.rerender(<LedgerPage transactionType="expense" />);
 
     flushFrame();
@@ -207,7 +192,8 @@ describe('first home complete paint contract', () => {
   });
 
   it('먼저 도착한 월 원장만으로 인접 월을 조회하지 않고 전체 paint 예약을 기다린다', () => {
-    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true, localCurrencySettled: true };
+    preferencesRead.ready = false;
+    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true };
     categoryRead = { isLoading: false, serverSnapshotReady: true, readError: null };
     const view = render(<LedgerPage transactionType="expense" />);
     flushFrame();
@@ -227,7 +213,7 @@ describe('first home complete paint contract', () => {
   });
 
   it('읽기 세대가 바뀌거나 화면을 떠나면 아직 시작하지 않은 사전 조회 예약을 취소한다', () => {
-    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true, localCurrencySettled: true };
+    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true };
     categoryRead = { isLoading: false, serverSnapshotReady: true, readError: null };
     const view = render(<LedgerPage transactionType="expense" />);
     const firstAdjacentSchedules = schedulesFor('fallbackMs', 15_000);
@@ -252,7 +238,7 @@ describe('first home complete paint contract', () => {
   });
 
   function prepareHome() {
-    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true, localCurrencySettled: true, localCurrencyReady: true };
+    ledgerRead = { ...ledgerRead, isLoading: false, serverSnapshotReady: true };
     categoryRead = { isLoading: false, serverSnapshotReady: true, readError: null };
     preferencesRead.ready = true;
     yearRead.total = 0;
@@ -355,12 +341,11 @@ describe('first home complete paint contract', () => {
     expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
   });
 
-  it.each(['ledger', 'categories', 'currency', 'preferences', 'year'])(
+  it.each(['ledger', 'categories', 'preferences', 'year'])(
     '[LED-001][HOME-003] %s가 마지막으로 도착할 때까지 첫 카드와 달력을 함께 숨긴다', source => {
       prepareHome();
       if (source === 'ledger') ledgerRead = { ...ledgerRead, serverSnapshotReady: false, isLoading: true };
       if (source === 'categories') categoryRead = { ...categoryRead, serverSnapshotReady: false, isLoading: true };
-      if (source === 'currency') ledgerRead = { ...ledgerRead, localCurrencySettled: false, localCurrencyReady: false };
       if (source === 'preferences') preferencesRead.ready = false;
       if (source === 'year') {
         preferencesRead.configuration.leftCard = 'yearlySpent';
@@ -385,12 +370,11 @@ describe('first home complete paint contract', () => {
     },
   );
 
-  it.each(['ledger', 'categories', 'currency', 'preferences', 'year'])(
+  it.each(['ledger', 'categories', 'preferences', 'year'])(
     '[LED-001] 첫 %s 조회 실패는 로딩을 끝내고 재시도를 제공한다', source => {
       prepareHome();
       if (source === 'ledger') ledgerRead = { ...ledgerRead, serverSnapshotReady: false, readError: new Error('offline') };
       if (source === 'categories') categoryRead = { ...categoryRead, serverSnapshotReady: false, readError: new Error('offline') };
-      if (source === 'currency') ledgerRead = { ...ledgerRead, localCurrencyReady: false };
       if (source === 'preferences') preferencesRead = { ...preferencesRead, ready: false, error: true };
       if (source === 'year') {
         preferencesRead.configuration.leftCard = 'yearlySpent';
@@ -509,10 +493,9 @@ describe('first home complete paint contract', () => {
     const view = render(<LedgerPage transactionType="expense" />);
     const cards = screen.getByTestId('home-cards');
     categoryRead = { ...categoryRead, serverSnapshotReady: false };
-    ledgerRead = { ...ledgerRead, localCurrencyReady: false, localCurrencySettled: false };
     view.rerender(<LedgerPage transactionType="expense" />);
     expect(screen.getByTestId('home-cards')).toBe(cards);
-    ledgerRead = { ...ledgerRead, localCurrencySettled: true };
+    categoryRead = { ...categoryRead, readError: new Error('failed') };
     view.rerender(<LedgerPage transactionType="expense" />);
     expect(screen.getByTestId('home-cards')).toBe(cards);
     householdKey = 'household-2';

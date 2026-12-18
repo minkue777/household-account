@@ -1,6 +1,5 @@
 import { CaptureMembershipLost } from "./ports/in/captureAuthorizationInputPort";
 import type {
-  CaptureBalanceBranchResult,
   CaptureBranchEnvelope,
   CaptureBranchSubmissionInputPort,
   CaptureBranchSubmissionOutcome,
@@ -9,62 +8,14 @@ import type {
 import type {
   CapturePayloadFingerprintPort,
   CaptureReceiptBranch,
-  CaptureSubmissionReceipt,
   CaptureSubmissionReceiptPort,
 } from "./ports/out/captureSubmissionReceiptPort";
 import type { CaptureTransactionGatewayPort } from "./ports/out/captureTransactionGatewayPort";
-import type { BalanceObservationIntakeInputPort } from "../../../household-finance/local-currency/public";
 
 export interface CaptureBranchSubmissionDependencies {
   readonly receipts: CaptureSubmissionReceiptPort;
   readonly payloads: CapturePayloadFingerprintPort;
   readonly transactions: CaptureTransactionGatewayPort;
-  readonly balances: BalanceObservationIntakeInputPort;
-}
-
-function isRetryable(
-  result: CaptureTransactionBranchResult | CaptureBalanceBranchResult,
-): boolean {
-  return result.kind === "retryable-failure";
-}
-
-function completedBranch<TResult>(
-  current: CaptureReceiptBranch<TResult>,
-  result: TResult,
-  retryable: boolean,
-): CaptureReceiptBranch<TResult> {
-  if (current.stage === "absent") return current;
-  return {
-    stage: retryable ? "retryable" : "terminal",
-    downstreamKey: current.downstreamKey,
-    result,
-  };
-}
-
-function resultOf<TResult>(
-  branch: CaptureReceiptBranch<TResult>,
-): TResult | undefined {
-  return branch.stage === "terminal" || branch.stage === "retryable"
-    ? branch.result
-    : undefined;
-}
-
-function completionOf(receipt: CaptureSubmissionReceipt):
-  | "terminal"
-  | "partial-retryable" {
-  return receipt.transaction.stage === "retryable" ||
-    receipt.balance.stage === "retryable"
-    ? "partial-retryable"
-    : "terminal";
-}
-
-function hasIncompleteBranch(receipt: CaptureSubmissionReceipt): boolean {
-  return (
-    receipt.transaction.stage === "pending" ||
-    receipt.transaction.stage === "retryable" ||
-    receipt.balance.stage === "pending" ||
-    receipt.balance.stage === "retryable"
-  );
 }
 
 class DefaultCaptureBranchSubmissionApplication
@@ -80,7 +31,7 @@ class DefaultCaptureBranchSubmissionApplication
       transactionBranch?.captureContext?.originChannel ===
         "android-notification" &&
       transactionBranch.captureContext.observationType === "approval" &&
-      envelope.balanceBranch === undefined;
+      envelope.legacyReceipt === undefined;
 
     if (isAndroidApprovalOnly) {
       // 일반 Android 승인은 ledger가 거래·dedup·outbox·멱등 receipt를 하나의
@@ -115,42 +66,23 @@ class DefaultCaptureBranchSubmissionApplication
     });
     if (claim.kind === "conflict") return claim;
 
-    const shouldProcess = hasIncompleteBranch(claim.receipt);
-    // 두 Context는 독립된 receipt로 확정됩니다. 한쪽의 실패가 다른 쪽의
-    // 시작을 막지 않도록 병렬 실행하며, 예외도 분기 결과로 수렴한 뒤 저장합니다.
-    const [transaction, balance] = await Promise.all([
-      this.completeTransaction(envelope, claim.receipt.transaction),
-      this.completeBalance(envelope, claim.receipt.balance),
-    ]);
-    // 독립적으로 시작한 잔액 처리가 끝난 뒤 권한 상실을 전달합니다.
-    if (transaction instanceof CaptureMembershipLost) throw transaction;
-    const receipt = { ...claim.receipt, transaction, balance };
-    const terminalReceipt: CaptureSubmissionReceipt = {
-      ...receipt,
-      state: completionOf(receipt) === "terminal" ? "completed" : "partial-retryable",
-    };
-    // 중간 branch 쓰기 없이 한 번만 병합합니다. 동시 재시도가 먼저 확정한
-    // terminal 결과가 있으면 로컬 후보 대신 저장소가 반환한 결과를 재생합니다.
-    const savedReceipt = shouldProcess || terminalReceipt.state !== claim.receipt.state
-      ? await this.dependencies.receipts.save(terminalReceipt)
-      : terminalReceipt;
-
+    // 구버전의 거래가 이미 완료됐다면 저장된 결과만 돌려주고 미완료 영수증을 닫습니다.
+    const transaction = await this.completeTransaction(envelope, claim.receipt.transaction);
+    const state = transaction.stage === "retryable" ? "partial-retryable" : "completed";
+    const saved = transaction === claim.receipt.transaction && state === claim.receipt.state
+      ? claim.receipt
+      : await this.dependencies.receipts.save({ ...claim.receipt, transaction, state });
     return {
       kind: "accepted",
-      completion: completionOf(savedReceipt),
-      ...(savedReceipt.transaction.stage === "absent"
-        ? {}
-        : { transactionResult: resultOf(savedReceipt.transaction) }),
-      ...(savedReceipt.balance.stage === "absent"
-        ? {}
-        : { balanceResult: resultOf(savedReceipt.balance) }),
+      completion: saved.transaction.stage === "retryable" ? "partial-retryable" : "terminal",
+      ...("result" in saved.transaction ? { transactionResult: saved.transaction.result } : {}),
     };
   }
 
   private async completeTransaction(
     envelope: CaptureBranchEnvelope,
     current: CaptureReceiptBranch<CaptureTransactionBranchResult>,
-  ): Promise<CaptureReceiptBranch<CaptureTransactionBranchResult> | CaptureMembershipLost> {
+  ): Promise<CaptureReceiptBranch<CaptureTransactionBranchResult>> {
     if (
       envelope.transactionBranch === undefined ||
       current.stage === "absent" ||
@@ -165,49 +97,14 @@ class DefaultCaptureBranchSubmissionApplication
         branch: envelope.transactionBranch,
       });
     } catch (error) {
-      if (error instanceof CaptureMembershipLost) return error;
+      if (error instanceof CaptureMembershipLost) throw error;
       result = { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" };
     }
-    return completedBranch(current, result, isRetryable(result));
-  }
-
-  private async completeBalance(
-    envelope: CaptureBranchEnvelope,
-    current: CaptureReceiptBranch<CaptureBalanceBranchResult>,
-  ): Promise<CaptureReceiptBranch<CaptureBalanceBranchResult>> {
-    if (
-      envelope.balanceBranch !== undefined &&
-      current.stage !== "absent" &&
-      current.stage !== "terminal"
-    ) {
-      let balanceResult: CaptureBalanceBranchResult;
-      try {
-        const result = await this.dependencies.balances.recordBalanceObservation(
-          {
-            kind: "system",
-            householdId: envelope.householdId,
-            capabilities: ["local-currency.record"],
-          },
-          envelope.balanceBranch.observation,
-        );
-        balanceResult =
-          result.kind === "success"
-            ? {
-                kind: "recorded",
-                status: result.status,
-                balanceId: result.balanceId,
-                balanceVersion: result.balanceVersion,
-              }
-            : { kind: "rejected", code: result.code };
-      } catch {
-        balanceResult = {
-          kind: "retryable-failure",
-          code: "BALANCE_REPOSITORY_UNAVAILABLE",
-        };
-      }
-      return completedBranch(current, balanceResult, isRetryable(balanceResult));
-    }
-    return current;
+    return {
+      stage: result.kind === "retryable-failure" ? "retryable" : "terminal",
+      downstreamKey: current.downstreamKey,
+      result,
+    };
   }
 }
 

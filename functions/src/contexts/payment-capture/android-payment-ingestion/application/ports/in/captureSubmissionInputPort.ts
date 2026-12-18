@@ -33,6 +33,7 @@ export interface CapturePaymentObservation {
   readonly dueDate?: string;
 }
 
+/** 이미 발급된 Android v1 제출의 검증과 재시도 지문에만 사용합니다. */
 export interface CaptureBalanceObservation {
   readonly branchId: string;
   readonly currencyType: "gyeonggi" | "daejeon" | "sejong";
@@ -56,6 +57,8 @@ export interface CaptureEnvelopeInput {
 }
 
 export interface CaptureSubmissionCommand {
+  /** 서버가 구버전 복합 영수증을 대조할 때만 쓰고 기기 재시도 봉투에는 싣지 않습니다. */
+  readonly v1ReceiptSuffix?: string;
   /** 서버 원문 파서와 환율 조회로만 생성하며 공개 typed wire에서는 받지 않습니다. */
   readonly foreignPayment?: ForeignPayment;
   readonly actor: CaptureApprovalActor;
@@ -111,15 +114,8 @@ export type CaptureSubmittedTransactionResult =
   | { readonly kind: "rejected"; readonly code: string }
   | { readonly kind: "retryableFailure"; readonly code: string };
 
-export type CaptureSubmittedBalanceResult =
-  | {
-      readonly kind: "recorded";
-      readonly status: "created" | "updated" | "staleIgnored";
-      readonly balanceId: string;
-      readonly balanceVersion: number;
-    }
-  | { readonly kind: "rejected"; readonly code: string }
-  | { readonly kind: "retryableFailure"; readonly code: string };
+/** 구버전 Android가 대기 중인 제출을 종료할 수 있도록 반환합니다. */
+export type CaptureSubmittedBalanceResult = { readonly kind: "rejected"; readonly code: string };
 
 export interface CaptureSubmissionResult {
   readonly observationId: string;

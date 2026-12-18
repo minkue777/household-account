@@ -1,7 +1,6 @@
 import type {
   HomePreferenceAtomicStorePort,
   HomePreferenceCommandMetadata,
-  HomePreferenceCommandState,
 } from "./ports/out/homePreferenceAtomicStorePort";
 import { WEB_HOME_CARD_TYPE } from "../domain/homeSummary";
 
@@ -29,18 +28,6 @@ function metadata(input: HomePreferenceRuntimeCommand): HomePreferenceCommandMet
     actorMemberId: input.actor.memberId,
     occurredAt: input.occurredAt,
   };
-}
-
-/** 첫 유형만 있을 때만 선택하며 기존 선택은 후보가 늘어나도 절대 바꾸지 않습니다. */
-export function autoSelectFirstLocalCurrency(
-  current: HomePreferenceCommandState,
-  availableTypes: ReadonlySet<string>,
-): { readonly selectedType?: string; readonly changed: boolean } {
-  if (current.selectedLocalCurrencyType !== undefined) {
-    return { selectedType: current.selectedLocalCurrencyType, changed: false };
-  }
-  if (availableTypes.size !== 1) return { changed: false };
-  return { selectedType: [...availableTypes][0], changed: true };
 }
 
 function finalResult(
@@ -104,45 +91,6 @@ export function createHomePreferenceRuntimeApplication(
             },
             value: {},
             writes: changed,
-            changedField: "summary-cards" as const,
-          };
-        }),
-      );
-    },
-
-    async selectLocalCurrency(
-      input: HomePreferenceRuntimeCommand & { readonly localCurrencyTypeId: unknown },
-    ): Promise<HomePreferenceRuntimeResult> {
-      if (
-        typeof input.localCurrencyTypeId !== "string" ||
-        input.localCurrencyTypeId.trim() === ""
-      ) {
-        return { kind: "rejected", code: "LOCAL_CURRENCY_TYPE_REQUIRED" };
-      }
-      const selected = input.localCurrencyTypeId.trim();
-      return finalResult(
-        await store.transact(metadata(input), async (current, readLocalCurrencyTypes) => {
-          if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0 || input.expectedVersion !== current.aggregateVersion) {
-            return { kind: "rejected", code: "HOME_CONFIGURATION_VERSION_MISMATCH" };
-          }
-          if (!(await readLocalCurrencyTypes()).has(selected)) {
-            return {
-              kind: "rejected",
-              code: "LOCAL_CURRENCY_TYPE_NOT_AVAILABLE",
-            };
-          }
-          const changed = current.selectedLocalCurrencyType !== selected;
-          return {
-            state: {
-              ...current,
-              selectedLocalCurrencyType: selected,
-              aggregateVersion: changed
-                ? current.aggregateVersion + 1
-                : current.aggregateVersion,
-            },
-            value: {},
-            writes: changed,
-            changedField: "local-currency",
           };
         }),
       );

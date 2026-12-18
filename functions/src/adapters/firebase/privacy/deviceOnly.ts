@@ -59,12 +59,6 @@ export function sealInboxMessage(
   return seal(publicKey, householdId, messageId, JSON.stringify(command));
 }
 
-export function probeInbox(publicKey: string, householdId: string) {
-  const messageId = randomBytes(32).toString("hex");
-  const payload = JSON.stringify(["device-check-v1", householdId, messageId]);
-  return { messageId, ...seal(publicKey, householdId, messageId, payload) };
-}
-
 export function seal(publicKey: string, householdId: string, messageId: string, payload: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(publicKey) || Buffer.from(publicKey, "base64url").toString("base64url") !== publicKey ||
       !/^[a-f0-9]{64}$/.test(messageId) || !householdId) {

@@ -85,7 +85,7 @@ describe("보호 가구의 첫 화면 월 조회", () => {
     )).digest("hex");
     await expect(read()).resolves.toEqual({
       kind: "success", queryId: request.queryId, data: {
-        kind: "ready", month, catalog, balances: [{ id: "local", data: currency }],
+        kind: "ready", month, catalog, balances: [],
         transactions: [{ id: "a", data: source, digest }, { id: "b", data: legacy, digest: expect.stringMatching(/^[0-9a-f]{64}$/) }],
       },
     });
@@ -137,7 +137,7 @@ describe("보호 가구의 첫 화면 월 조회", () => {
     await expect(read()).resolves.toEqual(unavailable);
     raw.remove(home + "/categoryCatalog/current");
     raw.seed(home + "/localCurrencyBalances/local", { balanceInWon: 1 });
-    await expect(read()).resolves.toEqual(unavailable);
+    await expect(read()).resolves.toMatchObject({ kind: "success", data: { balances: [], transactions: { length: 1 } } });
   });
 
   it("500건을 한 번에 읽고 501건부터는 첫 500건도 반환하지 않는다", async () => {

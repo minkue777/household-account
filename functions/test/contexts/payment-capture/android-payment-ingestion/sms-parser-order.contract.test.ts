@@ -58,12 +58,11 @@ describe("실제 SMS parser 순서", () => {
   ])("[T-SMS-ORDER-001][ING-007] %s 발신 근거가 있는 문자만 해당 지역으로 해석한다", (service, type) => {
     expect(parse(`${service}\n결제 완료 8,000원\n가맹점너\n잔액 32,000원`)).toMatchObject({
       kind: "Parsed", payment: { amountInWon: 8000, localCurrencyType: type },
-      balance: { amountInWon: 32000, localCurrencyType: type },
     });
     expect(parse("결제 완료 8,000원\n가맹점너\n잔액 32,000원")).toEqual({ kind: "Ignored", code: "NOT_COMPLETED_PAYMENT" });
   });
 
-  it("[T-SMS-ORDER-001][ING-007] 여민전 앱과 발신 근거가 있는 문자의 지출·잔액은 동일하다", () => {
+  it("[T-SMS-ORDER-001][ING-007] 여민전 앱과 발신 근거가 있는 문자의 지출은 동일하다", () => {
     const text = "결제 완료 8,000원\n가맹점너\n여민전 총 보유 잔액 32,000원";
     const app = createAndroidProviderParser().parse({
       source: { packageName: "gov.sejong.yeominpay", parserId: "sejong-local-currency-parser" },
@@ -72,7 +71,6 @@ describe("실제 SMS parser 순서", () => {
     expect(app).toMatchObject({
       kind: "Parsed",
       payment: { merchant: "가맹점너", cardCompany: "세종지역화폐", amountInWon: 8000, localCurrencyType: "sejong" },
-      balance: { amountInWon: 32000, localCurrencyType: "sejong" },
     });
     expect(parse(text)).toEqual(app);
   });
@@ -90,7 +88,10 @@ describe("실제 SMS parser 순서", () => {
     ["[Web발신] [경기지역화폐] 잔액 32,000원", "gyeonggi"],
     ["[Web발신]\n[희망화성지역화폐_특례시기념]\n잔액 32,000원", "gyeonggi"],
     ["[Web발신]\n온통대전 1Q체크카드(1357) 승인 1,000원 07/19 10:15 테스트상점 잔액32,000원", "daejeon"],
-  ])("[ING-007] 문자 발신 표기 뒤의 지역화폐 잔액을 보존한다 (%s)", (body, type) => {
-    expect(parse(body)).toMatchObject({ kind: "Parsed", balance: { amountInWon: 32000, localCurrencyType: type } });
+  ])("[ING-007] 문자 발신 표기 뒤의 결제만 보존한다 (%s)", (body, type) => {
+    const result = parse(body);
+    expect(result).not.toHaveProperty("balance");
+    if (type === "daejeon") expect(result).toMatchObject({ kind: "Parsed", payment: { amountInWon: 1000, localCurrencyType: type } });
+    else expect(result).toMatchObject({ kind: "Ignored", code: "FINANCIAL_NOTICE" });
   });
 });

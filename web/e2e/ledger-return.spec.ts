@@ -95,7 +95,7 @@ test('[LED-001] 자산에서 곰돌이 또는 뒤로가기로 돌아올 때 시�
     if (yearly) {
       await executeHouseholdCommand(request, {
         ...scope, command: 'home.update-summary-preferences.v1', commandId: 'e2e-return-yearly',
-        payload: { leftCard: 'yearlySpent', rightCard: 'localCurrencyBalance', expectedVersion: 0 },
+        payload: { leftCard: 'yearlySpent', rightCard: 'monthlyRemainingBudget', expectedVersion: 0 },
       });
     }
     const label = yearly ? '년 지출' : '월 지출';

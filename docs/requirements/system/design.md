@@ -107,12 +107,12 @@ Command envelope와 typed Result는 [모듈 상세 설계 규약](../governance/
 ### 5.3 Client session 전환
 
 1. Firebase 인증 observer의 첫 UID가 확정되기 전에는 보호 Query, 기본 데이터 생성, FID endpoint 등록을 시작하지 않는다.
-2. 같은 UID의 마지막 검증 bootstrap cache가 있으면 Membership scope와 가구 metadata를 원자 복원하고 월 원장·카테고리·지역화폐 listener를 즉시 시작한다. 금융 read는 첫 서버 snapshot부터 표시하며 Firestore Rules가 active Membership을 권위 검증한다.
+2. 같은 UID의 마지막 검증 bootstrap cache가 있으면 Membership scope와 가구 metadata를 원자 복원하고 월 원장·카테고리 listener를 즉시 시작한다. 금융 read는 첫 서버 snapshot부터 표시하며 Firestore Rules가 active Membership을 권위 검증한다.
 3. cache가 없을 때만 `ResolveSignedInUser`를 동기 실행하고 성공 결과를 저장한 뒤 listener를 시작한다. 마지막 검증 시각의 경과를 이유로 30분·idle·background Membership 해석을 예약하지 않는다.
 4. cache hit 뒤 `households/{householdId}` 한 문서를 서버에서 병렬 갱신한다. 이 read는 listener 준비를 막지 않고 정규화된 metadata가 cache와 실제로 다를 때만 UI와 cache를 교체하며, transient 실패는 현재 scope를 취소하지 않는다.
 5. 보호 listener의 `permission-denied`는 bootstrap cache를 즉시 지우고 해당 오류 listener를 종료한 뒤 `ResolveSignedInUser`를 시작하는 복구 신호다. 같은 UID의 동시 오류는 권위 해석 하나로 병합하고 Android 인증 복구와 병렬 실행하지 않는다. 해석 중에는 마지막 in-memory 화면과 현재 scope를 저하 상태로 유지하되 Rules·Functions가 새 read·Command 권한을 계속 판정한다. 결과가 같은 scope이면 새 cache를 저장하고 `remoteReadEpoch`로 종료 listener를 다시 열며, first visit 또는 다른 scope이면 그때 이전 scope·화면·나머지 구독을 폐기한다. 권위 해석 자체가 transient transport 오류로 실패한 동안에만 2~30초 backoff로 재시도하며, 이것을 정상 세션의 시간 기반 Membership 재검증으로 사용하지 않는다. 다른 일반 네트워크 오류를 Membership 부재로 바꾸지 않는다.
 6. Firebase UID가 바뀌면 이전 요청과 listener를 먼저 cancel하고 이전 세대 cache·화면 state를 비운 뒤 새 UID의 cache hit/miss 절차를 적용한다. 로그아웃은 scope와 app-level 구독을 모두 끝낸다.
-7. 내부 route 전환은 app shell의 월 원장·카테고리·지역화폐 listener를 해제하지 않는다. 월 원장은 `{sessionGeneration, householdId, year, month}`가 바뀔 때만 교체하고, 지역화폐는 month와 무관하게 `{sessionGeneration, householdId}`가 바뀔 때만 교체한다.
+7. 내부 route 전환은 app shell의 월 원장·카테고리 listener를 해제하지 않는다. 월 원장은 `{sessionGeneration, householdId, year, month}`가 바뀔 때만 교체한다.
 8. 모든 async callback은 시작할 때의 generation과 현재 generation을 비교하며 불일치 결과는 저장·render·후속 Command 없이 폐기한다. Native session mirror는 전체 scope를 versioned record 하나로 원자 교체하거나 모두 삭제한다.
 
 ### 5.4 Migration·backfill

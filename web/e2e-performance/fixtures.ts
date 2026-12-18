@@ -27,7 +27,6 @@ export const FIXTURE_MONTHS = 36;
 export const EXPENSES_PER_MONTH = 60;
 export const ASSET_COUNT = 12;
 export const STOCK_COUNT = 20;
-export const LOCAL_CURRENCY_BALANCE = 25789;
 export const DAILY_ASSET_CHANGE = 1000;
 
 /** 외부 종목 카탈로그 URL만 테스트 서버의 실제 HTTP endpoint로 전환합니다.
@@ -104,9 +103,7 @@ export async function preparePerformanceFixture(page: Page, request: APIRequestC
     monthTotals.push(total);
   }
   rows.push({ path: `households/${scope.householdId}/homePreferences/home`, value: {
-    left: 'MONTHLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 1, selectedLocalCurrencyType: 'gyeonggi',
-  } }, { path: `households/${scope.householdId}/localCurrencyBalances/gyeonggi`, value: {
-    localCurrencyType: 'gyeonggi', balanceInWon: LOCAL_CURRENCY_BALANCE,
+    left: 'MONTHLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 1,
   } });
 
   // 자산·종목은 실제 Command로 생성해 부모 평가금액과 canonical/read model을 일치시킵니다.

@@ -345,8 +345,7 @@ export class FirebaseShortcutCaptureIntakeAdapter
 
   async submit(input: Parameters<ShortcutHttpPaymentIntakePort["submit"]>[0]) {
     const { parsed } = input;
-    const balance = "balance" in parsed ? parsed.balance : undefined;
-    let payment = parsed.kind === "Parsed" ? parsed : undefined;
+    let payment;
     let foreignPayment: CaptureSubmissionCommand["foreignPayment"];
     if (parsed.kind === "ForeignPayment") {
       const foreign = parsed.foreignCurrencyPayment;
@@ -365,6 +364,8 @@ export class FirebaseShortcutCaptureIntakeAdapter
           ...(foreign.maskedCardToken === undefined ? {} : { maskedToken: foreign.maskedCardToken }),
         },
       };
+    } else {
+      payment = parsed;
     }
     const rawPayloadHash = `sha256:${input.payloadHash}`;
     const outcome = await this.submissions.submit({
@@ -377,7 +378,8 @@ export class FirebaseShortcutCaptureIntakeAdapter
       rootIdempotencyKey: input.commandId,
       // 환율이 달라져도 최초 등록 금액을 유지하도록 원문으로 재전송을 판별합니다.
       ...(foreignPayment === undefined ? {} : { foreignPayment, verifiedRawPayloadHash: rawPayloadHash }),
-      ...(payment?.observationType === "approval" && payment.approvalAmountInWon !== undefined
+      ...(input.v1ReceiptSuffix ? { v1ReceiptSuffix: input.v1ReceiptSuffix } : {}),
+      ...(payment.observationType === "approval" && payment.approvalAmountInWon !== undefined
         ? { approvalAmountInWon: payment.approvalAmountInWon }
         : {}),
       envelope: {
@@ -395,40 +397,24 @@ export class FirebaseShortcutCaptureIntakeAdapter
           parserVersion: "1.4.0",
         },
         rawPayloadHash,
-        ...(payment === undefined ? {} : {
-          paymentObservation: {
-            branchId: `${input.commandId}:payment`,
-            observationType: payment.observationType,
-            amountInWon: payment.amountInWon,
-            occurredLocalDate: payment.occurredLocalDate,
-            occurredLocalTime: payment.occurredLocalTime,
-            zoneId: "Asia/Seoul",
-            merchantEvidence: { rawCandidate: payment.merchant },
-            cardEvidence: payment.cardEvidence,
-            ...(payment.localCurrencyType === undefined ? {} : { localCurrencyType: payment.localCurrencyType }),
-          },
-        }),
-        ...(balance === undefined ? {} : {
-          balanceObservation: {
-            branchId: `${input.commandId}:balance`,
-            currencyType: balance.localCurrencyType,
-            balanceInWon: balance.amountInWon,
-            observedAt: input.requestedAt,
-          },
-        }),
+        paymentObservation: {
+          branchId: `${input.commandId}:payment`,
+          observationType: payment.observationType,
+          amountInWon: payment.amountInWon,
+          occurredLocalDate: payment.occurredLocalDate,
+          occurredLocalTime: payment.occurredLocalTime,
+          zoneId: "Asia/Seoul",
+          merchantEvidence: { rawCandidate: payment.merchant },
+          cardEvidence: payment.cardEvidence,
+          ...(payment.localCurrencyType === undefined ? {} : { localCurrencyType: payment.localCurrencyType }),
+        },
       },
     }, input.credentialId);
     if (outcome.kind === "conflict") return { kind: "rejected" as const, code: "IDEMPOTENCY_PAYLOAD_MISMATCH" as const };
     if (outcome.kind === "Unauthenticated") return { kind: "rejected" as const, code: "AUTH_REQUIRED" as const };
     if (outcome.kind === "Forbidden") return { kind: "rejected" as const, code: "HOUSEHOLD_FORBIDDEN" as const };
-    // 한쪽만 저장된 경우 HTTP 완료로 고정하지 않아야 다음 전송에서 실패한 쪽만 재시도합니다.
     if (outcome.value.completion === "partial-retryable") return { kind: "retryable-failure" as const };
     if (outcome.value.deviceProcessing === "queued") return { kind: "device-saved" as const };
-    if (payment === undefined) {
-      if (outcome.value.balanceResult?.kind === "recorded") return { kind: "balance-recorded" as const };
-      if (outcome.value.balanceResult?.kind === "rejected") return { kind: "rejected" as const, code: "UNSUPPORTED_MESSAGE" as const };
-      return { kind: "retryable-failure" as const };
-    }
     const transaction = outcome.value.transactionResult;
     if (transaction?.kind === "created") {
       return { kind: "created" as const, transactionId: transaction.transactionId };

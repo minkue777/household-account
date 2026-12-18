@@ -1,5 +1,4 @@
 export {
-  autoSelectFirstLocalCurrency,
   createHomePreferenceRuntimeApplication,
   type HomePreferenceRuntimeCommand,
   type HomePreferenceRuntimeResult,

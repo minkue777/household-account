@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContextOptions, type Page, type Request, type TestInfo } from '@playwright/test';
 import { installMeasurement, markNextAction, measure, type MeasurementOptions } from './measurement';
 import {
-  ASSET_COUNT, STOCK_COUNT, EXPENSES_PER_MONTH, FIXTURE_MONTHS, LOCAL_CURRENCY_BALANCE,
+  ASSET_COUNT, STOCK_COUNT, EXPENSES_PER_MONTH, FIXTURE_MONTHS,
   assetPeriodChange, installCatalogFixture, preparePerformanceFixture, readFixtureDocument, type PerformanceFixture,
 } from './fixtures';
 
@@ -49,13 +49,13 @@ function homeData(fixture: PerformanceFixture, monthIndex = 0): ReadyData {
   return { elements: [
     { selector: '.calendar-glass', attribute: ['aria-busy', 'false'] },
     { selector: '.balance-card-glass', text: won(fixture.monthTotals[monthIndex]) },
-    { selector: '.balance-card-glass', text: won(LOCAL_CURRENCY_BALANCE) },
+    { selector: '.balance-card-glass', text: '월 잔여 예산', additionalText: '0원' },
   ] };
 }
 async function expectHome(page: Page, fixture: PerformanceFixture, monthIndex = 0) {
   await expect(page.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.balance-card-glass').filter({ hasText: /월 지출/ })).toContainText(won(fixture.monthTotals[monthIndex]));
-  await expect(page.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' })).toContainText(won(LOCAL_CURRENCY_BALANCE));
+  await expect(page.locator('.balance-card-glass').filter({ hasText: '월 잔여 예산' }).locator('.balance-amount')).toHaveText('0원');
 }
 const assetData = (fixture: PerformanceFixture): ReadyData => ({ elements: [
   { selector: '[data-asset-id]', count: ASSET_COUNT },
@@ -381,7 +381,7 @@ test('핵심 사용 경로의 실제 Emulator 성능 기준선', async ({ page: 
     try {
       page = await context.newPage();
       await installMeasurement(page);
-      await measure(page, testInfo, { id: 'home.fresh-context', label: '첫 홈 → 달력·월 합계·지역화폐 표시', iteration, warmup: iteration === 0,
+      await measure(page, testInfo, { id: 'home.fresh-context', label: '첫 홈 → 달력·월 합계·잔여 예산 표시', iteration, warmup: iteration === 0,
         cacheState: 'new-context/persisted-auth-and-bootstrap/empty-http-and-firestore-cache', navigation: true,
         action: async () => { await page!.goto('/'); }, browserReady: domReady, data: { ...homeData(fixture), mark: COMPLETE_PAINT },
         ready: () => expectHome(page!, fixture),

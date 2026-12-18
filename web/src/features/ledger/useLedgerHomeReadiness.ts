@@ -33,27 +33,26 @@ export function useLedgerHomeReadiness(input: {
   ledgerReady: boolean;
   categoriesLoading: boolean;
   categoriesReady: boolean;
-  currencySettled: boolean;
-  currencyReady: boolean;
+  preferencesReady: boolean;
   yearSummaryReady: boolean;
   yearSummaryRequired: boolean;
   readRefreshKey: string;
   prefetchAdjacentPeriods: () => () => void;
 }) {
-  const { visible, periodKey, ledgerReady, categoriesLoading, categoriesReady, currencySettled,
-    currencyReady, yearSummaryReady, yearSummaryRequired, readRefreshKey, prefetchAdjacentPeriods } = input;
+  const { visible, periodKey, ledgerReady, categoriesLoading, categoriesReady, preferencesReady,
+    yearSummaryReady, yearSummaryRequired, readRefreshKey, prefetchAdjacentPeriods } = input;
   useLayoutEffect(() => { markWebLedgerCacheResult(false); }, [periodKey]);
   useLayoutEffect(() => {
-    markWebHomeReadiness({ ledgerReady, categoriesReady, currencyReady, yearSummaryReady, yearSummaryRequired });
-  }, [ledgerReady, categoriesReady, currencyReady, yearSummaryReady, yearSummaryRequired]);
+    markWebHomeReadiness({ ledgerReady, categoriesReady, preferencesReady, yearSummaryReady, yearSummaryRequired });
+  }, [ledgerReady, categoriesReady, preferencesReady, yearSummaryReady, yearSummaryRequired]);
   usePaintWhenReady(visible && ledgerReady, markWebFirstLedgerPaint);
-  usePaintWhenReady(visible && ledgerReady && categoriesReady && currencyReady && yearSummaryReady, markWebFirstHomeCompletePaint);
+  usePaintWhenReady(visible && ledgerReady && categoriesReady && preferencesReady && yearSummaryReady, markWebFirstHomeCompletePaint);
   useEffect(() => {
-    if (!ledgerReady || categoriesLoading || !currencySettled) return;
+    if (!ledgerReady || categoriesLoading) return;
     let cancelPrefetch: (() => void) | undefined;
     const cancelScheduled = scheduleAfterWebFirstHomeCompletePaint(() => {
       cancelPrefetch = prefetchAdjacentPeriods();
     }, { fallbackMs: 15_000 });
     return () => { cancelScheduled(); cancelPrefetch?.(); };
-  }, [ledgerReady, categoriesLoading, currencySettled, readRefreshKey, prefetchAdjacentPeriods]);
+  }, [ledgerReady, categoriesLoading, readRefreshKey, prefetchAdjacentPeriods]);
 }

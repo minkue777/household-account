@@ -5,7 +5,7 @@ import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridg
 import type { ProtectedHomeMonth } from '@/platform/functions-api/householdQueryContract';
 import { readProtectedHome } from './protectedHome';
 
-type Source = 'ledger' | 'categories' | 'currencyPreferences' | 'currencyBalances';
+type Source = 'ledger' | 'categories' | 'currencyPreferences';
 const attempted = new Set<Source>();
 
 /** Publish the server read before starting the watch, so an older watch cannot undo it. */

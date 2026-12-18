@@ -19,7 +19,6 @@ export interface SignedInUserHouseholdView {
   readonly defaultCategoryKey?: string;
   readonly categoryCatalogVersion?: number;
   readonly homeSummaryConfigVersion?: number;
-  readonly selectedLocalCurrencyType?: string;
   readonly initializationStatus?: "pending" | "failed" | "completed";
   readonly homeSummaryConfig?: {
     readonly leftCard: string;
@@ -138,7 +137,6 @@ function householdView(
     ...(defaultCategoryKey === undefined ? {} : { defaultCategoryKey }),
     categoryCatalogVersion: Number.isInteger(data.categoryCatalogVersion) ? data.categoryCatalogVersion : 0,
     homeSummaryConfigVersion: Number.isInteger(data.homeSummaryConfigVersion) ? data.homeSummaryConfigVersion : 0,
-    ...(typeof data.selectedLocalCurrencyType === 'string' ? { selectedLocalCurrencyType: data.selectedLocalCurrencyType } : {}),
     ...(["pending", "failed", "completed"].includes(data.initializationStatus)
       ? { initializationStatus: data.initializationStatus } : {}),
     ...(homeSummaryConfig === undefined ? {} : { homeSummaryConfig }),

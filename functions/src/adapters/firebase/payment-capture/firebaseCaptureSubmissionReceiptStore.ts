@@ -47,7 +47,13 @@ function canonicalEnvelope(envelope: CaptureBranchEnvelope): unknown {
   // 이를 추가해도 배포 전 receipt와 동일한 입력 identity를 유지합니다.
   const transaction = envelope.transactionBranch;
   const context = transaction?.captureContext;
-  const balance = envelope.balanceBranch;
+  const suffix = envelope.legacyReceipt;
+  const legacy = typeof suffix === "string" ? {
+    branchId: transaction?.branchKey.replace(/payment$/u, "balance"),
+    currencyType: transaction?.localCurrencyType,
+    balanceInWon: Number(suffix.replace(/,/gu, "")),
+    observedAt: envelope.captureEnvelopeIdentity?.observedAt,
+  } : suffix;
   return [
     envelope.householdId,
     envelope.rootIdempotencyKey,
@@ -82,7 +88,20 @@ function canonicalEnvelope(envelope: CaptureBranchEnvelope): unknown {
                   : [context.billDueDate]),
               ],
         ],
-    balance === undefined ? null : balance,
+    // v1 복합 요청은 원문 해시가 아니라 이 필드 순서로도 지문이 발급됐습니다.
+    legacy && transaction ? {
+      branchKey: legacy.branchId,
+      observation: {
+        contractVersion: "balance-observation.v1",
+        observationId: legacy.branchId,
+        localCurrencyType: legacy.currencyType,
+        balanceInWon: legacy.balanceInWon,
+        observedAt: legacy.observedAt,
+        sourceType: transaction.sourceType,
+        parser: transaction.parser,
+        rawPayloadHash: transaction.rawPayloadHash,
+      },
+    } : null,
   ];
 }
 
@@ -107,7 +126,6 @@ function fromData(
     payloadFingerprint: data.payloadFingerprint as string,
     state: data.state as CaptureSubmissionReceipt["state"],
     transaction: data.transaction as CaptureSubmissionReceipt["transaction"],
-    balance: data.balance as CaptureSubmissionReceipt["balance"],
   };
 }
 
@@ -146,13 +164,11 @@ function mergedState(
   current: CaptureSubmissionReceipt,
   next: CaptureSubmissionReceipt,
   transaction: CaptureSubmissionReceipt["transaction"],
-  balance: CaptureSubmissionReceipt["balance"],
 ): CaptureSubmissionReceipt["state"] {
-  const branches = [transaction, balance];
-  if (branches.every(branch => branch.stage === "absent" || branch.stage === "terminal")) {
+  if (transaction.stage === "absent" || transaction.stage === "terminal") {
     return "completed";
   }
-  if (branches.some(branch => branch.stage === "retryable")
+  if (transaction.stage === "retryable"
     || current.state === "partial-retryable" || next.state === "partial-retryable") {
     return "partial-retryable";
   }
@@ -220,21 +236,15 @@ export class FirebaseCaptureSubmissionReceiptStore
               stage: "pending",
               downstreamKey: input.envelope.transactionBranch.branchKey,
             },
-      balance:
-        input.envelope.balanceBranch === undefined
-          ? { stage: "absent" }
-          : {
-              stage: "pending",
-              downstreamKey: input.envelope.balanceBranch.branchKey,
-            },
     };
     const snapshot = await this.claimOrLoad(reference, receipt);
     if (snapshot === undefined) return { kind: "claimed", receipt };
     if (!snapshot.exists) throw new Error("CAPTURE_RECEIPT_CONCURRENTLY_REMOVED");
     const existing = fromData(snapshot.data() ?? {});
-    const legacyFingerprint = `sha256:${hash(JSON.stringify(canonicalEnvelope(input.envelope)))}`;
-    return existing.payloadFingerprint === input.payloadFingerprint ||
-      (input.envelope.verifiedRawInput !== undefined && existing.payloadFingerprint === legacyFingerprint)
+    const matches = existing.payloadFingerprint === input.payloadFingerprint ||
+      (input.envelope.verifiedRawInput !== undefined &&
+        existing.payloadFingerprint === `sha256:${hash(JSON.stringify(canonicalEnvelope(input.envelope)))}`);
+    return matches
       ? ({ kind: "existing", receipt: existing } as const)
       : ({
           kind: "conflict",
@@ -262,18 +272,16 @@ export class FirebaseCaptureSubmissionReceiptStore
         throw new Error("CAPTURE_RECEIPT_IDENTITY_MISMATCH");
       }
       const nextTransaction = advancedBranch(current.transaction, receipt.transaction);
-      const nextBalance = advancedBranch(current.balance, receipt.balance);
       // Replay must preserve the first terminal results and their original TTL.
       if (current.state === "completed") return current;
-      const state = mergedState(current, receipt, nextTransaction, nextBalance);
-      if (state === current.state && nextTransaction === current.transaction && nextBalance === current.balance) {
+      const state = mergedState(current, receipt, nextTransaction);
+      if (state === current.state && nextTransaction === current.transaction) {
         return current;
       }
       const saved: CaptureSubmissionReceipt = {
         ...current,
         state,
         transaction: nextTransaction,
-        balance: nextBalance,
       };
       const now = this.now();
       transaction.update(
@@ -281,7 +289,6 @@ export class FirebaseCaptureSubmissionReceiptStore
         {
           state,
           transaction: saved.transaction,
-          balance: saved.balance,
           updatedAt: FieldValue.serverTimestamp(),
           ...(state === "completed"
             ? { terminalAt: now, expiresAt: terminalExpiry(now) }

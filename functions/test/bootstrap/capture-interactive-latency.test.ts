@@ -59,7 +59,6 @@ describe("capture interactive latency instrumentation", () => {
         payloadFingerprint: "payload-sensitive",
         state: "claimed",
         transaction: { stage: "absent" },
-        balance: { stage: "absent" },
       });
       await configuration.load({
         householdId: "household-sensitive",

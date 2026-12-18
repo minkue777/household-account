@@ -597,7 +597,6 @@ it('기기에서 읽을 때 가구 및 이전 경로의 금액·규칙이 평문
   prepareDevice(scope, true);
   await preparingDevice(scope);
   for (const [path, field] of [
-    ['households/home/localCurrencyBalances', 'balance'],
     ['households/home/merchantRules', 'keyword'],
     ['households/home/dividendEvents', 'totalAmount'],
     ['recurring_expenses', 'amount'],

@@ -54,7 +54,6 @@ export interface ShortcutHttpInboundDriverFixture {
     | "quota-exceeded";
   readonly intakeOutcome?:
     | "success"
-    | "balance-recorded"
     | "card-unmatched"
     | "duplicate"
     | "cancelled"
@@ -262,7 +261,6 @@ export function createShortcutHttpInboundDriver(
     async submit(input) {
       intakeRequests.push(structuredClone(input));
       switch (fixture.intakeOutcome) {
-        case "balance-recorded": return { kind: "balance-recorded" };
         case "retryable-failure": return { kind: "retryable-failure" };
         case "card-unmatched": return { kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR" };
         case "duplicate": return { kind: "duplicate", existingTransactionId: "transaction-existing" };

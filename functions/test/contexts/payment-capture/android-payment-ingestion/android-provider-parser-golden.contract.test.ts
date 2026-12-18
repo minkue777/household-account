@@ -48,7 +48,6 @@ type AndroidProviderParseResult =
   | {
       kind: "Parsed";
       payment?: ParsedPaymentGolden;
-      balance?: { amountInWon: number; localCurrencyType: string };
     }
   | {
       kind: "Ignored" | "Rejected";

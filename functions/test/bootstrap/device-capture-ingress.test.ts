@@ -170,8 +170,9 @@ async function readyForImmediateCapture() {
     return (index = 0, originalPayload?: string) => {
       const command = enqueue.mock.calls[index][1];
       const { balanceObservation: _balance, ...envelope } = command.envelope;
+      const { v1ReceiptSuffix: _suffix, ...payment } = command;
       return runDeviceWork(db, session, () => replayDeviceCapture(actor, {
-        messageId: inbox.deviceCaptureMessageId(command), payload: originalPayload ?? JSON.stringify({ ...command, envelope }),
+        messageId: inbox.deviceCaptureMessageId(command), payload: originalPayload ?? JSON.stringify({ ...payment, envelope }),
       }));
     };
   }
@@ -349,7 +350,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("지역화폐 지출의 재전송·중복에 잔액이나 추가 편집을 남기지 않는다 (네이티브 %s)", async native => {
+  it.each([false, true])("[T-BAL-002][BAL-002][T-BAL-007] 지역화폐 지출의 재전송·중복에 잔액이나 추가 편집을 남기지 않는다 (네이티브 %s)", async native => {
     const { submitAndroidRawNotification, context, rows, memory, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
     const request = { ...raw, ...(native ? { nativeQuickEdit: "ef".repeat(32) } : {}), packageName: "gov.gyeonggi.ggcard", notification: {
@@ -383,7 +384,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it("Android 구버전 복합 승인과 취소는 지역화폐 거래만 처리하고 잔액을 저장하지 않는다", async () => {
+  it("[T-BAL-006] Android 구버전 복합 승인과 취소는 지역화폐 거래만 처리하고 잔액을 저장하지 않는다", async () => {
     const { submitCaptureEnvelope, context, rows, memory, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(currencyEnvelope.observedAt));
     const submit = () => submitCaptureEnvelope.run(currencyEnvelope, context);
@@ -568,7 +569,12 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
         ? await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard",
           notification: { ...raw.notification, textLines: [text], title } }, context)
         : await submitCaptureEnvelope.run(onlyBalance, context);
-      expect(result).toMatchObject({ completion: "terminal", balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } });
+      if (platform === "Android typed") {
+        expect(result).toMatchObject({ completion: "terminal", balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } });
+      } else {
+        expect(result).toMatchObject({ completion: "terminal" });
+        expect(result).not.toHaveProperty("balanceResult");
+      }
       expect(result.quickEditPending).toBeUndefined();
       expect(result.transactionResult).toBeUndefined();
     }
@@ -870,7 +876,8 @@ describe("기기 전용 가구의 결제 수신", () => {
         const response = await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard",
           notification: { ...raw.notification, title, textLines } }, context);
         expect(response.result).toMatchObject({ completion: "terminal", transactionResult: { kind: "created",
-          quickEditSnapshot: { amountInWon: 3500 } }, balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" } });
+          quickEditSnapshot: { amountInWon: 3500 } } });
+        expect(response.result).not.toHaveProperty("balanceResult");
       } else {
         await expect(shortcut(["[카드알림]", title, ...textLines].join("\n"))).resolves.toMatchObject({
           status: 200, body: { transaction: { kind: "created" } },

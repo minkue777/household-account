@@ -71,9 +71,10 @@ describe("Payment Capture 비식별 raw parser golden fixture", () => {
     expect(requiredProviderIds.every((id) => ids.includes(id))).toBe(true);
     expect(kinds).toContain("Parsed");
     expect(kinds).toContain("Ignored");
-    expect(android.cases.some(({ expected }) => expected.balance !== undefined)).toBe(
-      true,
-    );
+    expect(android.cases.every(({ expected }) => expected.balance === undefined)).toBe(true);
+    expect(android.cases.filter(({ caseId, expected }) =>
+      caseId.endsWith("balance-only") && expected.kind === "Ignored" && expected.code === "FINANCIAL_NOTICE",
+    )).toHaveLength(2);
   });
 
   it("[T-PARSE-001][ING-006] Android fixture의 각 case는 합성 성공 ID가 아니라 package와 raw 알림 필드를 가진다", () => {

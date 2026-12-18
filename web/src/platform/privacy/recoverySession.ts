@@ -50,7 +50,7 @@ export async function verifyRecovery(scope: ClientSessionScope) {
   await markRecovery(scope);
 }
 
-export async function activeRecoveryKey(scope: ClientSessionScope) {
+export async function activeRecoveryKey(scope: ClientSessionScope, mode: 'read' | 'verify' = 'read') {
   const status = await recoveryStatus(scope);
   if (status === 'removed') return;
   const key = await readRecoveryKey(keyScope(scope));
@@ -58,46 +58,35 @@ export async function activeRecoveryKey(scope: ClientSessionScope) {
   if (!key) throw new Error('RECOVERY_KEY_MISSING');
   checkDeviceSession(scope);
   // 연결 표시만 사라진 경우에도 전환 후에는 서버에서 다시 발급받을 수 없습니다.
-  if (status === 'absent') {
+  if (status === 'absent' || mode === 'verify') {
     await challenge(scope, key);
     if (await recoveryStatus(scope) === 'removed') return;
     checkDeviceSession(scope);
-    await markRecovery(scope);
+    if (status === 'absent') await markRecovery(scope);
   }
   return key;
 }
 
-async function openInboxChallenge(scope: ClientSessionScope, action: 'probe' | 'prepare', current: () => boolean) {
-  const key = await activeRecoveryKey(scope);
+export async function prepareRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  // 저장된 키로 카테고리를 확인하고, 같은 키로 일회성 증명을 열어 수신도 검증합니다.
+  const key = await activeRecoveryKey(scope, 'verify');
   if (!key) throw new Error('RECOVERY_KEY_MISSING');
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
   const { createInboxReceiver } = await import('./deviceInbox');
   const receiver = await createInboxReceiver(key, scope.householdId);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
-  const { messageId, packet } = await requestInboxChallenge(scope, action, receiver.publicKey);
+  const { messageId, packet } = await requestInboxChallenge(scope, receiver.publicKey);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
   const text = await receiver.open(messageId, packet);
   checkDeviceSession(scope);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
-  return { messageId, text };
-}
-
-/** 실제 알림과 등록 상태는 건드리지 않고, 새 공개키로 봉인한 확인 문구만 검증합니다. */
-export async function probeRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
-  const { messageId, text } = await openInboxChallenge(scope, 'probe', current);
-  if (text !== JSON.stringify(['device-check-v1', scope.householdId, messageId])) throw new Error('DEVICE_PROBE_INVALID');
-}
-
-export async function prepareRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
-  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
-  await verifyRecovery(scope);
-  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
-  const { messageId, text } = await openInboxChallenge(scope, 'prepare', current);
   let body: unknown;
   try { body = JSON.parse(text); } catch { throw new Error('DEVICE_PREPARE_INVALID'); }
   if (!Array.isArray(body) || body.length !== 4 || body[0] !== 'device-prepare-v1' ||
     body[1] !== scope.householdId || body[2] !== messageId ||
     typeof body[3] !== 'string' || !/^[a-f0-9]{64}$/.test(body[3])) throw new Error('DEVICE_PREPARE_INVALID');
-  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  if (await recoveryStatus(scope) !== 'enabled' || !current()) throw new Error('DEVICE_SESSION_CHANGED');
   await confirmInboxPreparation(scope, messageId, body[3]);
 }
 

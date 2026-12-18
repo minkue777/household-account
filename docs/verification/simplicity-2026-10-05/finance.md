@@ -321,9 +321,9 @@ Functions의 원장·카테고리·지역화폐·정기 계획·자산·보유�
 
 근거:
 
-- [functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts:134](../../../functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts#L134)
+- functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts:134 (당시 경로)
 - [functions/src/adapters/firebase/home-preferences/firebaseHomePreferenceAtomicStore.ts:161](../../../functions/src/adapters/firebase/home-preferences/firebaseHomePreferenceAtomicStore.ts#L161)
-- [functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts:229](../../../functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts#L229)
+- functions/src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore.ts:229 (당시 경로)
 
 현재 흐름: BalanceObservation → version/순서/receipt 판정 → canonical localCurrencyBalances와 legacy balances 둘 다 저장 → Home Preferences도 두 저장소를 조회
 

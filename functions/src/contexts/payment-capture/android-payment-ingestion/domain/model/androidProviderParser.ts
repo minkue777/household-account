@@ -36,10 +36,6 @@ export type AndroidProviderParseResult =
         readonly currency: "JPY";
         readonly amount: number;
       };
-      readonly balance?: {
-        readonly amountInWon: number;
-        readonly localCurrencyType: "gyeonggi" | "daejeon" | "sejong";
-      };
     }
   | {
       readonly kind: "Ignored" | "Rejected";

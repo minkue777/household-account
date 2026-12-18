@@ -10,7 +10,6 @@ const mockShowAlert = jest.fn().mockResolvedValue(undefined);
 let mockExpenses: Expense[] = [];
 let mockYearlyExpenses: Expense[] = [];
 let mockHouseholdKey = 'household-1';
-let mockCurrencyType = 'gyeonggi';
 
 jest.mock('@/lib/expenseService', () => ({
   addManualExpense: (...args: unknown[]) => mockAddManualExpense(...args),
@@ -36,18 +35,16 @@ jest.mock('@/contexts/LedgerReadModelContext', () => ({
     expenses: mockExpenses, isLoading: false, serverSnapshotReady: true, readError: null,
     displayedHousehold: null, setDisplayedHousehold: jest.fn(),
     yearSummary: { expenses: mockYearlyExpenses, total: null, error: null },
-    localCurrencyBalance: { currencyType: mockCurrencyType, balance: 972_229, updatedAt: null },
-    localCurrencySettled: true, localCurrencyReady: true,
     readRefreshKey: 'read-1', prefetchAdjacentPeriods: jest.fn(),
   }),
 }));
 jest.mock('@/features/home-preferences/homePreferences', () => ({
-  useHomePreferences: () => ({ configuration: { leftCard: 'localCurrencyBalance', rightCard: 'monthlySpent' }, ready: true, error: false }),
+  useHomePreferences: () => ({ configuration: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget' }, ready: true, error: false }),
 }));
 jest.mock('@/features/ledger/useLedgerHomeReadiness', () => ({ useLedgerHomeReadiness: jest.fn() }));
 jest.mock('@/features/ledger/useLedgerEditLink', () => ({ useLedgerEditLink: jest.fn() }));
 
-// Keep the real LedgerPage, summary cards, currency details and edit form.
+// Keep the real LedgerPage, summary cards and edit form.
 jest.mock('@/components/Calendar', () => ({
   __esModule: true,
   default: ({ onDateClick }: { onDateClick: (date: string) => void }) => <>
@@ -91,7 +88,6 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     mockExpenses = [original];
     mockYearlyExpenses = [];
     mockHouseholdKey = 'household-1';
-    mockCurrencyType = 'gyeonggi';
     mockShowAlert.mockResolvedValue(undefined);
   });
 
@@ -193,7 +189,7 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     expect(screen.getByRole('button', { name: '#여행' })).toBeInTheDocument();
   });
 
-  test('[T-LED-004][LED-010][DEC-057] 열린 지역화폐 상세에는 선택한 유형의 최신 거래만 표시한다', async () => {
+  test('[T-LED-004][LED-010][DEC-057] 잔액 카드 없이 날짜별 목록에서 지역화폐 유형과 무관하게 최신 거래를 편집할 수 있다', async () => {
     const selected = Array.from({ length: 41 }, (_, index): Expense => ({
       ...original, id: `gyeonggi-${index + 1}`, merchant: `경기 가맹점 ${index + 1}`,
       amount: 1_000 + index, cardType: 'captured', localCurrencyType: 'gyeonggi',
@@ -202,23 +198,19 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     const legacy = { ...original, id: 'legacy-local-currency', merchant: '유형 미상', cardType: 'local_currency' };
     mockExpenses = [...selected, other, legacy];
     const view = render(<LedgerPage transactionType="expense" />);
-    fireEvent.click(screen.getByText('지역화폐 잔액'));
+    expect(screen.queryByText('지역화폐 잔액')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '17일' }));
     expect(await screen.findAllByText(/^경기 가맹점 /)).toHaveLength(41);
-    expect(screen.queryByText('대전 결제')).not.toBeInTheDocument();
-    expect(screen.queryByText('유형 미상')).not.toBeInTheDocument();
+    expect(screen.getByText('대전 결제')).toBeInTheDocument();
+    expect(screen.getByText('유형 미상')).toBeInTheDocument();
 
-    mockCurrencyType = 'daejeon';
     mockExpenses = [{ ...selected[0], merchant: '정정된 결제', amount: 321 }, other, legacy];
     view.rerender(<LedgerPage transactionType="expense" />);
-    expect(screen.getByText('정정된 결제')).toBeInTheDocument();
     expect(screen.queryByText(/^경기 가맹점 /)).not.toBeInTheDocument();
-    expect(screen.queryByText('대전 결제')).not.toBeInTheDocument();
-    expect(screen.queryByText('유형 미상')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-    fireEvent.click(screen.getByText('지역화폐 잔액'));
-    expect(await screen.findByText('대전 결제')).toBeInTheDocument();
-    expect(screen.queryByText('정정된 결제')).not.toBeInTheDocument();
+    expect(screen.getByText('대전 결제')).toBeInTheDocument();
+    expect(screen.getByText('유형 미상')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('정정된 결제'));
+    expect(await screen.findByDisplayValue('정정된 결제')).toBeInTheDocument();
   });
 
   test('저장 즉시 편집창을 숨기고 선택 날짜가 비어도 실패 후 날짜·메모 초안을 복원한다', async () => {

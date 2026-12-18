@@ -98,7 +98,7 @@ Android Delivery
 
 현재 기능 모듈:
 
-[Android Host](../supporting-platform/modules/android-host/requirements.md) → [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md) → [결제 설정](../contexts/payment-capture/modules/payment-configuration/requirements.md) → [거래 원장](../contexts/household-finance/modules/ledger/requirements.md) → 선택 [지역화폐](../contexts/household-finance/modules/local-currency/requirements.md)
+[Android Host](../supporting-platform/modules/android-host/requirements.md) → [Android 결제 수집](../contexts/payment-capture/modules/android-payment-ingestion/requirements.md) → [결제 설정](../contexts/payment-capture/modules/payment-configuration/requirements.md) → [거래 원장](../contexts/household-finance/modules/ledger/requirements.md) → [지역화폐 결제 규칙](../contexts/household-finance/modules/local-currency/requirements.md)
 
 전환 전 기준선 흐름:
 
@@ -115,13 +115,13 @@ Android Delivery
 
 1. Android가 등록 package의 `AndroidRawNotification.v1`과 안정 observation ID를 만들고 Keystore 키 기반 AES-256-GCM write-ahead journal에 먼저 기록한다.
 2. 정상 경로는 WorkManager를 예약하지 않고 인증·App Check가 적용된 Functions에 즉시 제출한다. 임시 진단 원문은 이 경로와 경쟁하지 않도록 5초 뒤 best-effort로 전송한다.
-3. Functions Server Parser가 DEC-029의 공통 연도 Policy로 미래가 아닌 결제일을 확정하고 원문을 제외한 내부 `CaptureEnvelope.v1`을 만든다. 결제 후보와 잔액 관찰 중 하나 이상이 있으면 되며 balance-only를 허용한다.
+3. Functions Server Parser가 DEC-029의 공통 연도 Policy로 미래가 아닌 결제일을 확정하고 원문을 제외한 내부 `CaptureEnvelope.v1`을 만든다. 잔액 단독 알림은 원장에 기록하지 않는다.
 4. Payment Intake가 활성 Membership의 ActorContext와 source Policy를 검증하고 CaptureSubmissionReceipt가 idempotencyKey와 payloadHash를 claim한다.
 5. 결제 branch가 있으면 Payment Configuration이 인증된 현재 멤버의 카드만 조회해 한 건 이상 일치하는지 판정하고 Category Catalog로 mapping 참조를 검증한 뒤 가맹점 mapping을 결정한다.
 6. 결제 branch에서 Payment Capture가 DEC-003 fingerprint와 immutable CaptureProvenance를 생성한다.
 7. Ledger가 Android 현재 멤버를 creatorMemberId로 기록하고 fingerprint claim, Transaction, capture lineage, Outbox를 한 transaction으로 commit한다.
-8. 잔액 branch가 있으면 결제 parse·카드·Ledger 결과와 무관하게 Local Currency가 같은 observation key로 독립 반영한다.
-9. 모든 branch 실행 결과를 안정적인 downstream command key와 함께 root receipt에 마지막 한 번 저장한다. 최종 저장 전 중단은 하위 idempotency receipt로 결과를 재생한다.
+8. 기기 키 가구의 분류가 확정된 승인은 공개키로 저장한다. 추가 확인이 필요한 취소·미분류 거래는 영수증에 봉인한다.
+9. 재시도에서는 원장의 거래 식별자와 요청 지문을 이용해 이미 처리한 결과를 복구한다.
 10. payment branch의 새 거래가 확정되면 응답의 `quickEditSnapshot`을 expected SessionScope의 암호화 QuickEdit FIFO에 먼저 내구화하고 capture journal을 ack/delete한 뒤 Activity를 연다. 구버전 ID-only entry만 별도 Query를 사용한다.
 11. 직접 호출 실패, 일부 branch retryable 또는 follow-up enqueue 실패에서는 journal entry를 남기고 `APPEND_OR_REPLACE` WorkManager로 같은 idempotencyKey를 최대 72시간 재시도한다. Android 자동 푸시는 생성하지 않는다.
 
@@ -135,8 +135,7 @@ Android Delivery
 - Android는 Ledger·Payment Configuration 컬렉션을 직접 읽거나 쓰지 않는다.
 - 중복 tuple은 [DEC-003](../governance/decisions.md#dec-003)을 따르고 Ledger가 원자 강제한다.
 - 같은 idempotencyKey·payloadHash는 같은 결과를 재생하고, 같은 key의 다른 payloadHash는 `IdempotencyConflict`이며 어떤 downstream Command도 실행하지 않는다.
-- 거래와 잔액 결과, 거래와 알림 결과를 각각 분리한다.
-- 결제 후보가 거부·실패하거나 없어도 유효한 잔액 branch는 처리하고, 잔액 실패가 결제 branch를 롤백하지 않는다.
+- 지역화폐는 승인과 취소만 원장에 반영한다. 잔액은 저장하지 않는다. 알림 발송 실패는 기존 거래 저장을 취소하지 않는다.
 - 원 승인 증거와 capture ID는 사용자가 수정하는 가맹점·금액과 분리해 보존하고 모든 split/merge 파생 거래가 lineage를 유지한다.
 - Android 승인에서는 수집자별로 지정한 카드가 일치할 때 해당 멤버의 활성 아이폰에 편집 알림을 보낸다.
 - 타 멤버의 같은 카드사·wildcard 카드는 Android 승인 eligibility에 참여하지 않으며, 본인 카드가 여러 건 일치해도 거래 생성을 거부하지 않는다.
@@ -497,7 +496,7 @@ Firebase Scheduled Function
 Firebase Auth persistence → UID 확정
   ├─ 같은 UID의 Membership + Household metadata cache hit
   │    → SessionScope·가구 metadata 즉시 복원
-  │    → 월 원장·카테고리·지역화폐 Rules 보호 구독 시작
+  │    → 월 원장·카테고리 Rules 보호 구독 시작
   │    └─ Household 한 문서 서버 refresh 병렬 실행
   └─ cache miss
        → Access [ResolveSignedInUser]
@@ -512,10 +511,10 @@ Firebase Auth persistence → UID 확정
 ```
 
 1. Firebase Auth observer가 반환한 UID와 cache의 principalUid가 정확히 일치할 때만 cache hit이다. hit에는 Membership 연결과 마지막 Household 표시 metadata가 함께 있어야 하며, 둘을 원자 적용한 뒤 별도 Membership·Household 왕복을 기다리지 않고 업무 구독을 시작한다.
-2. 월 원장·카테고리·지역화폐는 첫 서버 snapshot부터 표시하고 Firestore Rules가 active Membership을 매 read에서 권위 검증한다. cache는 Rules나 Functions의 ActorContext 근거가 아니다.
+2. 월 원장·카테고리는 첫 서버 snapshot부터 표시하고 Firestore Rules가 active Membership을 매 read에서 권위 검증한다. cache는 Rules나 Functions의 ActorContext 근거가 아니다.
 3. Household 최신 정보는 `households/{householdId}` 한 문서의 비차단 refresh다. 정규화 결과가 cache와 다를 때만 화면·cache를 갱신하고, 일시 실패는 이미 시작한 업무 구독을 취소하지 않는다.
 4. cache miss와 `permission-denied`만 반복 실행 중 `ResolveSignedInUser`를 호출한다. 권한 거부 시 cache와 오류 listener는 즉시 지우되 해석 중 마지막 in-memory 화면은 유지한다. 같은 scope가 확인되면 read epoch로 재연결하고 first visit·다른 scope가 확인될 때만 기존 화면을 폐기한다. 마지막 검증 뒤 30분 같은 시간 조건이나 idle/background 주기 재검증은 두지 않는다.
-5. Firebase UID 변경은 이전 scope와 구독을 폐기한 뒤 새 UID의 cache hit/miss 절차를 적용한다. 내부 route 이동은 app-level 원장·지역화폐 구독을 유지하고, 월 원장만 선택 연·월 변경에서 교체한다.
+5. Firebase UID 변경은 이전 scope와 구독을 폐기한 뒤 새 UID의 cache hit/miss 절차를 적용한다. 내부 route 이동은 app-level 원장 구독을 유지하고, 월 원장만 선택 연·월 변경에서 교체한다.
 
 ### 기존 가구 키 사용자
 

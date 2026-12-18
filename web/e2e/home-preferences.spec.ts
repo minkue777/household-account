@@ -45,22 +45,21 @@ test('[T-HOME-002][T-HOME-003][HOME-001][HOME-003][HOME-004] 기본 홈 카드�
   await expect(page.locator('.balance-card-glass')).toHaveCount(2);
   await expect(page.locator('.balance-card-glass').first()).toContainText('월 지출');
   await expect(page.locator('.balance-card-glass').nth(1)).toContainText('월 잔여 예산');
-  const save = { ...scope, command: 'home.update-summary-preferences.v1', payload: { leftCard: 'yearlySpent', rightCard: 'localCurrencyBalance', expectedVersion: 0 }, commandId: 'e2e-home-config' };
+  const save = { ...scope, command: 'home.update-summary-preferences.v1', payload: { leftCard: 'yearlySpent', rightCard: 'monthlyRemainingBudget', expectedVersion: 0 }, commandId: 'e2e-home-config' };
   await executeHouseholdCommand(request, save);
   const stored = await documents(request, `households/${scope.householdId}/homePreferences`);
   expect(stored).toEqual([expect.objectContaining({
-    id: 'home', left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 1,
+    id: 'home', left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 1,
   })]);
   try {
     await expect(page.locator('.balance-card-glass').first()).toContainText('년 지출');
-    await expect(page.locator('.balance-card-glass').nth(1)).toContainText('지역화폐 잔액');
-    await expect(page.locator('.balance-card-glass').nth(1)).toContainText('데이터 없음');
+    await expect(page.locator('.balance-card-glass').nth(1)).toContainText('월 잔여 예산');
     expect(listens.length, '실제 Firestore Listen 전송을 진단 기록에 보존한다').toBeGreaterThan(0);
     await expect.poll(async () => (await responseObservation.read())?.entries ?? [], {
       message: '실제 Listen 응답에서 저장된 홈 설정 문서가 전달되는지 확인합니다.', timeout: 30_000,
     }).toContainEqual(expect.objectContaining({
       kind: 'documentChange', householdId: scope.householdId,
-      left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 1,
+      left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 1,
       updateTime: expect.any(String),
     }));
     expect(await responseObservation.read()).toMatchObject({
@@ -96,7 +95,7 @@ test('[T-HOME-002][T-HOME-003][HOME-001][HOME-003][HOME-004] 기본 홈 카드�
   expect(await documents(request, `households/${scope.householdId}/homePreferences`)).toEqual(stored);
   await expect(executeHouseholdCommand(request, { ...scope, command: save.command, payload: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget', expectedVersion: 0 } })).rejects.toThrow('HOME_CONFIGURATION_VERSION_MISMATCH');
   await expect(executeHouseholdCommand(request, { ...scope, command: save.command, payload: { leftCard: 'monthlySpent', rightCard: 'monthlySpent', expectedVersion: 1 } })).rejects.toThrow();
-  for (const leftCard of ['toString', 'constructor', '__proto__']) {
+  for (const leftCard of ['localCurrencyBalance', 'toString', 'constructor', '__proto__']) {
     await expect(executeHouseholdCommand(request, {
       ...scope, command: save.command, payload: { leftCard, rightCard: 'monthlySpent', expectedVersion: 1 },
     })).rejects.toThrow('UNSUPPORTED_HOME_CARD_TYPE');
@@ -104,7 +103,7 @@ test('[T-HOME-002][T-HOME-003][HOME-001][HOME-003][HOME-004] 기본 홈 카드�
   expect(await documents(request, `households/${scope.householdId}/homePreferences`)).toEqual(stored);
   await page.reload();
   await expect(page.locator('.balance-card-glass').first()).toContainText('년 지출');
-  await expect(page.locator('.balance-card-glass').nth(1)).toContainText('지역화폐 잔액');
+  await expect(page.locator('.balance-card-glass').nth(1)).toContainText('월 잔여 예산');
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: /홈 카드 구성/ })).toHaveCount(0);
 });
@@ -131,16 +130,16 @@ test('[T-HOME-002][HOME-004] 이전·다음 달 조회가 끝나기 전에도 �
     await expect.poll(() => Array.from(pending).sort()).toEqual(months);
     await executeHouseholdCommand(request, {
       ...scope, command: 'home.update-summary-preferences.v1', commandId: 'e2e-home-during-prefetch',
-      payload: { leftCard: 'yearlySpent', rightCard: 'localCurrencyBalance', expectedVersion: 0 },
+      payload: { leftCard: 'yearlySpent', rightCard: 'monthlyRemainingBudget', expectedVersion: 0 },
     });
     await expect(cards.first()).toContainText('년 지출');
-    await expect(cards.nth(1)).toContainText('지역화폐 잔액');
+    await expect(cards.nth(1)).toContainText('월 잔여 예산');
   } finally {
     release();
     await page.unrouteAll({ behavior: 'wait' });
   }
   await expect(cards.first()).toContainText('년 지출');
-  await expect(cards.nth(1)).toContainText('지역화폐 잔액');
+  await expect(cards.nth(1)).toContainText('월 잔여 예산');
 });
 
 test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전환하고 마스코트로 자산과 홈을 오간다', async ({ page }) => {
@@ -259,34 +258,32 @@ test('모바일 크리스마스 통계에서 기간을 선택하고 지출 홈�
   await expect(page.getByRole('heading', { name: '자산 추가', exact: true })).toBeVisible();
 });
 
-test('모바일 크리스마스 홈 카드에서 긴 잔액이 원 단위까지 한 줄에 들어가고 상세를 열 수 있다', async ({ page, request }) => {
+test('[T-HOME-004][HOME-002] 구형 잔액 카드가 월 지출로 바뀌고 긴 금액도 원 단위까지 한 줄에 보인다', async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const { householdId } = await createHouseholdThroughUi(page);
+  await addExpenseThroughUi(page, request, { merchant: '전세금', amount: 123_456_789 });
   await commitFixture(request, [
     {
       path: `households/${householdId}/homePreferences/home`,
       value: { left: 'LOCAL_CURRENCY_BALANCE', right: 'MONTHLY_REMAINING_BUDGET', selectedLocalCurrencyType: 'gyeonggi', aggregateVersion: 1 },
     },
-    {
-      path: `households/${householdId}/localCurrencyBalances/gyeonggi`,
-      value: { localCurrencyType: 'gyeonggi', balanceInWon: 123456789 },
-    },
   ]);
   await page.reload();
-  const card = page.getByRole('button', { name: /지역화폐 잔액/ });
+  const card = page.locator('.balance-card-glass').first();
+  await expect(card).toContainText('월 지출');
+  await expect(page.locator('.balance-card-glass').nth(1)).toContainText('월 잔여 예산');
+  await expect(page.getByText('지역화폐 잔액')).toHaveCount(0);
   const amount = card.getByText('123,456,789원', { exact: true });
   await expect(amount).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await expectInsideViewport(card);
   const fits = await amount.evaluate(node => {
     const rect = node.getBoundingClientRect();
-    const bounds = node.closest('button')!.getBoundingClientRect();
+    const bounds = node.closest('.balance-card-glass')!.getBoundingClientRect();
     return node.scrollWidth <= node.clientWidth && rect.left >= bounds.left && rect.right <= bounds.right
       && rect.height < 2 * parseFloat(getComputedStyle(node).lineHeight);
   });
   expect(fits).toBe(true);
-  await card.click();
-  await expect(page.getByRole('heading', { name: '지역화폐 지출내역' })).toBeVisible();
 });
 
 test('모바일 크리스마스 달력에서 월을 옮기고 말일을 선택하면 지출·수입 추가 창에 해당 날짜가 열린다', async ({ page }) => {

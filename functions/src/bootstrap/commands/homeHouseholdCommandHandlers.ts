@@ -92,26 +92,5 @@ export function createHomeHouseholdCommandHandlers(
         },
       },
     ],
-    [
-      "home.select-local-currency.v1",
-      {
-        async execute(context) {
-          const payload = record(context.envelope.payload);
-          if (
-            Object.keys(payload).some(
-              (field) => field !== "localCurrencyTypeId" && field !== "expectedVersion",
-            )
-          ) {
-            throw new HouseholdCommandRejection("INVALID_PAYLOAD");
-          }
-          return value(
-            await application.selectLocalCurrency({
-              ...input(context),
-              localCurrencyTypeId: payload.localCurrencyTypeId,
-            }),
-          );
-        },
-      },
-    ],
   ]);
 }

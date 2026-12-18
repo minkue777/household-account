@@ -6,9 +6,6 @@ import { createCaptureBranchSubmissionApplication } from '../../../src/contexts/
 import { createCaptureTransactionGatewayApplication } from '../../../src/contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication';
 import { FirebaseCaptureLedgerPersistence } from '../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence';
 import { FirebaseCaptureSubmissionReceiptStore, Sha256CapturePayloadFingerprint } from '../../../src/adapters/firebase/payment-capture/firebaseCaptureSubmissionReceiptStore';
-import { FirebaseLocalCurrencyBalanceStore } from '../../../src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore';
-import { createLocalCurrencyBalanceApplication } from '../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication';
-import { createBalanceObservationIntakeApplication } from '../../../src/contexts/household-finance/local-currency/application/balanceObservationIntakeApplication';
 import { paymentCommand } from '../../support/capture-submission-command';
 import { FirebaseShortcutCaptureIntakeAdapter, FirebaseShortcutHttpReceiptAdapter, Sha256ShortcutHttpHashAdapter } from '../../../src/adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure';
 import { FirebaseShortcutMessageDiagnosticAdapter } from '../../../src/adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic';
@@ -18,7 +15,7 @@ import { createShortcutCardMessageParser, createShortcutValueNormalizer } from '
 
 const projectId = 'demo-household-capture-financial-flow';
 const emulator = process.env.FIRESTORE_EMULATOR_HOST ? describe : describe.skip;
-emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
+emulator('실제 SDK Capture와 원장·Outbox', () => {
   let app: App;
   let db: Firestore;
   beforeAll(() => { app = initializeApp({ projectId }, `capture-flow-${Date.now()}`); db = getFirestore(app); });
@@ -41,11 +38,9 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
         merchantRules: [], activeCategoryIds: new Set(['etc']), defaultCategoryId: 'etc',
       } }) },
     });
-    const balanceApplication = createBalanceObservationIntakeApplication({ balances: createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(db), { now: () => '2026-07-19T01:05:01.000Z' }) });
-    const balance = vi.fn(balanceApplication.recordBalanceObservation);
     const transaction = vi.fn(gateway.record);
-    const application = createCaptureSubmissionApplication({ branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(db), payloads: new Sha256CapturePayloadFingerprint(), transactions: { record: transaction }, balances: { recordBalanceObservation: balance } }) });
-    return { application, balance, transaction };
+    const application = createCaptureSubmissionApplication({ branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(db), payloads: new Sha256CapturePayloadFingerprint(), transactions: { record: transaction } }) });
+    return { application, transaction };
   }
 
   it.each(['정상', '실패', '지연'])('[IOS-014] 원문 진단 %s에도 같은 HTTP 요청의 승인·거부 결과와 완료 기록이 일치한다', async mode => {
@@ -212,27 +207,34 @@ emulator('실제 SDK Capture와 원장·잔액·Outbox', () => {
     expect(await rows('outboxEvents')).toEqual(events);
   }, 30_000);
 
-  it('[T-BAL-008][T-ING-BAL-001][BAL-005][ING-009] 잔액 실패 뒤 실제 원장을 다시 호출하지 않고 잔액만 저장하며 재전송은 version·이벤트를 보존한다', async () => {
-    const { application, balance, transaction } = setup();
-    balance.mockRejectedValueOnce(new Error('TEST_BALANCE_UNAVAILABLE'));
+  it('[T-BAL-003][BAL-003][T-BAL-008][T-ING-BAL-001][BAL-005][ING-009] 기존 복합 제출을 재전송해도 원장만 복구하고 이전 잔액과 홈 설정을 바꾸지 않는다', async () => {
+    const { application, transaction } = setup();
+    const old = db.doc('households/household-1/localCurrencyBalances/gyeonggi');
+    await old.set({ balanceInWon: 80000, balanceVersion: 3 });
+    const before = await old.get();
+    transaction.mockRejectedValueOnce(new Error('LEDGER_UNAVAILABLE'));
     const command = paymentCommand({ rootIdempotencyKey: 'partial', originChannel: 'android-notification', balance: { branchId: 'partial-balance', currencyType: 'gyeonggi', balanceInWon: 55000, observedAt: '2026-07-19T10:05:01+09:00' } });
-    expect(await application.submit(command)).toMatchObject({ kind: 'success', value: { completion: 'partial-retryable', transactionResult: { kind: 'created' }, balanceResult: { kind: 'retryableFailure' } } });
-    const firstLedger = await rows('households/household-1/ledgerTransactions');
-    expect(firstLedger).toHaveLength(1);
+    expect(await application.submit(command)).toMatchObject({ kind: 'success', value: {
+      completion: 'partial-retryable', transactionResult: { kind: 'retryableFailure' },
+      balanceResult: { kind: 'rejected', code: 'BALANCE_TRACKING_DISABLED' },
+    } });
+    expect(await rows('households/household-1/ledgerTransactions')).toEqual([]);
     const completed = await application.submit(command);
-    expect(completed).toMatchObject({ kind: 'success', value: { completion: 'terminal', balanceResult: { kind: 'recorded', balanceVersion: 1 } } });
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(balance).toHaveBeenCalledTimes(2);
-    const storedBalance = await rows('households/household-1/localCurrencyBalances');
-    expect(storedBalance).toEqual([expect.objectContaining({ balanceInWon: 55000, balanceVersion: 1 })]);
+    expect(completed).toMatchObject({ kind: 'success', value: {
+      completion: 'terminal', transactionResult: { kind: 'created' },
+      balanceResult: { kind: 'rejected', code: 'BALANCE_TRACKING_DISABLED' },
+    } });
     const events = await rows('outboxEvents');
-    expect(events).toHaveLength(3);
-    expect(events).toEqual(expect.arrayContaining(['TransactionRecorded', 'LocalCurrencyBalanceChanged', 'HomeConfigurationChanged'].map(eventType => expect.objectContaining({ eventType }))));
+    const ledger = await rows('households/household-1/ledgerTransactions');
+    expect(ledger).toHaveLength(1);
+    expect(events).toEqual([expect.objectContaining({ eventType: 'TransactionRecorded' })]);
     expect(await application.submit(command)).toEqual(completed);
-    expect(await rows('households/household-1/ledgerTransactions')).toEqual(firstLedger);
-    expect(await rows('households/household-1/localCurrencyBalances')).toEqual(storedBalance);
+    expect(await rows('households/household-1/ledgerTransactions')).toEqual(ledger);
     expect(await rows('outboxEvents')).toEqual(events);
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(balance).toHaveBeenCalledTimes(2);
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect((await old.get()).updateTime).toEqual(before.updateTime);
+    expect(await rows('households/household-1/balanceObservationReceipts')).toEqual([]);
+    expect((await db.doc('households/household-1').get()).data()?.homeSummaryConfigVersion).toBe(2);
+    expect((await rows('households/household-1/captureSubmissionReceipts'))[0]).not.toHaveProperty('balance');
   }, 30_000);
 });

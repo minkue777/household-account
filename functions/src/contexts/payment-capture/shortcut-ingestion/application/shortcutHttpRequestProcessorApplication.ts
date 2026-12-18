@@ -1,3 +1,4 @@
+import { v1ReceiptSuffix } from "../../android-payment-ingestion/public";
 import type { ShortcutHttpRequestProcessorInputPort } from "./ports/in/shortcutHttpRequestProcessorInputPort";
 import type {
   ShortcutHttpCredentialAuthorizationPort,
@@ -39,7 +40,7 @@ function processingError(
 }
 
 function notificationStatus(result: ShortcutHttpRequestProcessingResult): CardNotificationStatus {
-  if (result.kind === "balance-recorded" || result.kind === "device-saved") return "recorded";
+  if (result.kind === "device-saved") return "recorded";
   if (result.kind === "error") {
     if (result.code === "CARD_NOT_REGISTERED_FOR_ACTOR") return "unregistered";
     return result.retryable ? "review" : "unsupported";
@@ -160,7 +161,7 @@ async function processAuthorizedPayment(
       zoneId: "Asia/Seoul",
     });
     // 잔액 전용 알림도 정상적으로 인식한 메시지입니다. 금액이나 진단 원문을 남기지 않습니다.
-    if (parsed.kind === "Classified" || parsed.kind === "BalanceOnly") return await finish({ kind: "classified" });
+    if (parsed.kind === "Classified") return await finish({ kind: "classified" });
     if (parsed.kind === "Rejected") {
       // 진단이 지연되어도 같은 요청에 반환할 거부 결과를 먼저 확정합니다.
       const [result] = await Promise.all([
@@ -170,7 +171,11 @@ async function processAuthorizedPayment(
       return result;
     }
 
+    const suffix = parsed.kind === "Parsed" && parsed.localCurrencyType
+      ? v1ReceiptSuffix(input.normalizedMessage, parsed.localCurrencyType)
+      : undefined;
     const intake = await dependencies.intake.submit({
+      ...(suffix ? { v1ReceiptSuffix: suffix } : {}),
       commandId,
       credentialId,
       payloadHash,
@@ -179,7 +184,7 @@ async function processAuthorizedPayment(
       parsed,
     });
     let result: ShortcutHttpRequestProcessingResult;
-    if (intake.kind === "balance-recorded" || intake.kind === "device-saved") return await finish(intake);
+    if (intake.kind === "device-saved") return await finish(intake);
     if (intake.kind === "retryable-failure") {
       result = processingError(
         "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE",

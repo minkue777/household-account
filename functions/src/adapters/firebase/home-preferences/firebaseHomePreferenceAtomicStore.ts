@@ -10,21 +10,16 @@ import type {
   HomePreferenceCommandState,
 } from "../../../platform/home-preferences/application/ports/out/homePreferenceAtomicStorePort";
 import {
-  DEFAULT_HOME_CONFIGURATION,
-  WEB_HOME_CARD_TYPE,
-  isHomeCardType,
+  homeCards,
   type HomeCardType,
 } from "../../../platform/home-preferences/domain/homeSummary";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
-import { SUPPORTED_LOCAL_CURRENCY_TYPES } from "../../../contexts/household-finance/local-currency/domain/model/localCurrencyBalance";
-import { autoSelectFirstLocalCurrency } from "../../../platform/home-preferences/application/homePreferenceRuntimeApplication";
 
 const RECEIPT_CONTEXT = "home-preferences";
 const RETENTION_MILLIS = 30 * 24 * 60 * 60 * 1_000;
 
 const CANONICAL_TO_WEB = Object.freeze({
-  LOCAL_CURRENCY_BALANCE: "localCurrencyBalance",
   MONTHLY_REMAINING_BUDGET: "monthlyRemainingBudget",
   MONTHLY_EXPENSE: "monthlySpent",
   YEARLY_EXPENSE: "yearlySpent",
@@ -32,17 +27,6 @@ const CANONICAL_TO_WEB = Object.freeze({
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function text(
-  data: FirebaseFirestore.DocumentData | undefined,
-  ...fields: string[]
-): string | undefined {
-  for (const field of fields) {
-    const value = data?.[field];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
-  }
-  return undefined;
 }
 
 function number(
@@ -59,11 +43,6 @@ function number(
   return fallback;
 }
 
-function canonicalCard(value: unknown, fallback: HomeCardType): HomeCardType {
-  if (isHomeCardType(value)) return value;
-  return typeof value === "string" ? WEB_HOME_CARD_TYPE.get(value) ?? fallback : fallback;
-}
-
 function currentState(input: {
   readonly householdId: string;
   readonly canonical: firestore.DocumentSnapshot;
@@ -77,20 +56,9 @@ function currentState(input: {
     !Array.isArray(household.homeSummaryConfig)
       ? (household.homeSummaryConfig as Record<string, unknown>)
       : {};
-  const selected =
-    text(canonical, "selectedLocalCurrencyType") ??
-    text(household, "selectedLocalCurrencyType", "selectedLocalCurrencyTypeId");
   return {
     householdId: input.householdId,
-    left: canonicalCard(
-      canonical?.left ?? legacyConfig.leftCard,
-      DEFAULT_HOME_CONFIGURATION.left,
-    ),
-    right: canonicalCard(
-      canonical?.right ?? legacyConfig.rightCard,
-      DEFAULT_HOME_CONFIGURATION.right,
-    ),
-    ...(selected === undefined ? {} : { selectedLocalCurrencyType: selected }),
+    ...homeCards(canonical?.left ?? legacyConfig.leftCard, canonical?.right ?? legacyConfig.rightCard),
     aggregateVersion: number(
       canonical,
       number(household, 0, "homeSummaryConfigVersion"),
@@ -98,20 +66,6 @@ function currentState(input: {
       "version",
     ),
   };
-}
-
-function currencyTypes(
-  canonical: readonly firestore.DocumentSnapshot[],
-  legacy: readonly firestore.DocumentSnapshot[],
-): Set<string> {
-  const types = new Set<string>();
-  for (const snapshots of [canonical, legacy]) {
-    for (const snapshot of snapshots) {
-      const type = text(snapshot.data(), "localCurrencyType", "currencyType");
-      if (type !== undefined && type !== "legacy-unknown") types.add(type);
-    }
-  }
-  return types;
 }
 
 function receiptReference(
@@ -133,48 +87,6 @@ function expiry(occurredAt: string) {
   );
 }
 
-/** 결제와 잔액을 함께 저장할 때도 모든 읽기가 끝난 뒤 홈 선택을 기록한다. */
-export async function prepareFirstLocalCurrencySelection(
-  database: firestore.Firestore,
-  transaction: firestore.Transaction,
-  householdId: string,
-  type: string,
-  occurredAt: string,
-) {
-  const household = database.collection("households").doc(householdId);
-  const preference = household.collection("homePreferences").doc("home");
-  const [householdSnapshot, canonical] = await transaction.getAll(household, preference);
-  if (!householdSnapshot.exists) return;
-  const current = currentState({ householdId, canonical, household: householdSnapshot });
-  if (current.selectedLocalCurrencyType !== undefined) return;
-
-  // 임의 ID인 구형 자료만 범위 조회한다. 새 잔액은 유형이 문서 ID이고 이번 유형은 이미 안다.
-  const fields = ["localCurrencyType", "currencyType"];
-  const legacy = await transaction.get(database.collection("balances").where("householdId", "==", householdId).select(...fields));
-  const available = currencyTypes([], legacy.docs);
-  available.add(type);
-  // 이미 두 종류가 확인되면 다른 잔액을 읽어도 첫 화폐를 자동 지정할 수 없습니다.
-  if (available.size > 1) return;
-  const balances = household.collection("localCurrencyBalances");
-  const others = SUPPORTED_LOCAL_CURRENCY_TYPES.filter(id => id !== type).map(id => balances.doc(id));
-  for (const other of currencyTypes(await transaction.getAll(...others, { fieldMask: fields }), [])) available.add(other);
-  const selection = autoSelectFirstLocalCurrency(current, available);
-  if (!selection.changed || selection.selectedType === undefined) return;
-  const version = current.aggregateVersion + 1;
-  return () => {
-    transaction.set(preference, { householdId, left: current.left, right: current.right,
-      selectedLocalCurrencyType: selection.selectedType, aggregateVersion: version, schemaVersion: 2,
-      updatedAt: FieldValue.serverTimestamp(), ...(!canonical.exists ? { createdAt: FieldValue.serverTimestamp() } : {}) }, { merge: true });
-    transaction.set(household, { selectedLocalCurrencyType: selection.selectedType, homeSummaryConfigVersion: version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    new FirebaseTransactionalOutbox(database).append(transaction, {
-      eventId: `${hash(`${householdId}\u0000home-auto-select\u0000${version}`)}-home-preference`, eventType: "HomeConfigurationChanged.v1",
-      householdId, aggregateId: `home-preferences:${householdId}`, aggregateVersion: version, occurredAt,
-      correlationId: `home-auto-select:${householdId}`, causationId: `local-currency:${type}`,
-      payload: { changedField: "local-currency", left: current.left, right: current.right, selectedLocalCurrencyType: selection.selectedType },
-    });
-  };
-}
-
 export class FirebaseHomePreferenceAtomicStore
   implements HomePreferenceAtomicStorePort
 {
@@ -189,8 +101,6 @@ export class FirebaseHomePreferenceAtomicStore
   > {
     const household = this.database.collection("households").doc(metadata.householdId);
     const preference = household.collection("homePreferences").doc("home");
-    const canonicalBalances = household.collection("localCurrencyBalances");
-    const legacyBalances = this.database.collection("balances");
     const receipt = receiptReference(this.database, metadata);
 
     try {
@@ -217,13 +127,7 @@ export class FirebaseHomePreferenceAtomicStore
           canonical: preferenceSnapshot,
           household: householdSnapshot,
         });
-        const mutation = await decide(current, async () => {
-          const [canonical, legacy] = await Promise.all([
-            transaction.get(canonicalBalances),
-            transaction.get(legacyBalances.where("householdId", "==", metadata.householdId)),
-          ]);
-          return currencyTypes(canonical.docs, legacy.docs);
-        });
+        const mutation = decide(current);
         if ("kind" in mutation) return mutation;
 
         if (mutation.writes) {
@@ -233,12 +137,6 @@ export class FirebaseHomePreferenceAtomicStore
               householdId: metadata.householdId,
               left: mutation.state.left,
               right: mutation.state.right,
-              ...(mutation.state.selectedLocalCurrencyType === undefined
-                ? { selectedLocalCurrencyType: FieldValue.delete() }
-                : {
-                    selectedLocalCurrencyType:
-                      mutation.state.selectedLocalCurrencyType,
-                  }),
               aggregateVersion: mutation.state.aggregateVersion,
               schemaVersion: 2,
               updatedAt: FieldValue.serverTimestamp(),
@@ -256,12 +154,6 @@ export class FirebaseHomePreferenceAtomicStore
                 rightCard: CANONICAL_TO_WEB[mutation.state.right],
               },
               homeSummaryConfigVersion: mutation.state.aggregateVersion,
-              ...(mutation.state.selectedLocalCurrencyType === undefined
-                ? { selectedLocalCurrencyType: FieldValue.delete() }
-                : {
-                    selectedLocalCurrencyType:
-                      mutation.state.selectedLocalCurrencyType,
-                  }),
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true },
@@ -278,15 +170,9 @@ export class FirebaseHomePreferenceAtomicStore
             correlationId: metadata.commandId,
             causationId: metadata.commandId,
             payload: {
-              changedField: mutation.changedField ?? "summary-cards",
+              changedField: "summary-cards",
               left: mutation.state.left,
               right: mutation.state.right,
-              ...(mutation.state.selectedLocalCurrencyType === undefined
-                ? {}
-                : {
-                    selectedLocalCurrencyType:
-                      mutation.state.selectedLocalCurrencyType,
-                  }),
             },
           });
         }

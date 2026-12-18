@@ -26,16 +26,16 @@ function card(label: string) {
 }
 
 describe('요약 카드의 준비·실패·값 표시 계약', () => {
-  test('[T-HOME-001][HOME-003] source failure, observed zero and NoData remain distinct while the other card stays usable', () => {
-    const props = { currentYear: 2026, currentMonth: 7, expenses: [], yearlySpent: null, summaryConfig: { leftCard: 'localCurrencyBalance' as const, rightCard: 'monthlySpent' as const }, transactionType: 'expense' as const, localCurrencyBalance: null };
-    const { rerender } = render(<BalanceCards {...props} sourceErrors={{ localCurrencyBalance: true }} />);
-    expect(card('지역화폐 잔액').getByText('조회 실패')).toBeInTheDocument();
+  test('[T-HOME-001][HOME-003] 한 카드의 조회 실패, 대기, 확인된 0원을 구분하고 다른 카드는 계속 표시한다', () => {
+    const props = { currentYear: 2026, currentMonth: 7, expenses: [], yearlySpent: null, summaryConfig: { leftCard: 'yearlySpent' as const, rightCard: 'monthlySpent' as const }, transactionType: 'expense' as const };
+    const { rerender } = render(<BalanceCards {...props} sourceErrors={{ yearlySpent: true }} />);
+    expect(card('2026년 지출').getByText('조회 실패')).toBeInTheDocument();
     expect(card('7월 지출').getByText('0')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('일부 카드');
     rerender(<BalanceCards {...props} />);
-    expect(card('지역화폐 잔액').getByText('데이터 없음')).toBeInTheDocument();
-    rerender(<BalanceCards {...props} localCurrencyBalance={{ balance: 0, currencyType: 'gyeonggi', updatedAt: null }} />);
-    expect(card('지역화폐 잔액').getByText('0')).toBeInTheDocument();
+    expect(card('2026년 지출').getByText('-')).toBeInTheDocument();
+    rerender(<BalanceCards {...props} yearlySpent={0} />);
+    expect(card('2026년 지출').getByText('0')).toBeInTheDocument();
   });
   beforeEach(() => {
     mockUseCategoryContext.mockReturnValue({
@@ -55,31 +55,26 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
     } as ReturnType<typeof useCategoryContext>);
   });
 
-  test('금액에만 원을 표시하고 상세 조회가 가능한 카드만 버튼으로 연다', () => {
-    const onLocalCurrencyClick = jest.fn();
+  test('월 지출과 예산에만 원을 표시하고 잔액 버튼은 렌더링하지 않는다', () => {
     const props = {
       currentYear: 2026, currentMonth: 7, yearlySpent: null, transactionType: 'expense' as const,
-      summaryConfig: { leftCard: 'localCurrencyBalance', rightCard: 'monthlyRemainingBudget' } as const,
-      localCurrencyBalance: { balance: 0, currencyType: 'gyeonggi', updatedAt: null },
-      expenses: [{ ...expense, amount: 3200 }], onLocalCurrencyClick,
+      summaryConfig: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget' } as const,
+      expenses: [{ ...expense, amount: 3200 }],
     };
     const { rerender } = render(<BalanceCards {...props} />);
     expect(card('7월 잔여 예산').getByText('-3,000')).toHaveTextContent('-3,000원');
-    const balance = screen.getByRole('button');
-    expect(balance).toHaveAccessibleName(/지역화폐 잔액/);
-    expect(balance).toHaveTextContent('0원');
-    fireEvent.click(balance);
-    expect(onLocalCurrencyClick).toHaveBeenCalledWith('gyeonggi');
-    rerender(<BalanceCards {...props} sourceErrors={{ localCurrencyBalance: true }} />);
+    expect(card('7월 지출').getByText('3,200')).toHaveTextContent('3,200원');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(card('지역화폐 잔액').getByText('조회 실패')).toHaveTextContent(/^조회 실패$/);
+    rerender(<BalanceCards {...props} sourceErrors={{ monthlySpent: true }} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(card('7월 지출').getByText('조회 실패')).toHaveTextContent(/^조회 실패$/);
   });
 
   test('월 이동 중 수입 상세를 빈 내역으로 열지 않고 확인된 0원은 열 수 있다', () => {
     const onMonthlyIncomeClick = jest.fn();
     const props = {
       currentYear: 2026, currentMonth: 7, yearlySpent: 5000, transactionType: 'income' as const,
-      expenses: [], localCurrencyBalance: null, onMonthlyIncomeClick, onYearlyIncomeClick: jest.fn(),
+      expenses: [], onMonthlyIncomeClick, onYearlyIncomeClick: jest.fn(),
       summaryConfig: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget' } as const,
     };
     const { rerender } = render(<BalanceCards {...props} ledgerReady={false} />);
@@ -99,7 +94,7 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
   test('기존에 같은 카드를 두 장 저장한 가구도 구성을 바꾸면 새 카드 두 장만 보인다', () => {
     const props = {
       currentYear: 2026, currentMonth: 7, yearlySpent: 5000, transactionType: 'expense' as const,
-      expenses: [expense], localCurrencyBalance: null,
+      expenses: [expense],
     };
     const { rerender } = render(
       <BalanceCards {...props} summaryConfig={{ leftCard: 'monthlySpent', rightCard: 'monthlySpent' }} />
@@ -124,7 +119,6 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
         rightCard: 'monthlySpent' as const,
       },
       transactionType: 'expense' as const,
-      localCurrencyBalance: null,
     };
     const { rerender } = render(
       <BalanceCards {...props} ledgerReady={false} categoriesReady={false} />
@@ -143,31 +137,5 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
       <BalanceCards {...props} ledgerReady={true} categoriesReady={true} />
     );
     expect(card('7월 잔여 예산').getByText('100')).toBeInTheDocument();
-  });
-
-  test('지역화폐가 먼저 도착하면 원장 대기와 무관하게 즉시 표시한다', () => {
-    render(
-      <BalanceCards
-        currentYear={2026}
-        currentMonth={7}
-        expenses={[]}
-        yearlySpent={null}
-        summaryConfig={{
-          leftCard: 'localCurrencyBalance',
-          rightCard: 'monthlySpent',
-        }}
-        transactionType="expense"
-        localCurrencyBalance={{
-          currencyType: 'gyeonggi',
-          balance: 12_345,
-          updatedAt: new Date('2026-07-28T00:00:00.000Z'),
-        }}
-        ledgerReady={false}
-        categoriesReady={false}
-      />
-    );
-
-    expect(card('지역화폐 잔액').getByText('12,345')).toBeInTheDocument();
-    expect(card('7월 지출').getByText('-')).toBeInTheDocument();
   });
 });

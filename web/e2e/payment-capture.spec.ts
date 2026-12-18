@@ -38,7 +38,7 @@ test('[T-PARSE-001][PARSE-TOSS-001][CARD-004][ING-SAVE-004][ING-008] 토스쇼�
   expect(await ledgerRecords(request)).toHaveLength(1);
 });
 
-test('[T-PARSE-001][PARSE-DAEJEON-001][ING-SAVE-004][BAL-002] 대전 카드 상품명에 관계없이 실제 가맹점과 잔액을 저장하고 재전송을 중복 생성하지 않는다', async ({ page, request }) => {
+test('[T-PARSE-001][PARSE-DAEJEON-001][ING-SAVE-004][BAL-002] 대전 카드 상품명에 관계없이 잔액 없이 실제 가맹점을 저장하고 재전송을 중복 생성하지 않는다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '대전사랑카드', '1357');
   for (const [title, merchant] of [['온통대전 1Q체크카드', '테스트 카페'], ['온통대전 농협 체크카드', '테스트 약국']]) {
@@ -52,15 +52,15 @@ test('[T-PARSE-001][PARSE-DAEJEON-001][ING-SAVE-004][BAL-002] 대전 카드 상�
     const first = await submitRaw(request, actor, raw);
     expect(first.transactionResult.kind).toBe('created');
     expect(first.transactionResult.quickEditSnapshot).toMatchObject({ merchant, amountInWon: 1700 });
-    expect(first.balanceResult.kind).toBe('recorded');
+    expect(first).not.toHaveProperty('balanceResult');
     const balances = await records(request, `households/${actor.householdId}/localCurrencyBalances`);
-    expect(balances).toEqual([expect.objectContaining({ localCurrencyType: 'daejeon', balanceInWon: 42913 })]);
+    expect(balances).toEqual([]);
     expect(await submitRaw(request, actor, raw)).toEqual(first);
     expect(await records(request, `households/${actor.householdId}/localCurrencyBalances`)).toEqual(balances);
     const duplicate = await submitRaw(request, actor, { ...raw, observationId: randomUUID() });
     expect(duplicate.transactionResult).toMatchObject({ kind: 'duplicate', existingTransactionId: first.transactionResult.transactionId });
     expect((await ledgerRecords(request)).find(row => row.id === first.transactionResult.transactionId)).toMatchObject({
-      merchant, originalMerchant: merchant, amountInWon: 1700, cardDisplay: '대전사랑카드(1357)',
+      merchant, originalMerchant: merchant, amountInWon: 1700, cardDisplay: '대전사랑카드(1357)', localCurrencyType: 'daejeon',
       accountingDate: '2026-10-11', localTime: '09:11', creatorMemberId: actor.memberId,
     });
     expect((await records(request, `households/${actor.householdId}/captureRecords`)).find(row => row.transactionId === first.transactionResult.transactionId)).toMatchObject({
@@ -167,7 +167,7 @@ test('[T-PARSE-002][PARSE-KB-001][CAN-003][CAN-007] 국민 매출취소는 가�
   expect(await ledgerRecords(request)).toHaveLength(0);
 });
 
-test('[T-PARSE-002][PARSE-GYEONGGI-001][CAN-003][CAN-007][ING-008][BAL-003] 경기지역화폐 취소는 두 원승인만 제거하고 최종 결제·최신 잔액·재전송을 보존한다', async ({ page, request }) => {
+test('[T-PARSE-002][PARSE-GYEONGGI-001][CAN-003][CAN-007][ING-008][BAL-003] 경기지역화폐 취소는 두 원승인만 제거하고 잔액 저장 없이 최종 결제와 재전송을 보존한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '경기지역화폐');
   const date = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -185,13 +185,13 @@ test('[T-PARSE-002][PARSE-GYEONGGI-001][CAN-003][CAN-007][ING-008][BAL-003] 경�
   expect(actual.transactionResult.kind).toBe('created');
   const balancePath = `households/${actor.householdId}/localCurrencyBalances`;
   const latestBalance = await records(request, balancePath);
-  expect(latestBalance).toEqual([expect.objectContaining({ balanceInWon: 96500 })]);
-  // 이미 더 최신 잔액을 받은 뒤 늦게 도착한 취소도 원장은 취소해야 합니다.
+  expect(latestBalance).toEqual([]);
+  // 이미 다음 승인을 받은 뒤 늦게 도착한 취소도 원장은 취소해야 합니다.
   for (const [amount, minute, original] of [[4000, '03', first], [7000, '04', second]] as const) {
     const cancellation = raw(amount, minute, 100000, true);
     const cancelled = await submitRaw(request, actor, cancellation);
     expect(cancelled.transactionResult).toEqual({ kind: 'cancelled', transactionIds: [original.transactionResult.transactionId] });
-    expect(cancelled.balanceResult).toMatchObject({ kind: 'recorded', status: 'staleIgnored' });
+    expect(cancelled).not.toHaveProperty('balanceResult');
     expect(await submitRaw(request, actor, cancellation)).toEqual(cancelled);
   }
   expect(await records(request, balancePath)).toEqual(latestBalance);
@@ -290,22 +290,21 @@ test('[ING-002][ING-005][ING-SAVE-001][CARD-004][SYS-003][SYS-007] 출처·인�
   expect(await ledgerRecords(request)).toHaveLength(0);
 });
 
-test('[ING-008][ING-009][BAL-001][BAL-002][BAL-003][BAL-005] 카드가 없어 거래가 거절돼도 세 지역 잔액은 독립 저장되고 같은 입력 재생은 version을 증가시키지 않는다', async ({ page, request }) => {
+test('[ING-008][ING-009][BAL-001][BAL-002][BAL-003][BAL-005] 미등록 카드와 잔액 전용 알림은 재전송해도 잔액이나 거래를 쓰지 않는다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const golden = JSON.parse(readFileSync(resolve(process.cwd(), '../contracts/fixtures/payment-capture/android-provider-parser-golden.v1.json'), 'utf8'));
   for (const id of ['gyeonggi-payment-and-balance', 'daejeon-detail-payment-and-balance', 'sejong-balance-only']) {
     const example = golden.cases.find((entry: any) => entry.caseId === id);
     const raw = { contractVersion: 'android-raw-notification.v1', observationId: `balance-${randomUUID()}`, packageName: example.source.packageName, notification: example.raw };
     const first = await submitRaw(request, actor, raw);
-    expect(first.balanceResult.kind).toBe('recorded');
+    expect(first).not.toHaveProperty('balanceResult');
     if (example.expected.payment) expect(first.transactionResult.kind).toBe('rejected');
     else expect(first.transactionResult).toBeUndefined();
     const repeat = await submitRaw(request, actor, raw);
     expect(repeat).toEqual(first);
   }
   const balances = await records(request, `households/${actor.householdId}/localCurrencyBalances`);
-  expect(balances).toHaveLength(3);
-  expect(balances.map(row => row.balanceInWon).sort((a, b) => a - b)).toEqual([32000, 44000, 83000]);
+  expect(balances).toEqual([]);
   expect(await ledgerRecords(request)).toHaveLength(0);
 });
 

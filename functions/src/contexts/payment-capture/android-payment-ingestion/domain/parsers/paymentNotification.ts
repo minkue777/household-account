@@ -22,18 +22,19 @@ export function parsePaymentNotification(
   const parser = source ? source.parser : smsBillProviderParser;
   const result = parser?.parse(context) ?? ignoredParseFailure("UNRECOGNIZED_BANK_NOTICE");
   if (result.kind !== "Parsed") {
+    if (result.notice) return result;
     const notice = classifyFinancialNotice(context, source?.packageName);
     return notice ? { kind: "Ignored", code: "FINANCIAL_NOTICE", notice } : result;
   }
   if (isPaymentPromotion(body)) return ignoredParseFailure("PROMOTION");
-  const { payment, balance } = result;
+  const { payment } = result;
   const transaction = payment ?? result.foreignCurrencyPayment;
   if (!transaction) return result;
   if (/거절|거부|실패|미승인|부분\s*취소|(?:승인|취소)\s*(?:요청|신청)/u.test(title) ||
       (title.includes("취소") && transaction.type === "approval") ||
       (payment && payment.amountInWon <= 0) ||
       (!transaction.localCurrencyType && /^알\s*수\s*없음$/u.test(transaction.merchant))) {
-    return balance ? { kind: "Parsed", balance } : ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+    return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
   }
   return result;
 }

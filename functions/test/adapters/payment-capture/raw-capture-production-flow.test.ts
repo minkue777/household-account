@@ -21,7 +21,6 @@ const actor = { principalId: "uid", householdId: "house", actingMemberId: "membe
 function setup(exchangeRates?: PaymentExchangeRatePort) {
   const memory = new InMemoryFirestore();
   const database = memory as unknown as firestore.Firestore;
-  const balance = vi.fn(async (_actor: unknown, _observation: unknown) => ({ kind: "success" as const, status: "created" as const, balanceId: "balance", balanceVersion: 1 }));
   const configuration = { load: vi.fn(async (_input: { householdId: string; actingMemberId: string }): Promise<CaptureConfigurationQueryResult> => ({ kind: "available" as const, value: {
       cards: [
         { cardId: "l", ownerMemberId: "member", companyLabel: "롯데", lastFour: "7812", lifecycleState: "active" as const },
@@ -36,7 +35,7 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
     ledger: new FirebaseCaptureLedgerPersistence(database),
   });
   const submissions = createCaptureSubmissionApplication({
-    branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(database), payloads: new Sha256CapturePayloadFingerprint(), transactions: gateway, balances: { recordBalanceObservation: balance } }),
+    branches: createCaptureBranchSubmissionApplication({ receipts: new FirebaseCaptureSubmissionReceiptStore(database), payloads: new Sha256CapturePayloadFingerprint(), transactions: gateway }),
   });
   const parser = createAndroidProviderParser();
   const raw = createAndroidRawNotificationSubmissionApplication({ parser, submissions, exchangeRates, payloads: new Sha256AndroidRawNotificationHasher(), clock: { now: () => "2026-09-06T00:00:00.000Z" } });
@@ -51,7 +50,7 @@ function setup(exchangeRates?: PaymentExchangeRatePort) {
       actor: { principalUid: actor.principalId, householdId: actor.householdId, actingMemberId, capabilities: ["paymentCapture:submit"] },
     });
   };
-  return { memory, balance, configuration, parser, shortcut, submit: (notification: AndroidRawNotificationInput["notification"], packageName = "com.samsung.android.messaging", observationId = "observation.flow") => raw.submit({ actor, input: { contractVersion: "android-raw-notification.v1", observationId, packageName, notification } }) };
+  return { memory, configuration, parser, shortcut, submit: (notification: AndroidRawNotificationInput["notification"], packageName = "com.samsung.android.messaging", observationId = "observation.flow") => raw.submit({ actor, input: { contractVersion: "android-raw-notification.v1", observationId, packageName, notification } }) };
 }
 
 describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () => {
@@ -84,7 +83,7 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
       const result = await subject.submit({ title: "테스트은행", text: "[Web발신]\n" + text, postedAt: "2026-09-06T09:10:00+09:00" }, packageName);
       expect(result).toEqual({ kind: "success", value: { observationId: "observation.flow", completion: "terminal" } });
     }
-    expect(subject.balance).not.toHaveBeenCalled();
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
     expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(0);
   });
 
@@ -100,7 +99,7 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
     expect(before).toHaveLength(1);
     expect(before[0].value).toMatchObject({amountInWon:138_108, amount:138_108, foreignPayment:{currency:'JPY',amount:16_248,rateInWon:8.5,rateDate:'2026-10-30',provider:'frankfurter-ecb'}});
     expect(getRateInWon).toHaveBeenCalledWith('JPY', '2026-10-30');
-    expect(subject.balance).not.toHaveBeenCalled();
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
     getRateInWon.mockResolvedValue({rateInWon:9,rateDate:'2026-10-30',provider:'frankfurter-ecb'});
     expect(await subject.submit(yen(), 'viva.republica.toss', 'observation.yen.approval')).toEqual(approved);
     expect(await subject.submit(yen(), 'viva.republica.toss', 'observation.yen.duplicate')).toMatchObject({value:{transactionResult:{kind:'duplicate'}}});
@@ -222,22 +221,24 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
     ["gyeonggi", "결제 완료 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 96,500원", 3500, 96500],
     ["daejeon", "온통대전 체크카드(1357) 승인 6,000원 07/19 18:30 테스트서점 잔액 44,000원", 6000, 44000],
     ["sejong", "결제 완료 8,000원\n테스트식당\n여민전 총 보유 잔액 32,000원", 8000, 32000],
-  ] as const)("[ING-009][T-ING-BAL-001] %s 문자와 카톡에서 거래를 한 번만 만들고 잔액은 알림별로 한 번씩 반영한다", async (currency, text, amount, balance) => {
+  ] as const)("[T-BAL-005][ING-009][T-ING-BAL-001] %s 문자와 카톡의 승인에서 거래만 한 번 만들고 잔액은 제외한다", async (currency, text, amount, balance) => {
     const subject = setup();
     const notification = { postedAt: "2026-07-19T18:30:20+09:00", title: "알림", text };
     const sms = await subject.submit(notification, "com.android.mms", "observation.sms");
-    expect(sms).toMatchObject({ kind: "success", value: { transactionResult: { kind: "created" }, balanceResult: { kind: "recorded" } } });
+    expect(sms).toMatchObject({ kind: "success", value: { transactionResult: { kind: "created" } } });
     const kakao = await subject.submit(notification, "com.kakao.talk", "observation.kakao");
-    expect(kakao).toMatchObject({ kind: "success", value: { transactionResult: { kind: "duplicate" }, balanceResult: { kind: "recorded" } } });
+    expect(kakao).toMatchObject({ kind: "success", value: { transactionResult: { kind: "duplicate" } } });
     expect(await subject.submit(notification, "com.kakao.talk", "observation.kakao")).toEqual(kakao);
     const ledger = subject.memory.documentsInCollection("households/house/ledgerTransactions");
     expect(ledger).toHaveLength(1);
     expect(ledger[0].value).toMatchObject({ amountInWon: amount, localCurrencyType: currency });
-    expect(subject.balance).toHaveBeenCalledTimes(2);
-    for (const [scope, observation] of subject.balance.mock.calls) {
-      expect(scope).toMatchObject({ householdId: "house" });
-      expect(observation).toMatchObject({ localCurrencyType: currency, balanceInWon: balance });
-    }
+    expect(sms).not.toHaveProperty("value.balanceResult");
+    expect(kakao).not.toHaveProperty("value.balanceResult");
+    const receipts = subject.memory.documentsInCollection("households/house/captureSubmissionReceipts");
+    expect(receipts.length).toBeGreaterThan(0);
+    for (const receipt of receipts) expect(receipt.value).not.toHaveProperty("balance");
+    expect(JSON.stringify(receipts)).not.toContain('"balanceInWon":' + balance);
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
   });
 
   it("[IOS-006][ING-SAVE-005][BAL-005] 단축어와 앱에서 같은 분의 결제는 중복이며 다른 회원의 카드는 등록에 쓰지 않는다", async () => {
@@ -253,8 +254,8 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
       kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR",
     });
     expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(2);
-    expect(subject.balance).toHaveBeenLastCalledWith(expect.objectContaining({ householdId: "house" }),
-      expect.objectContaining({ observationId: "ios.other:balance", localCurrencyType: "gyeonggi", balanceInWon: 89500 }));
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
+    expect(subject.memory.paths("households/house/balanceObservationReceipts/")).toEqual([]);
   });
 
   it("[ING-008] Ledger commit 응답 유실 뒤 카드 퇴역과 규칙 변경에도 최초 결과와 QuickEdit snapshot을 재생한다", async () => {
@@ -277,18 +278,18 @@ describe("raw parser부터 실제 Capture receipt와 Firebase Ledger까지", () 
     expect(await subject.submit(notification)).toEqual(first);
     expect(subject.configuration.load).toHaveBeenCalledTimes(callsBeforeLoss);
     expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toEqual(documentsBefore);
-    expect(subject.balance).toHaveBeenCalledTimes(1);
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
     expect(subject.memory.documentsInCollection("outboxEvents")).toHaveLength(1);
   });
-  it.each(["gyeonggi-payment-and-balance", "daejeon-detail-payment-and-balance"])("[ING-006][ING-009][T-ING-BAL-001] SMS %s는 거래와 잔액을 각각 저장하며 재전달이 side effect를 반복하지 않는다", async (caseId) => {
+  it.each(["gyeonggi-payment-and-balance", "daejeon-detail-payment-and-balance"])("[ING-006][ING-009][T-ING-BAL-001] SMS %s는 거래만 저장하며 재전송도 멱등적이다", async (caseId) => {
     const subject = setup();
     const notification = fixture.cases.find((item) => item.caseId === caseId)!.raw;
     const first = await subject.submit(notification);
-    expect(first).toMatchObject({ kind: "success", value: { completion: "terminal", transactionResult: { kind: "created" }, balanceResult: { kind: "recorded" } } });
+    expect(first).toMatchObject({ kind: "success", value: { completion: "terminal", transactionResult: { kind: "created" } } });
     expect(await subject.submit(notification)).toEqual(first);
     expect(subject.memory.documentsInCollection("households/house/ledgerTransactions")).toHaveLength(1);
-    expect(subject.balance).toHaveBeenCalledTimes(1);
-    expect(subject.balance.mock.calls[0][1]).toMatchObject({ balanceInWon: caseId.startsWith("gyeonggi") ? 83000 : 44000 });
+    expect(subject.memory.paths("households/house/localCurrencyBalances/")).toEqual([]);
+    expect(first).not.toHaveProperty("value.balanceResult");
   });
   it.each([true, false])("[PARSE-CITYGAS-001][MER-003][T-CITYGAS-001] 청구 제목 %s는 빈 mapping을 지나 최종 memo로 보존된다", async (hasTitle) => {
     const subject = setup();

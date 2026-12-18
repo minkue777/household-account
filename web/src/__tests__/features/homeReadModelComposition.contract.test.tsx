@@ -8,7 +8,6 @@ import {
 const subscribeToMonthlyTransactions = jest.fn();
 const subscribeToDateRangeExpenses = jest.fn();
 const readMonthlyTransactionsForPrefetch = jest.fn();
-const subscribeToLocalCurrencyBalance = jest.fn();
 let mockPathname = '/';
 let mockRemoteReadEpoch = 0;
 
@@ -30,11 +29,6 @@ jest.mock('@/lib/expenseService', () => ({
     subscribeToMonthlyTransactions(...args),
   readMonthlyTransactionsForPrefetch: (...args: unknown[]) =>
     readMonthlyTransactionsForPrefetch(...args),
-}));
-
-jest.mock('@/lib/balanceService', () => ({
-  subscribeToLocalCurrencyBalance: (...args: unknown[]) =>
-    subscribeToLocalCurrencyBalance(...args),
 }));
 
 function ReadModelConsumer({
@@ -63,8 +57,6 @@ function ReadModelConsumer({
         data-count={String(model.expenses.length)}
         data-year-total={model.yearSummary.total ?? ''}
         data-ids={model.expenses.map(({ id }) => id).join(',')}
-        data-balance={String(model.localCurrencyBalance?.balance ?? '')}
-        data-currency-ready={String(model.localCurrencyReady)}
         data-error={String(model.readError != null)}
         data-refresh-key={model.readRefreshKey}
       />
@@ -86,7 +78,6 @@ describe('홈 read model 합성 계약', () => {
     subscribeToMonthlyTransactions.mockReset();
     subscribeToDateRangeExpenses.mockReset();
     readMonthlyTransactionsForPrefetch.mockReset();
-    subscribeToLocalCurrencyBalance.mockReset();
     readMonthlyTransactionsForPrefetch.mockResolvedValue([]);
     subscribeToMonthlyTransactions.mockImplementation(
       (
@@ -117,25 +108,9 @@ describe('홈 read model 합성 계약', () => {
         return jest.fn();
       }
     );
-    subscribeToLocalCurrencyBalance.mockImplementation(
-      (
-        callback: (balance: {
-          balance: number;
-          currencyType: string;
-          updatedAt: Date;
-        }) => void
-      ) => {
-        callback({
-          balance: 20_000,
-          currencyType: 'gyeonggi',
-          updatedAt: new Date('2026-07-26T00:00:00.000Z'),
-        });
-        return jest.fn();
-      }
-    );
   });
 
-  it('같은 홈 화면의 소비자가 여럿이어도 월 원장과 지역화폐 구독은 각각 하나만 연다', async () => {
+  it('같은 홈 화면의 소비자가 여럿이어도 월 원장 구독은 각각 하나만 연다', async () => {
     render(
       <LedgerReadModelProvider>
         <ReadModelConsumer testId="mobile-view" />
@@ -149,20 +124,12 @@ describe('홈 read model 합성 계약', () => {
     });
 
     expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(1);
-    expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('mobile-view')).toHaveAttribute('data-loading', 'false');
-    expect(screen.getByTestId('mobile-view')).toHaveAttribute('data-balance', '20000');
   });
 
-  it('내부 경로에서 소비자가 사라져도 월 원장과 지역화폐 구독을 유지하고 최신 값을 계속 받는다', async () => {
+  it('내부 경로에서 소비자가 사라져도 월 원장 구독을 유지하고 최신 값을 계속 받는다', async () => {
     const transactionCallbacks: Array<(items: unknown[]) => void> = [];
-    const balanceCallbacks: Array<(balance: {
-      balance: number;
-      currencyType: string;
-      updatedAt: Date;
-    }) => void> = [];
     const unsubscribeTransactions = jest.fn();
-    const unsubscribeBalance = jest.fn();
 
     subscribeToMonthlyTransactions.mockImplementation(
       (
@@ -183,24 +150,6 @@ describe('홈 read model 합성 계약', () => {
         return unsubscribeTransactions;
       }
     );
-    subscribeToLocalCurrencyBalance.mockImplementation(
-      (
-        callback: (balance: {
-          balance: number;
-          currencyType: string;
-          updatedAt: Date;
-        }) => void
-      ) => {
-        balanceCallbacks.push(callback);
-        callback({
-          balance: 20_000,
-          currencyType: 'gyeonggi',
-          updatedAt: new Date('2026-07-26T00:00:00.000Z'),
-        });
-        return unsubscribeBalance;
-      }
-    );
-
     const view = render(
       <LedgerReadModelProvider>
         <ReadModelConsumer testId="ledger-view" />
@@ -211,10 +160,6 @@ describe('홈 read model 합성 계약', () => {
       expect(screen.getByTestId('ledger-view')).toHaveAttribute(
         'data-ids',
         'before-route-change'
-      );
-      expect(screen.getByTestId('ledger-view')).toHaveAttribute(
-        'data-balance',
-        '20000'
       );
     });
 
@@ -227,9 +172,7 @@ describe('홈 read model 합성 계약', () => {
 
     expect(screen.queryByTestId('ledger-view')).not.toBeInTheDocument();
     expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(1);
-    expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     expect(unsubscribeTransactions).not.toHaveBeenCalled();
-    expect(unsubscribeBalance).not.toHaveBeenCalled();
 
     act(() => {
       transactionCallbacks[0]([{
@@ -241,11 +184,6 @@ describe('홈 read model 합성 계약', () => {
         transactionType: 'expense',
         aggregateVersion: 2,
       }]);
-      balanceCallbacks[0]({
-        balance: 18_000,
-        currencyType: 'gyeonggi',
-        updatedAt: new Date('2026-07-27T00:00:00.000Z'),
-      });
     });
 
     mockPathname = '/';
@@ -259,14 +197,8 @@ describe('홈 read model 합성 계약', () => {
       'data-ids',
       'while-consumer-unmounted'
     );
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute(
-      'data-balance',
-      '18000'
-    );
     expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(1);
-    expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     expect(unsubscribeTransactions).not.toHaveBeenCalled();
-    expect(unsubscribeBalance).not.toHaveBeenCalled();
   });
 
   it('[LED-001] 자산에 머무는 동안 연간 합계가 갱신되고 연간 카드가 사라지면 구독을 닫는다', async () => {
@@ -451,7 +383,6 @@ describe('홈 read model 합성 계약', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-ids', 'august-expense');
       expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-loading', 'false');
-      expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -669,12 +600,10 @@ describe('홈 read model 합성 계약', () => {
 
     await waitFor(() => {
       expect(subscribeToMonthlyTransactions).toHaveBeenCalledTimes(2);
-      expect(subscribeToLocalCurrencyBalance).toHaveBeenCalledTimes(2);
       expect(unsubscribes[0]).toHaveBeenCalledTimes(1);
     });
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-count', '1');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-loading', 'false');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-balance', '20000');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-refresh-key', '0:1');
 
     act(() => {
@@ -706,53 +635,35 @@ describe('홈 read model 합성 계약', () => {
     });
   });
 
-  it('LED-001/BAL-004 같은 가구 permission-denied 후 인증 epoch 재연결은 기존 값과 한 쌍의 구독을 유지한다', async () => {
+  it('LED-001 같은 가구 permission-denied 후 인증 epoch 재연결은 기존 값과 한 개의 구독을 유지한다', async () => {
     const monthly: Array<{ next: (rows: unknown[]) => void; error: (error: unknown) => void; stop: jest.Mock }> = [];
-    const currency: Array<{ next: (value: unknown) => void; error: (error: unknown) => void; stop: jest.Mock }> = [];
     subscribeToMonthlyTransactions.mockImplementation((_year, _month, next, options) => {
       const entry = { next, error: options.onError, stop: jest.fn() };
       monthly.push(entry);
       return entry.stop;
     });
-    subscribeToLocalCurrencyBalance.mockImplementation((next, options) => {
-      const entry = { next, error: options.onError, stop: jest.fn() };
-      currency.push(entry);
-      return entry.stop;
-    });
     const view = render(<LedgerReadModelProvider><ReadModelConsumer testId="ledger-view" /></LedgerReadModelProvider>);
     await waitFor(() => expect(monthly).toHaveLength(1));
-    await waitFor(() => expect(currency).toHaveLength(1));
     const original = { id: 'original', date: '2026-07-27', merchant: '가게', amount: 1_000, category: 'food', transactionType: 'expense', aggregateVersion: 1 };
     act(() => {
       monthly[0].next([original]);
-      currency[0].next({ balance: 20_000, currencyType: 'gyeonggi' });
     });
     act(() => {
       monthly[0].error({ code: 'permission-denied' });
-      currency[0].error({ code: 'permission-denied' });
     });
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-ids', 'original');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-balance', '20000');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-error', 'true');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-currency-ready', 'false');
     mockRemoteReadEpoch = 1;
     view.rerender(<LedgerReadModelProvider><ReadModelConsumer testId="ledger-view" /></LedgerReadModelProvider>);
     await waitFor(() => expect(monthly).toHaveLength(2));
-    await waitFor(() => expect(currency).toHaveLength(2));
     expect(monthly[0].stop).toHaveBeenCalledTimes(1);
-    expect(currency[0].stop).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-ids', 'original');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-balance', '20000');
     act(() => {
       monthly[1].next([{ ...original, id: 'recovered' }]);
-      currency[1].next({ balance: 30_000, currencyType: 'gyeonggi' });
       monthly[0].next([]);
-      currency[0].next(null);
     });
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-ids', 'recovered');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-balance', '30000');
     expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-error', 'false');
-    expect(screen.getByTestId('ledger-view')).toHaveAttribute('data-currency-ready', 'true');
   });
 
   it.each(['첫 구독', '재구독'])('같은 범위 %s 실패 시 기존 원장을 유지하면서 저하 상태를 노출한다', async mode => {

@@ -147,6 +147,8 @@ Android 앱의 최초 권한 화면에서는 알림 접근 권한과 다른 앱 
 <a id="dec-008"></a>
 ## DEC-008 지역화폐 잔액 단위
 
+> 현재 지역화폐는 [결제·취소와 잔액 무저장 정책](../contexts/household-finance/modules/local-currency/requirements.md)을 따릅니다. 아래의 잔액 저장·선택·전용 상세 규정은 종료했습니다.
+
 > 상태: Accepted  
 > 확정일: 2026-07-14  
 > 정책 소유 Context: [Household Finance](../contexts/household-finance/requirements.md)  
@@ -1025,6 +1027,8 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 <a id="dec-044"></a>
 ## DEC-044 지역화폐 잔액은 음수 전용 정책 없이 정수 관찰값으로 처리
 
+> 현재 지역화폐는 [결제·취소와 잔액 무저장 정책](../contexts/household-finance/modules/local-currency/requirements.md)을 따릅니다. 아래의 잔액 저장·선택·전용 상세 규정은 종료했습니다.
+
 > 상태: Accepted  
 > 결정일: 2026-07-19  
 > 정책 소유 Context: [Household Finance](../contexts/household-finance/requirements.md)  
@@ -1337,6 +1341,8 @@ Google 계정이 없는 아이도 자산 명의자가 될 수 있게 하면서 �
 
 <a id="dec-057"></a>
 ## DEC-057 지역화폐 상세는 홈에서 선택한 유형만 표시하고 내부 전환 UI는 두지 않음
+
+> 현재 지역화폐는 [결제·취소와 잔액 무저장 정책](../contexts/household-finance/modules/local-currency/requirements.md)을 따릅니다. 아래의 잔액 저장·선택·전용 상세 규정은 종료했습니다.
 
 > 상태: Accepted  
 > 결정일: 2026-07-19  

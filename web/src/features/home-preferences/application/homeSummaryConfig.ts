@@ -1,28 +1,22 @@
 import { DEFAULT_HOME_SUMMARY_CONFIG, type HomeSummaryCardKey, type HomeSummaryConfig } from '@/types/household';
 
-const HOME_SUMMARY_CARD_KEYS: HomeSummaryCardKey[] = [
-  'localCurrencyBalance',
-  'monthlyRemainingBudget',
-  'monthlySpent',
-  'yearlySpent',
-];
-
-function isHomeSummaryCardKey(value: unknown): value is HomeSummaryCardKey {
-  return typeof value === 'string' && HOME_SUMMARY_CARD_KEYS.includes(value as HomeSummaryCardKey);
+function cardKey(value: unknown): HomeSummaryCardKey | undefined {
+  switch (value) {
+    case 'MONTHLY_EXPENSE': case 'monthlySpent': return 'monthlySpent';
+    case 'MONTHLY_REMAINING_BUDGET': case 'monthlyRemainingBudget': return 'monthlyRemainingBudget';
+    case 'YEARLY_EXPENSE': case 'yearlySpent': return 'yearlySpent';
+  }
 }
 
-export function resolveHomeSummaryConfig(value: unknown): HomeSummaryConfig {
-  const leftCard =
-    typeof value === 'object' && value !== null ? (value as Record<string, unknown>).leftCard : null;
-  const rightCard =
-    typeof value === 'object' && value !== null ? (value as Record<string, unknown>).rightCard : null;
+function retired(value: unknown) {
+  return value === 'LOCAL_CURRENCY_BALANCE' || value === 'localCurrencyBalance';
+}
 
-  return {
-    leftCard: isHomeSummaryCardKey(leftCard)
-      ? leftCard
-      : DEFAULT_HOME_SUMMARY_CONFIG.leftCard,
-    rightCard: isHomeSummaryCardKey(rightCard)
-      ? rightCard
-      : DEFAULT_HOME_SUMMARY_CONFIG.rightCard,
-  };
+export function resolveHomeSummaryConfig(value: unknown, fallback = DEFAULT_HOME_SUMMARY_CONFIG): HomeSummaryConfig {
+  if (!value || typeof value !== 'object') return fallback;
+  const config = value as Record<string, unknown>;
+  const left = config.leftCard ?? config.left;
+  const right = config.rightCard ?? config.right;
+  if (retired(left) || retired(right)) return DEFAULT_HOME_SUMMARY_CONFIG;
+  return { leftCard: cardKey(left) ?? fallback.leftCard, rightCard: cardKey(right) ?? fallback.rightCard };
 }

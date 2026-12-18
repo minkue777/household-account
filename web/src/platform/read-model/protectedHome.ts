@@ -34,7 +34,7 @@ async function load(scope: ClientSessionScope, hint: true | Promise<boolean>) {
   );
   if (getClientSessionScope() !== scope || result.kind === 'fallback') return;
   if (result.kind !== 'ready' || result.month !== period || !Array.isArray(result.transactions)
-    || !Array.isArray(result.balances) || (result.catalog !== null && result.catalog?.householdId !== scope.householdId)
+    || (result.catalog !== null && result.catalog?.householdId !== scope.householdId)
     || result.transactions.some(row => !row.id || row.data?.householdId !== scope.householdId
       || typeof row.data.accountingDate !== 'string' || !row.data.accountingDate.startsWith(period + '-')
       || !/^[a-f0-9]{64}$/.test(row.digest))) {
@@ -43,7 +43,7 @@ async function load(scope: ClientSessionScope, hint: true | Promise<boolean>) {
   return result;
 }
 
-/** 첫 화면의 세 구독만 같은 결과를 나눠 씁니다. 다른 월·세션이나 이후 화면에는 전달하지 않습니다. */
+/** 첫 화면의 원장과 카테고리 구독만 같은 결과를 나눠 씁니다. 다른 월·세션이나 이후 화면에는 전달하지 않습니다. */
 export function readProtectedHome(scope: ClientSessionScope): HomeRead | undefined {
   if (scope.accessMode !== 'member') return;
   if (deviceBindings.has(scope) || preparingDevice(scope)) return;

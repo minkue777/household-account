@@ -3,7 +3,7 @@ import { FieldPath, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
-import { isDeviceOnlyHousehold, isKmsAccount, probeInbox, seal } from "./deviceOnly";
+import { isDeviceOnlyHousehold, isKmsAccount, seal } from "./deviceOnly";
 import { wrapDeviceEnrollmentKey } from "./householdPrivacy";
 import { checkDeviceMember, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
 import { pairDevice, pairingFields } from "./devicePairing";
@@ -18,7 +18,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
   const action = (input as { action?: unknown } | null)?.action;
   const quickEdit = action === "inbox" && (input as { quickEdit?: unknown }).quickEdit === true;
   const notificationsOnly = action === "settle" && (input as { notificationsOnly?: unknown }).notificationsOnly === true;
-  if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe" &&
+  if (action !== "visit" && action !== "page" && action !== "authorize" &&
       action !== "inbox" && action !== "apply" && action !== "settle" &&
       action !== "prepare" && action !== "confirm" && action !== "enroll" && action !== "pair") invalid();
   const request = deviceRequest(input, ["action", "householdId", "memberId",
@@ -29,7 +29,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     ...(action === "apply" ? ["messageId", "body"] : []),
     ...(action === "settle" && (input as { captureFieldVersion?: unknown }).captureFieldVersion === 1
       ? ["captureFieldVersion"] : []),
-    ...(action === "probe" || action === "prepare" ? ["publicKey"] : []),
+    ...(action === "prepare" ? ["publicKey"] : []),
     ...(action === "confirm" ? ["messageId", "proof"] : []),
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
   const { householdId, memberId, after } = request;
@@ -100,11 +100,6 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
       transaction.set(readiness, { memberId, keyHash: prior.keyHash, confirmedAt: Timestamp.fromMillis(now),
         expiresAt: Timestamp.fromMillis(now + 7 * 86400_000) });
       return { action, ready: true } as const;
-    }
-    if (action === "probe") {
-      if (typeof request.publicKey !== "string") invalid();
-      try { return { action, ...probeInbox(request.publicKey, householdId) } as const; }
-      catch { return invalid(); }
     }
     if (action === "inbox" || action === "apply" || action === "settle") {
       const settings = config.data();

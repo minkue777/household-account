@@ -12,11 +12,7 @@ import {
   type ProviderParserDefinition,
 } from "./providerParsingSupport";
 
-const BALANCE_PATTERNS = [
-  /잔액\s*([\d,]+)원/u,
-  /총\s*보유\s*잔액\s*([\d,]+)원/u,
-  /보유\s*잔액\s*[:\s]*([\d,]+)원/u,
-] as const;
+const WALLET_SUMMARY = /(?:잔액\s*|보유\s*잔액\s*[:\s]*)[\d,]+원/u;
 
 const PAYMENT_PATTERNS = [
   /결제\s*완료\s*([\d,]+)원/u,
@@ -33,13 +29,13 @@ const GYEONGGI_CANCELLATION_HEADER = /^결제\s*취소/u;
 const GYEONGGI_CANCELLATION_PATTERN = /^결제\s*취소\s+([\d,]+)원$/u;
 
 const DAEJEON_DETAILED_PAYMENT_PATTERN =
-  /체크카드\((\d{4})\)\s+승인\s+([\d,]+)원(?:\s+캐시백적립\s+[\d,]+원)?\s+(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})\s+(.+?)\s+잔액\s*([\d,]+)원/u;
+  /체크카드\((\d{4})\)\s+승인\s+([\d,]+)원(?:\s+캐시백적립\s+[\d,]+원)?\s+(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})\s+(.+?)\s+잔액\s*[\d,]+원/u;
 const DAEJEON_CARD_PATTERN = /체크카드\((\d{4})\)/u;
 const DAEJEON_DATE_TIME_PATTERN =
   /(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})/u;
 
 const SEJONG_PAYMENT_PATTERN = /결제\s*완료\s*([\d,]+)원/u;
-const SEJONG_BALANCE_PATTERN = /여민전\s*총\s*보유\s*잔액\s*([\d,]+)원/u;
+const SEJONG_BALANCE_PATTERN = /여민전\s*총\s*보유\s*잔액\s*[\d,]+원/u;
 
 function flattened(value: string): string {
   return bodyLines(value).join(" ").replace(/\s+/gu, " ").trim();
@@ -50,19 +46,6 @@ function localCurrencyLines(value: string): readonly string[] {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
-}
-
-function firstAmount(
-  value: string,
-  patterns: readonly RegExp[],
-): number | undefined {
-  for (const pattern of patterns) {
-    const match = pattern.exec(value);
-    if (match === null) continue;
-    const amount = amountInWon(match[1]);
-    if (amount !== undefined) return amount;
-  }
-  return undefined;
 }
 
 function firstPaymentMatch(value: string): RegExpExecArray | undefined {
@@ -110,26 +93,11 @@ function embeddedPaymentTime(
       };
 }
 
-function localPaymentResult(input: {
-  readonly payment?: ParsedPaymentGolden;
-  readonly balance?: number;
-  readonly localCurrencyType: "gyeonggi" | "daejeon" | "sejong";
-}): AndroidProviderParseResult {
-  if (input.payment === undefined && input.balance === undefined) {
-    return ignoredParseFailure();
-  }
-  return {
-    kind: "Parsed",
-    ...(input.payment === undefined ? {} : { payment: input.payment }),
-    ...(input.balance === undefined
-      ? {}
-      : {
-          balance: {
-            amountInWon: input.balance,
-            localCurrencyType: input.localCurrencyType,
-          },
-        }),
-  };
+function localPaymentResult(payment: ParsedPaymentGolden | undefined, body: string): AndroidProviderParseResult {
+  if (payment) return { kind: "Parsed", payment };
+  return WALLET_SUMMARY.test(body)
+    ? { kind: "Ignored", code: "FINANCIAL_NOTICE", notice: { kind: "information", reason: "local-currency" } }
+    : ignoredParseFailure();
 }
 
 function isGyeonggiMerchant(value: string): boolean {
@@ -165,7 +133,6 @@ function gyeonggiMerchant(lines: readonly string[]): string {
 function parseGyeonggi(
   context: ProviderParserContext,
 ): AndroidProviderParseResult {
-  const balance = firstAmount(context.body, BALANCE_PATTERNS);
   const lines = localCurrencyLines(context.body);
   const cancellationLine = lines.find((line) => GYEONGGI_CANCELLATION_HEADER.test(line));
   // 취소 신청·실패·손상 금액을 본문의 원 결제 금액으로 승인 처리하지 않습니다.
@@ -198,7 +165,7 @@ function parseGyeonggi(
       };
     }
   }
-  return localPaymentResult({ payment, balance, localCurrencyType: "gyeonggi" });
+  return localPaymentResult(payment, context.body);
 }
 
 function isDaejeonMerchant(value: string): boolean {
@@ -242,13 +209,10 @@ function parseDaejeon(
 ): AndroidProviderParseResult {
   const normalized = flattened(context.body);
   const detailed = DAEJEON_DETAILED_PAYMENT_PATTERN.exec(normalized);
-  const commonBalance = firstAmount(context.body, BALANCE_PATTERNS);
-  let balance = commonBalance;
   let payment: ParsedPaymentGolden | undefined;
 
   if (detailed !== null) {
     const amount = amountInWon(detailed[2]);
-    const detailedBalance = amountInWon(detailed[8]);
     const occurred = embeddedPaymentTime(
       context,
       detailed[3],
@@ -256,7 +220,6 @@ function parseDaejeon(
       detailed[5],
       detailed[6],
     );
-    balance = detailedBalance ?? commonBalance;
     if (amount !== undefined && occurred !== undefined) {
       payment = {
         type: "approval",
@@ -298,7 +261,7 @@ function parseDaejeon(
       }
     }
   }
-  return localPaymentResult({ payment, balance, localCurrencyType: "daejeon" });
+  return localPaymentResult(payment, context.body);
 }
 
 function isSejongMerchant(value: string): boolean {
@@ -322,7 +285,6 @@ function sejongMerchant(lines: readonly string[]): string {
 function parseSejong(
   context: ProviderParserContext,
 ): AndroidProviderParseResult {
-  const balance = firstAmount(context.body, [SEJONG_BALANCE_PATTERN]);
   const amountMatch = SEJONG_PAYMENT_PATTERN.exec(context.body);
   let payment: ParsedPaymentGolden | undefined;
   if (amountMatch !== null) {
@@ -339,7 +301,7 @@ function parseSejong(
       };
     }
   }
-  return localPaymentResult({ payment, balance, localCurrencyType: "sejong" });
+  return localPaymentResult(payment, context.body);
 }
 
 export const gyeonggiLocalCurrencyProviderParser: ProviderParserDefinition = {

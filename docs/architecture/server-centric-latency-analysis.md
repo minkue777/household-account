@@ -102,7 +102,7 @@ Domain, Use Case, Port, Adapter의 경계는 유지했습니다. 제거한 것�
 7. 원장·자산 route의 클릭 UI는 각 route 번들에 포함합니다. 첫 원장 paint 뒤 idle 시점에 `/income`, `/assets`, `/settings`, `/stats`의 route code를 미리 받고 원장 mutation runtime도 준비합니다. 이 route prefetch는 Firestore Query, 자산 시세 갱신, 종목 catalog warm-up을 시작하지 않습니다.
 8. 모바일·데스크톱 홈을 동시에 mount하던 두 벌의 UI를 반응형 한 벌로 합쳤습니다. 월 원장과 지역화폐 listener도 화면 크기와 무관하게 각각 하나만 엽니다.
 9. Pretendard는 외부 CDN을 기다리지 않는 자체 호스팅 dynamic subset으로 제공합니다. 시스템 글꼴로 바꿔 시각을 달라지게 하지는 않습니다.
-10. 지역화폐는 가구 하위 Canonical balance를 직접 구독하고 최초 Firestore cache 결과를 건너뛴 뒤 서버 잔액부터 표시합니다. 지역화폐가 하나뿐이면 별도 Home Preferences listener도 열지 않습니다.
+10. 홈은 월 원장과 카테고리, 홈 설정으로 표시합니다. 지역화폐 잔액을 읽거나 구독하지 않습니다.
 11. root service worker는 첫 원장 서버 paint 뒤에만 등록·갱신하고 install precache는 0건으로 줄였습니다. 필요한 build hash 정적 파일만 실제 요청 시 runtime cache하며 Android WebView는 worker를 등록하지 않습니다.
 
 첫 가계부 화면은 최신성 혼동을 피하기 위해 과거 원장·카테고리·지역화폐 값을 그리지 않습니다. 첫 홈은 필수 서버 결과가 모두 준비된 뒤 함께 표시합니다. 세 결과가 모두 정착한 뒤 idle 시점에는 현재 월의 앞뒤 한 달 원장을 일회성으로 읽어 SessionScope 메모리에만 보관합니다. 월 이동 시 보관값을 즉시 표시하면서 실시간 listener는 새 선택 월 하나로 교체하고, 이동 뒤에는 이미 가진 안쪽 월 대신 새 바깥쪽 한 달만 보충합니다. 첫 화면 준비 전에는 이 조회를 시작하지 않으며 인접 월 listener나 영속 화면 cache는 만들지 않습니다. 첫 원장 paint 이후에는 주요 내부 route code와 원장 mutation runtime만 idle에 준비하고, 다른 route의 외부 시세·종목 catalog 같은 원격 업무는 실제 navigation 뒤 시작합니다.
@@ -162,7 +162,7 @@ Domain, Use Case, Port, Adapter의 경계는 유지했습니다. 제거한 것�
 3. 이후 정상 Android 결제 요청은 검증된 ID token의 `householdId`와 `memberId`를 사용하므로 Membership 확인을 위한 Firestore read가 0회입니다.
 4. token claim이 없는 기존 APK는 `principalMembershipClaims` 한 문서, 더 오래된 데이터는 canonical 경로로 fallback합니다.
 5. balance branch가 없는 일반 Android 승인 1건은 Ledger transaction 자체가 거래·중복·outbox·receipt를 원자적으로 기록하므로, 같은 의미의 outer root receipt claim·complete를 생략합니다.
-6. 취소, 잔액 동시 처리, Shortcut 같은 복합 흐름은 root receipt를 유지합니다.
+6. 취소, Shortcut 같은 복합 흐름은 root receipt를 유지합니다.
 7. 그 밖의 root receipt도 새 claim은 atomic create, 완료는 직접 update로 축약했습니다.
 8. payment-capture codebase는 실제 `FUNCTION_TARGET`에 해당하는 bootstrap만 로드해 Android 수집이 Shortcut 초기화 graph를 함께 평가하지 않게 했습니다.
 9. Android Quick Edit FIFO는 enqueue와 idle head lease를 한 번의 암호화 저장으로 합칩니다.
@@ -381,7 +381,7 @@ Native Membership claim은 Functions와 APK가 함께 바뀌므로 다음 순서
 
 - 첫 화면과 route·명령 runtime preload: [`AppProviders.tsx`](../../web/src/components/AppProviders.tsx)
 - 가구 확인과 병렬로 시작하는 홈 read model: [`LedgerReadModelContext.tsx`](../../web/src/contexts/LedgerReadModelContext.tsx)
-- 단일 지역화폐의 불필요한 preference read 제거: [`balanceService.ts`](../../web/src/lib/balanceService.ts)
+- [홈 설정 조회](../../web/src/features/home-preferences/homePreferences.ts)
 - 원장 mutation runtime preload: [`ledgerMutationRuntimePreload.ts`](../../web/src/composition/ledgerMutationRuntimePreload.ts)
 - 첫 화면 Session·Household 적용: [`HouseholdContext.tsx`](../../web/src/contexts/HouseholdContext.tsx)
 - Signed-in Household read model: [`firebaseSignedInUserResolver.ts`](../../functions/src/adapters/firebase/access/firebaseSignedInUserResolver.ts)

@@ -139,7 +139,6 @@ export class FirebaseRuntimeMigrationPlanBuilder
       legacyCrypto,
       legacyCards,
       legacyMerchantRules,
-      legacyBalances,
       canonicalLedger,
       canonicalAssets,
       canonicalCategories,
@@ -151,7 +150,6 @@ export class FirebaseRuntimeMigrationPlanBuilder
       canonicalCardClaims,
       canonicalMerchantRules,
       canonicalMerchantClaims,
-      canonicalBalances,
       homePreferences,
     ] = await Promise.all([
       household.get(),
@@ -189,10 +187,6 @@ export class FirebaseRuntimeMigrationPlanBuilder
         .collection("merchant_rules")
         .where("householdId", "==", input.scope.householdId)
         .get(),
-      this.database
-        .collection("balances")
-        .where("householdId", "==", input.scope.householdId)
-        .get(),
       household.collection("ledgerTransactions").get(),
       household.collection("assets").get(),
       household.collection("categories").get(),
@@ -204,7 +198,6 @@ export class FirebaseRuntimeMigrationPlanBuilder
       household.collection("registeredCardClaims").get(),
       household.collection("merchantRules").get(),
       household.collection("merchantRuleClaims").get(),
-      household.collection("localCurrencyBalances").get(),
       household.collection("homePreferences").where("__name__", "==", "home").get(),
     ]);
     if (!householdSnapshot.exists) {
@@ -297,8 +290,6 @@ export class FirebaseRuntimeMigrationPlanBuilder
         collectPreferencesRuntimeMigration({
           ...collectorScope,
           householdSnapshot,
-          legacyBalances: legacyBalances.docs,
-          canonicalBalances: documentMap(canonicalBalances),
           homePreference: homePreferences.docs[0],
         }),
       ),

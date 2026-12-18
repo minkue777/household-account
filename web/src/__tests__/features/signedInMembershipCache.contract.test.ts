@@ -28,7 +28,6 @@ const resolutionWithHousehold: Parameters<typeof writeSignedInMembershipCache>[1
     defaultCategoryKey: '생활',
     categoryCatalogVersion: 5,
     homeSummaryConfigVersion: 7,
-    selectedLocalCurrencyType: '서울페이',
     initializationStatus: 'completed',
     homeSummaryConfig: {
       leftCard: 'monthlyRemainingBudget',
@@ -75,7 +74,7 @@ describe('로그인 Membership cache 계약', () => {
   });
 
   it('구형 가구 metadata의 누락 version은 0으로 읽고 사용자 선택을 추정하지 않는다', () => {
-    const { categoryCatalogVersion: _category, homeSummaryConfigVersion: _home, selectedLocalCurrencyType: _selection,
+    const { categoryCatalogVersion: _category, homeSummaryConfigVersion: _home,
       ...legacyHousehold } = resolutionWithHousehold.household!;
     writeSignedInMembershipCache('uid-1', { ...resolution, household: legacyHousehold });
     expect(readSignedInMembershipCache('uid-1')?.household).toEqual({

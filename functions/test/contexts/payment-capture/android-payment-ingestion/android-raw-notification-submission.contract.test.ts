@@ -474,7 +474,7 @@ describe("Android 원문 알림 서버 파싱 제출 계약", () => {
     expect(subject.state().prefetched).toHaveLength(0);
   });
 
-  it("지역화폐 거래와 잔액을 한 번 파싱하되 독립 branch로 제출한다", async () => {
+  it("[T-BAL-001][BAL-001] 지역화폐 결제액과 결제 수단만 원장에 제출한다", async () => {
     const subject = createSubject();
     await subject.submit({
       actor,
@@ -497,11 +497,8 @@ describe("Android 원문 알림 서버 파싱 제출 계약", () => {
         amountInWon: 8_000,
         localCurrencyType: "sejong",
       },
-      balanceObservation: {
-        balanceInWon: 32_000,
-        currencyType: "sejong",
-      },
     });
+    expect(subject.state().captured[0].envelope).not.toHaveProperty("balanceObservation");
   });
 
   it("카카오톡에서는 도시가스 청구만 고정비 거래로 변환하고 카드 증거를 만들지 않는다", async () => {

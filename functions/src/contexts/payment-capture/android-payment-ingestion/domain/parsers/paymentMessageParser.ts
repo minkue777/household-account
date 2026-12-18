@@ -128,11 +128,13 @@ export function parsePaymentMessage(context: ProviderParserContext): AndroidProv
         || parser === sejongLocalCurrencyProviderParser;
       if (currency && parser !== local) continue;
       const result = parser.parse(input);
+      if (currency && (result.kind === "Parsed" || result.notice) && !completedLocalMessage({ ...context, body }, result)) {
+        return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
+      }
       if (result.kind !== "Parsed") {
-        if (result.code === "INVALID_DATE" || result.code === "INVALID_TIME") return result;
+        if (result.notice || result.code === "INVALID_DATE" || result.code === "INVALID_TIME") return result;
         continue;
       }
-      if (currency && !completedLocalMessage({ ...context, body }, result)) return ignoredParseFailure("NOT_COMPLETED_PAYMENT");
       if (parser === digitalOnnuriProviderParser && !/^(?:\[디지털온누리상품권\]|결제되었어요\s+\S+님,)/u.test(candidate)) continue;
       if (parser === tossBankProviderParser && !/토스뱅크|^토스\n/u.test(candidate)) continue;
       return result;

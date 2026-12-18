@@ -46,9 +46,8 @@ export function startDeviceVisits(
     try {
       const complete = await pendingReadinessCheck(scope);
       if (!complete || !current()) return;
-      const { probeRecoveryInbox, prepareRecoveryInbox } = await import('./recoverySession');
+      const { prepareRecoveryInbox } = await import('./recoverySession');
       if (!current()) return;
-      await probeRecoveryInbox(scope, current);
       await prepareRecoveryInbox(scope, current);
       if (current()) complete();
     } catch {

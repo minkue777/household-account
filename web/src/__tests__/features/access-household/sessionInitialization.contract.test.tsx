@@ -24,7 +24,7 @@ const member = { id: 'member-1', name: '첫째', aggregateVersion: 1 };
 const household = {
   id: 'house-1', name: '첫 가구', createdAt: '2026-11-01T00:00:00.000Z', members: [member],
   homeSummaryConfig: { leftCard: 'monthlySpent', rightCard: 'yearlySpent' }, defaultCategoryKey: 'food',
-  initializationStatus: 'completed' as const, selectedLocalCurrencyType: 'gyeonggi',
+  initializationStatus: 'completed' as const,
   categoryCatalogVersion: 7, homeSummaryConfigVersion: 8,
 };
 const unprotectedHousehold = { ...household, protectedHome: false };
@@ -115,7 +115,7 @@ afterEach(() => {
   clearClientSessionScope();
 });
 
-it.each(['web', 'cache', 'android'])('[HH-005] %s 로그인 결과와 캐시는 같은 버전·지역화폐·초기화 상태를 보존한다', async path => {
+it.each(['web', 'cache', 'android'])('[HH-005] %s 로그인 결과와 캐시는 같은 버전·초기화 상태를 보존한다', async path => {
   if (path === 'android') android({ principalUid: uid, signedInUserResolution: found });
   if (path === 'cache') writeSignedInMembershipCache(uid, found);
   mount();

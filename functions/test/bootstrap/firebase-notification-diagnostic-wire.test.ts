@@ -200,6 +200,7 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["com.android.mms", "친구", "12,000원 보내줘", "EXCLUDED"],
     ["com.kakao.talk", "도시가스", "요금 청구 안내", "EXCLUDED"],
     ["com.android.mms", "친구", "일반 문자", "EXCLUDED"],
+    ["gov.gyeonggi.ggcard", "", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원", "EXCLUDED"],
     ["com.kbcard.cxh.appcard", "", "", "EXCLUDED"],
     ["com.kbcard.cxh.appcard", "KB Pay", "[KB Pay 사용 알림] 신용 3210 09/14 15:42 3,500원 테스트가게 승인 ", "EXCLUDED"],
     ["com.kbcard.cxh.appcard", "승인", "12,000원", "EXCLUDED"],
@@ -222,7 +223,6 @@ describe("submitNotificationDiagnostic callable wire", () => {
     ["com.kakao.talk", "삼성8481승인 김*윤\n78,120원 일시불\n08/08 13:33 테스트매장"],
     ["com.kakao.talk", "하나(4*7*) 김*준님\n일시불 12,340원\n08/08 09:37\n누적 89,000원\n예시 백화점"],
     ["com.kakao.talk", "도시가스요금 청구서\n납부하실 총 금액은 48,210원\n납부마감일은 2026년 8월 15일"],
-    ["gov.gyeonggi.ggcard", "테스트약국\n희망화성지역화폐_특례시기념 총 보유 잔액 80,000원"],
   ])("파싱에 성공한 %s 원문은 전송 장애가 있어도 저장하지 않는다", async (packageName, text) => {
     const collected: Write[] = [];
     const handler = createNotificationDiagnosticCallableHandler({

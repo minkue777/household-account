@@ -38,11 +38,6 @@ export interface RuntimeMigrationMappingManifest {
   readonly assetAutomationFirstApplicableMonths?: Readonly<
     Record<string, string>
   >;
-  readonly localCurrencyTypes?: Readonly<
-    Record<string, "gyeonggi" | "daejeon" | "sejong">
-  >;
-  readonly localCurrencyPreferredDocuments?: Readonly<Record<string, string>>;
-  readonly homeSelectedLocalCurrencyType?: "gyeonggi" | "daejeon" | "sejong";
   readonly defaultCategoryId?: string;
 }
 
@@ -61,9 +56,6 @@ export type RuntimeMigrationUnresolvedCode =
   | "REGISTERED_CARD_IDENTITY_CONFLICT"
   | "MERCHANT_RULE_CLAIM_CONFLICT"
   | "MERCHANT_RULE_PRIORITY_MAPPING_REQUIRED"
-  | "LOCAL_CURRENCY_TYPE_MAPPING_REQUIRED"
-  | "LOCAL_CURRENCY_DUPLICATE_SELECTION_REQUIRED"
-  | "HOME_LOCAL_CURRENCY_SELECTION_MAPPING_REQUIRED"
   | "SOURCE_DOCUMENT_INVALID"
   | "CANONICAL_TARGET_CONFLICT";
 
@@ -100,7 +92,6 @@ export interface RuntimeMigrationCandidate {
     | "registered-card-claim"
     | "merchant-rule"
     | "merchant-rule-claim"
-    | "local-currency-balance"
     | "home-preference";
 }
 

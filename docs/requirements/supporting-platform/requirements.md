@@ -22,7 +22,7 @@
 | Delivery / Android | [Android Host](modules/android-host/requirements.md) | AND-*, QE-* | 28 | 권한, WebView, Bridge, QuickEdit UI, 앱 업데이트 |
 | Delivery / Web | [PWA](modules/pwa/requirements.md) | PWA-* | 8 | 설치, cache/messaging worker 수명주기 |
 | Read Side | [통계](modules/reporting/requirements.md) | STAT-*, STAT-AST-* | 9 | 거래·자산 통계 Projection |
-| Read Side / Preferences | [홈 환경설정](modules/home-preferences/requirements.md) | HOME-*, THEME-* | 5 | 홈 카드·표시 지역화폐 구성과 Web local theme |
+| Read Side / Preferences | [홈 환경설정](modules/home-preferences/requirements.md) | HOME-*, THEME-* | 5 | 홈 카드 구성과 Web local theme |
 | Operations | [외부 운영](modules/external-operations/requirements.md) | JOB-ERR-*, EXT-* | 6 | 외부 오류 분류, job 결과, retry·관측 |
 | Delivery Assurance | [배포 안전성](modules/delivery-assurance/requirements.md) | REL-* | 4 | test·Rules·환경·계약 호환 release gate |
 | 합계 | 6개 기능 모듈 |  | 60 |  |
@@ -88,7 +88,6 @@ PWA cache는 Canonical 업무 저장소가 아니다.
 
 - Ledger 월·연 합계
 - Budget 잔여액
-- LocalCurrencyBalance
 
 소유 범위:
 
@@ -132,7 +131,6 @@ Delivery Assurance는 업무 테스트의 기대값을 다시 정의하거나 �
 | 결정·정책 | 소유 기능 | 영향 |
 |---|---|---|
 | [DEC-004](../governance/decisions.md#dec-004) | Android Host | QuickEdit 사용 여부와 overlay 권한 |
-| [DEC-008](../governance/decisions.md#dec-008) | Local Currency, Home 소비 | 홈 잔액 카드의 조회 key |
 | [DEC-013](../governance/decisions.md#dec-013) | Ledger/Notifications, QuickEdit 소비 | Android 로컬 QuickEdit와 명시적 가구원 알림 요청 UI |
 | AND-003 | Android Host | versioned 배포 설정의 WebView URL·origin allowlist |
 | [DEC-045](../governance/decisions.md#dec-045) | Android Host | QuickEdit `FLAG_SECURE` 미적용과 화면 캡처 허용 |
@@ -143,7 +141,6 @@ Delivery Assurance는 업무 테스트의 기대값을 다시 정의하거나 �
 | [DEC-052](../governance/decisions.md#dec-052) | External Operations | 자산 자동화 매일 00:00 occurrence·checkpoint·실패 재시도; due 판정은 Portfolio 소유 |
 | [DEC-054](../governance/decisions.md#dec-054) | Android Host | 연속 QuickEdit을 내구성 있는 FIFO로 보존하고 현재 항목부터 하나씩 표시 |
 | [DEC-055](../governance/decisions.md#dec-055) | Android Host·Ledger | QuickEdit의 현재 미저장 form 전체를 원자 분할 초안으로 사용하고 version 충돌 시 전체 거부 |
-| [DEC-057](../governance/decisions.md#dec-057) | Home Preferences·Ledger | 홈 선택 지역화폐 type 하나를 상세로 전달하고 내부 필터·legacy 임의 귀속을 두지 않음 |
 | [DEC-058](../governance/decisions.md#dec-058) | Reporting·Portfolio | 선택 기간 Snapshot에 존재한 type·ownerRef를 현재 상태와 무관하게 과거 통계 필터에 표시 |
 | [REL-001~004](modules/delivery-assurance/requirements.md#5-요구사항) | Delivery Assurance | release gate, 환경·project, 호환 배포, artifact·smoke |
 

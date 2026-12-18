@@ -6,7 +6,6 @@ export interface HouseholdMember {
 }
 
 export type HomeSummaryCardKey =
-  | 'localCurrencyBalance'
   | 'monthlyRemainingBudget'
   | 'monthlySpent'
   | 'yearlySpent';
@@ -32,6 +31,5 @@ export interface Household {
   initializationStatus?: 'pending' | 'failed' | 'completed';
   homeSummaryConfig?: HomeSummaryConfig;
   homeSummaryConfigVersion?: number;
-  selectedLocalCurrencyType?: string;
   members: HouseholdMember[];
 }

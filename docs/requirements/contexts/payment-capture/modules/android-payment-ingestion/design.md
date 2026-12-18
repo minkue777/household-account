@@ -2,9 +2,9 @@
 
 토스 JPY 원문은 parser에서 통화·원금·수신 날짜를 반환하고 raw submission이 고정된 외부 환율 Port를 호출해 원화 내부 Capture 입력으로 변환한다. 외부 I/O는 Firestore transaction 밖에서 실행한다. 신뢰된 서버 메타데이터만 내부 command에 전달하며 공개 raw 입력은 그대로 유지한다. [엔화 처리 계약](../../../../../operations/toss-yen-payment-2026-11-02.md)에 환율 실패·원금 비교·저장 검증을 정의한다.
 
-2026-10-05: Capture receipt의 transaction/balance 결과는 분기 상태 전이 때 전체 필드로 교체합니다. 재귀 병합으로 이전 retryable code가 terminal 성공에 남아서는 안 되며, 최초 terminal 결과·동시성·TTL 보존은 실제 Firestore 검사로 확인합니다.
+접수 영수증의 거래 결과는 상태가 바뀔 때 필드 전체를 교체합니다. 성공한 거래에 이전 재시도 사유를 남기지 않습니다. 이미 확정된 결과와 만료 시각은 재전송해도 바꾸지 않습니다.
 
-> 설계 대상: [`ING-*`, `PARSE-*`, `ING-SAVE-*`, `CAN-*` 요구사항](requirements.md#5-요구사항) 38개  
+> 설계 대상: [`ING-*`, `PARSE-*`, `ING-SAVE-*`, `CAN-*` 요구사항](requirements.md#5-요구사항) 39개  
 > 상위 Context: [Payment Capture](../../requirements.md)  
 > 공통 형식: [모듈 상세 설계 규약](../../../../governance/module-design-standard.md)  
 > 종단 흐름: [Android 승인](../../../../system/flows.md#3-android-승인-알림), [Android 취소](../../../../system/flows.md#4-android-취소-알림)  
@@ -23,14 +23,14 @@ Android Edge
   → 실패·partial-retryable만 journal 유지 / WorkManager
 
 Functions Raw Inbound + Payment Intake
-  ActorContext → 서버 Source Registry → 공급자 parser → 내부 CaptureEnvelope.v1
+  ActorContext → 서버 Source Registry → 공급자 parser → 거래가 있는 경우에만 CaptureEnvelope.v1
   → receipt → Configuration → fingerprint/cancellation Policy
-  → Ledger/Local Currency 공개 Port → typed Capture result + quickEditSnapshot
+  → Ledger 공개 Port → 거래 결과와 편집 가능한 승인의 quickEditSnapshot
 ```
 
-목표 운영 경로에서 Functions가 Android 금융 알림 원문을 해석하는 단일 parser 정본입니다. Android에는 공급자별 정규식이나 parser ID/version을 두지 않고 OS 알림 접근, 등록 package allowlist, 개인정보 최소화를 위한 admission과 오프라인 전달만 남깁니다. Functions는 파싱한 원문의 해시와 최소 provenance만 내부 `CaptureEnvelope.v1`에 전달합니다. 파싱에 실패한 원문은 §9.2의 별도 진단 경로에서만 저장할 수 있습니다. Android는 Payment Configuration, Ledger, Local Currency 저장소를 직접 읽거나 쓰지 않습니다. 이 책임 분리가 [DEC-066](../../../../governance/decisions.md#dec-066)의 목표 SSOT입니다.
+목표 운영 경로에서 Functions가 Android 금융 알림 원문을 해석하는 단일 parser 정본입니다. Android에는 공급자별 정규식이나 parser ID/version을 두지 않고 OS 알림 접근, 등록 package allowlist, 개인정보 최소화를 위한 admission과 오프라인 전달만 남깁니다. Functions는 파싱한 원문의 해시와 최소 provenance만 내부 `CaptureEnvelope.v1`에 전달합니다. 파싱에 실패한 원문은 §9.2의 별도 진단 경로에서만 저장할 수 있습니다. Android는 Payment Configuration과 Ledger 저장소를 직접 읽거나 쓰지 않습니다. 이 책임 분리가 [DEC-066](../../../../governance/decisions.md#dec-066)의 목표 SSOT입니다.
 
-11절은 이 모듈이 소유한 38개 요구사항 ID를 모두 포함하며 Canonical `T-*`에 연결합니다.
+11절은 이 모듈이 소유한 39개 요구사항 ID를 모두 포함하며 Canonical `T-*`에 연결합니다.
 
 ## 2. 모듈 경계와 책임
 
@@ -42,7 +42,7 @@ Functions Raw Inbound + Payment Intake
 - 카카오톡 `MessagingStyle`은 현재 메시지를 각각 독립 raw 후보로 분리하고 과거 메시지는 제외합니다. 이 분리는 채팅 transport 경계만 다루며 거래 필드를 해석하지 않습니다.
 - admission은 거래 필드를 해석하거나 parser를 선택하지 않습니다.
 - 프로세스 수명 30초 중복 cache를 소유하되 이를 영속 거래 중복으로 사용하지 않습니다.
-- 안정 observation ID와 원문 envelope를 원격 호출 직전 암호화 journal에 먼저 기록하고 정상 경로를 즉시 제출합니다. 정상 terminal은 Worker 없이 journal을 제거하며, 네트워크·일시 서버 실패와 부분 retryable만 entry를 남겨 재전송합니다.
+- 안정 observation ID와 원문 envelope를 원격 호출 직전 암호화 journal에 먼저 기록하고 정상 경로를 즉시 제출합니다. 정상 terminal은 Worker 없이 journal을 제거하며, 네트워크·서버 장애나 거래 처리 재시도 응답이 있으면 같은 ID로 재전송합니다.
 - 새 거래의 서버 확정 응답에 포함된 최소 `quickEditSnapshot`을 암호화 표시 FIFO로 전달해 QuickEdit 앞의 중복 Query를 제거합니다.
 - 확정 서버 결과가 온 뒤에만 Queue 확정과 QuickEdit 후속 효과를 실행합니다.
 - [DEC-002](../../../../governance/decisions.md#dec-002)의 원문 수집을 제거 가능한 `DiagnosticSink` 뒤에 둡니다.
@@ -50,20 +50,19 @@ Functions Raw Inbound + Payment Intake
 ### 2.2 Functions Payment Intake 책임
 
 - 인증 자격을 서버 `ActorContext`로 바꾸고 가구 범위와 [DEC-005](../../../../governance/decisions.md#dec-005) source Policy를 검증합니다.
-- 서버 Source Registry의 package 정확 일치로 source·parser를 선택하고 TypeScript parser로 승인·취소·잔액 후보를 만듭니다. `com.kakao.talk`은 `sourceType=kakao-talk-financial-message`, `parserId=kakao-talk-financial-message-parser`인 단일 복합 금융 source 하나로만 선택합니다. 클라이언트 source/parser 주장은 받지 않습니다.
+- 서버 Source Registry의 package 정확 일치로 source·parser를 선택하고 TypeScript parser로 승인·취소와 단순 안내를 구분합니다. `com.kakao.talk`은 `sourceType=kakao-talk-financial-message`, `parserId=kakao-talk-financial-message-parser`인 단일 복합 금융 source 하나로만 선택합니다. 클라이언트 source/parser 주장은 받지 않습니다.
 - 파싱한 원문에서 결정적인 hash를 만들고 원문을 제외한 내부 `CaptureEnvelope.v1`으로 정규화합니다.
-- `CaptureSubmissionReceipt`로 transport 멱등성과 payload 충돌을 판정하고 거래·잔액 branch의 stage와 typed result를 독립 보존합니다.
+- 접수 영수증에는 요청 지문, 거래 처리 단계와 결과를 기록합니다. 일반 Android 승인에는 원장 영수증을 사용합니다.
 - Payment Configuration의 공개 Port로 카드·가맹점 mapping을 한 번만 판정합니다.
 - [DEC-003](../../../../governance/decisions.md#dec-003)의 versioned fingerprint를 한 번만 계산합니다.
 - Ledger의 공개 Port로 거래 생성, 후보 조회, 원자 취소를 요청합니다.
-- 지역화폐 잔액 관찰을 거래 결과와 분리해 Local Currency Port로 보냅니다. balance-only와 거래 거부+잔액 성공을 정상 조합으로 지원합니다.
+- 지역화폐 거래는 결제 수단과 승인·취소 정보만 전달합니다. 잔액 안내만 있으면 거래를 접수하지 않고 종료합니다.
 - 취소 candidate facts에 `CancellationMatchPolicy`를 적용해 금액·정규 가맹점·카드 완전 일치 후보만 남기고, 없으면 원장 변경 없이 `NotFound`로 종료합니다.
 
 ### 2.3 소유하지 않는 책임
 
 - Ledger가 Transaction, fingerprint claim, 분할 그룹 취소의 Canonical Writer입니다.
 - Payment Configuration이 카드와 가맹점 Policy를 소유합니다.
-- Local Currency가 잔액 Aggregate를 소유합니다.
 - Android Host가 알림 접근·오버레이 권한과 QuickEdit UI를 소유합니다.
 - Notifications가 [DEC-013](../../../../governance/decisions.md#dec-013)의 채널별 수신 대상과 FCM 전달을 소유합니다. Intake는 creator를 `ActorContext.actingMemberId`에서 필수로 도출하고 업무 source 및 `originChannel=android-notification`과 함께 Ledger에 전달할 뿐 수신자를 선택하지 않습니다.
 
@@ -84,7 +83,7 @@ data class RawNotificationEnvelopeV1(
 
 wire에는 `householdId`, `createdBy`, `sourceType`, `parserId`, `paymentKind`, 금액·가맹점·카드·잔액 후보가 없습니다. Android factory가 제목 → text lines → bigText → text 순으로 parser 우선 입력을 보존하면서 총 65,536자로 제한하고, callable Adapter도 같은 strict schema·개별 길이·총 길이 제한을 다시 검증한 뒤 인증 Membership으로 Actor를 만듭니다. Functions envelope builder가 `textLines.join("\n")` → `bigText` → `text` 순으로 본문을 선택하고 제목을 첫 줄에 둡니다. 모두 비면 `Ignored(EMPTY_NOTIFICATION)`으로 terminal 종료합니다. 카카오톡이 표준 `MessagingStyle`을 제공하면 Android Adapter는 `messages`의 현재 항목마다 별도 envelope와 observation ID를 만들고 `historicMessages`는 복사하지 않습니다. 구조화 메시지가 없으면 현재 `text`를 누적 `bigText`·`textLines`보다 우선하고, `[보낸이] [오전|오후 h:mm]` 경계가 있는 대화 본문은 메시지별 후보로 나눕니다. 따라서 여러 승인이 한 OS 알림에 함께 표시돼도 기존 단일 payment wire를 확장하지 않고 메시지별 Queue·멱등·QuickEdit 수명을 유지합니다.
 
-경기지역화폐의 독립 행 `결제 취소 N원`은 양의 정수 취소 observation으로 생성하고 잔액은 별도 분기로 유지합니다. 취소 신청·실패·손상 금액은 본문의 원 결제 금액을 승인으로 재해석하지 않습니다. 원 승인 완전 일치·유일 계보·재전송 멱등성은 기존 취소 정책을 사용합니다. [2026-10-01 설계·복구·검증](../../../../../operations/gyeonggi-cancellation-2026-10-01.md)을 참조합니다.
+경기지역화폐의 독립 행 `결제 취소 N원`은 양의 정수 금액의 취소로 처리합니다. 후행 잔액은 거래 금액에서 제외합니다. 취소 신청·실패·손상 금액은 본문의 원 결제 금액을 승인으로 재해석하지 않습니다. 원 승인 완전 일치·유일 계보·재전송 멱등성은 기존 취소 정책을 사용합니다. [2026-10-01 설계·복구·검증](../../../../../operations/gyeonggi-cancellation-2026-10-01.md)을 참조합니다.
 
 삼성 취소의 `-100,000원`은 취소 헤더를 먼저 확인한 뒤 단일 음수 부호를 제거하고 양의 정수 원금으로 검증합니다. 승인 헤더의 음수·0·상한 초과·잘못된 부호는 제외하며 누적액으로 대체하지 않습니다. SMS·카카오톡도 같은 삼성 parser를 재사용합니다. 공개 envelope와 fingerprint, 기존 원승인 완전 일치 취소 정책은 유지합니다. [2026-09-23 상세 변경·검증](../../../../../operations/samsung-negative-cancellation-2026-09-23.md)을 참조합니다.
 
@@ -110,7 +109,7 @@ interface CaptureEnvelopeV1 {
   observedAt: string;
   parser: { parserId: string; parserVersion: string };
   rawPayloadHash: string;
-  paymentObservation?: {
+  paymentObservation: {
     branchId: string;
     observationType: 'approval' | 'cancellation';
     amountInWon: number;
@@ -122,16 +121,12 @@ interface CaptureEnvelopeV1 {
     localCurrencyType?: string;
     dueDate?: string;
   };
-  balanceObservation?: {
-    branchId: string;
-    currencyType: string;
-    balanceInWon: number;
-    observedAt: string;
-  };
 }
 ```
 
-거래·잔액 branch 중 하나 이상이 있어야 합니다. Functions가 `observationId`로 결정적인 `branchId`를 만들고 retry에서 바꾸지 않습니다. 지역화폐 parser가 payment branch의 유형을 검증한 경우에만 `localCurrencyType`을 전달합니다. `rawCandidate`는 서버 parser가 추출한 가맹점 후보이지 전체 알림 원문이 아닙니다. 제목, 전체 본문, `textLines`는 내부 DTO 이후 receipt, Ledger, Domain Event, Outbox, 일반 로그에 포함하지 않습니다. `rawPayloadHash`는 Functions가 strict raw DTO의 canonical JSON으로 계산합니다.
+신규 `CaptureEnvelope.v1`에는 승인 또는 취소 한 건을 담습니다. Functions가 `observationId`에서 `branchId`를 만들고 재시도에서도 유지합니다. 검증된 지역화폐에만 `localCurrencyType`을 전달합니다. `rawCandidate`에는 가맹점 후보만 담고 제목·본문·`textLines`는 영수증, 원장, 이벤트, Outbox, 일반 로그에 남기지 않습니다. `rawPayloadHash`는 원문 DTO의 정규화된 JSON으로 계산합니다.
+
+구버전 APK의 `balanceObservation`은 기존 요청을 검증하고 동일한 거래 ID와 지문을 찾는 용도로만 허용합니다. 신규 요청에는 이 필드를 만들지 않습니다. 이전 복합 형식의 원문에서는 서버가 `v1ReceiptSuffix`를 일시적으로 사용합니다. 이전 영수증과 지문이 다를 때만 구형 지문으로 다시 대조합니다.
 
 ### 3.3 공개 Input Port
 
@@ -146,7 +141,7 @@ interface CaptureEnvelopeV1 {
 | `QueueRawNotification` Android Command | direct submission coordinator | `AndroidRawNotification.v1`과 terminal branch marker | `Queued(queueEntryId)`·`AlreadyQueued`·local failure | Android authenticated session | 모든 원격 호출 전 journal commit; 실패·partial만 entry 유지; `observationId` 유일 |
 | `SubmitQueuedObservation` Android Use Case | WorkManager | queue entry | confirmed·duplicate·rejected·needs-review·retryable | 유효 API credential | 최초 key를 모든 retry에서 재사용; Queue가 비었으면 Worker를 예약하지 않음 |
 | `SubmitAndroidRawNotification` Server Command | Android direct/Queue delivery | raw envelope | `CaptureSubmissionResult` | `paymentCapture:submit`와 같은 가구 Actor | Auth·App Check 뒤 서버 source/parser 선택; parser 무결과도 terminal; created에 표시 snapshot 포함 |
-| `SubmitCaptureEnvelopeV1` Server Command | 서버 raw Application·Shortcut Adapter·전환 전 APK Queue | 내부/레거시 envelope + 선택 payment/balance branch + 서버 내부 선택 `paymentKind=card|bill` | `CaptureSubmissionResult` | 같은 가구 Actor | `paymentKind`는 공개 wire에서 받지 않음; receipt claim·branch별 downstream stable key·결과 재생 |
+| `SubmitCaptureEnvelopeV1` Server Command | 서버 raw Application·Shortcut Adapter·전환 전 APK Queue | 승인·취소 또는 구버전 envelope와 서버 내부 `paymentKind=card|bill` | `CaptureSubmissionResult` | 같은 가구 Actor | `paymentKind`는 공개 wire에서 받지 않음; 동일 거래 키로 처리 결과 재생 |
 
 ### 3.4 Capture 결과
 
@@ -154,7 +149,7 @@ interface CaptureEnvelopeV1 {
 interface CaptureSubmissionResult {
   observationId: string;
   transactionResult?: TransactionBranchResult;
-  balanceResult?: BalanceBranchResult;
+  balanceResult?: { kind: 'rejected'; code: string }; // 구버전 요청 호환
   completion: 'terminal' | 'partial-retryable';
 }
 
@@ -191,14 +186,9 @@ type TransactionBranchResult =
   | { kind: 'needsConfirmation'; candidates: CancellationCandidateView[] }
   | { kind: 'notFound'; resource: 'cancellationTarget' }
   | { kind: 'retryableFailure'; code: string; retryAfter?: string };
-
-type BalanceBranchResult =
-  | { kind: 'recorded'; balanceId: string; status: 'created' | 'updated' | 'staleIgnored' }
-  | { kind: 'rejected'; code: string }
-  | { kind: 'retryableFailure'; code: string; retryAfter?: string };
 ```
 
-존재하는 branch 결과만 포함합니다. 거래 branch가 거부되고 잔액 branch가 성공하거나, 거래가 성공하고 잔액만 retryable인 결과도 유효합니다. `completion=terminal`은 존재하는 모든 branch가 terminal일 때만 사용하고 일부만 retryable이면 `partial-retryable`입니다. 같은 `(householdId, rootIdempotencyKey)`와 같은 canonical payload hash는 branch별 저장 결과를 그대로 재생합니다. 같은 key의 다른 hash는 `Conflict(IDEMPOTENCY_PAYLOAD_MISMATCH)`이며 설정·Ledger·잔액 Port를 호출하지 않습니다.
+`completion=partial-retryable`은 기존 응답 규격입니다. 환율 조회나 거래 기록 등 일시적으로 실패한 작업만 재시도합니다. 잔액은 재시도 사유가 되지 않습니다. 구버전 잔액 입력은 권한 확인 후 `BALANCE_TRACKING_DISABLED`로 종결합니다. 잔액만 담은 입력은 영수증이나 거래를 만들지 않습니다. 같은 가구와 요청 키에 다른 본문을 보내면 `Conflict(IDEMPOTENCY_PAYLOAD_MISMATCH)`로 거절합니다.
 
 ## 4. Domain 모델과 불변식
 
@@ -220,7 +210,7 @@ Android는 등록된 출처를 확인한 뒤 단축어와 같은 [결제 판정 
 
 문자, 카카오톡 메시지, iPhone 단축어는 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentMessageParser.ts)의 공급자 목록을 사용합니다. Android 전용 앱은 같은 목록에서 등록된 패키지에 대응하는 파서만 호출합니다. 일반 카드 문자와 NH 납부 확인은 개별 공급자 검사 뒤에 실행합니다. 도시가스 고지서의 카드 없는 등록은 Android 카카오톡의 출처와 고지서 형식이 확인된 경우에만 허용합니다.
 
-지역화폐는 발신 서비스명이나 지갑명이 있는 총 보유 잔액을 확인합니다. 경기 시군별 명칭과 대전사랑카드·온통대전·여민전을 구분합니다. 지역이 섞인 본문, 은행 입금·출금·이체, 불완전한 결제 문구는 지출과 잔액 모두 거부합니다. 거래 시각이 없는 지원 형식은 Android 게시 시각 또는 단축어 최초 접수 시각을 사용합니다. 같은 거래라도 이 시각의 분이 다르면 중복으로 판단하지 않습니다.
+지역화폐는 서비스명과 지갑 표기로 출처를 확인합니다. 총 보유 잔액은 거래 금액에서 제외합니다. 경기 시군별 명칭과 대전사랑카드·온통대전·여민전을 구분합니다. 지역이 섞인 본문, 은행 입금·출금·이체, 불완전한 결제 문구는 거래로 처리하지 않습니다. 거래 시각이 없는 지원 형식은 Android 게시 시각 또는 단축어 최초 접수 시각을 사용합니다. 같은 거래라도 이 시각의 분이 다르면 중복으로 판단하지 않습니다.
 
 KB 매출취소는 기존 승인·취소 형식 앞에서 완전한 `[KB국민카드] 번호 명의자님 가맹점 이용일 이용건 취소일 전체취소(-금액원)` 본문을 확인합니다. 전체취소가 명시된 이 형식에서만 음수 표시를 양의 정수 원금으로 해석하고 0·상한 초과·잘못된 부호/구분자는 제외합니다. 이용일과 취소일은 기존 연도 정책으로 검증하되 observation에는 취소일을 사용합니다. 본문에 시각이 없으므로 서울 수신 시각을 결합하고 `timeSource`를 기록합니다. 가맹점의 `(구)-` 등 표기를 보존하며 별칭 변환·부분 일치·카드/금액만으로 연결하지 않습니다. `T-PARSE-002`는 실제 raw 제출의 취소 observation과 Emulator에서 가맹점 불일치 시 `NotFound`·원장 보존, 완전 일치 시 분리 lineage 취소·재전송을 검사합니다.
 
@@ -232,7 +222,7 @@ KakaoTalk Adapter는 `MessagingStyle.messages`의 현재 메시지를 표시 순
 
 CityGas parser의 최소 성공 조건은 도시가스 청구 문구와 총액입니다. 청구 제목은 선택이며 없으면 서울 수신 월과 빈 memo를 사용합니다. 납부마감일은 accounting date 후보이고 없거나 유효하지 않을 때 서울 수신일로 fallback합니다. 현재 구현은 마감일 문구가 없을 때만 fallback하고 형식은 맞지만 유효하지 않은 날짜에서 전체 parse가 실패하므로 `T-CITYGAS-001`로 교정합니다.
 
-대전 상세 승인은 상품명 앞부분을 캡처하지 않고 `체크카드(번호) 승인 금액 [캐시백적립 금액] 월/일 시:분 가맹점 잔액` 구조를 읽습니다. `1Q체크카드`와 `농협 체크카드` 모두 같은 경로를 사용합니다. 상세 형식이 아니면 기존 줄 단위 fallback을 사용하되 서비스명·카드명 헤더는 가맹점 후보에서 제외하고, 가맹점이 없을 때 기존 `알수없음` 결과를 유지합니다. 실패한 상세 정규식을 fallback에서 다시 실행하지 않습니다. 금액·카드 증거·시간·잔액과 권한·분류·멱등성 저장 경계는 유지합니다. `T-PARSE-001`은 표시 필드와 줄바꿈별 공개 parser 및 실제 callable의 원장·Capture·QuickEdit·잔액·재전송을 검증합니다.
+대전 상세 승인은 상품명 앞부분을 캡처하지 않고 `체크카드(번호) 승인 금액 [캐시백적립 금액] 월/일 시:분 가맹점 잔액` 구조를 읽습니다. `1Q체크카드`와 `농협 체크카드` 모두 같은 경로를 사용합니다. 상세 형식이 아니면 기존 줄 단위 fallback을 사용하되 서비스명·카드명 헤더는 가맹점 후보에서 제외하고, 가맹점이 없을 때 기존 `알수없음` 결과를 유지합니다. 실패한 상세 정규식을 fallback에서 다시 실행하지 않습니다. 잔액 표기는 가맹점 이름의 끝을 구분하는 데만 사용합니다. `T-PARSE-001`은 표시 필드와 줄바꿈별 공개 parser 및 실제 callable의 원장·Capture·QuickEdit·잔액 미저장·재전송을 검증합니다.
 
 ### 4.2 30초 process 중복
 
@@ -280,26 +270,26 @@ CityGas parser의 최소 성공 조건은 도시가스 청구 문구와 총액�
 2. Android가 동일 package·후보 본문의 30초 cache를 메시지별로 claim하고 후보마다 observation ID를 생성합니다. 한 OS 알림에서 현재 메시지 세 개가 수용되면 서로 독립된 raw observation 세 개가 됩니다.
 3. 후보의 제목, `text`, `bigText`, `textLines`, 게시 시각을 계약 한도 내에서 `AndroidRawNotification.v1`으로 복사합니다. 총 65,536자를 넘으면 parser가 먼저 소비하는 제목·text lines·bigText·text 순으로 보존하며, 기기에서는 승인·취소·금액·가맹점·카드·잔액을 파싱하지 않습니다.
 4. Android가 raw DTO를 암호화 write-ahead journal에 원자 저장한 뒤 callable을 즉시 호출합니다. journal commit 실패는 서버 submit을 시작하지 않습니다. Functions callable은 매 요청의 Firebase Auth·App Check와 strict raw schema를 검증하고, 서버 Source Registry의 package로 parser를 선택합니다.
-5. 선택 parser가 거래·잔액 후보를 만든 뒤 Functions가 원문 hash와 내부 `CaptureEnvelope.v1`을 구성합니다. 카카오톡은 `kakao-talk-financial-message-parser`로 등록된 단일 복합 parsing 경계가 결제·취소·지역화폐 잔액 또는 도시가스 고지서로 엄격히 분류하고 일반 대화에는 무결과를 반환합니다. parser 무결과는 Canonical 변경 없는 `completion=terminal`입니다.
+5. 공급자 파서가 승인·취소를 확인하면 원문 해시와 `CaptureEnvelope.v1`을 만듭니다. 카카오톡의 `kakao-talk-financial-message-parser`는 카드 거래와 도시가스 고지서를 구분합니다. 일반 대화, 거래 없는 안내, 잔액 안내는 원장 변경 없이 `completion=terminal`로 끝냅니다.
 6. terminal 응답의 QuickEdit follow-up은 expected SessionScope를 재검증해 암호화 표시 FIFO에 먼저 enqueue하고, 성공한 뒤 capture journal entry를 ack/delete합니다. 그 다음에만 Activity 표시를 시작합니다. 직접 호출이 throw되거나 `completion=partial-retryable` 또는 follow-up enqueue가 실패하면 entry를 남기고 `APPEND_OR_REPLACE` unique WorkManager를 예약합니다.
 7. Android `DiagnosticSink`는 결제 submit·QuickEdit이 먼저 끝나도록 5초 뒤 별도 best-effort 경계에서 원문을 보냅니다. 수신 당시의 Firebase UID, 가구, 구성원, 세션 세대가 전송 직전과 다르면 원문을 보내지 않습니다. 서버도 Native 토큰의 가구·구성원과 활성 멤버십을 대조합니다. 진단 실패는 Queue·submit 결과와 분리합니다.
 
-### 5.2 독립 branch submit
+### 5.2 거래 접수와 재전송
 
 Android 결제는 원문과 전환 전 입력 모두 인증한 UID·가구·멤버와 소속 문서의 생성 시각·버전으로 구분한 가입 이력을 서버 내부에서만 사용합니다. 수동 지출과 같은 `household.write` 검사를 통과한 가구원에게만 서버가 `paymentCapture:submit`을 부여합니다. 가입 이력과 쓰기 권한을 각각 대조하므로 소속 버전이 유지된 채 권한만 축소되어도 저장과 재생을 거절합니다. 권한 필드가 누락된 구형 소속에만 표준 권한을 적용합니다. 진단 전송은 기존 소속 검사를 유지합니다. 클라이언트 입력, 본인 카드 판정, 중복 판정, 멱등 키와 입력 해시는 바꾸지 않습니다.
 
-승인·취소 트랜잭션은 첫 문서 묶음에서 소속과 원장 완료 기록을 함께 읽습니다. 전역 소속 문서가 없는 경우에만 같은 트랜잭션에서 사용자별 가구 목록과 가구·소속·멤버 원본을 대조합니다. 거래를 포함한 복합 입력과 취소는 최상위 처리 기록의 생성·재생·완료 시에도 동일하게 확인합니다. 저장한 소속 표시가 없는 구형 기록도 재가입 시점보다 앞서면 반환하지 않습니다. 그 사이 제거된 요청은 `permission-denied`로 종료합니다. 이미 시작한 처리 기록이 남더라도 완료로 바꾸지 않으며 앞서 확정된 원장 변경을 되돌리지 않습니다. 단축어 자격과 지역화폐 잔액 저장은 각자의 기존 정책을 유지합니다.
+승인·취소 트랜잭션은 첫 문서 묶음에서 소속과 원장 완료 기록을 함께 읽습니다. 전역 소속 문서가 없는 경우에만 같은 트랜잭션에서 사용자별 가구 목록과 가구·소속·멤버 원본을 대조합니다. 구버전 복합 입력과 취소는 최상위 처리 기록의 생성·재생·완료 시에도 동일하게 확인합니다. 저장한 소속 표시가 없는 구형 기록도 재가입 시점보다 앞서면 반환하지 않습니다. 그 사이 제거된 요청은 `permission-denied`로 종료합니다. 이미 시작한 처리 기록이 남더라도 완료로 바꾸지 않으며 앞서 확정된 원장 변경을 되돌리지 않습니다. 단축어는 별도로 발급한 자격 증명을 검증합니다.
 
 1. callable Adapter가 raw schema·Firebase Auth·App Check를 검증하고 매 호출 `PrincipalMembershipClaim` 한 문서의 현재 권위로 `ActorContext`를 생성합니다. Native token의 가구·멤버 힌트가 있으면 이 결과와 일치해야 하며, 과거 token이나 메모리 cache로 권위 조회를 생략하지 않습니다. 전역 claim이 없는 전환 데이터만 view·legacy canonical 검증으로 fallback합니다.
-2. Raw Application이 source·parser를 서버에서 확정해 내부 envelope를 만든 뒤 Intake가 household 일치, source Policy, parser metadata와 최소 한 branch 존재를 검증합니다.
-3. 단일 Android 승인 branch는 `rootIdempotencyKey`를 Ledger downstream key로 사용하고 Ledger의 원자 receipt가 같은 payload를 재생하며 다른 payload를 `Conflict`로 반환합니다. balance가 함께 있거나 취소·Shortcut인 envelope만 canonical payload hash로 root receipt를 claim하고 존재 branch별 stable downstream key와 `pending` stage를 기록합니다.
-4. transaction branch가 있으면 금액·날짜·시간을 검증하고 `ResolveCard(ownerMemberId=ActorContext.actingMemberId)`, `ResolveMerchantMapping`, 필요 시 기본 Category Query를 호출해 거래 초안을 만듭니다. parser가 도시가스 고지서로 분류하지 않은 입력에서 본인 카드가 하나도 일치하지 않으면 transaction branch만 `rejected(CARD_NOT_REGISTERED_FOR_ACTOR)`로 완료합니다. 카카오톡 카드 결과도 이 검증을 우회하지 않으며, 도시가스 고지서 결과만 fixed category·due-date 경로를 사용합니다.
-5. 승인 transaction branch는 Fingerprint V1, `CaptureProvenanceV1`, 안정적인 downstream command key를 계산하고 creatorMemberId와 함께 Ledger `RecordCapturedTransaction`을 호출합니다. Ledger는 fingerprint claim, Transaction, lineage, receipt, Outbox를 자기 transaction에서 원자 commit합니다.
-6. balance branch가 있으면 transaction branch 결과와 무관하게 Local Currency `RecordBalanceObservation`을 branch key로 호출합니다. balance-only이면 Payment Configuration과 Ledger를 호출하지 않습니다.
-7. 한 branch가 terminal이고 다른 branch가 retryable이면 실행 마지막에 terminal 결과를 receipt에 보존하고 미완료 branch만 같은 key로 재시도합니다. 최종 root 저장 전 process가 중단되면 같은 downstream key로 branch를 다시 호출할 수 있지만 Ledger·Local Currency가 결과를 멱등 재생하므로 두 번째 업무 변경을 만들지 않습니다.
-8. `ios-shortcut`의 Duplicate처럼 호환 알림 요구가 있는 경우 Payment Intake가 `CaptureDuplicateObserved.v1`을 transaction branch 완료와 같은 Unit of Work의 Outbox에 한 번 기록합니다. Android Duplicate는 기본 `notRequested`이며 채널 Adapter가 FCM을 직접 호출하지 않습니다.
-9. root receipt가 필요한 복합·취소·Shortcut 경로는 존재 branch 처리 뒤 이번 실행에서 한 번만 저장합니다. 모두 terminal이면 `completed`, 하나라도 retryable이면 `partial-retryable`입니다. 단일 Android 승인은 이 중복 저장 없이 Ledger transaction 결과를 바로 반환합니다.
-10. Android는 terminal transaction result가 `created`이고 편집 가능한 ID·version·`quickEditSnapshot`이 있을 때만 QuickEdit을 엽니다. 새 응답은 snapshot을 암호화 표시 FIFO에 저장해 별도 Ledger Query 없이 Activity를 열고, 전환 전 ID-only entry만 Query fallback을 사용합니다. balance-only·거래 거부·parser 무결과에서는 열지 않습니다. `completion=terminal`이면 follow-up durable enqueue 뒤 capture journal entry를 삭제하고, `partial-retryable`이면 같은 원문과 observation ID를 재전송합니다.
+2. 서버에서 출처와 파서를 확정한 뒤 소속, 출처 정책, 파서 정보와 거래 증거를 검사합니다. 잔액 안내만 있으면 카드 조회와 원장 처리를 생략합니다.
+3. 일반 Android 승인은 `rootIdempotencyKey`를 그대로 원장에 전달합니다. 취소·단축어·이전 복합 형식에는 접수 영수증을 만들고 동일한 거래 키로 중단된 작업을 이어갑니다.
+4. 거래 금액·날짜·시간을 검증하고 `ResolveCard(ownerMemberId=ActorContext.actingMemberId)`, `ResolveMerchantMapping`, 필요 시 기본 Category Query를 호출해 거래 초안을 만듭니다. parser가 도시가스 고지서로 분류하지 않은 입력에서 본인 카드가 하나도 일치하지 않으면 `rejected(CARD_NOT_REGISTERED_FOR_ACTOR)`로 완료합니다. 카카오톡 카드 결과도 이 검증을 우회하지 않으며, 도시가스 고지서 결과만 fixed category·due-date 경로를 사용합니다.
+5. 승인은 Fingerprint V1, `CaptureProvenanceV1`, 안정적인 downstream command key를 계산하고 creatorMemberId와 함께 Ledger `RecordCapturedTransaction`을 호출합니다. Ledger는 fingerprint claim, Transaction, lineage, receipt, Outbox를 자기 transaction에서 원자 commit합니다.
+6. 기기 키 가구의 등록 카드와 분류가 확인된 승인은 기기가 닫혀 있어도 공개키로 보호해 즉시 저장합니다. 기존 거래를 대조해야 하는 취소 등 바로 확정하지 못한 경우에만 필요한 내용을 암호화해 `captureSubmissionReceipts`에 보관합니다.
+7. 기기가 연결되면 미완료 거래만 같은 키로 처리합니다. 이전 버전에서 대기하던 항목도 확인하되 이미 끝난 승인은 다시 기록하지 않습니다. 잔액만 남은 항목은 갱신 없이 종결합니다. 미발송 알림은 거래와 별도로 재시도합니다.
+8. `ios-shortcut`의 Duplicate처럼 호환 알림 요구가 있는 경우 Payment Intake가 `CaptureDuplicateObserved.v1`을 거래 완료와 같은 Unit of Work의 Outbox에 한 번 기록합니다. Android Duplicate는 기본 `notRequested`이며 채널 Adapter가 FCM을 직접 호출하지 않습니다.
+9. 접수 영수증에는 거래가 끝나면 `completed`, 일시 오류이면 `partial-retryable`을 기록합니다. 일반 Android 승인은 원장 결과를 바로 반환합니다.
+10. Android는 terminal transaction result가 `created`이고 편집 가능한 ID·version·`quickEditSnapshot`이 있을 때만 QuickEdit을 엽니다. 새 응답은 snapshot을 암호화 표시 FIFO에 저장해 별도 Ledger Query 없이 Activity를 열고, 전환 전 ID-only entry만 Query fallback을 사용합니다. 잔액 안내·거래 거부·parser 무결과에서는 열지 않습니다. `completion=terminal`이면 follow-up durable enqueue 뒤 capture journal entry를 삭제하고, `partial-retryable`이면 같은 원문과 observation ID를 재전송합니다.
     - 선택 필드 `categories`는 승인 응답 시 가구원 권한으로 조회한 정렬된 활성 카테고리입니다. 완료 기록과 영속 FIFO에는 넣지 않습니다. 승인 응답을 받은 프로세스에서 60초 이내에 세션·거래·수신 ID가 일치하는 창을 열 때 한 번 전달합니다. 세션 전환·거래 종료 시 폐기합니다. 목록 누락·만료·프로세스 재시작 시 가구 목록을 다시 조회합니다.
 
 외부 FCM 전송은 이 Use Case에 없습니다. Android는 로컬 QuickEdit을 실행합니다. Notifications는 확정 Event에 지정 카드 수신자가 있으면 해당 멤버의 활성 iPhone PWA에 편집 알림을 전달합니다.
@@ -316,7 +306,7 @@ Android 결제는 원문과 전환 전 입력 모두 인증한 UID·가구·멤�
 
 ### 5.4 retry 관찰 결과
 
-Queue root 상태는 `queued → submitting → completed | partial-retryable | rejected | needs-review`이며 거래·잔액 branch는 각각 `pending → submitting → terminal | retryable` stage를 가집니다. retryable branch만 같은 key로 `queued`에 돌아가고 terminal branch result는 재생합니다. 인증 만료는 `awaiting-auth`와 영구 `rejected`를 구분합니다. `ignored`, `rejected`, `needsConfirmation`, balance-only 결과도 receipt로 재생합니다.
+인증 만료는 재인증 대기와 영구 거절로 구별합니다. 같은 요청을 다시 보내도 원장이 확정한 거래를 중복 생성하지 않습니다. 거래 결과가 `ignored`, `rejected`, `needsConfirmation`이면 자동 재시도를 끝냅니다. 잔액 안내는 별도 처리 상태를 만들지 않습니다.
 
 ## 6. Port 설계
 
@@ -334,11 +324,10 @@ Queue root 상태는 `queued → submitting → completed | partial-retryable | 
 
 | Port | 책임 | 계약 경계 |
 |---|---|---|
-| `CaptureReceiptRepository` | root key claim, payload hash 충돌, 거래·잔액 branch별 단계·typed result 재생 | household tenant prefix, branch compare-and-set version |
+| `CaptureReceiptRepository` | root key claim, payload hash 충돌, 거래 단계와 결과 재생 | household tenant prefix, 거래 결과 버전 대조 |
 | `PaymentConfigurationPort` | `ResolveCard`, `ResolveMerchantMapping` | 공개 DTO만 사용; Repository import 금지 |
 | `CategoryReferencePort` | 기본 category와 mapping 참조 확인 | missing과 provider failure 구분 |
 | `LedgerCapturePort` | `RecordCapturedTransaction`, `FindCancellationCandidates`, `CancelCapturedLineage` | fingerprint·취소 대상 의미는 Capture, claim·lineage 삭제/복원 원자성은 Ledger |
-| `LocalCurrencyPort` | `RecordBalanceObservation` | 거래와 독립 typed result |
 | `CaptureUnitOfWork` | receipt 자체 claim·상태 변경 | Ledger transaction handle을 받거나 노출하지 않음 |
 | `ObservabilityPort` | trace, parser/source version, receipt stage, latency | 원문·전체 token·카드 번호 금지 |
 
@@ -354,7 +343,7 @@ Queue root 상태는 `queued → submitting → completed | partial-retryable | 
 - journal payload는 `AndroidRawNotification.v1`과 terminal branch marker이며 전체를 Android Keystore의 non-exportable AES-256-GCM 키로 암호화합니다. 백그라운드 WorkManager 실행을 위해 사용자 인증 요구 조건을 붙이지 않습니다.
 - 서버 follow-up은 같은 expected SessionScope에서 QuickEdit FIFO에 내구화된 뒤에만 journal을 ack합니다. 두 저장소는 한 transaction이 아니므로 이 순서를 지키고 transaction ID dedup으로 재실행 중복을 흡수합니다.
 - 실패·partial entry의 unique WorkManager는 `APPEND_OR_REPLACE`로 후속 flush를 잃지 않게 직렬화하고, Queue가 비어 있으면 예약하지 않습니다.
-- WorkManager가 중복 실행돼도 한 entry를 같은 observation ID로 전송합니다. 거래가 먼저 생성되고 잔액이 retryable이면 로컬 terminal branch marker가 QuickEdit 중복을 막고 서버 receipt가 거래 branch 재실행을 막습니다.
+- WorkManager가 중복 실행돼도 같은 `observationId`를 사용합니다. 서버의 거래 영수증과 기기의 거래 ID 확인으로 원장 중복과 편집창 재표시를 막습니다.
 - `expiresAt = queuedAt + 72시간`이며 WorkManager는 만료 entry를 삭제합니다. 서버 `completion=terminal`이면 parser 무결과를 포함해 즉시 삭제하고 `partial-retryable`이면 만료 전까지 유지합니다.
 - 전환 전 APK가 저장한 `CaptureEnvelope.v1`은 같은 암호화 Store에서 contractVersion으로 구분해 레거시 callable로 전송합니다. Queue를 초기화하거나 raw 계약으로 재해석하지 않습니다.
 - 로그아웃·멤버 변경·가구 변경은 Queue 전체 삭제를 먼저 완료한 뒤 session을 전환합니다. entry를 새 Actor에 재연결하지 않습니다.
@@ -362,13 +351,11 @@ Queue root 상태는 `queued → submitting → completed | partial-retryable | 
 
 ### 7.2 Server receipt
 
-목표 `captureSubmissionReceipts/{observationKey}`의 논리 key는 `(householdId, rootIdempotencyKey)` hash입니다. 문서는 payload hash, observation ID, schema/parser version, root state와 거래·잔액 branch별 downstream command key·stage·typed result·version·timestamps를 보존하며 원문은 저장하지 않습니다.
+`captureSubmissionReceipts`는 요청 ID와 지문으로 재전송을 구별합니다. 일반 Android 승인은 원장의 거래·중복 방지·알림 이벤트와 함께 저장한 영수증을 사용하므로 중복 접수 기록을 만들지 않습니다.
 
-root 상태는 최초 claim 뒤 `completed | partial-retryable` 또는 terminal `ignored/rejected/needs-review`로 진행합니다. transaction·balance branch는 논리적으로 `absent | pending → terminal | retryable`이지만 정상 한 실행에서 중간 `processing`과 branch별 상태를 root 문서에 매번 직렬 저장하지 않습니다. 존재 branch를 처리한 뒤 결과 전체를 마지막에 한 번 compare-and-set 저장합니다.
+거래 처리 결과는 `pending`에서 `terminal` 또는 `retryable`로 바뀝니다. 완료한 결과를 다시 쓰지 않습니다. 거래를 기록한 뒤 접수 영수증을 확정하기 전에 중단되면 같은 거래 키로 원장 결과를 재생합니다.
 
-독립된 거래·잔액 branch는 claim 확인 뒤 함께 시작하고 양쪽 결과를 모은 후 최종 저장합니다. Port 예외도 해당 branch의 재시도 가능한 결과로 보존해 sibling의 commit을 막지 않습니다. 동시 최종 저장은 이미 terminal인 branch 결과를 덮지 않고, 병합된 실제 저장 결과를 caller에게 반환합니다. 양쪽 partial 결과가 합쳐 모두 terminal이 되면 root를 completed로 확정하며 completed replay에서는 TTL과 저장 시각을 갱신하지 않습니다.
-
-Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 Context의 문서이므로 하나의 Infrastructure transaction으로 결합하지 않습니다. 대신 branch별 stable downstream key와 각 Context receipt로 중단 지점을 복구합니다. root 최종 저장 전 중단에서는 이미 성공한 branch가 다시 호출될 수 있으나 각 Context receipt가 동일 결과를 재생하며, 최종 `partial-retryable` receipt가 저장된 뒤에는 terminal branch를 건너뜁니다.
+예전에 거래는 완료되고 잔액만 재시도 상태였던 영수증은 기존 거래 결과를 반환하고 접수를 종결합니다. 잔액을 기록하거나 원장을 다시 호출하지 않습니다.
 
 ### 7.3 소규모 운영 저지연 Adapter
 
@@ -384,7 +371,7 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 ### 7.4 Canonical Writer와 migration
 
 - Android의 `expenses`, `merchant_rules`, `registered_cards`, `balances` 직접 접근을 제거합니다.
-- Ledger만 Transaction/fingerprint claim을, Configuration만 카드·규칙을, Local Currency만 잔액을 씁니다.
+- Ledger는 거래와 중복 방지 기록을, Payment Configuration은 카드와 규칙을 기록합니다. 지역화폐 잔액 저장 경로는 없습니다.
 - 기존 Android 직접 writer를 Facade 뒤에 둔 채 server shadow decision을 비교하고, 금액·ID·fingerprint 결과가 일치한 뒤 server writer로 전환합니다.
 - `notification_debug_logs`는 V2로 이관하지 않고 DEC-002 종료 조건에서 Writer, Rules, index, collection을 함께 제거합니다.
 
@@ -393,7 +380,6 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 - Ledger가 `TransactionRecorded.v1` 또는 `CapturedLineageCancelled.v1`을 Canonical 변경과 같은 transaction의 Outbox에 기록합니다. Capture는 거래 저장·취소 Event를 중복 발행하지 않습니다.
 - Payment Intake는 IOS-009 호환 duplicate 알림이 필요한 경우에만 `CaptureDuplicateObserved.v1`을 Capture receipt와 같은 Unit of Work에서 발행하는 유일 producer입니다. Event에는 기존 transaction ID와 안정적인 recipient evidence만 포함하고 새 거래가 생성됐다고 표현하지 않습니다.
 - Notifications는 Ledger Event를 소비하고 [DEC-013](../../../../governance/decisions.md#dec-013)의 `TransactionCreatedNotificationPolicy`로 Android 자동 등록 중 지정 카드만 매핑된 수신자의 활성 iOS PWA로 보내고 나머지는 `NoTarget`으로 판정합니다. Android/Intake는 FCM endpoint를 조회하지 않습니다.
-- Local Currency 결과와 거래 결과는 한 response에서 별도 필드이며 한쪽 실패가 다른 쪽 성공을 되돌리지 않습니다.
 - Diagnostic 원문은 Event, Projection, Capture receipt, Outbox로 전달하지 않습니다.
 - parser fixture는 개인정보를 제거한 단일 파일이며 운영 Functions TypeScript parser가 직접 소비합니다. Android에는 같은 parser 구현이나 정규표현식 snapshot을 두지 않습니다.
 
@@ -409,14 +395,14 @@ Capture receipt와 Ledger Transaction·Local Currency Balance는 서로 다른 C
 | 인증·tenant | `AUTH_REQUIRED`, `HOUSEHOLD_FORBIDDEN`, `ACTOR_MISMATCH` | downstream 호출 없음 |
 | receipt | `IDEMPOTENCY_PAYLOAD_MISMATCH`, `RECEIPT_BUSY` | `Conflict` 또는 retryable |
 | Configuration | `CARD_NOT_REGISTERED_FOR_ACTOR`, `CATEGORY_REFERENCE_INVALID` | 저장 없음; 다른 멤버 카드 존재 여부는 응답에 노출하지 않음 |
-| Ledger·balance | 제공 Port의 duplicate/not found/conflict/retryable code | typed 결과 유지 |
+| Ledger | 제공 Port의 duplicate/not found/conflict/retryable code | typed 결과 유지 |
 | cancellation | `CANCELLATION_AMBIGUOUS`, `CANCELLATION_TARGET_NOT_FOUND` | 확인 후보 또는 not found |
 
 ### 9.2 개인정보와 진단
 
-[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액·도시가스 청구 중 하나라도 읽으면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. KB Pay 알림·광고·단순 금액 대화·걸음 수 알림은 제외하고, 결제 후보로 확인된 원문에서 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
+[보안 정책](../../../../cross-cutting/security-privacy.md#5-임시-알림-원문-정책)과 [DEC-047](../../../../governance/decisions.md#dec-047)에 따라 기존 전송 조건, 인증된 가구원, 활성 출처와 민감정보 차단 조건을 확인합니다. 같은 서버 파서가 결제·취소·외화 결제·잔액 안내·도시가스 청구 중 하나라도 인식하면 진단 문서를 만들지 않습니다. 카드 매칭이나 원장 저장 결과는 확인하지 않습니다. KB Pay 알림·광고·단순 금액 대화·걸음 수 알림은 제외하고, 결제 후보로 확인된 원문에서 파서가 아무 결과도 내지 못할 때만 ING-005의 원문 필드와 가구원 범위를 저장합니다. 진단은 결제 처리 5초 뒤 별도로 전송하며 일반 로그에 원문을 남기지 않습니다.
 
-관측 항목은 observation ID hash, command/correlation ID, source type, parser ID/version, queue age·attempt, 거래·잔액 branch별 receipt stage, fingerprint version, lineage 존재 여부, typed result code, downstream latency입니다. `created`, `duplicate`, `ignored`, `rejected`, `needs-review`, `retryable`, balance-only와 branch 부분 실패를 별도 metric으로 집계합니다.
+관측 항목은 observation ID 해시, 명령·상관관계 ID, 출처, 파서와 버전, 대기 시간·시도 횟수, 거래 처리 단계, 중복 판정 버전, 계보 여부, 결과 코드와 처리 시간입니다. 잔액 값이나 잔액 처리 상태를 기록하지 않습니다.
 
 ## 10. 목표 패키지 구조
 
@@ -463,7 +449,7 @@ Android 프로세스 시작 Adapter는 Firebase 기본 Provider가 수행한 초
 
 ## 11. 테스트 설계
 
-parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음수, 연말·연초, 마스킹 변형을 포함합니다. Functions parser conformance suite가 fixture를 직접 읽어 parser 선택, 승인·취소, 금액, 가맹점, 카드 라벨·토큰, 발생 일시, 지역화폐 잔액을 검증합니다. 별도 raw submission 계약은 client source/parser 주입 거부, 등록 package의 서버 parser 선택, parser 무결과 terminal, 업무 데이터에 원문 미저장, 지역화폐 독립 branch와 도시가스를 검증합니다. 카카오톡 계약은 단일 Registry 항목과 확정 source/parser 명칭, 일반 대화 거부, 카드·고지서 downstream 구분을 함께 검증합니다. Android 테스트는 raw DTO, package/admission, `MessagingStyle` 현재 메시지별 분리·과거 메시지 제외, Queue 72시간·세션·레거시 계약 라우팅과 QuickEdit 단일 후속 효과를 검증합니다.
+parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음수, 연말·연초, 마스킹 변형을 포함합니다. Functions parser conformance suite가 fixture를 직접 읽어 parser 선택, 승인·취소, 금액, 가맹점, 카드 라벨·토큰, 발생 일시, 지역화폐 유형과 잔액 제외를 검증합니다. 별도 raw submission 계약은 client source/parser 주입 거부, 등록 package의 서버 parser 선택, parser 무결과 terminal, 업무 데이터에 원문 미저장, 지역화폐 결제·취소와 잔액 미저장, 도시가스를 검증합니다. 카카오톡 계약은 단일 Registry 항목과 확정 source/parser 명칭, 일반 대화 거부, 카드·고지서 downstream 구분을 함께 검증합니다. Android 테스트는 raw DTO, package/admission, `MessagingStyle` 현재 메시지별 분리·과거 메시지 제외, Queue 72시간·세션·레거시 계약 라우팅과 QuickEdit 단일 후속 효과를 검증합니다.
 
 | 요구사항 ID | 테스트 수준 | 테스트 대상 | 핵심 fixture/경계값 | 관찰 결과 | Canonical 테스트 ID |
 |---|---|---|---|---|---|
@@ -475,7 +461,7 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [ING-006](requirements.md#51-수집출처-선택중복-처리) | Android Admission + Server Parser Unit | 다목적 앱 전송 gate·SMS 후보·KakaoTalk 현재 메시지 분리 | 제목·본문의 원화 금액, 일반 대화·광고·민감정보, 카카오 현재·과거 메시지 | 제목만 금액·본문 금액 누락·과거 메시지·민감정보 미전송, 현재 메시지별 독립 전송, 광고·단순 금액 대화는 거래 제외 | `T-PARSE-001`, `T-PARSE-002` |
 | [ING-007](requirements.md#51-수집출처-선택중복-처리) | Parser Unit | 실제 SMS parser | 하나카드 형식, 여러 parser와 청구가 동시에 맞는 후보, 세종 후보 | 하나카드는 전용 검사만, 나머지는 명시 순서의 첫 성공 하나, 청구는 마지막, 세종 지갑명과 다른 지역 표기의 충돌 검사 | `T-SMS-ORDER-001` |
 | [ING-008](requirements.md#51-수집출처-선택중복-처리) | Android Integration, Security, Clock | write-ahead journal·direct delivery·WorkManager·contract router | online terminal, 원격 호출 중 process 종료, transport failure·재시작, 71:59:59·72:00:00, partial retry, follow-up enqueue 실패, parser 무결과 terminal, legacy entry, logout·키 무효화 | 원격 호출 전 ciphertext journal, terminal은 QuickEdit FIFO durable enqueue 뒤 journal 제거·Worker 없음, 실패는 같은 observation 재시도, QuickEdit 중복 없음, terminal·만료·session 전환 삭제, legacy 유실 없음 | `T-QUEUE-001`, `T-ING-BAL-001` |
-| [ING-009](requirements.md#51-수집출처-선택중복-처리) | Application, Context Contract | 독립 branch coordinator·receipt | balance-only, 카드 거부+잔액, 거래 성공+잔액 실패, 거래 실패+잔액 성공 | 결과·stage·key 독립, 성공 branch rollback·재호출 없음 | `T-ING-BAL-001` |
+| [ING-009](requirements.md#51-수집출처-선택중복-처리) | Application, Context Contract | 거래 접수·영수증 | 잔액 안내, 카드 미등록, 승인·취소와 잔액이 섞인 입력, 이전 영수증 재전송 | 잔액·진단 미저장, 거래 ID 보존, 완료한 거래 재실행 없음 | `T-ING-BAL-001` |
 | [PARSE-KB-001](requirements.md#52-지원-입력-형식) | Parser Golden | KB parser | 승인·취소·요약형·게시시각 없음, 줄바꿈 없는 inline `MM/DD HH:mm` 본문과 후행 `누적`, `KB국민체크(1164)` 문자 분리형과 `가맹점 사용` | 명의자 무시, inline 가맹점 추출·후행 누적 제거, 사용 접미사 제거, 금액·일시·국민 token 추출 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-NH-001](requirements.md#52-지원-입력-형식) | Parser Golden | NH parser | 승인·승인취소·M/D·농협 token, 문자 앱의 `[Web발신]`·마스킹 헤더·별도 명의자/일시/가맹점·총누적 | 금액·일시·가맹점·카드·취소 구분, 명의자 행은 creator 결정에서 제외 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-NAVER-001](requirements.md#52-지원-입력-형식) | Parser Golden | Naver parser | 승인 문장·게시시각·clock fallback | 승인 후보와 결정 시각 | `T-PARSE-001` |
@@ -486,9 +472,9 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [PARSE-SAMSUNG-001](requirements.md#52-지원-입력-형식) | Parser Golden | Samsung parser·KakaoTalk composite parser | 승인·취소·MM/DD HH:mm·번호, 보낸이/카카오 수신 시각 접두사, 후행 누적 | 카드 본문 금액·시각·가맹점·번호 사용, 카카오 접두사·누적액 제외 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-HANA-001](requirements.md#52-지원-입력-형식) | 계약, E2E | 하나Pay·문자·카카오톡·iPhone 단축어 | 누적·승인·취소, 마스킹, 본인 미등록, 중복 수신 | 일시불 거래액과 본문 일시 사용, 미등록 거부, 같은 거래 한 건, 성공 원문 미저장 | `T-PARSE-001`, `T-PARSE-002` |
 | [PARSE-LOTTE-001](requirements.md#52-지원-입력-형식) | Parser Golden | Lotte parser | 승인·취소·일시불·할부, 가맹점 우선 문자·`롯데5*5*`·쉼표 없는 일시불 날짜 | 메타데이터·가맹점·카드·취소 구분, 누적액 제외 | `T-PARSE-001`, `T-PARSE-002` |
-| [PARSE-GYEONGGI-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 경기 parser | 지출+잔액, 잔액만 | local_currency 승인과 독립 balance result | `T-PARSE-001` |
-| [PARSE-DAEJEON-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 대전 parser | 상세·fallback·잔액 | 카드·가맹점·잔액 evidence | `T-PARSE-001` |
-| [PARSE-SEJONG-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 세종 parser | 결제 완료·보유 잔액 | 승인과 독립 balance observation | `T-PARSE-001` |
+| [PARSE-GYEONGGI-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 경기 parser | 지출+잔액, 잔액만 | 승인은 local_currency로 기록, 잔액 단독은 거래 없음 | `T-PARSE-001` |
+| [PARSE-DAEJEON-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 대전 parser | 상세·fallback·잔액 | 카드·가맹점·결제액만 추출 | `T-PARSE-001` |
+| [PARSE-SEJONG-001](requirements.md#52-지원-입력-형식) | Parser Golden, Application | 세종 parser | 결제 완료·보유 잔액 | 승인만 처리하고 잔액은 제외 | `T-PARSE-001` |
 | [PARSE-CITYGAS-001](requirements.md#52-지원-입력-형식) | Parser Golden, Policy | KakaoTalk composite·도시가스 parser | 제목 있음/없음, 마감일 정상/없음/유효하지 않음, 총액 없음, 카드 승인과 일반 대화 | 고지서만 bill로 분류해 월·memo fallback과 observed/due date 보존·카드 예외/fixed 적용, 카드 승인은 일반 카드 downstream, 일반 대화·총액 없음 실패 | `T-CITYGAS-001`, `T-PARSE-001` |
 | [PARSE-SMSBILL-001](requirements.md#52-지원-입력-형식) | Parser Golden | NH 문자 청구 parser | 정상 납부·유사 비결제 문장 | 정상 납부만 승인 | `T-PARSE-001` |
 | [PARSE-COMMON-001](requirements.md#52-지원-입력-형식) | Parser Contract, Clock | 모든 parser 시간 Adapter | 서울/타 timezone, postedAt 있음·없음, 지연 재처리, 연말·연초 | 서울 postedAt 우선·주입 Clock fallback, 기기 timezone·실행 시각 무관 | `T-PARSE-TIME-001`, `T-PARSE-003` |
@@ -507,7 +493,7 @@ parser golden fixture에는 정상 승인, 지원 취소, 빈 필드, 0원·음�
 | [CAN-006](requirements.md#54-취소) | Firebase Adapter, Emulator | 원승인 증거와 전체 분할 계보 | 10,001원 승인→5,000원×2, 증거 없는 구형 그룹에 10,000·10,001·10,002원 취소 | 연결 그룹은 원본·미래 월분 모두 삭제, 증거 없는 그룹은 합계 차이와 무관하게 보존·NotFound, replay 무변경 | `T-CAN-006` |
 | [CAN-007](requirements.md#54-취소) | Domain Unit, Application | CancellationLineagePolicy | 단일 미변경, 수정·분할, 다른 승인과 합치기, 불완전 legacy, 후보 없음·완전 일치 동률, commit 실패 | 현재 표시값이 아닌 provenance로 유일 lineage를 자동 취소하고 다른 lineage 복원, 불완전 lineage typed failure, 없음은 NotFound, 동률만 NeedsConfirmation, 실패는 전체 rollback | `T-CAN-LINEAGE-001` |
 
-추가 Context contract test는 같은 idempotency key의 동일·상이 payload, receipt 완료 전 중단, Android·Shortcut 교차 채널 동시 fingerprint, balance 부분 실패, source Policy 교체 전후, transaction callback 2회 실행에서 외부 side effect 0회를 검증합니다.
+추가 Context contract test는 같은 idempotency key의 동일·상이 payload, receipt 완료 전 중단, Android·Shortcut 교차 채널 동시 fingerprint, 구버전 잔액 재시도 종결, source Policy 교체 전후, transaction callback 2회 실행에서 외부 side effect 0회를 검증합니다.
 
 모든 연도 없는 날짜를 다루는 Functions `PARSE-*` parser는 Shortcut과 동일한 `T-PARSE-003` fixture를 추가로 소비합니다. 1월의 `12/31`, 12월의 `01/01`, 같은 날짜의 미래 시·분, 윤년 `02/29`, 불가능한 월·일을 하나의 TypeScript 정책으로 검증합니다.
 

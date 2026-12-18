@@ -451,14 +451,13 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       priority: 10,
     });
     expect((await household.collection("merchantRuleClaims").get()).size).toBe(3);
-    expect((await household.collection("localCurrencyBalances").doc("gyeonggi").get()).data()).toMatchObject({
-      localCurrencyType: "gyeonggi",
-      balanceInWon: 123_456,
-    });
-    expect((await household.collection("homePreferences").doc("home").get()).data()).toMatchObject({
-      left: "LOCAL_CURRENCY_BALANCE",
-      right: "MONTHLY_EXPENSE",
-      selectedLocalCurrencyType: "gyeonggi",
+    expect((await household.collection("localCurrencyBalances").get()).empty).toBe(true);
+    expect((await database.collection("balances").doc("balance-gyeonggi").get()).get("balance")).toBe(123_456);
+    const preference = (await household.collection("homePreferences").doc("home").get()).data();
+    expect(preference).not.toHaveProperty("selectedLocalCurrencyType");
+    expect(preference).toMatchObject({
+      left: "MONTHLY_EXPENSE",
+      right: "MONTHLY_REMAINING_BUDGET",
       aggregateVersion: 3,
     });
     expect((await database.collection("expenses").doc("expense-out-of-scope").get()).data()).toMatchObject({
@@ -712,7 +711,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     });
   });
 
-  it("카드 소유자와 중복 지역화폐 선택이 불명확하면 임의 추정 없이 전체 apply를 차단한다", async () => {
+  it("지역화폐 중복은 무시하되 카드 소유자가 불명확하면 임의 추정 없이 전체 apply를 차단한다", async () => {
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     await Promise.all([
       household.set({ lifecycleState: "active" }),
@@ -746,7 +745,6 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       mappings: mappings({
         memberReferences: {},
         registeredCardOwners: {},
-        localCurrencyPreferredDocuments: {},
       }),
       plannedAt: "2026-07-21T01:30:00.000Z",
     });
@@ -756,10 +754,6 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
         expect.objectContaining({
           code: "REGISTERED_CARD_OWNER_MAPPING_REQUIRED",
           requiredManifestField: "registeredCardOwners",
-        }),
-        expect.objectContaining({
-          code: "LOCAL_CURRENCY_DUPLICATE_SELECTION_REQUIRED",
-          requiredManifestField: "localCurrencyPreferredDocuments",
         }),
       ]),
     );
@@ -780,7 +774,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     expect((await household.collection("localCurrencyBalances").get()).size).toBe(0);
   });
 
-  it("코드 없는 수동 보유 항목을 보존하고 지역화폐가 하나면 홈 선택값으로 사용한다", async () => {
+  it("코드 없는 수동 보유 항목을 보존하고 기존 잔액이 하나여도 홈 설정에 옮기지 않는다", async () => {
     const household = database.collection("households").doc(HOUSEHOLD_ID);
     await Promise.all([
       household.set({
@@ -824,7 +818,6 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
       scope: scope("manual-position-and-single-currency"),
       mappings: mappings({
         positionMarkets: { "cash-1": "UNRESOLVED" },
-        localCurrencyTypes: { "balance-daejeon": "daejeon" },
       }),
       plannedAt: "2026-07-21T01:40:00.000Z",
     });
@@ -860,7 +853,7 @@ describeWithFirestoreEmulator("Firebase runtime migration operations boundary", 
     });
     expect(
       (await household.collection("homePreferences").doc("home").get()).data(),
-    ).toMatchObject({ selectedLocalCurrencyType: "daejeon" });
+    ).not.toHaveProperty("selectedLocalCurrencyType");
   });
 
   it("dry-run 뒤 source가 바뀌면 해당 page 전체를 rollback한다", async () => {

@@ -85,6 +85,36 @@ describe("Firebase Capture root receipt adapter", () => {
       .toEqual({ kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
   });
 
+  it.each([
+    ["android-notification", "branch.1.", "f45ae54a5b35793faea2d99a4fa0e4134495b36d0d8097e31bfb0e5ac6457e7a"],
+    ["ios-shortcut", "observation-1:", "6d8a39be2df3e95b27c004da8a4f51170b48c5ccf3c76cba15329821fee57e5a"],
+  ] as const)("[T-BAL-003][BAL-003] %s의 배포 전 복합 지문은 같은 입력으로만 재생된다", async (originChannel, prefix, digest) => {
+    const memory = new InMemoryFirestore();
+    const store = new FirebaseCaptureSubmissionReceiptStore(memory as unknown as firestore.Firestore);
+    const payloads = new Sha256CapturePayloadFingerprint();
+    const base = envelope();
+    const identity = { ...base.captureEnvelopeIdentity!, originChannel };
+    const input = {
+      ...base, captureEnvelopeIdentity: identity,
+      transactionBranch: {
+        ...base.transactionBranch!, branchKey: prefix + "payment", localCurrencyType: "gyeonggi" as const,
+        captureContext: { ...base.transactionBranch!.captureContext!, originChannel },
+      },
+      legacyReceipt: {
+        branchId: prefix + "balance", balanceInWon: 55000, observedAt: identity.observedAt, currencyType: "gyeonggi" as const,
+      },
+    };
+    // 구버전 v1 직렬화로 산출한 값입니다. 현재 구현에서 기대값을 만들지 않습니다.
+    const payloadFingerprint = "sha256:" + digest;
+    expect(payloads.fingerprint(input)).toBe(payloadFingerprint);
+    expect((await store.claim({ envelope: input, payloadFingerprint })).kind).toBe("claimed");
+    const current = { ...input, legacyReceipt: "55,000",
+      verifiedRawInput: { creatorMemberId: "member-1", payloadHash: identity.rawPayloadHash } };
+    const claim = (envelope: CaptureBranchEnvelope) => store.claim({ envelope, payloadFingerprint: payloads.fingerprint(envelope) });
+    expect(await claim(current)).toMatchObject({ kind: "existing", receipt: { payloadFingerprint } });
+    expect(await claim({ ...current, legacyReceipt: "55,001" })).toEqual({ kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
+  });
+
   it("내부 card/bill discriminator를 payload fingerprint에서 구분한다", () => {
     const payloads = new Sha256CapturePayloadFingerprint();
     const input = envelope();
@@ -128,7 +158,6 @@ describe("Firebase Capture root receipt adapter", () => {
       receipt: {
         state: "claimed",
         transaction: { stage: "pending", downstreamKey: "payment-1" },
-        balance: { stage: "absent" },
       },
     });
     if (first.kind !== "claimed") return;
@@ -190,19 +219,8 @@ function terminalTransaction(transactionId = "transaction-first"): CaptureSubmis
   };
 }
 
-function terminalBalance(balanceVersion = 1): CaptureSubmissionReceipt["balance"] {
-  return {
-    stage: "terminal", downstreamKey: "balance-1",
-    result: { kind: "recorded", status: "updated", balanceId: "balance-first", balanceVersion },
-  };
-}
-
 function retryableTransaction(): CaptureSubmissionReceipt["transaction"] {
   return { stage: "retryable", downstreamKey: "payment-1", result: { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" } };
-}
-
-function retryableBalance(): CaptureSubmissionReceipt["balance"] {
-  return { stage: "retryable", downstreamKey: "balance-1", result: { kind: "retryable-failure", code: "BALANCE_REPOSITORY_UNAVAILABLE" } };
 }
 
 async function fixture(composite = true) {
@@ -212,14 +230,8 @@ async function fixture(composite = true) {
   const input: CaptureBranchEnvelope = {
     ...envelope(),
     ...(composite ? {
-      balanceBranch: {
-        branchKey: "balance-1",
-        observation: {
-          contractVersion: "balance-observation.v1" as const, observationId: "balance-1",
-          localCurrencyType: "gyeonggi", balanceInWon: 55000, observedAt: "2026-07-21T01:05:01.000Z",
-          sourceType: "kb-card", parser: { parserId: "kb-card-parser", parserVersion: "2.0.0" },
-          rawPayloadHash: `sha256:${"1".repeat(64)}`,
-        },
+      legacyReceipt: {
+        branchId: "balance-1", currencyType: "gyeonggi", balanceInWon: 55000, observedAt: "2026-07-21T01:05:01.000Z",
       },
     } : {}),
   };
@@ -239,7 +251,7 @@ async function fixture(composite = true) {
     setNow: (now: string) => { clock = now; },
     completed: {
       ...claim.receipt, state: "completed" as const,
-      transaction: terminalTransaction(), balance: composite ? terminalBalance() : { stage: "absent" as const },
+      transaction: terminalTransaction(),
     },
   };
 }
@@ -279,19 +291,17 @@ describe("Capture root receipt terminal CAS", () => {
     expect(writes).toHaveLength(1);
   });
 
-  it("단일 거래 claim에 없던 balance branch를 추가하는 save는 쓰지 않는다", async () => {
-    const { memory, store, path, completed, writes } = await fixture(false);
-    const before = memory.document(path);
-    await expect(store.save({ ...completed, balance: terminalBalance() }))
-      .rejects.toThrow("CAPTURE_RECEIPT_BRANCH_MISMATCH");
-    expect(memory.document(path)).toEqual(before);
-    expect(writes).toEqual([]);
+  it("구버전 복합 입력도 새 영수증엔 잔액 필드를 남기지 않는다", async () => {
+    const { memory, store, path, completed } = await fixture();
+    expect(memory.document(path)).not.toHaveProperty("balance");
+    await store.save(completed);
+    expect(memory.document(path)).not.toHaveProperty("balance");
+    expect(JSON.stringify(memory.document(path))).not.toContain("55000");
   });
 
   it.each([
     { transaction: { stage: "terminal", downstreamKey: "other-payment", result: { kind: "rejected", code: "OTHER" } } },
     { transaction: { stage: "absent" } },
-    { balance: { stage: "absent" } },
   ] as const)("claim의 branch identity를 변경하려는 save는 쓰지 않는다: %o", async change => {
     const { memory, store, path, completed, writes } = await fixture();
     const before = memory.document(path);
@@ -325,47 +335,32 @@ describe("Capture root receipt terminal CAS", () => {
     expect(writes).toHaveLength(1);
   });
 
-  it.each(["transaction-first", "balance-first"])(
-    "엇갈린 partial의 terminal 결과를 합치면 completed가 된다: %s", async first => {
-      const { memory, store, path, initial, completed, writes } = await fixture();
-      const transactionOnly: CaptureSubmissionReceipt = {
-        ...initial, state: "partial-retryable", transaction: terminalTransaction(), balance: retryableBalance(),
-      };
-      const balanceOnly: CaptureSubmissionReceipt = {
-        ...initial, state: "partial-retryable", transaction: retryableTransaction(), balance: terminalBalance(),
-      };
-      const [earlier, later] = first === "transaction-first" ? [transactionOnly, balanceOnly] : [balanceOnly, transactionOnly];
-      expect(await store.save(earlier)).toEqual(earlier);
-      expect(memory.document(path)).not.toHaveProperty("expiresAt");
-      const merged = await store.save(later);
-      expect(merged).toEqual(completed);
-      expect(memory.document(path)).toMatchObject(completed);
-      expect(memory.document(path)?.transaction).toEqual(completed.transaction);
-      expect(memory.document(path)?.balance).toEqual(completed.balance);
-      expect(memory.document(path)).toHaveProperty("terminalAt", "2026-07-21T01:06:00.000Z");
-      expect(writes).toHaveLength(2);
-    },
-  );
-
-  it.each(["transaction", "balance"] as const)("다른 branch가 완료될 때 이미 terminal인 %s 결과를 보존한다", async first => {
-    const { store, initial, completed } = await fixture();
-    await store.save({
-      ...initial, state: "partial-retryable",
-      transaction: first === "transaction" ? terminalTransaction() : retryableTransaction(),
-      balance: first === "balance" ? terminalBalance() : retryableBalance(),
-    });
-    const attempted = {
-      ...completed,
-      transaction: first === "transaction" ? terminalTransaction("late-replacement") : terminalTransaction(),
-      balance: first === "balance" ? terminalBalance(2) : terminalBalance(),
+  it.each([true, false])("완료와 재시도가 경합해도 최종 거래와 최초 만료를 보존한다 (완료 우선 %s)", async doneFirst => {
+    const { memory, store, path, initial, completed, writes } = await fixture();
+    const retry: CaptureSubmissionReceipt = {
+      ...initial, state: "partial-retryable", transaction: retryableTransaction(),
     };
-    expect(await store.save(attempted)).toEqual(completed);
+    const [earlier, later] = doneFirst ? [completed, retry] : [retry, completed];
+    expect(await store.save(earlier)).toEqual(earlier);
+    if (!doneFirst) expect(memory.document(path)).not.toHaveProperty("expiresAt");
+    expect(await store.save(later)).toEqual(completed);
+    expect(memory.document(path)).toMatchObject(completed);
+    expect(memory.document(path)).toHaveProperty("terminalAt", "2026-07-21T01:06:00.000Z");
+    expect(writes).toHaveLength(doneFirst ? 1 : 2);
+  });
+
+  it("구버전에서 잔액만 실패한 영수증은 최초 거래를 바꾸지 않고 닫는다", async () => {
+    const { memory, store, path, completed } = await fixture();
+    const old = { stage: "retryable", downstreamKey: "balance-1" };
+    memory.seed(path, { ...completed, balance: old, state: "partial-retryable" });
+    expect(await store.save({ ...completed, transaction: terminalTransaction("late-replacement") })).toEqual(completed);
+    expect(memory.document(path)).toMatchObject({ ...completed, balance: old });
   });
 
   it("늦은 pending 결과는 partial 및 terminal branch를 되돌리지 않는다", async () => {
     const { store, initial } = await fixture();
     const partial: CaptureSubmissionReceipt = {
-      ...initial, state: "partial-retryable", transaction: terminalTransaction(), balance: retryableBalance(),
+      ...initial, state: "partial-retryable", transaction: retryableTransaction(),
     };
     await store.save(partial);
     expect(await store.save(initial)).toEqual(partial);

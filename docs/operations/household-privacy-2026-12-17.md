@@ -1,5 +1,7 @@
 # 가구별 금융 정보 보호
 
+이 절차는 서버 키 방식에만 적용합니다. [가구별 암호화 설계](../architecture/private-household-encryption.md)에서 적용 대상을 먼저 확인하세요.
+
 ## 적용 범위
 
 가구별 설정은 서버에서 관리한다. 기존 가구는 해당 가구를 직접 이관할 때만 바뀐다. `operations/householdPrivacy`의 `version: 1, encryptNewHouseholds: true`는 설정 이후 Google 가입이나 관리자 생성으로 새로 생긴 가구에 적용한다. 초대 가입은 원래 가구 설정을 유지한다. 독립 설치에서 설정 문서가 없으면 기존 저장 방식으로 작동한다.

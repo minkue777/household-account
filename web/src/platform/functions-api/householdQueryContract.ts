@@ -112,7 +112,6 @@ export interface ProtectedHomeMonth {
   month: string;
   transactions: Array<{ id: string; data: Record<string, unknown>; digest: string }>;
   catalog: Record<string, unknown> | null;
-  balances: Array<{ id: string; data: Record<string, unknown> }>;
 }
 
 export interface CompactLedgerPage {

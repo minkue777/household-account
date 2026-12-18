@@ -85,7 +85,7 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     expect(reads.map(req => req.postDataJSON().data.payload)).toEqual([{ month: today.slice(0, 7) }]);
   });
 
-  test('[T-WEBVIEW-004][AND-012][BUD-001][BAL-004] 첫 홈 이후 오프라인에서도 지역화폐·카테고리 상세는 첫 탭에 로딩 표시 없이 열린다', async ({ page, context, request }) => {
+  test('[T-WEBVIEW-004][AND-012][BUD-001][BAL-004] 첫 홈 이후 오프라인에서도 지역화폐 지출의 카테고리 상세는 첫 탭에 로딩 표시 없이 열린다', async ({ page, context, request }) => {
     await observeIndexedDbOpens(page, true);
     const household = await createFinanceHousehold(page, request);
     const expense = await addExpenseThroughUi(page, request, { merchant: '동네 식당', amount: 3500, category: '식비' });
@@ -93,17 +93,8 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     await writeFirestoreFixture(request, root + '/ledgerTransactions/' + documentId(expense), {
       ...expense.fields!, localCurrencyType: { stringValue: 'gyeonggi' },
     });
-    await writeFirestoreFixture(request, root + '/homePreferences/home', {
-      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
-      aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
-    });
-    await writeFirestoreFixture(request, root + '/localCurrencyBalances/gyeonggi', {
-      localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '25000' },
-    });
     await page.goto('/');
-    const currency = page.getByRole('button', { name: /지역화폐 잔액/ });
     const food = page.locator('.ledger-category-card').getByRole('button', { name: /식비/ });
-    await expect(currency).toContainText('25,000');
     await expect(food).toContainText('3,500');
     await expect.poll(() => page.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -111,7 +102,7 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
       const results: string[] = [];
       new MutationObserver(records => {
         for (const record of records) for (const node of Array.from(record.addedNodes)) {
-          if (/지역화폐 내역 화면을 불러오는|카테고리 내역 화면을 불러오는/.test(node.textContent ?? '')) {
+          if (/카테고리 내역 화면을 불러오는/.test(node.textContent ?? '')) {
             results.push(node.textContent!);
           }
         }
@@ -120,18 +111,16 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     });
     await context.setOffline(true);
     try {
-      for (const [button, name] of [[currency, '지역화폐 지출내역'], [food, '식비']] as const) {
-        await button.scrollIntoViewIfNeeded();
-        const scrollY = await page.evaluate(() => window.scrollY);
-        await button.tap();
-        const dialog = page.getByRole('dialog', { name, exact: true });
-        await expect(dialog.getByText('동네 식당', { exact: true })).toBeVisible();
-        await expect(dialog).toContainText('3,500원');
-        expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-        await dialog.getByRole('button', { name: '닫기' }).tap();
-        await expect(dialog).toHaveCount(0);
-        expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
-      }
+      await food.scrollIntoViewIfNeeded();
+      const scrollY = await page.evaluate(() => window.scrollY);
+      await food.tap();
+      const dialog = page.getByRole('dialog', { name: '식비', exact: true });
+      await expect(dialog.getByText('동네 식당', { exact: true })).toBeVisible();
+      await expect(dialog).toContainText('3,500원');
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+      await dialog.getByRole('button', { name: '닫기' }).tap();
+      await expect(dialog).toHaveCount(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
       expect(await pending.jsonValue()).toEqual([]);
     } finally {
       await context.setOffline(false);
@@ -144,9 +133,7 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     // Resolve each feature from this build's dynamic import manifest. File names and
     // how many shared chunks webpack emits are build details, not this contract.
     const manifest = JSON.parse(readFileSync(path.resolve(process.cwd(), '.next/react-loadable-manifest.json'), 'utf8')) as Record<string, { files: string[] }>;
-    for (const summary of ['CategoryDetailModal', 'LocalCurrencyModal']) {
-      expect(Object.keys(manifest).some(key => key.endsWith('/' + summary)), summary + ' 첫 탭에서 별도 코드를 요청하면 안 됩니다.').toBe(false);
-    }
+    expect(Object.keys(manifest).some(key => key.endsWith('/CategoryDetailModal')), '카테고리 상세 첫 탭에서 별도 코드를 요청하면 안 됩니다.').toBe(false);
     const featureImports = ['expense/AddExpenseModal', 'expense/ExpenseDetail', 'expense/IncomeSummaryModal', 'search/SearchContent'];
     const featureChunks = Object.fromEntries(featureImports.map(feature => {
       const source = feature === 'search/SearchContent'
@@ -334,7 +321,7 @@ async function acceptedAppVisit(observed: ReturnType<typeof observeAppVisits>) {
 function expectServerReadinessOrder(timings: Record<string, number>) {
   for (const [source, ready] of [
     ['ledger', 'ledgerReady'], ['categories', 'categoriesReady'],
-    ['currencyPreferences', 'localCurrencyReady'], ['currencyBalances', 'localCurrencyReady'],
+    ['currencyPreferences', 'homeReady'],
   ]) {
     const initial = timings[source + 'InitialReadReceived'] !== undefined && timings[source + 'InitialReadFallback'] === undefined;
     const started = source + (initial ? 'InitialReadStarted' : 'ListenStarted');
@@ -437,17 +424,17 @@ test.describe('첫 홈 별도 서버 조회', () => {
     });
     try {
       await restarted.goto('/');
-      await expect.poll(() => restHeld).toBeGreaterThanOrEqual(4);
+      await expect.poll(() => restHeld).toBeGreaterThanOrEqual(3);
       await expect.poll(() => listensHeld).toBeGreaterThan(0);
       // Both former per-source limits (750ms / 2s) pass while real responses remain held.
       await restarted.waitForTimeout(2500);
       await expect(restarted.locator('.calendar-glass')).toHaveCount(0);
       releaseRest();
       await expect.poll(() => restarted.evaluate(() => performance.getEntriesByType('resource')
-        .filter(entry => /\/documents(?::batchGet|(?:\/[^?]+)?:runQuery)/.test(entry.name)).length)).toBeGreaterThanOrEqual(4);
+        .filter(entry => /\/documents(?::batchGet|(?:\/[^?]+)?:runQuery)/.test(entry.name)).length)).toBeGreaterThanOrEqual(3);
       await expect(restarted.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
       const timings = (await acceptedAppVisit(visits)).clientStartupDiagnostics!.timingsMs;
-      for (const source of ['ledger', 'categories', 'currencyPreferences', 'currencyBalances']) {
+      for (const source of ['ledger', 'categories', 'currencyPreferences']) {
         expect(timings[source + 'InitialReadCompleted'] - timings[source + 'InitialReadStarted']).toBeGreaterThanOrEqual(2500);
         expect(timings[source + 'InitialReadReceived']).toBeGreaterThanOrEqual(timings[source + 'InitialReadCompleted']);
         expect(timings[source + 'ListenStarted']).toBeGreaterThanOrEqual(timings[source + 'InitialReadReceived']);
@@ -465,21 +452,16 @@ test.describe('첫 홈 별도 서버 조회', () => {
     const householdId = await createFinanceHousehold(page, request);
     await page.close();
     await writeFirestoreFixture(request, `households/${householdId}/homePreferences/home`, {
-      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
-      aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
+      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'MONTHLY_REMAINING_BUDGET' },
+      aggregateVersion: { integerValue: '1' },
     });
-    const balancePath = `households/${householdId}/localCurrencyBalances/gyeonggi`;
-    const balanceFields = (amount: number) => ({
-      localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: String(amount) },
-    });
-    await writeFirestoreFixture(request, balancePath, balanceFields(36890));
     const restarted = await context.newPage();
     await observeIndexedDbOpens(restarted, true);
     const visits = observeAppVisits(restarted);
     let holdFirstDocument = true, heldResponses = 0, release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     await restarted.route(/\/documents(?::batchGet|(?:\/[^?]+)?:runQuery)/, async route => {
-      if (!holdFirstDocument || !route.request().postData()?.includes('localCurrencyBalances')) return route.continue();
+      if (!holdFirstDocument || !route.request().postData()?.includes('homePreferences')) return route.continue();
       const response = await route.fetch();
       expect(response.ok()).toBe(true);
       heldResponses += 1;
@@ -502,7 +484,10 @@ test.describe('첫 홈 별도 서버 조회', () => {
       expect(elapsedAtError).toBeGreaterThanOrEqual(20000);
       expect(await restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(0);
       expect(visits.requests).toHaveLength(0);
-      await writeFirestoreFixture(request, balancePath, balanceFields(47901));
+      await writeFirestoreFixture(request, 'households/' + householdId + '/homePreferences/home', {
+        left: { stringValue: 'MONTHLY_REMAINING_BUDGET' }, right: { stringValue: 'MONTHLY_EXPENSE' },
+        aggregateVersion: { integerValue: '2' },
+      });
       holdFirstDocument = false;
       await Promise.all([
         restarted.waitForEvent('domcontentloaded'),
@@ -511,9 +496,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
       release();
       expect(await restarted.evaluate(() => performance.timeOrigin)).not.toBe(firstDocument);
       await expect(restarted.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
-      const balance = restarted.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
-      await expect(balance).toContainText('47,901');
-      await expect(balance).not.toContainText('36,890');
+      await expect(restarted.locator('.balance-card-glass').first()).toContainText('월 잔여 예산');
+      await expect(restarted.locator('.balance-card-glass').nth(1)).toContainText('월 지출');
       await expect(loadError).toHaveCount(0);
       const visit = await acceptedAppVisit(visits);
       expectServerReadinessOrder(visit.clientStartupDiagnostics!.timingsMs);
@@ -527,19 +511,15 @@ test.describe('첫 홈 별도 서버 조회', () => {
   });
 
   for (const householdName of ['다솜바다네', '아침햇살네']) {
-    test(`[T-LED-001][T-HOME-003][T-WEBVIEW-004] ${householdName} 첫 홈은 마지막 잔액 응답까지 기다려 예산·잔액·날짜별 금액을 함께 표시한다`, async ({ page, context, request }, testInfo) => {
+    test(`[T-LED-001][T-HOME-003][T-WEBVIEW-004] ${householdName} 첫 홈은 마지막 홈 설정 응답까지 기다려 예산·지출·날짜별 금액을 함께 표시한다`, async ({ page, context, request }, testInfo) => {
       await observeIndexedDbOpens(page, true);
       const { householdId } = await createHouseholdThroughUi(page, householdName, '재무 테스터');
       await addCategoryThroughUi(page, request, '첫 화면 예산', 100000);
-      await addExpenseThroughUi(page, request, { merchant: '전체 준비 검사', category: '첫 화면 예산', amount: 12300, date: seoulDate(0, 1) });
+      const expense = await addExpenseThroughUi(page, request, { merchant: '전체 준비 검사', category: '첫 화면 예산', amount: 12300, date: seoulDate(0, 1) });
       await page.close();
       await writeFirestoreFixture(request, `households/${householdId}/homePreferences/home`, {
-        left: { stringValue: 'MONTHLY_REMAINING_BUDGET' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
-        aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
-      });
-      const balancePath = `households/${householdId}/localCurrencyBalances/gyeonggi`;
-      await writeFirestoreFixture(request, balancePath, {
-        localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '36890' },
+        left: { stringValue: 'MONTHLY_REMAINING_BUDGET' }, right: { stringValue: 'MONTHLY_EXPENSE' },
+        aggregateVersion: { integerValue: '1' },
       });
       const restarted = await context.newPage();
       await observeIndexedDbOpens(restarted, true);
@@ -573,7 +553,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       let firestoreReads = 0;
       let release!: () => void;
       const held = new Promise<void>(resolve => { release = resolve; });
-      let heldBalanceResponses = 0;
+      let heldPreferenceResponses = 0;
       let releaseChunks!: () => void;
       const chunksHeld = new Promise<void>(resolve => { releaseChunks = resolve; });
       let heldChunks = 0;
@@ -627,7 +607,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await authHeld;
         await route.fulfill({ response });
       });
-      // 실제 Lite 잔액 응답과 live 전달을 보류하여 일부 준비만으로 홈이 뜨지 않는지 확인합니다.
+      // 실제 Lite 홈 설정 응답과 live 전달을 보류하여 일부 준비만으로 홈이 뜨지 않는지 확인합니다.
       await restarted.route('**/google.firestore.v1.Firestore/Listen/channel**', async route => {
         firestoreReads += 1;
         await held;
@@ -635,10 +615,10 @@ test.describe('첫 홈 별도 서버 조회', () => {
       });
       await restarted.route(/\/documents(?::batchGet|(?:\/[^?]+)?:runQuery)/, async route => {
         firestoreReads += 1;
-        if (!route.request().postData()?.includes('localCurrencyBalances')) return route.continue();
+        if (!route.request().postData()?.includes('homePreferences')) return route.continue();
         const response = await route.fetch();
         expect(response.ok()).toBe(true);
-        heldBalanceResponses += 1;
+        heldPreferenceResponses += 1;
         await held;
         await route.fulfill({ response });
       });
@@ -695,7 +675,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(firestoreReads, '표시용 가구명만으로 인증 전 원장 조회를 시작하면 안 됩니다.').toBe(0);
         await expect(restarted.locator('.calendar-glass')).toHaveCount(0);
         releaseAuth();
-        await expect.poll(() => heldBalanceResponses).toBeGreaterThan(0);
+        await expect.poll(() => heldPreferenceResponses).toBeGreaterThan(0);
         await expect.poll(() => restarted.evaluate(() => ['ledger:ready', 'categories:ready'].every(phase =>
           performance.getEntriesByName(`household-account:startup:${phase}`).length === 1))).toBe(true);
         await expect(restarted.getByRole('status')).toHaveAttribute('aria-busy', 'true');
@@ -795,10 +775,11 @@ test.describe('첫 홈 별도 서버 조회', () => {
         release();
         const calendar = restarted.locator('.calendar-glass');
         const budget = restarted.locator('.balance-card-glass').filter({ hasText: '월 잔여 예산' });
-        const balance = restarted.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
+        const spent = restarted.locator('.balance-card-glass').nth(1);
+        await expect(spent).toContainText('월 지출');
         await expect(calendar).toHaveAttribute('aria-busy', 'false');
         await expect(budget.getByText('87,700원', { exact: true })).toBeVisible();
-        await expect(balance.getByText('36,890원', { exact: true })).toBeVisible();
+        await expect(spent.getByText('12,300원', { exact: true })).toBeVisible();
         await expect(restarted.getByTestId(`calendar-day-${seoulDate(0, 1)}`)).toContainText('12,300');
         await expect(restarted.getByText('가계부를 불러오는 중입니다.', { exact: true })).toHaveCount(0);
         await expect.poll(() => restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
@@ -808,18 +789,19 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(Array.from(new Set(allTitles))).toEqual([householdName]);
         await expect(restarted.getByText('로딩중...', { exact: true })).toHaveCount(0);
         const originalCalendar = await calendar.elementHandle();
-        await writeFirestoreFixture(request, balancePath, {
-          localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '0' },
+        await writeFirestoreFixture(request, 'households/' + householdId + '/ledgerTransactions/' + documentId(expense), {
+          ...expense.fields!, amountInWon: { integerValue: '100000' }, aggregateVersion: { integerValue: '2' },
         });
-        await expect(balance.getByText('0원', { exact: true })).toBeVisible();
+        await expect(budget.getByText('0원', { exact: true })).toBeVisible();
+        await expect(spent.getByText('100,000원', { exact: true })).toBeVisible();
         expect(await originalCalendar!.evaluate(node => node.isConnected)).toBe(true);
         const marks = await restarted.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark')
           .filter(entry => entry.name.startsWith('household-account:startup:')).map(entry => [entry.name, entry.startTime])));
-        expect(marks['household-account:startup:ledger:first-paint']).toBeGreaterThanOrEqual(marks['household-account:startup:local-currency:ready']);
+        expect(marks['household-account:startup:ledger:first-paint']).toBeGreaterThanOrEqual(marks['household-account:startup:home:ready']);
         expect(popupSdkOffline, '팝업 SDK 요청이 실패한 상태에서 첫 홈을 복원해야 합니다.').toBe(true);
         expect(hydrationErrors).toEqual([]);
         await testInfo.attach('home-initial-complete-display', { contentType: 'application/json',
-          body: Buffer.from(JSON.stringify({ heldParserResponses, heldChunks, firstTitleFrames, hydrationErrors, heldAuthResponses, beforeAuthMarks, heldBalanceResponses, marks, frames, artworkLayouts }, null, 2)) });
+          body: Buffer.from(JSON.stringify({ heldParserResponses, heldChunks, firstTitleFrames, hydrationErrors, heldAuthResponses, beforeAuthMarks, heldPreferenceResponses, marks, frames, artworkLayouts }, null, 2)) });
       } finally {
         releaseParser();
         releaseAssets();
@@ -838,11 +820,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
     await expect.poll(() => page.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
     await page.close();
     await writeFirestoreFixture(request, `households/${householdId}/homePreferences/home`, {
-      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
-      aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
-    });
-    await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/gyeonggi`, {
-      localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '36890' },
+      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'MONTHLY_REMAINING_BUDGET' },
+      aggregateVersion: { integerValue: '1' },
     });
     const restarted = await context.newPage();
     await observeIndexedDbOpens(restarted, true);
@@ -873,7 +852,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       const path = new URL(response.url()).pathname;
       if (path.endsWith('/documents:batchGet')) restResponses.push('batchGet');
       if (!path.endsWith(`/documents/households/${householdId}:runQuery`)) return;
-      // 인접 월 사전 조회가 당월 원장이나 잔액 응답을 대신하지 않게 합니다.
+      // 인접 월 사전 조회가 당월 원장 응답을 대신하지 않게 합니다.
       const body = response.request().postData() ?? '';
       if (body.includes('ledgerTransactions') && body.includes(currentMonthStart)) restResponses.push('ledgerTransactions');
       if (body.includes('localCurrencyBalances')) restResponses.push('localCurrencyBalances');
@@ -888,7 +867,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       await expect(restarted.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
       const monthly = restarted.locator('.balance-card-glass').filter({ hasText: /월 지출/ });
       await expect(monthly).toContainText('12,300');
-      await expect(restarted.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' })).toContainText('36,890');
+      await expect(restarted.locator('.balance-card-glass').filter({ hasText: '월 잔여 예산' })).toContainText('0원');
       await restarted.getByTestId(/^calendar-day-/).first().click();
       const expense = restarted.getByTestId('expense-item').filter({ hasText: '첫 조회 전환' });
       await expect(expense).toContainText('12,300원');
@@ -912,7 +891,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       expect(timings.firstHomeCompletePaint).toBe(Math.round(display.paintedAt * 1000) / 1000);
       // 실제 서버가 3초보다 느릴 수 있으므로 빠른 경로는 가짜 타이머 unit에서 별도 검증합니다.
       // 여기서는 실서버 준비 시점과 실제 화면 전환·접속 계측을 함께 남깁니다.
-      for (const source of ['ledger', 'categories', 'currencyPreferences', 'currencyBalances']) {
+      for (const source of ['ledger', 'categories', 'currencyPreferences']) {
         expect(timings).toHaveProperty(source + 'InitialReadReceived');
         expect(timings).toHaveProperty(source + 'InitialReadCompleted');
         expect(timings[source + 'InitialReadCompleted']).toBeLessThanOrEqual(timings[source + 'InitialReadReceived']);
@@ -920,7 +899,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(timings).not.toHaveProperty(source + 'ServerSnapshotReceived');
       }
       expect(heldRequests).toBeGreaterThan(0);
-      expect(restResponses).toEqual(expect.arrayContaining(['ledgerTransactions', 'localCurrencyBalances']));
+      expect(restResponses).toContain('ledgerTransactions');
+      expect(restResponses).not.toContain('localCurrencyBalances');
       expect(restResponses.filter(kind => kind === 'batchGet').length).toBeGreaterThanOrEqual(2);
       release();
       // Real server writes, followed by actual SDK subscription delivery.
@@ -963,11 +943,10 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
   expect(households).toHaveLength(1);
   const householdId = households[0].name.split('/').at(-1)!;
   expect(await readFirestoreCollection(request, `households/${householdId}/localCurrencyBalances`)).toHaveLength(0);
-  // 잔액 문서가 없는 실제 서버 snapshot도 수신·준비 단계로 관측되어야 합니다.
   // fixture를 쓰기 전에 첫 접속 기록을 받아 이후 snapshot으로 가려지지 않게 합니다.
   const initialVisit = await acceptedAppVisit(initialVisits);
   const initialDiagnostics = initialVisit.clientStartupDiagnostics;
-  expect(initialDiagnostics, '빈 잔액으로 완료된 첫 홈에도 실제 시작 진단이 있어야 합니다.').toBeDefined();
+  expect(initialDiagnostics, '설정 문서가 없는 첫 홈에도 실제 시작 진단이 있어야 합니다.').toBeDefined();
   if (!initialDiagnostics) throw new Error('IOS_INITIAL_STARTUP_DIAGNOSTICS_MISSING');
   expectServerReadinessOrder(initialDiagnostics.timingsMs);
   for (const [key, value] of Object.entries(initialDiagnostics.timingsMs)) {
@@ -976,11 +955,8 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
     expect(value).toBeLessThanOrEqual(initialVisit.clientStartupDurationMs);
   }
   await writeFirestoreFixture(request, `households/${householdId}/homePreferences/home`, {
-    left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
-    aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
-  });
-  await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/gyeonggi`, {
-    localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '25789' },
+    left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'MONTHLY_REMAINING_BUDGET' },
+    aggregateVersion: { integerValue: '1' },
   });
   let firstDay = page.getByTestId(/^calendar-day-/).first();
   await expect(firstDay).toHaveAttribute('data-testid', /^calendar-day-\d{4}-\d{2}-01$/);
@@ -992,15 +968,15 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
   await dialog.getByRole('button', { name: '기타', exact: true }).click();
   await dialog.getByRole('button', { name: '추가', exact: true }).click();
   let monthlyCard = page.locator('.balance-card-glass').filter({ hasText: /월 지출/ });
-  let currencyCard = page.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
   await expect(monthlyCard).toContainText('12,300');
-  await expect(currencyCard).toContainText('25,789');
+  await expect(page.locator('.balance-card-glass').first()).toContainText('월 지출');
 
   // 열린 stream을 가로채지 않고 실제 재실행을 검사합니다. 앱이 닫힌 동안
-  // 서버 잔액을 바꿔 이전 화면의 값이 아니라 최신 결과를 읽는지 확인합니다.
+  // 서버 카드 순서를 바꿔 이전 화면의 값이 아니라 최신 결과를 읽는지 확인합니다.
   await page.close();
-  await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/gyeonggi`, {
-    localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '36890' },
+  await writeFirestoreFixture(request, 'households/' + householdId + '/homePreferences/home', {
+    left: { stringValue: 'MONTHLY_REMAINING_BUDGET' }, right: { stringValue: 'MONTHLY_EXPENSE' },
+    aggregateVersion: { integerValue: '2' },
   });
   page = await context.newPage();
   await observeIndexedDbOpens(page, true);
@@ -1009,13 +985,13 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
   calendar = page.locator('.calendar-glass');
   firstDay = page.getByTestId(/^calendar-day-/).first();
   monthlyCard = page.locator('.balance-card-glass').filter({ hasText: /월 지출/ });
-  currencyCard = page.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
 
   await page.goto('/');
   await expect(calendar).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('button', { name: '테스트 계정으로 로그인' })).toHaveCount(0);
   await expect(monthlyCard).toContainText('12,300');
-  await expect(currencyCard).toContainText('36,890');
+  await expect(page.locator('.balance-card-glass').first()).toContainText('월 잔여 예산');
+  await expect(page.locator('.balance-card-glass').nth(1)).toContainText('12,300원');
   await firstDay.click();
   const expenseItem = page.getByTestId('expense-item').filter({ hasText: 'iOS 시작 카페' });
   await expect(expenseItem).toContainText('12,300원');
@@ -1089,12 +1065,12 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
     membershipStarted: 'membership:started', membershipReady: 'membership:ready',
     householdStarted: 'household:started', householdReady: 'household:ready',
     ledgerReady: 'ledger:ready', categoriesReady: 'categories:ready',
-    localCurrencyReady: 'local-currency:ready', yearSummaryReady: 'year-summary:ready',
+    yearSummaryReady: 'year-summary:ready',
     homeReady: 'home:ready', firstLedgerPaint: 'ledger:first-paint',
     firstHomeCompletePaint: 'home:first-complete-paint',
   };
   for (const key of ['bootstrapStarted', 'authStarted', 'authTokenObserved', 'authReady', 'ledgerReady',
-    'categoriesReady', 'localCurrencyReady', 'homeReady', 'firstLedgerPaint', 'firstHomeCompletePaint']) {
+    'categoriesReady', 'homeReady', 'firstLedgerPaint', 'firstHomeCompletePaint']) {
     expect(timings, `${key}의 최초 실제 준비 시각을 기록해야 합니다.`).toHaveProperty(key);
   }
   for (const key of ['yearSummaryListenStarted', 'yearSummaryFirstSnapshotReceived',
@@ -1145,7 +1121,7 @@ test('[T-SYS-008][T-ADM-005][ADM-006][AND-012][SYS-008] iPhone WebKit 재실행�
     }
   }
   expect(timings.homeReady).toBeGreaterThanOrEqual(Math.max(
-    timings.ledgerReady, timings.categoriesReady, timings.localCurrencyReady
+    timings.ledgerReady, timings.categoriesReady
   ));
   expect(timings.firstHomeCompletePaint).toBeGreaterThanOrEqual(timings.homeReady);
   expect(diagnostics.cache?.membership).toBe('hit');

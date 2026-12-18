@@ -18,13 +18,13 @@ import { parseLocalDate } from "../lib/platform/shared-kernel/seoulDateTime.js";
 const householdCollections = [
   "ledgerTransactions", "ledgerDedupKeys", "captureRecords", "recurringPlans", "recurringExecutions",
   "deviceCaptureInbox", "deviceCaptureDedup", "deviceMarketClosings", "deviceDividendDisclosures",
-  "categories", "categorySettings", "categoryCatalog", "homePreferences", "localCurrencyBalances",
+  "categories", "categorySettings", "categoryCatalog", "homePreferences",
   "registeredCards", "merchantRules", "paymentConfigurationMeta", "assetOwnerProfiles", "assets",
   "assetSnapshots", "deviceAssetClosings", "assetAutomationPlans", "assetAutomationPlanRevisions",
   "assetAutomationExecutions", "assetAutomationRestorationRevisions", "dividendEvents", "dividendAnnualViews",
 ];
 const assetCollections = ["positions", "positionHistory"];
-const topLevelCollections = ["dividend_events", "dividend_snapshots", "recurring_expenses", "balances"];
+const topLevelCollections = ["dividend_events", "dividend_snapshots", "recurring_expenses"];
 const protectedCollections = new Set([
   "ledgerTransactions", "localCurrencyBalances", "assets", "positions", "assetSnapshots", "deviceAssetClosings",
 ]);
@@ -156,9 +156,10 @@ function unpack(code, bytes) {
 function validScope(path, id) {
   const parts = path.split("/");
   if (parts.some(item => !item.trim() || item === "." || item === "..")) return false;
-  if (parts.length === 2) return topLevelCollections.includes(parts[0]);
+  // 이전에 만든 백업의 검증만 지원하며 새 백업에는 포함하지 않습니다.
+  if (parts.length === 2) return parts[0] === "balances" || topLevelCollections.includes(parts[0]);
   if (parts[0] !== "households" || parts[1] !== id) return false;
-  if (parts.length === 4) return householdCollections.includes(parts[2]);
+  if (parts.length === 4) return parts[2] === "localCurrencyBalances" || householdCollections.includes(parts[2]);
   return parts.length === 6 && parts[2] === "assets" && assetCollections.includes(parts[4]);
 }
 

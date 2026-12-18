@@ -58,15 +58,15 @@ type InboxRow = {
   packet: { ephemeral: string; iv: string; ciphertext: string };
 };
 
-export async function requestInboxChallenge(scope: ClientSessionScope, action: 'probe' | 'prepare', publicKey: string) {
+export async function requestInboxChallenge(scope: ClientSessionScope, publicKey: string) {
   checkDeviceSession(scope);
   const call = httpsCallable<unknown, InboxRow & { action: string }>(
     getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 15000 }
   );
-  const { data } = await call({ action, householdId: scope.householdId, memberId: scope.memberId, publicKey });
+  const { data } = await call({ action: 'prepare', householdId: scope.householdId, memberId: scope.memberId, publicKey });
   checkDeviceSession(scope);
-  if (data?.action !== action || typeof data.messageId !== 'string' || !/^[a-f0-9]{64}$/.test(data.messageId)
-    || !data.packet) throw new Error('DEVICE_PROBE_INVALID');
+  if (data?.action !== 'prepare' || typeof data.messageId !== 'string' || !/^[a-f0-9]{64}$/.test(data.messageId)
+    || !data.packet) throw new Error('DEVICE_PREPARE_INVALID');
   return data;
 }
 
@@ -108,12 +108,8 @@ export async function readDeviceInbox(scope: ClientSessionScope, quickEdit: bool
   const call = httpsCallable<unknown, { action: string; rows: InboxRow[]; quickEditIds?: string[] }>(
     getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 15000 }
   );
-  const request = { action: 'inbox', householdId: scope.householdId, memberId: scope.memberId };
-  const { data } = await call(quickEdit ? { ...request, quickEdit: true } : request).catch(error => {
-    // 이전 서버가 추가 필드를 거부한 경우에만 기존 수신함을 읽습니다.
-    if (!quickEdit || error?.code !== 'functions/invalid-argument') throw error;
-    checkDeviceSession(scope);
-    return call(request);
+  const { data } = await call({
+    action: 'inbox', householdId: scope.householdId, memberId: scope.memberId, ...(quickEdit ? { quickEdit } : {}),
   });
   checkDeviceSession(scope);
   const ids = data?.quickEditIds === undefined ? [] : data.quickEditIds;

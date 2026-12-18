@@ -83,32 +83,33 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     expect(mockHome).toHaveBeenCalledTimes(1);
   });
 
-  it('보호 가구에서 서울 기준 월 거래·분류·잔액을 함께 요청하고 홈 설정만 별도로 읽는다', async () => {
+  it('[T-BAL-004][BAL-004] 보호 가구는 잔액 없이 월 거래와 분류를 함께 요청하고 홈 설정만 별도로 읽는다', async () => {
     jest.setSystemTime(new Date('2026-09-30T15:15:00Z'));
     const { scope } = setup();
     require('@/platform/read-model/protectedHome').setHomeProtectionHint(scope, Promise.resolve(true));
     const ledger = require('@/lib/expenseService') as typeof import('@/lib/expenseService');
     const catalog = require('@/features/category-budget/application/categoryCatalog') as typeof import('@/features/category-budget/application/categoryCatalog');
-    const currency = require('@/lib/balanceService') as typeof import('@/lib/balanceService');
-    const items = jest.fn(), categories = jest.fn(), balance = jest.fn();
-    mockRead.mockResolvedValue({ data: () => ({ selectedLocalCurrencyType: 'local' }) });
+    const { subscribeToHomePreferencesDocument } = require('@/platform/read-model/homePreferencesReadModel') as typeof import('@/platform/read-model/homePreferencesReadModel');
+    const items = jest.fn(), categories = jest.fn(), preferences = jest.fn();
+    mockRead.mockResolvedValue({ data: () => ({ left: 'MONTHLY_EXPENSE' }) });
     mockHome.mockResolvedValue({
       kind: 'ready', month: '2026-10',
       transactions: [{ id: 'row-1', digest: 'a'.repeat(64), data: { ...rows(2750).docs[0].data(), accountingDate: '2026-10-04' } }],
       catalog: { schemaVersion: 1, householdId: scope.householdId, catalogVersion: 3, defaultCategoryId: 'etc',
         categories: [{ categoryId: 'etc', name: '기타', color: '#445566', version: 3, sortOrder: 0, budgetInWon: null, state: 'active' }] },
-      balances: [{ id: 'local', data: { balanceInWon: 4530 } }],
     });
     const stops = [ledger.subscribeToMonthlyTransactions(2026, 10, items),
-      catalog.subscribeToCategoryCatalog(scope.householdId, categories), currency.subscribeToLocalCurrencyBalance(balance)];
+      catalog.subscribeToCategoryCatalog(scope.householdId, categories), subscribeToHomePreferencesDocument(scope.householdId, preferences)];
     await flush();
     expect(mockHome).toHaveBeenCalledTimes(1);
     expect(mockHome).toHaveBeenCalledWith('ledger.get-home-month.v1', { month: '2026-10' }, { householdId: scope.householdId });
     expect(mockRead).toHaveBeenCalledTimes(1);
     expect(items).toHaveBeenLastCalledWith([expect.objectContaining({ amount: 2750 })]);
     expect(categories).toHaveBeenCalledWith(expect.objectContaining({ catalogVersion: 3 }));
-    expect(balance).toHaveBeenCalledWith(expect.objectContaining({ balance: 4530 }));
-    expect(mockListen).toHaveBeenCalledTimes(4);
+    expect(preferences).toHaveBeenCalledWith({ left: 'MONTHLY_EXPENSE' });
+    expect(mockRead).toHaveBeenCalledWith([{}, 'households', scope.householdId, 'homePreferences', 'home']);
+    expect(mockListen).toHaveBeenCalledTimes(3);
+    expect(mockListen.mock.calls.map(([ref]) => ref).flat(Infinity)).not.toContain('localCurrencyBalances');
     stops.forEach(stop => stop());
   });
 
@@ -239,7 +240,7 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     expect(value.diagnostics.completeClientStartupDiagnostics()?.timingsMs).not.toHaveProperty('ledgerInitialReadCompleted');
   });
 
-  it.each(['ledger', 'categories', 'currencyPreferences', 'currencyBalances'] as const)('%s의 늦은 실패 시각을 기록하고 표시·구독을 중복하지 않는다', async source => {
+  it.each(['ledger', 'categories', 'currencyPreferences'] as const)('%s의 늦은 실패 시각을 기록하고 표시·구독을 중복하지 않는다', async source => {
     const value = setup(), pending = deferred<number>(), publish = jest.fn(), listen = jest.fn(() => jest.fn());
     const cancel = value.subscribeWithInitialHomeRead({ source, scope: value.scope,
       read: () => pending.promise, publish, listen });
@@ -293,27 +294,12 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     expect(callback).toHaveBeenLastCalledWith([]); stop();
   });
 
-  it('지역화폐 구독에도 성공한 잔액 목록만 연결한다', async () => {
-    setup();
-    const balances = { docs: [{ id: 'local', data: () => ({ balanceInWon: 100 }) }] };
-    mockRead.mockImplementation(ref => ref.includes('localCurrencyBalances')
-      ? balances : { data: () => ({ selectedLocalCurrencyType: 'local' }) });
-    const { subscribeToLocalCurrencyBalance } = require('@/lib/balanceService') as typeof import('@/lib/balanceService');
-    const next = jest.fn();
-    const stop = subscribeToLocalCurrencyBalance(next);
-    await flush();
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ currencyType: 'local', balance: 100 }));
-    const listen = mockListen.mock.calls.find(([ref]) => ref.includes('localCurrencyBalances'));
-    expect(listen?.[4]).toBe(balances);
-    stop();
-  });
-
-  it('홈 카드와 지역화폐 선택은 하나의 조회·구독을 공유하고 마지막 해제 때 종료한다', async () => {
-    setup(); mockRead.mockResolvedValue({ data: () => ({ left: 'YEARLY_EXPENSE', selectedLocalCurrencyType: 'local' }) });
+  it('여러 홈 설정 구독자는 하나의 조회·구독을 공유하고 마지막 해제 때 종료한다', async () => {
+    setup(); mockRead.mockResolvedValue({ data: () => ({ left: 'YEARLY_EXPENSE' }) });
     const { subscribeToHomePreferencesDocument: subscribe } = require('@/platform/read-model/homePreferencesReadModel') as typeof import('@/platform/read-model/homePreferencesReadModel');
     const a = jest.fn(), b = jest.fn(); const stopA = subscribe('house-1', a), stopB = subscribe('house-1', b);
     await flush(); expect(mockRead).toHaveBeenCalledTimes(1); expect(mockListen).toHaveBeenCalledTimes(1);
-    expect(a).toHaveBeenLastCalledWith({ left: 'YEARLY_EXPENSE', selectedLocalCurrencyType: 'local' });
+    expect(a).toHaveBeenLastCalledWith({ left: 'YEARLY_EXPENSE' });
     expect(b).toHaveBeenLastCalledWith(a.mock.calls.at(-1)![0]);
     const next = mockListen.mock.calls[0][2], unsubscribe = mockListen.mock.results[0].value;
     next({ metadata: { fromCache: true }, data: () => ({ left: 'MONTHLY_EXPENSE' }) });

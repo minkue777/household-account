@@ -16,16 +16,11 @@ export type ClientStartupTiming =
   | 'currencyPreferencesInitialReadCompleted' | 'currencyPreferencesInitialReadFailed'
   | 'currencyPreferencesInitialReadReceived'
   | 'currencyPreferencesInitialReadFallback'
-  | 'currencyBalancesInitialReadStarted'
-  | 'currencyBalancesInitialReadCompleted' | 'currencyBalancesInitialReadFailed'
-  | 'currencyBalancesInitialReadReceived'
-  | 'currencyBalancesInitialReadFallback'
   | 'ledgerListenStarted' | 'ledgerServerSnapshotReceived'
   | 'categoriesListenStarted' | 'categoriesServerSnapshotReceived'
   | 'currencyPreferencesListenStarted' | 'currencyPreferencesServerSnapshotReceived'
-  | 'currencyBalancesListenStarted' | 'currencyBalancesServerSnapshotReceived'
   | 'yearSummaryListenStarted' | 'yearSummaryFirstSnapshotReceived' | 'yearSummaryServerSnapshotReceived'
-  | 'ledgerReady' | 'categoriesReady' | 'localCurrencyReady' | 'yearSummaryReady'
+  | 'ledgerReady' | 'categoriesReady' | 'yearSummaryReady'
   | 'homeReady' | 'firstLedgerPaint' | 'firstHomeCompletePaint';
 
 /** 모든 시간은 현재 문서의 navigation 시작을 기준으로 한 ms offset입니다. */

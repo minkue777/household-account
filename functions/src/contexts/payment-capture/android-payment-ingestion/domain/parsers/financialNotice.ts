@@ -3,13 +3,13 @@ import { parseBankMovement, type BankMovement } from "./bankMovement";
 import { parsePaymentSchedule, type PaymentSchedule } from "./paymentSchedule";
 import { amountInWon, bodyLines, receivedLocalTime, type ProviderParserContext } from "./providerParsingSupport";
 
-// 안내에서 읽은 금액과 잔액은 승인·취소·지역화폐 잔액으로 사용할 수 없습니다.
+// 안내에서 읽은 금액과 잔액은 승인·취소로 사용할 수 없습니다.
 export type FinancialNotice =
   | { readonly kind: "bank"; readonly movement: BankMovement }
   | { readonly kind: "schedule"; readonly schedule: PaymentSchedule }
   | { readonly kind: "wallet"; readonly amountInWon: number; readonly merchant: string;
       readonly occurredLocalDate: string; readonly occurredLocalTime: string }
-  | { readonly kind: "information"; readonly reason: "bill-settled" | "reminder" | "failed" | "redacted" | "promotion" | "news" };
+  | { readonly kind: "information"; readonly reason: "bill-settled" | "reminder" | "failed" | "redacted" | "promotion" | "news" | "local-currency" };
 
 function samsungWallet(context: ProviderParserContext): FinancialNotice | undefined {
   // 월렛은 결제에 쓴 카드사를 알려주지 않습니다. 삼성카드로 추정하지 않습니다.

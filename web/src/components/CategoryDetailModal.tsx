@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import { ChevronRight, TriangleAlert, X } from 'lucide-react';
 import ModalOverlay, { ledgerOverlayClass } from '@/components/common/ModalOverlay';
 import { Expense, Category, TransactionType } from '@/types/expense';
@@ -25,6 +26,8 @@ export default function CategoryDetailModal({
   onExpenseClick,
   transactionType,
 }: CategoryDetailModalProps) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { closeRef.current?.focus({ preventScroll: true }); }, []);
   const { getCategoryLabel, getCategoryColor, getCategoryBudget } = useCategoryContext();
   const label = getCategoryLabel(category);
   const color = getCategoryColor(category);
@@ -48,6 +51,7 @@ export default function CategoryDetailModal({
         role="dialog"
         aria-modal="true"
         aria-label={label}
+        onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
         className="my-auto flex max-h-[80dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
       >
         <div className="winter-dialog-header flex shrink-0 items-center gap-3 px-4 py-3">
@@ -60,6 +64,7 @@ export default function CategoryDetailModal({
           </div>
           <div aria-hidden="true" className="winter-dialog-ornaments" />
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             className="winter-dialog-icon shrink-0 rounded-lg"

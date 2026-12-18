@@ -95,12 +95,8 @@ class NativePerformanceFirebaseE2ETest {
             eventually("Overlay permission") { Settings.canDrawOverlays(context) }
             writeFixture("households/$householdId/homePreferences/home", JSONObject()
                 .put("left", JSONObject().put("stringValue", "MONTHLY_EXPENSE"))
-                .put("right", JSONObject().put("stringValue", "LOCAL_CURRENCY_BALANCE"))
-                .put("selectedLocalCurrencyType", JSONObject().put("stringValue", "gyeonggi"))
+                .put("right", JSONObject().put("stringValue", "MONTHLY_REMAINING_BUDGET"))
                 .put("aggregateVersion", JSONObject().put("integerValue", "1")))
-            writeFixture("households/$householdId/localCurrencyBalances/gyeonggi", JSONObject()
-                .put("localCurrencyType", JSONObject().put("stringValue", "gyeonggi"))
-                .put("balanceInWon", JSONObject().put("integerValue", "25789")))
 
             // Bootstrap real Web Firebase Auth outside measurement; no response, clock or bridge mocks.
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -109,7 +105,7 @@ class NativePerformanceFirebaseE2ETest {
                     evaluate(web, "Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
                 }
                 evaluate(web, "[...document.querySelectorAll('button')].find(b=>b.textContent.includes('테스트 계정으로 로그인'))?.click();true")
-                eventually("Authenticated home with fixture balance") { homeReady(web, fixture.getInt("expectedMonthlyExpenseInWon")) }
+                eventually("Authenticated home with monthly spending and remaining budget") { homeReady(web, fixture.getInt("expectedMonthlyExpenseInWon")) }
                 if (isolateWebView) disposeMeasuredDocument(web)
             }
 
@@ -264,7 +260,7 @@ class NativePerformanceFirebaseE2ETest {
     }
 
     private suspend fun homeReady(web: WebView, expectedMonthlyAmount: Int) = evaluate(web,
-        "Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && document.body.innerText.includes('25,789') && document.body.innerText.includes(($expectedMonthlyAmount).toLocaleString()) && performance.getEntriesByName('household-account:startup:home:first-complete-paint').length===1)") == true
+        "Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && document.querySelectorAll('.balance-card-glass .balance-amount').length === 2 && document.querySelector('.balance-card-glass .balance-amount')?.textContent === ($expectedMonthlyAmount).toLocaleString('ko-KR') + '원' && document.querySelectorAll('.balance-card-glass')[1]?.textContent.includes('월 잔여 예산') && performance.getEntriesByName('household-account:startup:home:first-complete-paint').length===1)") == true
 
     private suspend fun evaluate(web: WebView, script: String): Any? = suspendCancellableCoroutine { continuation ->
         instrumentation.runOnMainSync { web.evaluateJavascript(script) { result -> if (continuation.isActive) continuation.resume(JSONTokener(result).nextValue()) } }

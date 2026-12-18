@@ -1,4 +1,4 @@
-import type { BalanceObservationV1 } from "../../../../../household-finance/local-currency/public";
+import type { CaptureBalanceObservation } from "./captureSubmissionInputPort";
 import type { ForeignPayment } from "../../../../../household-finance/ledger/public";
 
 export interface CaptureTransactionBranch {
@@ -32,11 +32,6 @@ export interface CaptureTransactionBranch {
   };
 }
 
-export interface CaptureBalanceBranch {
-  readonly branchKey: string;
-  readonly observation: BalanceObservationV1;
-}
-
 export interface CaptureBranchEnvelope {
   readonly rootIdempotencyKey: string;
   readonly householdId: string;
@@ -52,7 +47,8 @@ export interface CaptureBranchEnvelope {
     readonly rawPayloadHash: string;
   };
   readonly transactionBranch?: CaptureTransactionBranch;
-  readonly balanceBranch?: CaptureBalanceBranch;
+  /** 구버전 복합 제출의 식별 키와 최초 지문을 재현할 때만 사용합니다. */
+  readonly legacyReceipt?: CaptureBalanceObservation | string;
 }
 
 export interface CaptureQuickEditSnapshot {
@@ -103,24 +99,10 @@ export type CaptureTransactionBranchResult =
       readonly code: "LEDGER_UNAVAILABLE";
     };
 
-export type CaptureBalanceBranchResult =
-  | {
-      readonly kind: "recorded";
-      readonly status: "created" | "updated" | "staleIgnored";
-      readonly balanceId: string;
-      readonly balanceVersion: number;
-    }
-  | { readonly kind: "rejected"; readonly code: string }
-  | {
-      readonly kind: "retryable-failure";
-      readonly code: "BALANCE_REPOSITORY_UNAVAILABLE";
-    };
-
 export interface CaptureBranchSubmissionResult {
   readonly kind: "accepted";
   readonly completion: "terminal" | "partial-retryable";
   readonly transactionResult?: CaptureTransactionBranchResult;
-  readonly balanceResult?: CaptureBalanceBranchResult;
 }
 
 export type CaptureBranchSubmissionOutcome =

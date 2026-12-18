@@ -29,7 +29,6 @@ const ALLOWED_SOURCE_COLLECTIONS = new Set([
   "crypto_holdings",
   "registered_cards",
   "merchant_rules",
-  "balances",
   "households",
 ]);
 const ALLOWED_LOGICAL_COLLECTIONS = new Set([
@@ -47,7 +46,6 @@ const ALLOWED_LOGICAL_COLLECTIONS = new Set([
   "registered-card-claim",
   "merchant-rule",
   "merchant-rule-claim",
-  "local-currency-balance",
   "home-preference",
 ]);
 
@@ -225,7 +223,6 @@ function validateTargetPath(path: string, householdId: string): boolean {
       "|registeredCardClaims/[^/]+" +
       "|merchantRules/[^/]+" +
       "|merchantRuleClaims/[^/]+" +
-      "|localCurrencyBalances/[^/]+" +
       "|homePreferences/home" +
       ")$",
     "u",

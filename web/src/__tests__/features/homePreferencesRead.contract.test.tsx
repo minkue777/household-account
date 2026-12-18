@@ -43,31 +43,43 @@ it('[T-HOME-003] 실제 조회 hook이 기본값에서 전달받은 canonical �
   expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'false');
   next(0, { left: 'YEARLY_EXPENSE' }, true);
   expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'false');
-  next(0, { left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 4 });
+  next(0, { left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 4 });
   expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'true');
-  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/localCurrencyBalance');
+  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/monthlyRemainingBudget');
   expect(screen.getByTestId('cards')).toHaveAttribute('data-version', '4');
   next(0, { left: 'MONTHLY_EXPENSE', aggregateVersion: 1 }, true);
-  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/localCurrencyBalance');
+  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/monthlyRemainingBudget');
   expect(screen.getByTestId('cards')).toHaveAttribute('data-version', '4');
 });
 
-it('[T-HOME-003] 이미 열린 지역화폐 구독과 hook은 같은 문서 상태를 사용하고 metadata 변경이 새 설정을 덮지 않는다', () => {
-  const currency = jest.fn();
-  const stop = subscribeToHomePreferencesDocument('house-a', currency);
-  next(0, { left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 3 });
+it('[T-HOME-003] 홈 설정을 읽는 여러 구독자은 같은 문서 상태를 사용하고 metadata 변경이 새 설정을 덮지 않는다', () => {
+  const observer = jest.fn();
+  const stop = subscribeToHomePreferencesDocument('house-a', observer);
+  next(0, { left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 3 });
   const view = render(<Probe />);
   expect(mockListen).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/localCurrencyBalance');
+  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/monthlyRemainingBudget');
   mockHousehold = { ...mockHousehold, household: { homeSummaryConfig: {
     leftCard: 'monthlyRemainingBudget', rightCard: 'monthlySpent',
   }, homeSummaryConfigVersion: 1 } };
   view.rerender(<Probe />);
-  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/localCurrencyBalance');
+  expect(screen.getByTestId('cards')).toHaveTextContent('yearlySpent/monthlyRemainingBudget');
   next(0, { left: 'MONTHLY_EXPENSE', right: 'YEARLY_EXPENSE', aggregateVersion: 4 });
   expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/yearlySpent');
-  expect(currency).toHaveBeenLastCalledWith(expect.objectContaining({ aggregateVersion: 4 }));
+  expect(observer).toHaveBeenLastCalledWith(expect.objectContaining({ aggregateVersion: 4 }));
   stop();
+});
+
+it.each([
+  { left: 'LOCAL_CURRENCY_BALANCE', right: 'MONTHLY_EXPENSE' },
+  { left: 'MONTHLY_REMAINING_BUDGET', right: 'LOCAL_CURRENCY_BALANCE' },
+])('[T-HOME-004][HOME-002] 잔액이 있는 구형 설정은 양쪽 모두 월 지출과 잔여 예산으로 표시한다 ($left)', settings => {
+  render(<Probe />);
+  next(0, { ...settings, aggregateVersion: 7 });
+  expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/monthlyRemainingBudget');
+  expect(screen.getByTestId('cards')).toHaveAttribute('data-version', '7');
+  expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'true');
+  expect(mockListen).toHaveBeenCalledTimes(1);
 });
 
 it('[T-HOME-003] 기존 중복 구성은 그대로 읽고 누락·미지원 값만 가구 기본값으로 해석한다', () => {
@@ -80,13 +92,13 @@ it('[T-HOME-003] 기존 중복 구성은 그대로 읽고 누락·미지원 값�
 
 it('[T-SYS-008][T-HOME-003] 다른 가구로 이동하면 이전 callback과 오류는 새 화면에 영향을 주지 않는다', () => {
   const view = render(<Probe />);
-  next(0, { left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 9 });
+  next(0, { left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 9 });
   setClientSessionScope({ principalUid: 'user-b', memberId: 'member-b', householdId: 'house-b', sessionGeneration: 2 });
   mockHousehold = { ...mockHousehold, householdKey: 'house-b' };
   view.rerender(<Probe />);
   expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/monthlyRemainingBudget');
   expect(screen.getByTestId('cards')).toHaveAttribute('data-ready', 'false');
-  next(0, { left: 'YEARLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', aggregateVersion: 10 });
+  next(0, { left: 'YEARLY_EXPENSE', right: 'MONTHLY_REMAINING_BUDGET', aggregateVersion: 10 });
   act(() => mockListen.mock.calls[0][3](new Error('late')));
   expect(screen.getByTestId('cards')).toHaveTextContent('monthlySpent/monthlyRemainingBudget');
   expect(screen.getByTestId('cards')).toHaveAttribute('data-error', 'false');

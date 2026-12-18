@@ -5,7 +5,7 @@ import { applyDeviceCapture, checkDeviceSession, readDeviceInbox, settleDeviceIn
 import { db, doc, onDocumentSnapshot } from '@/platform/read-model/firestoreReadModel';
 import { notifyExpenseStatisticsMutation } from '@/platform/reporting/expenseStatisticsInvalidation';
 import { createInboxReceiver } from './deviceInbox';
-import { RECOVERY_CHANGE_EVENT } from './recoveryMarker';
+import { affectsRecovery, RECOVERY_CHANGE_EVENT } from './recoveryMarker';
 import { activeRecoveryKey } from './recoverySession';
 
 type ReceiptIssue = 'missing' | 'unsupported' | 'retry';
@@ -35,7 +35,7 @@ export function startDeviceInboxSync(
   let syncedVersion: string | undefined;
   let offered: string[] = [];
 
-  // 접속을 재개하거나 잔액 처리 결과가 뒤늦게 와도 같은 편집창을 다시 열지 않습니다.
+  // 접속을 재개하거나 처리 결과가 뒤늦게 와도 같은 편집창을 다시 열지 않습니다.
   function offerEdits(ids: string[]) {
     const fresh = Array.from(new Set(ids)).filter(id => !offered.includes(id));
     if (!fresh.length) return false;
@@ -87,7 +87,7 @@ export function startDeviceInboxSync(
         if (rows.length < 10) break;
       }
     } finally {
-      // 월별 목록과 지역화폐 잔액은 실시간 구독이 반영합니다. 검색·통계만 묶어서 무효화합니다.
+      // 월별 목록은 실시간 구독이 반영합니다. 검색·통계만 묶어서 무효화합니다.
       if (current(id)) {
         syncedVersion = version;
         if (changed) notifyExpenseStatisticsMutation(scope, scope.householdId);
@@ -188,8 +188,9 @@ export function startDeviceInboxSync(
     }, true);
   }
 
-  function onStorage(event: StorageEvent) {
-    if (event.key == null || event.key.startsWith('household-recovery-v1:')) restart();
+  async function onStorage(event: StorageEvent) {
+    const id = generation;
+    if (await affectsRecovery(scope, event.key) && current(id)) restart();
   }
   function restart() { pause(); resume(); }
   function resume(manualRetry = false) {

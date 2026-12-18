@@ -1,9 +1,8 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 import { FirebaseDividendEventRuntimeRepository } from "../../../src/adapters/firebase/dividends/firebaseDividendEventRuntimeRepository";
-import { FirebaseLocalCurrencyBalanceStore } from "../../../src/adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { FirebaseCaptureConfigurationQuery } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
 import { FirebaseCaptureLedgerPersistence } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence";
 import { FirebaseCaptureSubmissionReceiptStore, Sha256CapturePayloadFingerprint } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureSubmissionReceiptStore";
@@ -15,8 +14,6 @@ import { createPortfolioHouseholdCommandHandlers } from "../../../src/bootstrap/
 import { homeMonthQuery } from "../../../src/bootstrap/queries/homeMonthQuery";
 import { assetStatisticsQuery } from "../../../src/bootstrap/queries/assetStatisticsQuery";
 import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
-import { createBalanceObservationIntakeApplication } from "../../../src/contexts/household-finance/local-currency/application/balanceObservationIntakeApplication";
-import { createLocalCurrencyBalanceApplication } from "../../../src/contexts/household-finance/local-currency/application/localCurrencyBalanceApplication";
 import { createCaptureBranchSubmissionApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
 import { createCaptureSubmissionApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import { createCaptureTransactionGatewayApplication } from "../../../src/contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
@@ -44,9 +41,6 @@ function submissions(db: Firestore) {
       payloads: new Sha256CapturePayloadFingerprint(),
       transactions: createCaptureTransactionGatewayApplication({
         ledger: new FirebaseCaptureLedgerPersistence(db), configuration: new FirebaseCaptureConfigurationQuery(db),
-      }),
-      balances: createBalanceObservationIntakeApplication({
-        balances: createLocalCurrencyBalanceApplication(new FirebaseLocalCurrencyBalanceStore(db), { now: () => REQUESTED_AT }),
       }),
     }),
   });
@@ -82,19 +76,18 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
   });
   afterAll(async () => { await deleteApp(app); });
 
-  it("월 첫 조회는 암호화된 원장과 카탈로그·잔액을 목록 정렬과 갱신 시각까지 복구한다", async () => {
+  it("월 첫 조회는 암호화된 원장과 카탈로그만 복구하고 과거 잔액을 반환하지 않는다", async () => {
     await db.doc(`${household}/memberships/${actor.principalUid}`).set({
       principalUid: actor.principalUid, memberId: actor.actingMemberId, lifecycleState: "active", householdId: HOUSEHOLD_ID,
     });
     const common = { householdId: HOUSEHOLD_ID, amountInWon: 100, merchant: "식당" };
-    const updatedAtMs = 1796789123456;
     await Promise.all([
       db.doc(`${household}/ledgerTransactions/a`).set({ ...common, accountingDate: "2026-07-20" }),
       db.doc(`${household}/ledgerTransactions/b`).set({ ...common, accountingDate: "2026-07-02" }),
       db.doc(`${household}/ledgerTransactions/c`).set({ ...common, accountingDate: "2026-08-01" }),
       db.doc(`${household}/categoryCatalog/current`).set(categoryCatalogDocument(HOUSEHOLD_ID, [{ categoryId: "food" }])),
       db.doc(`${household}/localCurrencyBalances/local`).set({
-        householdId: HOUSEHOLD_ID, localCurrencyType: "local", balanceInWon: 500, updatedAt: Timestamp.fromMillis(updatedAtMs),
+        householdId: HOUSEHOLD_ID, localCurrencyType: "local", balanceInWon: 500,
       }),
     ]);
     const result = await homeMonthQuery(db).execute({ principalUid: actor.principalUid, actor, envelope: {
@@ -105,12 +98,12 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
       kind: "ready", month: "2026-07",
       transactions: [{ id: "b", data: common }, { id: "a", data: common }],
       catalog: { categories: [{ categoryId: "food" }] },
-      balances: [{ id: "local", data: { balanceInWon: 500, localCurrencyType: "local", updatedAtMs } }],
+      balances: [],
     });
     expect(JSON.stringify(result)).not.toContain("privateFieldsV1");
   });
 
-  it("승인과 잔액을 한 번만 처리하고 빠른 수정 후 원래 승인으로 취소한다", async () => {
+  it("잔액을 제외하고 승인만 한 번 처리한 뒤 빠른 수정 후 원래 승인으로 취소한다", async () => {
     await db.doc(`${household}/registeredCards/kb`).set({
       ownerMemberId: actor.actingMemberId, companyLabel: "국민", lastFour: "1234", lifecycleState: "active",
     });
@@ -130,7 +123,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
     const first = await service.submit(command("first"));
     expect(first).toMatchObject({ kind: "success", value: {
       transactionResult: { kind: "created", quickEditSnapshot: { amountInWon: 12000, merchant: "가맹점 A" } },
-      balanceResult: { kind: "recorded" },
+      balanceResult: { kind: "rejected", code: "BALANCE_TRACKING_DISABLED" },
     } });
     if (first.kind !== "success" || first.value.transactionResult?.kind !== "created") throw new Error("APPROVAL_REQUIRED");
     const { transactionId } = first.value.transactionResult;
@@ -146,10 +139,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
     const capture = await raw.collection(`${household}/captureRecords`).get();
     expect(capture.size).toBe(1);
     expectSealed(capture.docs[0].data(), "merchant", "cardEvidence", "amountInWon", "occurredAt");
-    expectSealed((await raw.collection(`${household}/captureSubmissionReceipts`).get()).docs[0].data(), "transaction", "balance");
-    expectSealed((await raw.collection(`${household}/balanceObservationReceipts`).get()).docs[0].data(), "payloadFingerprint", "result");
-    expectSealed((await raw.doc(`${household}/localCurrencyBalances/gyeonggi`).get()).data()!, "balanceInWon");
-    expectSealed((await raw.collection("balances").get()).docs[0].data(), "balance", "balanceInWon");
+    expectSealed((await raw.collection(`${household}/captureSubmissionReceipts`).get()).docs[0].data(), "transaction");
+    expect((await raw.collection(`${household}/balanceObservationReceipts`).get()).empty).toBe(true);
+    expect((await raw.collection("balances").get()).empty).toBe(true);
     expectSealed((await raw.doc(`${household}/categoryCatalog/current`).get()).data()!, "categories");
     const edit = () => execute(createLedgerHouseholdCommandHandlers(db), "ledger.update-transaction.v1", "edit", {
       transactionId, expectedVersion: 1, rememberForNextTime: true,
@@ -170,7 +162,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
     expect(cancelled).toMatchObject({ value: { transactionResult: { kind: "cancelled", transactionIds: [transactionId] } } });
     expect(await service.submit(cancel)).toEqual(cancelled);
     expect((await raw.doc(ledger).get()).exists).toBe(false);
-    expect((await db.doc(`${household}/localCurrencyBalances/gyeonggi`).get()).get("balanceInWon")).toBe(123456);
+    expect((await raw.doc(`${household}/localCurrencyBalances/gyeonggi`).get()).exists).toBe(false);
   }, 30_000);
 
   it("캐시백 결제를 월별로 분할한 후 원승인 취소 시 모든 파생 거래가 사라진다", async () => {

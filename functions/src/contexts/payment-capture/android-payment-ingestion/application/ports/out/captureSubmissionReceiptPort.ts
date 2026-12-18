@@ -1,5 +1,4 @@
 import type {
-  CaptureBalanceBranchResult,
   CaptureBranchEnvelope,
   CaptureTransactionBranchResult,
 } from "../in/captureBranchSubmissionInputPort";
@@ -23,7 +22,6 @@ export interface CaptureSubmissionReceipt {
     | "completed"
     | "partial-retryable";
   readonly transaction: CaptureReceiptBranch<CaptureTransactionBranchResult>;
-  readonly balance: CaptureReceiptBranch<CaptureBalanceBranchResult>;
 }
 
 export type CaptureReceiptClaimResult =

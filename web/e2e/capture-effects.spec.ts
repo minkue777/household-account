@@ -76,13 +76,10 @@ test('[PUSH-004][PUSH-014] 다른 카드와 수신 거부 중 결제는 저장�
   expect((await ledgerRecords(request)).map(row => row.amountInWon).sort()).toEqual([3100, 3200, 3300]);
 });
 
-test('[ING-007][BAL-003][HOME-002] 은행 입출금의 거래 상대가 지역화폐여도 앱 잔액과 원장을 보존하고 다음 결제는 반영한다', async ({ page, request }) => {
+test('[ING-007][BAL-003][HOME-002] 은행 입출금의 거래 상대가 지역화폐여도 잔액을 저장하지 않고 원장을 보존하며 다음 결제는 반영한다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor, '경기지역화폐');
   const household = 'households/' + actor.householdId;
-  await writeFirestoreFixture(request, household + '/homePreferences/home', firestoreFields({
-    left: 'MONTHLY_EXPENSE', right: 'LOCAL_CURRENCY_BALANCE', selectedLocalCurrencyType: 'gyeonggi', aggregateVersion: 1,
-  }));
   const date = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
   const payment = (time: string, title: string, text: string) => submitRaw(request, actor, {
     contractVersion: 'android-raw-notification.v1', observationId: randomUUID(), packageName: 'gov.gyeonggi.ggcard',
@@ -91,11 +88,11 @@ test('[ING-007][BAL-003][HOME-002] 은행 입출금의 거래 상대가 지역�
   await payment('16:02', '결제 완료 3,500원', '테스트약국\r\n희망화성지역화폐 총 보유 잔액 550,020원');
   const before = await ledgerRecords(request);
   expect(before).toEqual([expect.objectContaining({ amountInWon: 3500, merchant: '테스트약국' })]);
-  const balances = await records(request, household + '/localCurrencyBalances');
-  expect(balances).toEqual([expect.objectContaining({ balanceInWon: 550020 })]);
+  expect(await records(request, household + '/localCurrencyBalances')).toEqual([]);
   await page.reload();
-  const balance = page.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
-  await expect(balance).toContainText('550,020');
+  const monthly = page.locator('.balance-card-glass').filter({ hasText: '월 지출' });
+  await expect(monthly).toContainText('3,500원');
+  await expect(page.getByText('지역화폐 잔액')).toHaveCount(0);
 
   for (const text of ['<테스트은행>123-**-456 경기지역화폐　출금30,000 잔액812,340원',
     '경기지역화폐\n30,000원 출금\n잔액812,340원', '[테스트은행]\n입금 30,000원\n온통대전\n잔액812,340원']) {
@@ -107,16 +104,16 @@ test('[ING-007][BAL-003][HOME-002] 은행 입출금의 거래 상대가 지역�
     expect(response).toEqual({ observationId, completion: 'terminal' });
   }
   expect(await ledgerRecords(request)).toEqual(before);
-  expect(await records(request, household + '/localCurrencyBalances')).toEqual(balances);
-  await expect(balance).toContainText('550,020');
+  expect(await records(request, household + '/localCurrencyBalances')).toEqual([]);
+  await expect(monthly).toContainText('3,500원');
 
   await payment('17:02', '결제 완료 2,000원', '테스트마트\r\n희망화성지역화폐 총 보유 잔액 548,020원');
-  await expect(balance).toContainText('548,020');
-  await expect(page.locator('.balance-card-glass').filter({ hasText: '월 지출' })).toContainText('5,500');
-  await balance.click();
-  const detail = page.locator('div.fixed').filter({ has: page.getByRole('heading', { name: '지역화폐 지출내역' }) });
-  await expect(detail.getByText('테스트마트', { exact: true })).toBeVisible();
-  await expect(detail.getByText('테스트약국', { exact: true })).toBeVisible();
+  await expect(monthly).toContainText('5,500원');
+  expect(await records(request, household + '/localCurrencyBalances')).toEqual([]);
+  expect(await ledgerRecords(request)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ merchant: '테스트약국', localCurrencyType: 'gyeonggi', amountInWon: 3500 }),
+    expect.objectContaining({ merchant: '테스트마트', localCurrencyType: 'gyeonggi', amountInWon: 2000 }),
+  ]));
 });
 
 test('[CAN-003][LED-006] 가맹점·날짜·금액이 같은 수동 지출과 카드 결제 중 카드 승인만 취소한다', async ({ page, request }) => {

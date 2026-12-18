@@ -239,9 +239,9 @@ else {
     const startup = JSON.parse(execFileSync(adb, ['exec-out', 'run-as', 'com.household.account', 'cat', 'files/native-startup-e2e-result.json'], { encoding: 'utf8' }));
     assert.equal(startup.platform, 'android');
     assert.equal(startup.sameActivityReloadStartupSamples, 0);
-    assert.equal(startup.latestLocalCurrencyBalance, 36890);
+    assert.equal(startup.reloadedCardOrder, 'budget-first');
     assert.equal(startup.initialLoadTimeoutShown, true, 'Pending initial reads must reach the whole-home error boundary');
-    assert.equal(startup.postInitialLiveBalance, 47901, 'Late initial reads must recover and then reflect newer live data');
+    assert.equal(startup.postInitialLiveCardOrder, 'spent-first', 'Late initial reads must recover and then reflect newer live data');
     // Observe the actual production logger output. No logging sink or handler is replaced.
     const logText = readLogSince(firebaseLog, logOffset);
     const observations = new Set();

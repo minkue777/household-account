@@ -7,7 +7,7 @@ const postedAt = "2026-10-11T09:12:00+09:00";
 describe("대전 카드 상품명과 가맹점 분리", () => {
   it.each([
     "온통대전 1Q체크카드", "온통대전 농협 체크카드", "온통대전 체크카드",
-  ])("[T-PARSE-001][PARSE-DAEJEON-001] %s의 상품명과 무관하게 상세 승인과 잔액을 추출한다", title => {
+  ])("[T-PARSE-001][PARSE-DAEJEON-001] %s의 상품명과 무관하게 상세 승인만 추출한다", title => {
     const text = `${title}(1357) 승인 1,700원 캐시백적립 170원 10/11 09:11 테스트 카페 잔액42,913원`;
     for (const notification of [
       { title, text }, { title, bigText: text }, { title, textLines: text.split(" ") },
@@ -17,7 +17,7 @@ describe("대전 카드 상품명과 가맹점 분리", () => {
         kind: "Parsed", payment: {
           type: "approval", amountInWon: 1700, occurredLocalDate: "2026-10-11", occurredLocalTime: "09:11",
           merchant: "테스트 카페", cardCompany: "대전사랑카드", maskedCardToken: "1357", localCurrencyType: "daejeon",
-        }, balance: { amountInWon: 42913, localCurrencyType: "daejeon" },
+        },
       });
     }
   });

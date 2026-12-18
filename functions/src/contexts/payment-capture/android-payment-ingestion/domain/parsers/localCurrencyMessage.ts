@@ -38,23 +38,27 @@ const BALANCE_LINE = /^(?:총\s*)?(?:보유\s*)?잔액\s*[:：]?\s*[\d,]+원$/u;
 const DATE_LINE = /^(?:\d{4}\/)?\d{2}\/\d{2}\s+\d{2}:\d{2}$/u;
 
 // 패키지를 확인할 수 없는 채널에서는 대화나 발신자를 가맹점으로 채우지 않습니다.
-// 공급자가 읽은 결제·가맹점·잔액이 각각 한 건의 본문에 있는지 확인합니다.
+// 금액·가맹점이 한 건의 결제 본문에 있어야 하며 지갑 안내 문구는 건너뜁니다.
 export function completedLocalMessage(
   context: ProviderParserContext,
-  { payment, balance }: Extract<AndroidProviderParseResult, { kind: "Parsed" }>,
+  result: AndroidProviderParseResult,
 ): boolean {
   const lines = bodyLines(context.body).map(line => line.replace(/^\[Web발신\]\s*/u, "").replace(SERVICE_PREFIX, ""))
     .filter(Boolean);
   if (context.title && lines[0] === context.title && !PAYMENT_LINE.test(context.title)) lines.shift();
-  if (payment && (payment.amountInWon <= 0 || /^알\s*수\s*없음$|(?:…|\.{3})$/u.test(payment.merchant))) return false;
+  if (result.kind !== "Parsed") {
+    // 대화방에 잔액이 언급된 경우에는 금융 알림으로 분류하지 않습니다.
+    return lines.some(line => BALANCE_LINE.test(line)) &&
+      lines.every(line => BALANCE_LINE.test(line) || DATE_LINE.test(line) || /^충전(?:\s*완료)?\s*[\d,]+원$/u.test(line));
+  }
+  const { payment } = result;
+  if (!payment || payment.amountInWon <= 0 || /^알\s*수\s*없음$|(?:…|\.{3})$/u.test(payment.merchant)) return false;
   // 대전 체크카드는 시각·가맹점·잔액을 한 줄로 보냅니다.
-  if (payment?.localCurrencyType === "daejeon" && payment.maskedCardToken && balance &&
+  if (payment.localCurrencyType === "daejeon" && payment.maskedCardToken &&
       lines.length === 1 && /^(?:1Q\s*|농협\s*)?체크카드\(\d{4}\)\s+승인\s+.+\s+잔액\s*[\d,]+원$/u.test(lines[0])) return true;
   const receipts = lines.filter(line => !DATE_LINE.test(line) && !BALANCE_LINE.test(line));
   if (lines.filter(line => DATE_LINE.test(line)).length > 1 ||
-      lines.filter(line => BALANCE_LINE.test(line)).length !== (balance ? 1 : 0)) return false;
-  if (!payment) return !!balance && (receipts.length === 0 ||
-    (receipts.length === 1 && /^충전(?:\s*완료)?\s*[\d,]+원$/u.test(receipts[0])));
+      lines.filter(line => BALANCE_LINE.test(line)).length > 1) return false;
   return receipts.length === 2 && PAYMENT_LINE.test(receipts[0]) && receipts[1] === payment.merchant &&
     payment.type === (receipts[0].includes("취소") ? "cancellation" : "approval");
 }

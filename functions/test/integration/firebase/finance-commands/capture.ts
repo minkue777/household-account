@@ -66,7 +66,6 @@ export async function cancelTransformedApproval(
         receipts: new FirebaseCaptureSubmissionReceiptStore(database),
         payloads: new Sha256CapturePayloadFingerprint(),
         transactions: createCaptureTransactionGatewayApplication({ configuration: new FirebaseCaptureConfigurationQuery(database), ledger: new FirebaseCaptureLedgerPersistence(database) }),
-        balances: { recordBalanceObservation: async () => { throw new Error("Toss has no balance branch"); } },
       }),
     }),
   });

@@ -1,4 +1,4 @@
-import { Timestamp, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
+import type { DocumentData, DocumentReference } from "firebase-admin/firestore";
 import { decodeProtectedDocument } from "./fieldCipher";
 import { ledgerDigest, pick, transactionData } from "./ledgerDisplay";
 
@@ -16,17 +16,8 @@ function catalogData(data: DocumentData, householdId: string) {
   };
 }
 
-function balanceData(data: DocumentData) {
-  if (!Number.isSafeInteger(data.balanceInWon ?? data.balance)) throw new Error("PRIVATE_BALANCE_INVALID");
-  const result = pick(data, ["localCurrencyType", "balanceInWon", "balance"]);
-  if (typeof data.observedAt === "string") result.observedAt = data.observedAt;
-  if (data.updatedAt instanceof Timestamp) result.updatedAtMs = data.updatedAt.toDate().getTime();
-  if (data.updatedAt instanceof Date) result.updatedAtMs = data.updatedAt.getTime();
-  return result;
-}
-
 export async function readProtectedHomeMonth(root: DocumentReference, month: string, pendingKey: Promise<Buffer | undefined>) {
-  const [key, ledger, category, currency] = await Promise.all([
+  const [key, ledger, category] = await Promise.all([
     pendingKey,
     root.collection("ledgerTransactions")
       .where("householdId", "==", root.id)
@@ -34,15 +25,14 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
       .where("accountingDate", "<=", month + "-31")
       .orderBy("accountingDate").limit(MAX_ROWS + 1).get(),
     root.collection("categoryCatalog").doc("current").get(),
-    root.collection("localCurrencyBalances").limit(MAX_ROWS + 1).get(),
   ]);
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
-  if (ledger.size > MAX_ROWS || currency.size > MAX_ROWS) return fallback;
+  if (ledger.size > MAX_ROWS) return fallback;
 
   const catalog = category.exists ? catalogData(decodeProtectedDocument(key, root.id, category.ref.path, category.data()!), root.id) : null;
   const transactions: Array<{ id: string; data: DocumentData; digest: string }> = [];
-  const balances: Array<{ id: string; data: DocumentData }> = [];
-  const result = { kind: "ready" as const, month, transactions, catalog, balances };
+  // 기존 웹의 v1 응답 검사에 필요한 빈 목록만 유지합니다.
+  const result = { kind: "ready" as const, month, transactions, catalog, balances: [] };
   // 큰 응답 하나를 끝까지 만들지 않고 각 배열의 쉼표와 UTF-8 바이트 수까지 합산합니다.
   let bytes = Buffer.byteLength(JSON.stringify(result));
   for (const doc of ledger.docs) {
@@ -53,12 +43,6 @@ export async function readProtectedHomeMonth(root: DocumentReference, month: str
     bytes += Buffer.byteLength(JSON.stringify(row)) + (transactions.length ? 1 : 0);
     if (bytes > MAX_BYTES) return fallback;
     transactions.push(row);
-  }
-  for (const doc of currency.docs) {
-    const row = { id: doc.id, data: balanceData(decodeProtectedDocument(key, root.id, doc.ref.path, doc.data())) };
-    bytes += Buffer.byteLength(JSON.stringify(row)) + (balances.length ? 1 : 0);
-    if (bytes > MAX_BYTES) return fallback;
-    balances.push(row);
   }
   return bytes > MAX_BYTES ? fallback : result;
 }

@@ -34,7 +34,7 @@ import {
 import { Sha256AndroidRawNotificationHasher } from "../adapters/crypto/payment-capture/sha256AndroidRawNotificationHasher";
 import { createCaptureBranchSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
 import type { CaptureTransactionBranchResult } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
-import { createCaptureSubmissionApplication, validateCaptureSubmission } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
+import { createCaptureSubmissionApplication, retiredBalanceResult, validateCaptureSubmission } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import { CaptureMembershipLost, type CaptureApprovalActor } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import { createCaptureTransactionGatewayApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import { createAndroidProviderParserApplication } from "../contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
@@ -279,8 +279,6 @@ function createFirebaseCaptureConfigurationQuery(): CoalescingCaptureConfigurati
   );
 }
 
-const balanceDisabled = "BALANCE_TRACKING_DISABLED";
-
 function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?: FirebaseCaptureWriteAccess,
   recorded?: CaptureTransactionBranchResult) {
   return createCaptureSubmissionApplication({
@@ -295,10 +293,6 @@ function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?
           new FirebaseCaptureLedgerPersistence(db, access),
         ),
       }),
-      // 복합 알림의 기존 거래 ID와 재시도 지문은 유지하고 미완료 잔액 분기만 종결합니다.
-      balances: {
-        async recordBalanceObservation() { return { kind: "forbidden", code: balanceDisabled }; },
-      },
     }),
   });
 }
@@ -322,7 +316,7 @@ async function dispatchCaptureNotification(householdId: string, command: Capture
   const { paymentObservation, originChannel, balanceObservation } = command.envelope;
   if (paymentObservation && result?.kind === "created" &&
       (originChannel === "ios-shortcut" || /^\d{4}$/.test(paymentObservation.cardEvidence?.maskedToken ?? ""))) {
-    const downstreamKey = originChannel === "android-notification" && !balanceObservation
+    const downstreamKey = originChannel === "android-notification" && !balanceObservation && !command.v1ReceiptSuffix
       ? command.rootIdempotencyKey : paymentObservation.branchId;
     const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
     await dispatchDeviceNotification(householdId, recordedEventId(householdId, downstreamKey), result.transactionId);
@@ -339,11 +333,6 @@ export function createFirebaseCaptureSubmissionPort(
   return {
     async submit(command, credentialId) {
       const { actor, envelope } = command;
-      if (!envelope.paymentObservation && envelope.balanceObservation) {
-        const validation = validateCaptureSubmission(command);
-        if (validation.kind !== "Authorized") return validation;
-        return { kind: "success", value: rejectedBySource(envelope, balanceDisabled) };
-      }
       if (actor?.householdId && usesDeviceKey(actor.householdId)) {
         return saveDeviceCapture(command, credentialId);
       }
@@ -393,7 +382,7 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
     ...(saved === "queued" && envelope.originChannel === "android-notification" &&
         envelope.paymentObservation?.observationType === "approval" ? { quickEditPending: true } : {}),
     ...(typed && envelope.paymentObservation ? { transactionResult: deferred } : {}),
-    ...(typed && envelope.balanceObservation ? { balanceResult: { kind: "rejected", code: balanceDisabled } } : {}),
+    ...(typed && envelope.balanceObservation ? { balanceResult: retiredBalanceResult } : {}),
   } };
 };
 

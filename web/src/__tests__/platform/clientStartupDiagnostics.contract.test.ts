@@ -107,9 +107,8 @@ describe('iPhone startup diagnostics contract', () => {
     marks.markWebHouseholdCacheResult(false);
     clock = 450; marks.markWebHouseholdStarted();
     clock = 700; marks.markWebHouseholdCompleted(true);
-    clock = 800; marks.markWebHomeReadiness({ ledgerReady: false, categoriesReady: true, currencyReady: false, yearSummaryReady: true, yearSummaryRequired: false });
-    clock = 900; marks.markWebHomeReadiness({ ledgerReady: false, categoriesReady: true, currencyReady: true, yearSummaryReady: true, yearSummaryRequired: false });
-    clock = 1_000; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, currencyReady: true, yearSummaryReady: true, yearSummaryRequired: false });
+    clock = 800; marks.markWebHomeReadiness({ ledgerReady: false, categoriesReady: true, preferencesReady: false, yearSummaryReady: true, yearSummaryRequired: false });
+    clock = 1_000; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, preferencesReady: true, yearSummaryReady: true, yearSummaryRequired: false });
     clock = 1_050; marks.markWebFirstLedgerPaint();
     clock = 1_100; marks.markWebFirstHomeCompletePaint();
     clock = 9_000;
@@ -127,7 +126,7 @@ describe('iPhone startup diagnostics contract', () => {
           navigationResponseStart: 20, navigationResponseEnd: 40, domInteractive: 80,
           bootstrapStarted: 100, authStarted: 120, authReady: 400,
           householdStarted: 450, householdReady: 700, categoriesReady: 800,
-          localCurrencyReady: 900, ledgerReady: 1_000, homeReady: 1_000,
+          ledgerReady: 1_000, homeReady: 1_000,
           firstLedgerPaint: 1_050, firstHomeCompletePaint: 1_100,
         },
       },
@@ -156,9 +155,9 @@ describe('iPhone startup diagnostics contract', () => {
     clock = 500; marks.markWebMembershipPrefetched();
     marks.markWebMembershipStarted();
     clock = 600; marks.markWebMembershipCompleted(true);
-    marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, currencyReady: true, yearSummaryReady: false, yearSummaryRequired: true });
+    marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, preferencesReady: true, yearSummaryReady: false, yearSummaryRequired: true });
     expect(entries.some((entry) => entry.name === marks.WEB_STARTUP_MARKS.homeReady)).toBe(false);
-    clock = 2_000; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, currencyReady: true, yearSummaryReady: true, yearSummaryRequired: true });
+    clock = 2_000; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, preferencesReady: true, yearSummaryReady: true, yearSummaryRequired: true });
     clock = 2_100; marks.markWebFirstHomeCompletePaint();
     expect((await observation.readCapturedClientStartupObservation())?.diagnostics).toMatchObject({
       yearSummaryRequired: true, cache: { membership: 'prefetched' },
@@ -254,7 +253,7 @@ describe('iPhone startup diagnostics contract', () => {
     clock = 450; diagnostics.recordClientStartupTiming('ledgerServerSnapshotReceived');
     jest.mocked(window.performance.now).mockImplementationOnce(() => { throw new Error('clock unavailable'); });
     expect(() => diagnostics.recordClientStartupTiming('categoriesListenStarted')).not.toThrow();
-    clock = 500; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, currencyReady: true, yearSummaryReady: true, yearSummaryRequired: false });
+    clock = 500; marks.markWebHomeReadiness({ ledgerReady: true, categoriesReady: true, preferencesReady: true, yearSummaryReady: true, yearSummaryRequired: false });
     clock = 600; marks.markWebFirstHomeCompletePaint();
     clock = 700; diagnostics.recordClientStartupTiming('yearSummaryServerSnapshotReceived');
     expect((await observation.readCapturedClientStartupObservation())?.diagnostics?.timingsMs).toMatchObject({

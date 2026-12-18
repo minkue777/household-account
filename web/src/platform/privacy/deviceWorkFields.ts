@@ -18,7 +18,7 @@ function validateItem(item: Item, householdId: string) {
   if (parts.some(part => !part || part === '.' || part === '..' || part.includes('\0')) ||
       (parts[0] === 'households' ? parts[1] !== householdId || ![4, 6].includes(parts.length) :
         !(parts[0] === 'commandReceipts' && parts.length === 4 && parts[2] === 'receipts') &&
-        !(parts.length === 2 && ['recurring_expenses', 'dividend_events', 'dividend_snapshots', 'balances', 'expenses',
+        !(parts.length === 2 && ['recurring_expenses', 'dividend_events', 'dividend_snapshots', 'expenses',
           'categories', 'budgetTransfers', 'merchant_rules', 'assets', 'stock_holdings', 'crypto_holdings', 'asset_history',
           'asset_snapshots', 'captureReceipts', 'shortcutReceipts', 'shortcutHttpReceipts', 'assetLifecycleAuditRecords',
           'outboxEvents'].includes(parts[0])))) throw new Error();

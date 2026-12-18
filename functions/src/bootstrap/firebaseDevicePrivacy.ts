@@ -7,7 +7,7 @@ import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
 import { receiveDeviceAnswer, withDeviceOperation } from "./deviceOperation";
 
 function logKeyStep(action: unknown, success: boolean) {
-  if (action === "enroll" || action === "probe" || action === "prepare" || action === "confirm") {
+  if (action === "enroll" || action === "prepare" || action === "confirm") {
     functions.logger.info("device-privacy-step", { action, success });
   }
 }

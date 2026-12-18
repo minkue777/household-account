@@ -71,15 +71,23 @@ class WebStartupFirebaseE2ETest {
             assertEquals(householdId, session.householdId)
             assertEquals(memberId, session.memberId)
             assertEquals(STARTUP_TITLE, session.householdName)
-            writeFixture("households/$householdId/homePreferences/home", JSONObject()
-                .put("left", JSONObject().put("stringValue", "MONTHLY_EXPENSE"))
-                .put("right", JSONObject().put("stringValue", "LOCAL_CURRENCY_BALANCE"))
-                .put("selectedLocalCurrencyType", JSONObject().put("stringValue", "gyeonggi"))
-                .put("aggregateVersion", JSONObject().put("integerValue", "1")))
-            fun balance(value: Int) = writeFixture("households/$householdId/localCurrencyBalances/gyeonggi", JSONObject()
-                .put("localCurrencyType", JSONObject().put("stringValue", "gyeonggi"))
-                .put("balanceInWon", JSONObject().put("integerValue", value.toString())))
-            balance(25789)
+            fun homeCards(version: Int, budgetFirst: Boolean) {
+                val budget = "MONTHLY_REMAINING_BUDGET"
+                val spent = "MONTHLY_EXPENSE"
+                writeFixture("households/$householdId/homePreferences/home", JSONObject()
+                    .put("left", JSONObject().put("stringValue", if (budgetFirst) budget else spent))
+                    .put("right", JSONObject().put("stringValue", if (budgetFirst) spent else budget))
+                    .put("aggregateVersion", JSONObject().put("integerValue", version.toString())))
+            }
+            val cardOrder = """(() => {
+                const cards = Array.from(document.querySelectorAll('.balance-card-glass'));
+                if (cards.length !== 2 || !cards.every(card => card.querySelector('.balance-amount'))) return null;
+                const labels = cards.map(card => card.querySelector('.balance-label')?.textContent ?? '');
+                if (labels[0].includes('월 잔여 예산') && labels[1].includes('월 지출')) return 'budget-first';
+                if (labels[0].includes('월 지출') && labels[1].includes('월 잔여 예산')) return 'spent-first';
+                return null;
+            })()"""
+            homeCards(1, budgetFirst = true)
             // Validate a normal cold launch first, then isolate the repeat-launch Lite success path.
             // Keep cold authentication and the controlled delayed-response scenario independently observable.
             for (preparing in listOf(true, false)) {
@@ -160,10 +168,10 @@ class WebStartupFirebaseE2ETest {
                 evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('테스트 계정으로 로그인'))?.click();true")
                 try {
                     eventually("Real server home data and paint command accepted (preparing=$preparing)") {
-                        evaluate("Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && document.body.innerText.includes('25,789') && window.nativeE2e?.commands.some(x=>x.command==='access.record-app-visit.v1' && typeof x.payload.clientStartupDurationMs==='number' && x.success))") == true
+                        evaluate("Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && $cardOrder === 'budget-first' && window.nativeE2e?.commands.some(x=>x.command==='access.record-app-visit.v1' && typeof x.payload.clientStartupDurationMs==='number' && x.success))") == true
                     }
                 } catch (error: AssertionError) {
-                    val observation = evaluate("JSON.stringify({calendarBusy:document.querySelector('.calendar-glass')?.getAttribute('aria-busy'),expectedBalance:document.body.innerText.includes('25,789'),heldListen:window.nativeE2e?.heldListenRequests,liteResponses:window.nativeE2e?.liteResponses,requests:window.nativeE2e?.requests,marks:performance.getEntriesByType('mark').map(x=>({name:x.name,atMs:x.startTime}))})")
+                    val observation = evaluate("JSON.stringify({calendarBusy:document.querySelector('.calendar-glass')?.getAttribute('aria-busy'),cardOrder:$cardOrder,heldListen:window.nativeE2e?.heldListenRequests,liteResponses:window.nativeE2e?.liteResponses,requests:window.nativeE2e?.requests,marks:performance.getEntriesByType('mark').map(x=>({name:x.name,atMs:x.startTime}))})")
                     android.util.Log.e("NativeStartupE2E", "Startup failed (preparing=$preparing): $observation")
                     throw error
                 }
@@ -192,7 +200,7 @@ class WebStartupFirebaseE2ETest {
                     active.onActivity { it.onBackPressed() }
                     eventually("Back must reveal the authenticated home without a loading overlay") {
                         evaluate("""location.pathname === '/' && !!document.querySelector('.calendar-glass[aria-busy="false"]') &&
-                            document.body.innerText.includes('25,789') && !document.querySelector('[data-startup-screen]')""") == true
+                            $cardOrder === 'budget-first' && !document.querySelector('[data-startup-screen]')""") == true
                     }
                     assertTrue("Back must restore the first document or skip the startup artwork",
                         evaluate("window.nativeE2e.documentId === ${JSONObject.quote(first.getString("documentId"))} || window.showedReturnBrand === false") == true)
@@ -226,7 +234,7 @@ class WebStartupFirebaseE2ETest {
                     assertTrue("$key must be observed before Web completion", webTiming.getDouble(key) in 0.0..webDuration)
                 }
                 for ((source, ready) in listOf("ledger" to "ledgerReady", "categories" to "categoriesReady",
-                    "currencyPreferences" to "localCurrencyReady", "currencyBalances" to "localCurrencyReady")) {
+                    "currencyPreferences" to "homeReady")) {
                     val initialStart = webTiming.getDouble(source + "InitialReadStarted")
                     val initialReceived = webTiming.getDouble(source + "InitialReadReceived")
                     assertTrue(initialStart in 0.0..initialReceived)
@@ -238,11 +246,11 @@ class WebStartupFirebaseE2ETest {
                 }
                 assertEquals(startup.getDouble("completePaintAt"), webTiming.getDouble("firstHomeCompletePaint"), 0.01)
                 assertTrue("Real Listen transport must have been held", first.getInt("heldListenRequests") > 0)
-                assertTrue("Actual Lite query and document responses must arrive", first.getInt("liteResponses") >= 4)
+                assertTrue("Actual Lite query and document responses must arrive", first.getInt("liteResponses") >= 3)
                 val delayedReads = first.getJSONArray("requests").let { requests ->
                     (0 until requests.length()).map(requests::getJSONObject).filter { it.optInt("status") == 200 && it.has("deliveredAt") }
                 }
-                assertTrue("All four actual initial reads must pass the latency gate", delayedReads.size >= 4)
+                assertTrue("All three actual initial reads must pass the latency gate", delayedReads.size >= 3)
                 delayedReads.forEach { request ->
                     assertTrue("Actual successful responses must be delivered beyond the old 2s budget",
                         request.getDouble("deliveredAt") - request.getDouble("startedAt") >= LITE_RESPONSE_DELAY_MS - 10)
@@ -251,15 +259,15 @@ class WebStartupFirebaseE2ETest {
                 assertTrue("Android Firestore must use memory cache", databases.none { it.startsWith("firestore/") })
                 val firstDocumentId = first.getString("documentId")
                 evaluate("window.nativeE2e.releaseListen();true")
-                balance(30000)
+                homeCards(2, budgetFirst = false)
                 eventually("Live subscription after Lite must reflect another real server change") {
-                    evaluate("document.body.innerText.includes('30,000')") == true
+                    evaluate("$cardOrder === 'spent-first'") == true
                 }
-                balance(36890)
+                homeCards(3, budgetFirst = true)
                 evaluate("window.nativeE2e.holdLiteOnNextDocument();true")
                 active.onActivity { webView.reload() }
-                eventually("Reload holds all four real initial reads in a new document") {
-                    evaluate("Boolean(window.nativeE2e && window.nativeE2e.documentId !== ${JSONObject.quote(firstDocumentId)} && window.nativeE2e.heldLiteResponses >= 4 && document.querySelector('[role=\"status\"][aria-busy=\"true\"]'))") == true
+                eventually("Reload holds all three real initial reads in a new document") {
+                    evaluate("Boolean(window.nativeE2e && window.nativeE2e.documentId !== ${JSONObject.quote(firstDocumentId)} && window.nativeE2e.heldLiteResponses >= 3 && document.querySelector('[role=\"status\"][aria-busy=\"true\"]'))") == true
                 }
                 // 실제 출시용 웹 그림과 제목은 지연된 문서에서 확인해 빠른 홈 전환과 경합하지 않습니다.
                 eventually("Real startup artwork, title, subtitle and dots fit the WebView") {
@@ -286,22 +294,24 @@ class WebStartupFirebaseE2ETest {
                 }
                 assertWebViewIsUncovered()
                 evaluate("window.nativeE2e.releaseLite();true")
-                eventually("Late successful reads recover the same document with the real server balance") {
-                    evaluate("Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && document.body.innerText.includes('36,890') && !document.querySelector('main [role=\"alert\"]') && window.nativeE2e.commands.some(x=>x.command==='access.record-app-visit.v1' && x.success))") == true
+                eventually("Late successful reads recover the same document with the actual server card order") {
+                    evaluate("Boolean(document.querySelector('.calendar-glass[aria-busy=\"false\"]') && $cardOrder === 'budget-first' && !document.querySelector('main [role=\"alert\"]') && window.nativeE2e.commands.some(x=>x.command==='access.record-app-visit.v1' && x.success))") == true
                 }
+                val reloadedCardOrder = evaluate(cardOrder)
                 val reloaded = JSONObject(evaluate("JSON.stringify(window.nativeE2e)").toString())
                 val commands = reloaded.getJSONArray("commands")
                 assertTrue((0 until commands.length()).map(commands::getJSONObject).none { it.getJSONObject("payload").has("clientStartupDurationMs") })
-                assertTrue(evaluate("performance.getEntriesByName('household-account:startup:home:first-complete-paint').length === 1 && window.nativeE2e.releasedLiteResponses >= 4") == true)
-                balance(47901)
+                assertTrue(evaluate("performance.getEntriesByName('household-account:startup:home:first-complete-paint').length === 1 && window.nativeE2e.releasedLiteResponses >= 3") == true)
+                homeCards(4, budgetFirst = false)
                 eventually("Live data after the late initial read must reflect newer server changes") {
-                    evaluate("document.body.innerText.includes('47,901') && !document.body.innerText.includes('36,890')") == true
+                    evaluate("$cardOrder === 'spent-first'") == true
                 }
                 File(context.filesDir, "native-startup-e2e-result.json").writeText(JSONObject()
                     .put("platform", "android").put("durationMs", duration)
                     .put("diagnostics", diagnostics)
                     .put("beforeNavigationElapsedMs", beforeNavigationElapsed).put("sameActivityReloadStartupSamples", 0)
-                    .put("initialLoadTimeoutShown", true).put("latestLocalCurrencyBalance", 36890).put("postInitialLiveBalance", 47901).toString())
+                    .put("initialLoadTimeoutShown", true).put("reloadedCardOrder", reloadedCardOrder)
+                    .put("postInitialLiveCardOrder", evaluate(cardOrder)).toString())
             }
         } finally {
             scenario?.close()

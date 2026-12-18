@@ -1,9 +1,8 @@
 'use client';
 
 import { memo, useMemo } from 'react';
-import { Calendar, CalendarDays, ChevronRight, CreditCard, Wallet, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, ChevronRight, Wallet, type LucideIcon } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
-import type { LocalCurrencyBalance } from '@/lib/balanceService';
 import { Expense, TransactionType } from '@/types/expense';
 import { HomeSummaryCardKey, HomeSummaryConfig } from '@/types/household';
 import { calculateMonthlyBudgetSummary } from '@/features/category-budget/monthlyBudget';
@@ -15,13 +14,10 @@ interface BalanceCardsProps {
   yearlySpent: number | null;
   summaryConfig: HomeSummaryConfig;
   transactionType: TransactionType;
-  localCurrencyBalance: LocalCurrencyBalance | null;
   ledgerReady?: boolean;
   categoriesReady?: boolean;
   sourceErrors?: Partial<Record<HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome', boolean>>;
-  localCurrencyReady?: boolean;
   className?: string;
-  onLocalCurrencyClick?: (currencyType: string) => void;
   onMonthlyIncomeClick?: (expenses: Expense[]) => void;
   onYearlyIncomeClick?: () => void;
 }
@@ -29,7 +25,7 @@ interface BalanceCardsProps {
 interface SummaryCardContent {
   key: HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome';
   label: string;
-  value: number | '-' | '데이터 없음';
+  value: number | '-';
   icon: LucideIcon;
   onClick?: () => void;
 }
@@ -41,13 +37,10 @@ export default memo(function BalanceCards({
   yearlySpent,
   summaryConfig,
   transactionType,
-  localCurrencyBalance,
   ledgerReady = true,
   categoriesReady = true,
   sourceErrors = {},
-  localCurrencyReady = true,
   className = '',
-  onLocalCurrencyClick,
   onMonthlyIncomeClick,
   onYearlyIncomeClick,
 }: BalanceCardsProps) {
@@ -62,14 +55,6 @@ export default memo(function BalanceCards({
   const monthlyTotal = ledgerReady ? monthlySpent : '-';
   const expenseCard = (key: HomeSummaryCardKey): SummaryCardContent => {
     switch (key) {
-      case 'localCurrencyBalance':
-        return {
-          key, label: '지역화폐 잔액', icon: CreditCard,
-          value: localCurrencyBalance?.balance ?? (localCurrencyReady ? '데이터 없음' : '-'),
-          onClick: localCurrencyReady && localCurrencyBalance && onLocalCurrencyClick
-            ? () => onLocalCurrencyClick(localCurrencyBalance.currencyType)
-            : undefined,
-        };
       case 'monthlyRemainingBudget':
         return {
           key, label: `${currentMonth}월 잔여 예산`, icon: Wallet,
@@ -110,7 +95,7 @@ export default memo(function BalanceCards({
             key={`${index}:${key}`}
             className="balance-card-glass"
             data-illustrated={amount !== null || pending}
-            disabled={open ? pending || (key === 'localCurrencyBalance' && !ledgerReady) : undefined}
+            disabled={open ? pending : undefined}
             onClick={open}
             type={open ? 'button' : undefined}
           >

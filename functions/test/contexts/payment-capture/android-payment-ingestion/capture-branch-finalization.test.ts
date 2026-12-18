@@ -5,7 +5,6 @@ import { CaptureMembershipLost } from "../../../../src/contexts/payment-capture/
 import type { CaptureBranchEnvelope, CaptureTransactionBranchResult } from "../../../../src/contexts/payment-capture/android-payment-ingestion/public";
 import type { CaptureSubmissionReceipt } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureSubmissionReceiptPort";
 import type { CaptureTransactionGatewayPort } from "../../../../src/contexts/payment-capture/android-payment-ingestion/application/ports/out/captureTransactionGatewayPort";
-import type { BalanceObservationIntakeInputPort } from "../../../../src/contexts/household-finance/local-currency/public";
 import { InMemoryCaptureSubmissionReceiptStore } from "../../../support/capture-branch-receipt-fixture";
 
 const compositeEnvelope: CaptureBranchEnvelope = {
@@ -21,18 +20,7 @@ const compositeEnvelope: CaptureBranchEnvelope = {
     parser: { parserId: "local-currency-parser", parserVersion: "1" },
     rawPayloadHash: `sha256:${"1".repeat(64)}`,
   },
-  balanceBranch: {
-    branchKey: "balance-1",
-    observation: {
-      contractVersion: "balance-observation.v1",
-      observationId: "balance-1",
-      localCurrencyType: "gyeonggi",
-      balanceInWon: 20_000,
-      observedAt: "2026-07-23T10:20:00+09:00",
-      sourceType: "gyeonggi-local-currency",
-      parser: { parserId: "local-currency-parser", parserVersion: "1" },
-    },
-  },
+  legacyReceipt: { branchId: "balance-1", currencyType: "gyeonggi", balanceInWon: 20_000, observedAt: "2026-07-23T10:20:00+09:00" },
 };
 const recordedTransaction = {
   kind: "recorded",
@@ -41,13 +29,6 @@ const recordedTransaction = {
   captureLineageId: "lineage-1",
   aggregateVersion: 1,
 } as const satisfies CaptureTransactionBranchResult;
-const recordedBalance = {
-  kind: "success",
-  status: "created",
-  balanceId: "balance-1",
-  balanceVersion: 1,
-} as const;
-
 function delayed<T>(value: T, milliseconds: number): Promise<T> {
   return new Promise(resolve => setTimeout(() => resolve(value), milliseconds));
 }
@@ -57,18 +38,14 @@ function compositeSubject() {
   const save = vi.spyOn(receipts, "save");
   const recordTransaction = vi.fn<CaptureTransactionGatewayPort["record"]>()
     .mockResolvedValue(recordedTransaction);
-  const recordBalance = vi.fn<BalanceObservationIntakeInputPort["recordBalanceObservation"]>()
-    .mockResolvedValue(recordedBalance);
   return {
     receipts,
     save,
     recordTransaction,
-    recordBalance,
     subject: createCaptureBranchSubmissionApplication({
       receipts,
       payloads: { fingerprint: () => "fingerprint" },
       transactions: { record: recordTransaction },
-      balances: { recordBalanceObservation: recordBalance },
     }),
   };
 }
@@ -76,97 +53,46 @@ function compositeSubject() {
 afterEach(() => vi.useRealTimers());
 
 describe("Capture branch 최종 receipt 복구", () => {
-  it("결제 권한이 사라지면 시작한 잔액 처리를 기다린 뒤 완료 기록 없이 거절한다", async () => {
-    vi.useFakeTimers();
-    const { subject, save, recordTransaction, recordBalance } = compositeSubject();
+  it("결제 권한이 사라지면 완료 기록 없이 즉시 거절한다", async () => {
+    const { subject, save, recordTransaction } = compositeSubject();
     const denied = new CaptureMembershipLost();
     recordTransaction.mockRejectedValueOnce(denied);
-    recordBalance.mockImplementationOnce(() => delayed(recordedBalance, 100));
-    const rejected = vi.fn();
-    const pending = subject.submit(compositeEnvelope).catch(rejected);
-    await vi.advanceTimersByTimeAsync(99);
-    expect(rejected).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await pending;
-    expect(rejected).toHaveBeenCalledWith(denied);
+    await expect(subject.submit(compositeEnvelope)).rejects.toBe(denied);
     expect(save).not.toHaveBeenCalled();
   });
 
-  it.each(["transaction", "balance"] as const)(
-    "%s이 먼저 끝나도 두 branch는 함께 시작하고 늦은 결과까지 기다려 300ms 대신 200ms에 한 번 확정한다",
-    async first => {
-      vi.useFakeTimers();
-      const { subject, save, recordTransaction, recordBalance } = compositeSubject();
-      recordTransaction.mockImplementation(() => delayed(recordedTransaction, first === "transaction" ? 100 : 200));
-      recordBalance.mockImplementation(() => delayed(recordedBalance, first === "balance" ? 100 : 200));
-      let finished = false;
-      const pending = subject.submit(compositeEnvelope).then(result => {
-        finished = true;
-        return result;
-      });
+  it("원장이 끝날 때까지 기다리고 거래만 한 번 확정한다", async () => {
+    vi.useFakeTimers();
+    const { subject, save, recordTransaction } = compositeSubject();
+    recordTransaction.mockImplementationOnce(() => delayed(recordedTransaction, 100));
+    const pending = subject.submit(compositeEnvelope);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(recordTransaction).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual({ kind: "accepted", completion: "terminal", transactionResult: recordedTransaction });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0].transaction).toEqual({ stage: "terminal", downstreamKey: "payment-1", result: recordedTransaction });
+    expect(save.mock.calls[0][0]).not.toHaveProperty("balance");
+  });
 
-      await vi.advanceTimersByTimeAsync(0);
-      expect(recordTransaction).toHaveBeenCalledTimes(1);
-      expect(recordBalance).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(100);
-      expect(finished).toBe(false);
-      expect(save).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(100);
-      expect(await pending).toMatchObject({
-        completion: "terminal",
-        transactionResult: recordedTransaction,
-        balanceResult: { kind: "recorded", balanceVersion: 1 },
-      });
-      expect(save).toHaveBeenCalledTimes(1);
-      expect(save.mock.calls[0][0]).toMatchObject({
-        state: "completed",
-        transaction: { stage: "terminal", downstreamKey: "payment-1" },
-        balance: { stage: "terminal", downstreamKey: "balance-1" },
-      });
-    },
-  );
+  it("원장 예외는 재시도로 기록하고 같은 ID로 복구한다", async () => {
+    const { subject, save, recordTransaction } = compositeSubject();
+    recordTransaction.mockImplementationOnce(() => { throw new Error("ledger unavailable"); });
+    expect(await subject.submit(compositeEnvelope)).toEqual({
+      kind: "accepted", completion: "partial-retryable",
+      transactionResult: { kind: "retryable-failure", code: "LEDGER_UNAVAILABLE" },
+    });
+    expect(save.mock.calls[0][0].transaction.stage).toBe("retryable");
+    expect(await subject.submit(compositeEnvelope)).toMatchObject({ completion: "terminal" });
+    expect(recordTransaction.mock.calls.map(([input]) => input.downstreamKey)).toEqual(["payment-1", "payment-1"]);
+  });
 
-  it.each(["transaction", "balance"] as const)(
-    "%s의 예상 밖 예외도 다른 branch의 완료를 기다리고 실패한 branch만 같은 key로 재시도한다",
-    async failed => {
-      vi.useFakeTimers();
-      const { subject, save, recordTransaction, recordBalance } = compositeSubject();
-      if (failed === "transaction") {
-        recordTransaction.mockImplementationOnce(() => { throw new Error("unexpected ledger failure"); });
-        recordBalance.mockImplementationOnce(() => delayed(recordedBalance, 100));
-      } else {
-        recordBalance.mockImplementationOnce(() => { throw new Error("unexpected balance failure"); });
-        recordTransaction.mockImplementationOnce(() => delayed(recordedTransaction, 100));
-      }
-      const pending = subject.submit(compositeEnvelope);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(recordTransaction).toHaveBeenCalledTimes(1);
-      expect(recordBalance).toHaveBeenCalledTimes(1);
-      expect(save).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(100);
-      expect(await pending).toMatchObject({
-        completion: "partial-retryable",
-        [`${failed}Result`]: {
-          kind: "retryable-failure",
-          code: failed === "transaction" ? "LEDGER_UNAVAILABLE" : "BALANCE_REPOSITORY_UNAVAILABLE",
-        },
-      });
-      expect(await subject.submit(compositeEnvelope)).toMatchObject({ completion: "terminal" });
-      expect(recordTransaction).toHaveBeenCalledTimes(failed === "transaction" ? 2 : 1);
-      expect(recordBalance).toHaveBeenCalledTimes(failed === "balance" ? 2 : 1);
-      expect(recordTransaction.mock.calls.map(([command]) => command.downstreamKey))
-        .toEqual(failed === "transaction" ? ["payment-1", "payment-1"] : ["payment-1"]);
-      expect(recordBalance.mock.calls.map(([, observation]) => observation.observationId))
-        .toEqual(failed === "balance" ? ["balance-1", "balance-1"] : ["balance-1"]);
-    },
-  );
-
-  it("root claim 충돌은 두 branch를 모두 호출하지 않는다", async () => {
-    const { subject, receipts, save, recordTransaction, recordBalance } = compositeSubject();
+  it("root claim 충돌은 원장을 호출하지 않는다", async () => {
+    const { subject, receipts, save, recordTransaction } = compositeSubject();
     vi.spyOn(receipts, "claim").mockResolvedValue({ kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
     expect(await subject.submit(compositeEnvelope)).toEqual({ kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
     expect(recordTransaction).not.toHaveBeenCalled();
-    expect(recordBalance).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -188,9 +114,9 @@ describe("Capture branch 최종 receipt 복구", () => {
     });
   });
 
-  it("두 branch가 끝나도 root commit 전에 성공 응답하지 않으며 저장 실패는 전파하고 원래 key로 복구한다", async () => {
+  it("거래가 끝나도 root commit 전에 성공 응답하지 않으며 저장 실패는 전파하고 원래 key로 복구한다", async () => {
     vi.useFakeTimers();
-    const { subject, save, recordTransaction, recordBalance } = compositeSubject();
+    const { subject, save, recordTransaction } = compositeSubject();
     save.mockImplementationOnce(async () => {
       await delayed(undefined, 100);
       throw new Error("root commit unavailable");
@@ -205,7 +131,6 @@ describe("Capture branch 최종 receipt 복구", () => {
     await rejection;
     expect(await subject.submit(compositeEnvelope)).toMatchObject({ completion: "terminal" });
     expect(recordTransaction.mock.calls.map(([command]) => command.downstreamKey)).toEqual(["payment-1", "payment-1"]);
-    expect(recordBalance.mock.calls.map(([, observation]) => observation.observationId)).toEqual(["balance-1", "balance-1"]);
     expect(save).toHaveBeenCalledTimes(2);
   });
 
@@ -267,11 +192,6 @@ describe("Capture branch 최종 receipt 복구", () => {
           };
         },
       },
-      balances: {
-        recordBalanceObservation: async () => {
-          throw new Error("balance branch가 없습니다.");
-        },
-      },
     });
 
     expect(await subject.submit(envelope)).toMatchObject({
@@ -314,11 +234,9 @@ describe("Capture branch 최종 receipt 복구", () => {
           aggregateVersion: 1,
         },
       },
-      balance: { stage: "absent" },
     };
     const saved: CaptureSubmissionReceipt[] = [];
     let transactionAttempts = 0;
-    let balanceAttempts = 0;
     const subject = createCaptureBranchSubmissionApplication({
       receipts: {
         claim: async () => ({ kind: "existing", receipt: legacyReceipt }),
@@ -332,12 +250,6 @@ describe("Capture branch 최종 receipt 복구", () => {
         record: async () => {
           transactionAttempts += 1;
           throw new Error("terminal branch는 재호출하면 안 됩니다.");
-        },
-      },
-      balances: {
-        recordBalanceObservation: async () => {
-          balanceAttempts += 1;
-          throw new Error("absent branch는 호출하면 안 됩니다.");
         },
       },
     });
@@ -356,7 +268,6 @@ describe("Capture branch 최종 receipt 복구", () => {
       },
     });
     expect(transactionAttempts).toBe(0);
-    expect(balanceAttempts).toBe(0);
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ state: "completed" });
   });

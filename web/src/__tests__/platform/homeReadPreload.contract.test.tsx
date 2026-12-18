@@ -28,10 +28,6 @@ jest.mock('@/features/category-budget/application/categoryCatalog', () => {
   mockLoaded('categories');
   return { subscribeToCategoryCatalog: (id: string) => mockRead('categories', id) };
 });
-jest.mock('@/lib/balanceService', () => {
-  mockLoaded('balance');
-  return { subscribeToLocalCurrencyBalance: () => mockRead('balance', getClientSessionScope()?.householdId) };
-});
 jest.mock('@/platform/read-model/firestoreServerReadModel', () => {
   mockLoaded('lite');
   return { getDocFromServer: mockRead, getDocsFromServer: mockRead };
@@ -65,8 +61,8 @@ it('재방문 시 로그인과 함께 코드와 키를 준비하고, 실패한 �
   let confirm!: (resolution: ReturnType<typeof membership>) => void;
   mockResolve.mockReturnValue(new Promise(resolve => { confirm = resolve; }));
   render(home);
-  await waitFor(() => expect(mockLoaded).toHaveBeenCalledTimes(4));
-  expect(mockLoaded.mock.calls.flat().sort()).toEqual(['balance', 'categories', 'ledger', 'lite']);
+  await waitFor(() => expect(mockLoaded).toHaveBeenCalledTimes(3));
+  expect(mockLoaded.mock.calls.flat().sort()).toEqual(['categories', 'ledger', 'lite']);
   expect(mockSessionKey).toHaveBeenCalledTimes(1);
   expect(mockRead).not.toHaveBeenCalled();
   expect(getClientSessionScope()).toBeUndefined();
@@ -79,8 +75,8 @@ it('재방문 시 로그인과 함께 코드와 키를 준비하고, 실패한 �
   await act(async () => { confirm(membership('new-house')); });
   expect(deviceBindings.has(getClientSessionScope()!)).toBe(false);
   expect(mockExpenseModule).toHaveBeenCalledTimes(2);
-  expect(mockRead).toHaveBeenCalledTimes(3);
-  for (const source of ['ledger', 'categories', 'balance']) {
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  for (const source of ['ledger', 'categories']) {
     expect(mockRead).toHaveBeenCalledWith(source, 'new-house');
   }
 });

@@ -16,7 +16,6 @@ const mockUnsubscribe = jest.fn();
 const mockOperation = jest.fn();
 const mockEnroll = jest.fn();
 const mockReadiness = jest.fn();
-const mockProbe = jest.fn();
 const mockPrepare = jest.fn();
 jest.mock('@/platform/privacy/automaticRecovery', () => ({
   ensureAutomaticRecovery: (...args: unknown[]) => mockEnroll(...args),
@@ -30,7 +29,6 @@ jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: 
 jest.mock('@/platform/functions-api/fidSafeFirebaseFunctions', () => ({ getFidSafeFirebaseFunctions: () => ({}) }));
 jest.mock('@/platform/privacy/recoverySession', () => ({
   activeRecoveryKey: () => mockKey(),
-  probeRecoveryInbox: (...args: unknown[]) => mockProbe(...args),
   prepareRecoveryInbox: (...args: unknown[]) => mockPrepare(...args),
 }));
 jest.mock('@/platform/privacy/deviceInbox', () => ({ createInboxReceiver: (...args: unknown[]) => mockReceiver(...args) }));
@@ -100,7 +98,6 @@ it('정산이 지연되어도 허용된 기기는 먼저 연결하고 정산만 
     .mockResolvedValueOnce({ data: { action: 'visit', settled: true, autoEnroll: true } });
   await start();
   expect(mockEnroll).toHaveBeenCalledWith(requireClientSessionScope());
-  expect(mockProbe).toHaveBeenCalledTimes(1);
   expect(mockPrepare).toHaveBeenCalledTimes(1);
   expect(done).toHaveBeenCalledTimes(1);
   expect(actions('visit')).toHaveLength(1);
@@ -246,15 +243,19 @@ it('다른 기기는 편집을 요청하지 않고 새 신호에서만 봉투 �
   expect(edits).not.toHaveBeenCalled();
 });
 
-it('이전 서버가 편집 요청 필드를 거부하면 기존 봉투 처리를 유지한다', async () => {
+it('편집 요청이 거부되면 편집 대상을 누락하지 않고 같은 조건으로 재시도한다', async () => {
   mockAndroid.mockReturnValue(true);
   await start();
   mockCall.mockRejectedValueOnce({ code: 'functions/invalid-argument' })
     .mockResolvedValueOnce(response([row(1)]));
   signal(1);
   await flush();
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  expect(edits).not.toHaveBeenCalled();
+  expect(actions('inbox')).toHaveLength(1);
+  await jest.advanceTimersByTimeAsync(5000);
   expect(actions('inbox')).toEqual([
-    { action: 'inbox', ...identity, quickEdit: true }, { action: 'inbox', ...identity },
+    { action: 'inbox', ...identity, quickEdit: true }, { action: 'inbox', ...identity, quickEdit: true },
   ]);
   expect(edits).toHaveBeenCalledWith(['new-event']);
 });
@@ -297,6 +298,18 @@ it('복호화 도중 신호가 여러 번 와도 한 번 더 조회하며 동시
   await flush();
   expect(actions('inbox')).toHaveLength(2);
   expect(actions('apply')).toHaveLength(1);
+});
+
+it('다른 탭의 검사 기록은 구독을 유지하고 저장소 전체 초기화는 구독을 새로 연다', async () => {
+  await start();
+  window.dispatchEvent(new StorageEvent('storage', { key: 'household-recovery-v1:test:checked' }));
+  await flush();
+  expect(mockSubscribe).toHaveBeenCalledTimes(1);
+  expect(mockUnsubscribe).not.toHaveBeenCalled();
+  window.dispatchEvent(new StorageEvent('storage', { key: null }));
+  await flush();
+  expect(mockSubscribe).toHaveBeenCalledTimes(2);
+  expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
 });
 
 it('복구키 미등록·분실 상태에서는 조회와 정산을 멈추고 등록 즉시 다시 시작한다', async () => {

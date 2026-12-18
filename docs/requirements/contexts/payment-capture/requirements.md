@@ -20,7 +20,7 @@ Payment Capture Context는 **외부 결제 알림을 검증하여 거래를 생�
 - 등록 카드와 가맹점 mapping 규칙
 - Android 알림 envelope·출처·공급자별 승인/취소 parser
 - Shortcut 요청 검증·정규화·결제 문자 및 카드사 앱 알림 해석
-- 채널 중립 CaptureEnvelope와 branch별 CaptureDecision
+- 채널 공통 `CaptureEnvelope.v1`과 승인·취소 판정
 - 카드·가맹점 설정을 적용한 거래 초안
 - DEC-003 결제 fingerprint 정책
 - 취소 후보 탐색 요청과 신뢰도 판정
@@ -29,7 +29,7 @@ Payment Capture Context는 **외부 결제 알림을 검증하여 거래를 생�
 제외 범위:
 
 - Transaction의 최종 저장·분할·그룹 취소 원자성
-- Category Catalog와 LocalCurrencyBalance의 최종 저장
+- Category Catalog의 최종 저장
 - FCM 대상·전송·실패 endpoint 정리
 - QuickEdit UI와 Android 오버레이 권한
 - 알림 원문을 영구 업무·감사 데이터로 승격하는 작업
@@ -66,14 +66,14 @@ Payment Capture Context는 **외부 결제 알림을 검증하여 거래를 생�
 | Payment Configuration | MerchantRuleSet | 좁은 match type 우선, exact token 유일성, non-exact 유형별 고유 priority | `merchant_rules` + uniqueness claims |
 | Android Capture | Parser Registry·fixture | 같은 입력에 결정적인 Observation | 코드·테스트 자료 |
 | Shortcut Capture | Request/Response·parser contract | 인증·필수 입력·오류·응답 구분 | Functions HTTP 계약 |
-| Payment Intake | CaptureEnvelope·Fingerprint | schemaVersion·idempotencyKey·payloadHash를 가진 채널 중립 입력, 독립 payment/balance branch와 단일 중복 정책 | Envelope는 영속 Aggregate가 아닌 Application 값 |
+| Payment Intake | CaptureEnvelope·Fingerprint | schemaVersion·idempotencyKey·payloadHash를 가진 채널 중립 입력, 결제·취소의 공통 중복 정책 | Envelope는 영속 Aggregate가 아닌 Application 값 |
 | Payment Intake | CaptureSubmissionReceipt | 가구·idempotencyKey별 payloadHash와 처리 상태·typed result를 연결 | 목표 `captureSubmissionReceipts` |
 | Payment Intake | CancellationMatchPolicy | Ledger 사실과 Observation에서 완전 일치·후보 유일성·처리 결정을 계산 | 저장소가 없는 Domain Policy |
 | Diagnostic Adapter | 인증된 Android·단축어 입력 중 파싱 실패 원문·actor scope·수집 시각 | Domain/Event 비승격, DEC-047에 따라 검토 후 삭제 | 임시 `notification_debug_logs` |
 
 Ledger의 Transaction과 fingerprint claim 문서는 Household Finance가 최종 저장한다. Payment Capture는 fingerprint의 의미와 거래 초안을 소유하고 Ledger의 `RecordCapturedTransaction`을 호출한다.
 
-CaptureSubmissionReceipt는 원문을 저장하지 않고 정규화된 최소 payload의 hash, schema/parser version, downstream command key, 최종 typed result만 보존한다. 같은 `(householdId, idempotencyKey)`와 같은 payloadHash는 기존 처리 상태 또는 결과를 재생하고, 같은 key에 다른 payloadHash가 들어오면 `IdempotencyConflict`를 반환하며 Ledger·Local Currency를 호출하지 않는다.
+CaptureSubmissionReceipt는 원문을 저장하지 않고 정규화된 최소 payload의 hash, schema/parser version, downstream command key, 최종 typed result만 보존한다. 같은 `(householdId, idempotencyKey)`와 같은 payloadHash는 기존 처리 상태 또는 결과를 재생하고, 같은 key에 다른 payloadHash가 들어오면 `IdempotencyConflict`를 반환하며 Ledger를 호출하지 않는다.
 
 ## 5. Context 불변식
 
@@ -119,7 +119,6 @@ CaptureSubmissionReceipt는 원문을 저장하지 않고 정규화된 최소 pa
 - Access & Household: ActorContext와 Membership
 - Category Catalog: **Payment Configuration**이 Merchant Rule mapping의 category reference와 기본값을 검증할 때 소비하고, Category Archive Process에는 설정 참조 변경 Command를 제공
 - Ledger: `RecordCapturedTransaction`, 사실 전용 `FindCancellationCandidates`, `CancelCapturedLineage`
-- Local Currency: `RecordBalanceObservation`
 - Notifications: 현재 호환 응답의 전달 상태 또는 비동기 Notification Intent
 - Clock, Queue, HTTP credential
 
@@ -138,19 +137,23 @@ Input Adapter가 Finance Repository를 직접 알지 못하고 Payment Intake Ap
 ```text
 Android/Shortcut input
   → channel parser
-  → CaptureEnvelope.v1(paymentObservation? + balanceObservation?)
+  → 잔액 안내만 있으면 거래 접수 없이 종료
+  → CaptureEnvelope.v1(paymentObservation)
   → ActorContext·source policy
-  → CaptureSubmissionReceipt claim·payloadHash 검증
+  → 요청 지문 검사와 재전송 판정
   → ResolveCard + ResolveMerchantMapping
   → PaymentFingerprint 생성
   → Ledger.RecordCapturedTransaction
   → Created | Duplicate
-  → CaptureSubmissionReceipt typed result 확정
-  → 구버전 잔액 분기는 저장 없이 종결
+  → 원장 또는 접수 영수증에 거래 결과 확정
   → 채널별 typed result
 ```
 
 Ledger는 fingerprint claim, Transaction, Outbox를 한 Firestore transaction으로 저장한다. 같은 Android 이벤트 재전송과 Android·Shortcut 교차 채널 동시 요청 모두 거래 한 건으로 수렴해야 한다.
+
+일반 Android 승인은 원장 영수증을 사용한다. 취소·단축어·이전 복합 형식의 승인에는 접수 영수증도 사용한다. 잔액 표기는 이전 거래 ID와 요청 지문을 대조할 때만 사용하며 잔액 값이나 이력은 기록하지 않는다.
+
+기기 키 가구의 확인된 승인은 공개키로 보호해 원장에 바로 기록한다. 기존 내역 대조가 필요한 취소 등 즉시 처리할 수 없는 거래만 암호화해 접수 영수증에 보관한다. 기기가 연결되면 미완료 건만 처리한다. 미발송 알림은 거래 처리와 별도로 재시도한다.
 
 동일 idempotencyKey의 재호출은 receipt 상태를 재조정해 동일한 downstream command key를 사용한다. key는 같지만 payloadHash가 다르면 fingerprint 비교 이전에 `IdempotencyConflict`로 종료한다.
 
@@ -208,7 +211,7 @@ Context 경계에서 추가로 묶어 검증한다.
 
 - 같은 Observation의 Queue 재시도 → 같은 결과 재생
 - 같은 idempotencyKey·같은 payload → 저장 결과와 downstream command key 재생
-- 같은 idempotencyKey·다른 payload → `IdempotencyConflict`, Ledger·잔액 변경 없음
+- 같은 idempotencyKey·다른 payload → `IdempotencyConflict`, 원장 변경 없음
 - Android·Shortcut 같은 DEC-003 tuple 동시 전송 → Ledger 거래 한 건
 - 같은 card/rule 동시 생성 → uniqueness claim 한 건
 - 낮은 priority exact와 높은 priority contains 동시 일치 → exact, 겹치는 contains → 고유 최고 priority 한 건

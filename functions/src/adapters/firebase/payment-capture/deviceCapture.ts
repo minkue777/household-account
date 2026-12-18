@@ -146,9 +146,10 @@ export async function submitDeviceCapture(
   const target = root.collection("captureSubmissionReceipts").doc(messageId);
   const legacyInbox = root.collection("deviceCaptureInbox").doc(messageId);
   // Android는 같은 요청이 단독 승인에서 복합 승인으로 바뀌어도 최초 영수증을 확인합니다.
+  const combined = !!(envelope.balanceObservation || command.v1ReceiptSuffix);
   const branchId = envelope.paymentObservation?.branchId;
   const ledgerKey = ios && branchId ? branchId : rootIdempotencyKey;
-  const extraBranch = !ios && envelope.balanceObservation && branchId && branchId !== ledgerKey
+  const extraBranch = !ios && combined && branchId && branchId !== ledgerKey
     ? [ledgerReceiptRef(db, householdId, branchId)] : [];
   const approval = incomingApprovalFingerprint(command);
   const dedup = approval && root.collection("deviceCaptureDedup").doc(approval);
@@ -184,7 +185,7 @@ export async function submitDeviceCapture(
       if (existing.householdId !== householdId || existing.messageId !== messageId ||
           !["stored", "applied", "held"].includes(existing.status) || existing.fingerprint !== fingerprint) return "conflict";
       // 잔액과 함께 받은 승인은 원 요청과 실제 승인 분기의 영수증이 모두 일치해야 합니다.
-      if (!nativeToken || !prior.exists || existing.status === "held" || !envelope.balanceObservation) return "duplicate";
+      if (!nativeToken || !prior.exists || existing.status === "held" || !combined) return "duplicate";
     }
     // 잔액 단독 알림은 발신 권한만 확인하고 영수증·재시도·동기화 신호 없이 끝냅니다.
     if (!envelope.paymentObservation) return "balance-only";
@@ -238,12 +239,13 @@ export async function submitDeviceCapture(
     if (!recorded) {
       // 재시도에도 결제·취소만 필요합니다. 지역화폐 종류는 결제 정보 안에 그대로 남습니다.
       const { balanceObservation: _balance, ...paymentOnly } = envelope;
-      const message = { ...command, envelope: paymentOnly };
+      const { v1ReceiptSuffix: _suffix, ...request } = command;
+      const message = { ...request, envelope: paymentOnly };
       const { packet } = sealInboxMessage(key, householdId, messageId, message);
       const proof = deviceCaptureProof(householdId, messageId, membershipGeneration, key, packet, JSON.stringify(message));
       transaction.create(target, { ...receipt, status: "stored", retryAt: createdAt.toMillis(), proof, packet });
       if (dedup) transaction.create(dedup, { messageId });
-    } else if (envelope.balanceObservation) {
+    } else if (combined) {
       // 복합 요청은 이전 버전과 같은 원장 분기 ID 및 원래 요청의 지문으로 재전송을 검증합니다.
       transaction.create(target, { ...receipt, status: "applied", expiresAt: firestoreTtlAfter(createdAt.toDate()) });
     }

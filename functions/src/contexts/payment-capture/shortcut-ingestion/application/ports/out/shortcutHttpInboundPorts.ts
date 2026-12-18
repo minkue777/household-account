@@ -41,6 +41,7 @@ export interface ShortcutHttpPaymentIntakePort {
     readonly payloadHash: string;
     readonly requestedAt: string;
     readonly actor: ShortcutCredentialActor;
+    readonly v1ReceiptSuffix?: string;
     readonly parsed: Exclude<ShortcutCardMessageParseResult, { kind: "Rejected" | "Classified" }>;
   }): Promise<ShortcutHttpPaymentIntakeResult>;
 }

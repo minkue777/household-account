@@ -533,7 +533,6 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       void Promise.allSettled([
         import('@/lib/expenseService'),
         import('@/features/category-budget/application/categoryCatalog'),
-        import('@/lib/balanceService'),
         isClientStartupInProgress() && import('@/platform/read-model/firestoreServerReadModel'),
       ]);
     }

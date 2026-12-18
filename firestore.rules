@@ -109,11 +109,6 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      match /localCurrencyBalances/{currencyType} {
-        allow read: if canReadHousehold(householdId);
-        allow write: if false;
-      }
-
       match /registeredCards/{cardId} {
         allow read: if canReadHousehold(householdId);
         allow write: if false;
@@ -187,7 +182,6 @@ service cloud.firestore {
           'registered_cards',
           'recurring_expenses',
           'budgetTransfers',
-          'balances',
           'assets',
           'asset_history',
           'stock_holdings',

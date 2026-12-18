@@ -106,19 +106,18 @@ describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경
   });
 
   it.each([
-    [receipt, "경기지역화폐", 3500, "gyeonggi", 96500],
-    ["여민전\n결제 완료 3,500원\n테스트약국\n여민전 총 보유 잔액 0원", "세종지역화폐", 3500, "sejong", 0],
-    ["온통대전 체크카드(1357) 승인 6,000원 12/15 17:04 테스트약국 잔액 44,000원", "대전사랑카드", 6000, "daejeon", 44000],
-  ] as const)("%s 승인과 잔액을 보존한다", (body, company, amountInWon, localCurrencyType, balanceAmount) => {
-    const balance = { localCurrencyType, amountInWon: balanceAmount };
+    [receipt, "경기지역화폐", 3500, "gyeonggi"],
+    ["여민전\n결제 완료 3,500원\n테스트약국\n여민전 총 보유 잔액 0원", "세종지역화폐", 3500, "sejong"],
+    ["온통대전 체크카드(1357) 승인 6,000원 12/15 17:04 테스트약국 잔액 44,000원", "대전사랑카드", 6000, "daejeon"],
+  ] as const)("%s 승인만 보존한다", (body, company, amountInWon, localCurrencyType) => {
     const expected = { merchant, amountInWon, localCurrencyType, occurredLocalDate: "2026-12-15", occurredLocalTime: "17:04" };
     for (const message of ["[카드알림]\n" + body, "[카드알림]\n테스트 대화방\n" + body, "[Web발신]\n" + body]) {
       expect(shortcut(message)).toMatchObject({
-        kind: "Parsed", ...expected, observationType: "approval", cardEvidence: { companyLabel: company }, balance,
+        kind: "Parsed", ...expected, observationType: "approval", cardEvidence: { companyLabel: company },
       });
     }
     for (const kakao of [false, true]) {
-      expect(android(body, kakao)).toMatchObject({ kind: "Parsed", payment: { ...expected, type: "approval", cardCompany: company }, balance });
+      expect(android(body, kakao)).toMatchObject({ kind: "Parsed", payment: { ...expected, type: "approval", cardCompany: company } });
     }
   });
 

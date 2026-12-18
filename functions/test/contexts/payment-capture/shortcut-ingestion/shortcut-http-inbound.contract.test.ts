@@ -38,7 +38,6 @@ export interface ShortcutHttpInboundFixture {
     | "quota-exceeded";
   intakeOutcome?:
     | "success"
-    | "balance-recorded"
     | "card-unmatched"
     | "duplicate"
     | "cancelled"

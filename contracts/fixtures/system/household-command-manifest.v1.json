@@ -62,7 +62,6 @@
 
     { "name": "notifications.register-endpoint.v1", "owner": "notifications", "scope": "household", "clients": ["web", "android"] },
     { "name": "notifications.remove-endpoint.v1", "owner": "notifications", "scope": "household", "clients": ["web", "android"] },
-    { "name": "home.update-summary-preferences.v1", "owner": "home-preferences", "scope": "household", "clients": ["web"] },
-    { "name": "home.select-local-currency.v1", "owner": "home-preferences", "scope": "household", "clients": ["web"] }
+    { "name": "home.update-summary-preferences.v1", "owner": "home-preferences", "scope": "household", "clients": ["web"] }
   ]
 }

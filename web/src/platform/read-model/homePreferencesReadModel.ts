@@ -24,7 +24,6 @@ export function getHomePreferencesSnapshot(householdId: string | null) {
   return entry.data ?? null;
 }
 
-/** Card configuration and currency selection share one ordered read/watch. */
 export function subscribeToHomePreferencesDocument(
   householdId: string,
   next: Observer['next'],

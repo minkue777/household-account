@@ -79,7 +79,7 @@ export async function unwrapEnrollmentKey(
 
 // 서버의 웹 조회 범위만 허용합니다. 최상위 구형 문서의 소속은 스냅샷에서도 검사합니다.
 const collections = new Set([
-  'ledgerTransactions', 'recurringPlans', 'localCurrencyBalances', 'categories', 'categorySettings',
+  'ledgerTransactions', 'recurringPlans', 'categories', 'categorySettings',
   'merchantRules', 'assets', 'assetSnapshots', 'dividendEvents', 'dividendAnnualViews',
 ]);
 

@@ -122,7 +122,7 @@
 | `LegacySessionCandidate` | householdKey, currentMemberId, currentMemberName? | Web localStorage의 householdKey+memberId 완전 후보만 생성; currentMemberName은 확인 표시용; 어떤 값도 서버 인증·인가를 대체하지 않음 |
 | `PurgeStatusView` | processId, householdState, contextCheckpoints, retryableFailures, updatedAt | 수동 영구 purge의 opaque checkpoint를 UI가 해석하지 않음 |
 | `SessionSnapshot` | sessionGeneration, principalUid, householdId, actingMemberId, displayName, validatedAt, schemaVersion | 전체 record를 원자 교체·삭제하고 Role·capability를 권위 값으로 저장하지 않음 |
-| `SignedInSessionBootstrapCache` | principalUid, 마지막 검증 Membership 연결, Household 표시 metadata, schemaVersion | Firebase Auth UID가 정확히 일치할 때만 복원; 원장·카테고리·지역화폐 데이터와 권한 판정은 저장하지 않음 |
+| `SignedInSessionBootstrapCache` | principalUid, 마지막 검증 Membership 연결, Household 표시 metadata, schemaVersion | Firebase Auth UID가 정확히 일치할 때만 복원; 원장·카테고리 데이터와 권한 판정은 저장하지 않음 |
 
 Wire schema는 `contractVersion`으로 versioning하고, TypeScript·Kotlin DTO는 공통 schema에서 생성합니다.
 
@@ -209,13 +209,13 @@ Value Object는 `HouseholdName`, `MemberDisplayName`, `AssetOwnerProfileName`, `
 
 1. Android WebView도 Firebase Auth observer의 첫 결과를 먼저 기다립니다. 영속 Web Auth 사용자가 있으면 해당 사용자를 사용하고, 첫 화면 선행 단계에서 강제 token refresh나 Native custom-token 교환을 반복하지 않습니다.
 2. observer가 사용자를 반환하지 않은 Android WebView만 Native 로그인 세션으로 fallback합니다. custom-token 교환 중 observer가 먼저 같은 사용자를 반환해도 Native 응답의 Membership 해석이 끝날 때까지 별도 `ResolveSignedInUser`를 시작하지 않습니다.
-3. Auth UID와 `SignedInSessionBootstrapCache.principalUid`가 같고 Membership 연결과 Household metadata가 완전하면 cache hit입니다. 여기서 Household metadata는 `id`, 가계부 이름 `name`, 생성 시각 `createdAt`, 기본 카테고리 `defaultCategoryKey`, 홈의 좌·우 요약 카드 `homeSummaryConfig`, 가구원별 `id`·표시 이름·`aggregateVersion`만 뜻합니다. 원장·예산·지역화폐 잔액·자산·카드·알림 데이터는 포함하지 않습니다. SessionScope·자기 member·가구 표시 정보를 원자 적용하고 별도 Membership 또는 Household 응답을 기다리지 않은 채 월 원장·카테고리·지역화폐 listener를 같은 generation에서 시작합니다. 구버전 cache에 Membership만 있고 metadata가 없으면 scope와 업무 listener는 즉시 복원하되 최소 표시값을 사용하고 5번의 한 문서 read로 metadata를 한 번 보강합니다.
+3. Auth UID와 `SignedInSessionBootstrapCache.principalUid`가 같고 Membership 연결과 Household metadata가 완전하면 cache hit입니다. 여기서 Household metadata는 `id`, 가계부 이름 `name`, 생성 시각 `createdAt`, 기본 카테고리 `defaultCategoryKey`, 홈의 좌·우 요약 카드 `homeSummaryConfig`, 가구원별 `id`·표시 이름·`aggregateVersion`만 뜻합니다. 원장·예산·지역화폐 잔액·자산·카드·알림 데이터는 포함하지 않습니다. SessionScope·자기 member·가구 표시 정보를 원자 적용하고 별도 Membership 또는 Household 응답을 기다리지 않은 채 월 원장·카테고리 listener를 같은 generation에서 시작합니다. 구버전 cache에 Membership만 있고 metadata가 없으면 scope와 업무 listener는 즉시 복원하되 최소 표시값을 사용하고 5번의 한 문서 read로 metadata를 한 번 보강합니다.
 4. cache miss에서만 `ResolveSignedInUser`를 동기 실행합니다. 성공 응답의 Membership·Household metadata를 함께 저장·적용한 뒤 같은 listener를 시작하며, first visit·legacy 전환·권위 실패는 typed 상태로 분기합니다.
 
 가구 표시 metadata의 embedded `members`에서 `aggregateVersion` 필드가 없는 구형 항목은 응답에서만 1로 정규화하여 이름과 가구 표시 정보를 보존합니다. 명시된 잘못된 버전은 보정하지 않으며 canonical Member·Membership의 버전·권한 검증은 동일하게 유지합니다. 이 조회는 저장 문서를 이관하거나 수정하지 않습니다.
 
 5. cache hit 직후 `households/{householdId}` 한 문서를 서버에서 비차단 갱신합니다. 정규화한 metadata가 cache와 실제로 다를 때만 관련 UI와 bootstrap cache를 교체합니다. 변경 가능한 화면 범위는 가계부 이름, 기본 카테고리, 홈 좌·우 요약 카드 종류, 가구원 이름·순서뿐이며 `createdAt`은 현재 일반 화면에 직접 표시하지 않습니다. 같은 값이나 transient 실패는 render와 업무 listener에 영향을 주지 않습니다.
-6. 월 원장·카테고리·지역화폐 payload는 bootstrap cache에 저장하지 않고 Firestore 서버 snapshot부터 표시합니다. Firestore Rules가 각 read의 active Membership을 권위 판정합니다. `permission-denied`이면 bootstrap cache와 오류 listener를 즉시 지우고 같은 UID의 동시 신호를 하나로 병합해 `ResolveSignedInUser`를 실행하되 현재 in-memory 화면과 scope는 저하 상태로 유지합니다. Android token 복구를 이 경로와 동시에 실행하지 않습니다. 같은 scope가 확인되면 새 cache를 저장하고 read epoch로 재연결하며 first visit·다른 scope이면 그때 이전 scope·화면·나머지 구독을 폐기합니다. 권위 해석의 transient transport 실패만 2~30초 backoff로 재시도하고, 일반 listener/network 오류는 Membership 부재로 해석하지 않습니다.
+6. 월 원장·카테고리 payload는 bootstrap cache에 저장하지 않고 Firestore 서버 snapshot부터 표시합니다. Firestore Rules가 각 read의 active Membership을 권위 판정합니다. `permission-denied`이면 bootstrap cache와 오류 listener를 즉시 지우고 같은 UID의 동시 신호를 하나로 병합해 `ResolveSignedInUser`를 실행하되 현재 in-memory 화면과 scope는 저하 상태로 유지합니다. Android token 복구를 이 경로와 동시에 실행하지 않습니다. 같은 scope가 확인되면 새 cache를 저장하고 read epoch로 재연결하며 first visit·다른 scope이면 그때 이전 scope·화면·나머지 구독을 폐기합니다. 권위 해석의 transient transport 실패만 2~30초 backoff로 재시도하고, 일반 listener/network 오류는 Membership 부재로 해석하지 않습니다.
 7. 마지막 검증 시각이나 30분·idle·background timer를 근거로 Membership을 다시 해석하지 않습니다. Firebase UID가 바뀌면 이전 scope를 폐기하고 새 UID의 cache hit/miss 절차를 적용합니다.
 8. Android가 아닌 iPhone standalone PWA만 첫 원장 서버 paint 뒤 idle 시점에 Notifications endpoint 등록 모듈을 불러옵니다. endpoint 실패는 Access Session 복원을 취소하지 않으며 설정 화면의 재연결 경로로 분리합니다. Android Native SessionMirror credential 유지 절차도 Web Membership 재해석이나 첫 화면 선행 조건으로 사용하지 않습니다.
 
@@ -602,7 +602,7 @@ Web은 두 조회를 병행하고 기본 응답부터 표시합니다. 통계 �
 ### iPhone 시작 진단 보강 계약 (2026-09-23, ADM-006 / T-ADM-005)
 
 - 기존 전체 시간·화면 완료 조건·문서당 1회·재전송 멱등성은 유지한다. iPhone PWA만 `clientStartupDiagnostics` version 1을 선택적으로 보내며 구 Web/Android와 진단 없는 요청도 유지한다. 일반 Web이나 Android의 이 필드는 사용하지 않는다.
-- `timingsMs`는 navigation 기준 offset이다. 문서 응답 시작/완료, DOM interactive, bootstrap, 인증 시작/완료, Membership 시작/완료, 가구 metadata 시작/완료, 월 원장·카테고리·지역화폐·연간 합계 준비, 홈 준비와 실제 paint를 구분한다. 병렬 구간을 단순 합산하지 않고 없는 관측은 생략한다. 연간 합계 필요 여부도 기록한다.
+- `timingsMs`는 navigation 기준 offset이다. 문서 응답 시작/완료, DOM interactive, bootstrap, 인증 시작/완료, Membership 시작/완료, 가구 metadata 시작/완료, 월 원장·카테고리·홈 설정·연간 합계 준비, 홈 준비와 실제 paint를 구분한다. 병렬 구간을 단순 합산하지 않고 없는 관측은 생략한다. 연간 합계 필요 여부도 기록한다.
 - `webBuild`는 현재 Web에 포함된 빌드 식별자이며 Functions revision과 구분한다. navigation 종류, Service Worker 제어 여부, bootstrap/Membership/가구 캐시 결과는 제한된 enum·boolean만 기록한다. URL, UA 원문, 사용자·가구·거래 식별자, 금액, 메모는 넣지 않는다.
 - visibility는 bootstrap에서 관측을 시작해 최초 홈 paint 때 종료한다. 최초 상태, 관측 시작 offset, 그 이후 숨김 누적 시간·횟수를 기록한다. 관측 시작 전 숨김 시간은 알 수 없으며 전체 시간에서 임의로 빼지 않는다. 성공한 2분 이내 표본의 기존 집계 기준을 바꾸지 않는다.
 - 서버는 허용 필드만 재구성한다. 모든 시각은 유한한 0~전체 시간 범위, 숨김 횟수는 정수 0~1000, 빌드는 1~128자의 영숫자/점/밑줄/하이픈만 허용한다. 잘못된 추가 진단은 버리고 이미 유효한 접속·총시간은 보존한다. 기존 `clientStartupTimingsMs`는 이전처럼 무시한다.
@@ -613,7 +613,7 @@ Web은 두 조회를 병행하고 기본 응답부터 표시합니다. 통계 �
 
 - [운영 설계와 검증 계획](../../../../../operations/ios-startup-read-phases-2026-09-30.md)에 정의한 16개 키를 v1 `timingsMs`의 선택 필드로 추가한다. 모든 값은 navigation 기준 offset이며 기존 Ready/paint, 총시간, 접속 1회 기준을 바꾸지 않는다. 새로운 관측을 기다리지 않고 최종 방문 기록 후의 늦은 관측은 버린다.
 - `authTokenObserved`는 기존 `onIdTokenChanged`의 `user != null` 관측이다. Firestore 내부 `getToken` 완료로 해석하지 않는다. `authTokenRequestStarted` / `authTokenResponseEnd`는 지원되는 브라우저에서 이미 완료된 `securetoken.googleapis.com/v1/token` Resource Timing에 한해 기록하며 추가 요청을 만들지 않는다. 지원되지 않거나 가려진 관측은 생략한다.
-- `householdReadStarted` / `householdSnapshotReceived`는 실제 서버 조회 직전과 mapper 전 수신을 구분한다. `ledger`, `categories`, `currencyPreferences`, `currencyBalances` 각각의 `ListenStarted` / `ServerSnapshotReceived`는 구독 직전과 mapper 전 최초 서버 callback을 구분한다. `yearSummaryListenStarted` / `yearSummaryFirstSnapshotReceived` / `yearSummaryServerSnapshotReceived`는 최초 callback의 캐시 가능성을 별도로 보존한다. 캐시 callback을 서버 도착으로 승격하지 않는다.
+- `householdReadStarted` / `householdSnapshotReceived`는 실제 서버 조회 직전과 mapper 전 수신을 구분한다. `ledger`, `categories`, `currencyPreferences` 각각의 `ListenStarted` / `ServerSnapshotReceived`는 구독 직전과 mapper 전 최초 서버 callback을 구분한다. `yearSummaryListenStarted` / `yearSummaryFirstSnapshotReceived` / `yearSummaryServerSnapshotReceived`는 최초 callback의 캐시 가능성을 별도로 보존한다. 캐시 callback을 서버 도착으로 승격하지 않는다.
 - 서버는 새 키에도 기존 유한한 0~전체 시간 범위와 반올림, 허용 목록 정책을 적용한다. 모든 새 키가 없어도 구버전 v1을 수용하며 손상 진단만 생략해 접속과 전체 시간을 보존한다. 임의 선후 관계 검증이나 새로운 필수 키를 추가하지 않는다. 서버 수용을 먼저 배포한다.
 - URL 원문·query·토큰·snapshot 자료·사용자/가구 식별자는 수집하지 않고 동일 구조화 total 로그에 허용된 숫자만 보존한다. 검증은 신규 키별 범위·손상·누락·구버전, 실제 logger 보존과 중복 방지, Resource Timing 미지원, 캐시/서버 callback과 mapper 순서, 최종 기록 후 무시를 포함한다. 이 변경은 관측 보강이며 기존 8.357초 표본의 속도 개선이나 원인 확정이 아니다.
 - token Resource Timing은 HTTP 실패 응답도 포함할 수 있으며 인증 성공이나 유효한 token을 보장하지 않는다. 구독 callback 계측은 `active && capturedScope === getClientSessionScope()`이고 요청 household가 일치할 때만 수행하되 기존 callback 전달·오류 흐름과 연간 구독의 metadata 옵션은 유지한다. 가구 metadata 백그라운드 갱신은 homeReady의 필수 조건이 아니므로 해당 선택 시각을 강제하지 않는다.
@@ -621,7 +621,7 @@ Web은 두 조회를 병행하고 기본 응답부터 표시합니다. 통계 �
 
 ### iPhone 첫 홈 Lite 조회 진단 (2026-10-04, ADM-006 / T-ADM-005)
 
-- 네 원본 `ledger`, `categories`, `currencyPreferences`, `currencyBalances`에 각각 `InitialReadStarted`, `InitialReadReceived`, `InitialReadFallback` 선택 필드를 추가한다. Started는 지연 모듈 로드를 포함한 초기 조회 경계 진입이고 Received는 mapper 전 실제 Lite 결과 수신이다. Fallback은 실제 조회·해석 실패로 기존 구독으로 전환한 시각이며 성공으로 해석하지 않는다. 2026-10-14 원본별 제한 제거 이전 빌드에서는 시간 초과(Android 2,000ms, iPhone 750ms)도 포함하므로 과거 로그는 해당 빌드 기준으로 해석한다.
+- 세 원본 `ledger`, `categories`, `currencyPreferences`에 각각 `InitialReadStarted`, `InitialReadReceived`, `InitialReadFallback` 선택 필드를 추가한다. Started는 지연 모듈 로드를 포함한 초기 조회 경계 진입이고 Received는 mapper 전 실제 Lite 결과 수신이다. Fallback은 실제 조회·해석 실패로 기존 구독으로 전환한 시각이며 성공으로 해석하지 않는다. 2026-10-14 원본별 제한 제거 이전 빌드에서는 시간 초과(Android 2,000ms, iPhone 750ms)도 포함하므로 과거 로그는 해당 빌드 기준으로 해석한다.
 - 기존 ListenStarted/ServerSnapshotReceived는 실제 realtime SDK 관측으로 남긴다. Lite 수신을 해당 키에 대입하지 않는다. Lite로 첫 paint가 끝나면 아직 도착하지 않은 realtime 관측은 없어도 된다. 기존 v1 범위·허용 목록·개인정보 제외·완료 동결 계약을 유지하며 서버 확장을 Web보다 먼저 배포한다.
 - 수용·준비 선후 관계와 실제 REST/Listen 전환 검증은 [작업 기록](../../../../../operations/ios-home-initial-read-2026-10-04.md)에 추적한다.
 

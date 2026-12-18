@@ -87,9 +87,6 @@ const isPositionMarket = (value) =>
   value === "US" ||
   value === "KOFIA_FUND" ||
   value === "UNRESOLVED";
-const isLocalCurrencyType = (value) =>
-  value === "gyeonggi" || value === "daejeon" || value === "sejong";
-
 function validManifest(value) {
   return (
     typeof value === "object" &&
@@ -113,10 +110,6 @@ function validManifest(value) {
       value.assetAutomationFirstApplicableMonths,
       (entry) => typeof entry === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/u.test(entry),
     ) &&
-    optionalRecord(value.localCurrencyTypes, isLocalCurrencyType) &&
-    optionalRecord(value.localCurrencyPreferredDocuments, isNonEmptyString) &&
-    (value.homeSelectedLocalCurrencyType === undefined ||
-      isLocalCurrencyType(value.homeSelectedLocalCurrencyType)) &&
     (value.defaultCategoryId === undefined ||
       isNonEmptyString(value.defaultCategoryId))
   );

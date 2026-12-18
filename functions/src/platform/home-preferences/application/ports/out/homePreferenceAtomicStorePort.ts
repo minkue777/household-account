@@ -4,7 +4,6 @@ export interface HomePreferenceCommandState {
   readonly householdId: string;
   readonly left: HomeCardType;
   readonly right: HomeCardType;
-  readonly selectedLocalCurrencyType?: string;
   readonly aggregateVersion: number;
 }
 
@@ -22,7 +21,6 @@ export interface HomePreferenceMutation {
   readonly state: HomePreferenceCommandState;
   readonly value: Readonly<Record<string, never>>;
   readonly writes: boolean;
-  readonly changedField?: "summary-cards" | "local-currency" | "auto-local-currency";
 }
 
 export type HomePreferenceAtomicResult =
@@ -35,9 +33,7 @@ export interface HomePreferenceAtomicStorePort {
     metadata: HomePreferenceCommandMetadata,
     decide: (
       current: HomePreferenceCommandState,
-      readLocalCurrencyTypes: () => Promise<ReadonlySet<string>>,
-    ) => HomePreferenceMutation | { readonly kind: "rejected"; readonly code: string }
-      | Promise<HomePreferenceMutation | { readonly kind: "rejected"; readonly code: string }>,
+    ) => HomePreferenceMutation | { readonly kind: "rejected"; readonly code: string },
   ): Promise<
     | HomePreferenceAtomicResult
     | { readonly kind: "rejected"; readonly code: string }

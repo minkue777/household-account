@@ -48,7 +48,7 @@ function subject() {
     household: require('@/lib/householdService') as typeof import('@/lib/householdService'),
     ledger: require('@/lib/expenseService') as typeof import('@/lib/expenseService'),
     categories: require('@/features/category-budget/application/categoryCatalog') as typeof import('@/features/category-budget/application/categoryCatalog'),
-    currency: require('@/lib/balanceService') as typeof import('@/lib/balanceService'),
+    preferences: require('@/platform/read-model/homePreferencesReadModel') as typeof import('@/platform/read-model/homePreferencesReadModel'),
   };
 }
 
@@ -165,27 +165,20 @@ describe('[T-ADM-005][ADM-006] 홈 read 서비스의 시작 단계 관측 계약
     expect(finish(value)).toMatchObject({ categoriesListenStarted: 100, categoriesServerSnapshotReceived: 200 });
   });
 
-  it('지역화폐 설정과 잔액을 독립 기록하고 두 서버 snapshot 뒤의 기존 표시 조건을 유지한다', () => {
+  it('홈 설정은 해당 문서 하나만 구독하고 서버 응답에서 표시한다', () => {
     const value = subject();
     observe(value);
     const callback = jest.fn(() => { events.push('callback'); });
     clock = 100;
-    value.currency.subscribeToLocalCurrencyBalance(callback);
-    expect(mockOnSnapshot.mock.calls.map(call => call[1])).toEqual([
-      { includeMetadataChanges: true }, { includeMetadataChanges: true },
-    ]);
-    const preference = snapshot(false, { selectedLocalCurrencyType: 'currency-1' });
-    const balance = snapshot(false, { localCurrencyType: 'currency-1', balanceInWon: 123 });
-    clock = 150; next()(snapshot(true)); next(1)(snapshot(true));
-    expect(events).toEqual(['currencyPreferencesListenStarted', 'listen', 'currencyBalancesListenStarted', 'listen']);
-    clock = 200; next()(preference);
+    value.preferences.subscribeToHomePreferencesDocument(initialScope.householdId, callback);
+    expect(mockOnSnapshot.mock.calls.map(call => call[1])).toEqual([{ includeMetadataChanges: true }]);
+    clock = 150; next()(snapshot(true));
     expect(callback).not.toHaveBeenCalled();
-    clock = 300; next(1)(balance);
-    expect(events.slice(4)).toEqual(['currencyPreferencesServerSnapshotReceived', 'map',
-      'currencyBalancesServerSnapshotReceived', 'map', 'callback']);
-    expect(callback).toHaveBeenLastCalledWith({ balance: 123, currencyType: 'currency-1', updatedAt: null });
-    expect(finish(value)).toMatchObject({ currencyPreferencesListenStarted: 100, currencyBalancesListenStarted: 100,
-      currencyPreferencesServerSnapshotReceived: 200, currencyBalancesServerSnapshotReceived: 300 });
+    expect(events).toEqual(['currencyPreferencesListenStarted', 'listen']);
+    clock = 200; next()(snapshot(false, { left: 'MONTHLY_EXPENSE' }));
+    expect(events.slice(2)).toEqual(['currencyPreferencesServerSnapshotReceived', 'map', 'callback']);
+    expect(callback).toHaveBeenLastCalledWith({ left: 'MONTHLY_EXPENSE' });
+    expect(finish(value)).toMatchObject({ currencyPreferencesListenStarted: 100, currencyPreferencesServerSnapshotReceived: 200 });
   });
 
   it('연간 합계는 metadata 변경을 수신하고 cache 첫 표시와 서버 도착을 분리한다', () => {
@@ -204,18 +197,17 @@ describe('[T-ADM-005][ADM-006] 홈 read 서비스의 시작 단계 관측 계약
       yearSummaryFirstSnapshotReceived: 150, yearSummaryServerSnapshotReceived: 200 });
   });
 
-  it.each(['월', '연간', '카테고리', '지역화폐'] as const)('%s 구독의 취소·세션 교체 뒤 callback은 진단에 추가하지 않는다', kind => {
+  it.each(['월', '연간', '카테고리', '홈 설정'] as const)('%s 구독의 취소·세션 교체 뒤 callback은 진단에 추가하지 않는다', kind => {
     const value = subject();
     const subscribe = () => kind === '월' ? value.ledger.subscribeToMonthlyTransactions(2026, 9, jest.fn())
       : kind === '연간' ? value.ledger.subscribeToDateRangeExpenses('2026-01-01', '2026-12-31', jest.fn())
         : kind === '카테고리' ? value.categories.subscribeToCategoryCatalog(initialScope.householdId, jest.fn())
-          : value.currency.subscribeToLocalCurrencyBalance(jest.fn());
+          : value.preferences.subscribeToHomePreferencesDocument(initialScope.householdId, jest.fn());
     const emit = (offset: number) => {
       const result = kind === '카테고리'
         ? snapshot(false, { schemaVersion: 1, householdId: initialScope.householdId,
           categories: [], catalogVersion: 1, defaultCategoryId: null }) : ledgerSnapshot();
       next(offset)(result);
-      if (kind === '지역화폐') next(offset + 1)(snapshot());
     };
     const cancel = subscribe();
     cancel();

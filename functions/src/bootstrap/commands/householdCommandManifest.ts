@@ -60,7 +60,6 @@ export const HOUSEHOLD_COMMAND_NAMES = Object.freeze([
   "notifications.register-endpoint.v1",
   "notifications.remove-endpoint.v1",
   "home.update-summary-preferences.v1",
-  "home.select-local-currency.v1",
 ] as const);
 
 

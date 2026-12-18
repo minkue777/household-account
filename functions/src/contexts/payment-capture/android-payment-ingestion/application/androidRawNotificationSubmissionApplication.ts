@@ -1,3 +1,5 @@
+import { v1ReceiptSuffix } from "./captureSubmissionApplication";
+import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import { KAKAO_TALK_FINANCIAL_SOURCE } from "../domain/policies/kakaoTalkPaymentKindPolicy";
 import type { AndroidProviderParseResult } from "../domain/model/androidProviderParser";
@@ -61,8 +63,8 @@ function seoulParts(instant: string): {
   };
 }
 
-function branchId(observationId: string, branch: "payment" | "balance"): string {
-  return `branch.${observationId.replace(/^observation\./u, "")}.${branch}`;
+function branchId(observationId: string): string {
+  return `branch.${observationId.replace(/^observation\./u, "")}.payment`;
 }
 
 export async function convertForeignPayment(
@@ -85,7 +87,7 @@ function acceptsCurrency(
   value: string | undefined,
 ): value is AndroidPaymentSourceRegistryEntry["localCurrencyType"] {
   if (value === undefined) return true;
-  // 문자와 카톡은 서버가 원문을 파싱한 경우에만 여러 지역의 잔액을 전달합니다.
+  // 문자와 카톡은 서버가 원문을 파싱한 경우에만 여러 지역의 결제 수단을 허용합니다.
   return source.parserId === "sms-card-message-parser" || source.parserId === KAKAO_TALK_FINANCIAL_SOURCE.parserId
     ? value === "gyeonggi" || value === "daejeon" || value === "sejong"
     : value === source.localCurrencyType;
@@ -102,7 +104,7 @@ function cityGasPayment(
       ? `${result.billingMonth.slice(0, 4)}년 ${Number(result.billingMonth.slice(5))}월 도시가스요금 청구서`
       : "",
     payment: {
-    branchId: branchId(input.observationId, "payment"),
+    branchId: branchId(input.observationId),
     observationType: "approval",
     amountInWon: result.amountInWon,
     occurredLocalDate: result.accountingDate,
@@ -133,14 +135,7 @@ function parsedEnvelope(
   // 완전한 카드 블록을 찾지 못한 경우에만 같은 source의 도시가스 정책을 봅니다.
   if (result.kind === "Parsed") {
     const parsedCurrency = result.payment?.localCurrencyType;
-    const balanceCurrency = result.balance?.localCurrencyType;
-    if (
-      !acceptsCurrency(source, parsedCurrency) ||
-      !acceptsCurrency(source, balanceCurrency) ||
-      (result.payment !== undefined && result.balance !== undefined && parsedCurrency !== balanceCurrency)
-    ) {
-      return undefined;
-    }
+    if (!acceptsCurrency(source, parsedCurrency)) return undefined;
 
     const payment = result.payment;
     const paymentObservation =
@@ -150,7 +145,7 @@ function parsedEnvelope(
       payment.cardCompany.trim() === ""
         ? undefined
         : {
-            branchId: branchId(input.observationId, "payment"),
+            branchId: branchId(input.observationId),
             observationType: payment.type,
             amountInWon: payment.amountInWon,
             occurredLocalDate: payment.occurredLocalDate,
@@ -168,16 +163,7 @@ function parsedEnvelope(
               ? {}
               : { localCurrencyType: parsedCurrency }),
           };
-    const balanceObservation =
-      result.balance === undefined || balanceCurrency === undefined
-        ? undefined
-        : {
-            branchId: branchId(input.observationId, "balance"),
-            currencyType: balanceCurrency,
-            balanceInWon: result.balance.amountInWon,
-            observedAt: input.notification.postedAt,
-          };
-    if (paymentObservation !== undefined || balanceObservation !== undefined) {
+    if (paymentObservation !== undefined) {
       return {
         envelope: {
           contractVersion: "capture-envelope.v1",
@@ -195,14 +181,12 @@ function parsedEnvelope(
             parserVersion: source.parserVersion,
           },
           rawPayloadHash: payloads.hash(input),
-          ...(paymentObservation === undefined ? {} : { paymentObservation }),
-          ...(balanceObservation === undefined ? {} : { balanceObservation }),
+          paymentObservation,
         },
-        ...(paymentObservation === undefined ||
-        !source.supportsCityGasBill
+        ...(!source.supportsCityGasBill
           ? {}
           : { paymentKind: "card" as const }),
-        ...(paymentObservation?.observationType !== "approval" || payment?.approvalAmountInWon === undefined
+        ...(paymentObservation.observationType !== "approval" || payment?.approvalAmountInWon === undefined
           ? {}
           : { approvalAmountInWon: payment.approvalAmountInWon }),
       };
@@ -291,7 +275,13 @@ class DefaultAndroidRawNotificationSubmissionApplication
         actingMemberId: command.actor.actingMemberId,
       });
     }
+    const currency = parsed.envelope.paymentObservation?.localCurrencyType;
+    const sourceText = currency && buildNotificationEnvelope({
+      ...command.input.notification, packageName: command.input.packageName,
+    });
+    const suffix = currency && sourceText?.kind === "Built" ? v1ReceiptSuffix(sourceText.envelope.parseText, currency) : undefined;
     return this.dependencies.submissions.submit({
+      ...(suffix ? { v1ReceiptSuffix: suffix } : {}),
       actor: command.actor,
       rootIdempotencyKey: command.input.observationId,
       envelope: parsed.envelope,

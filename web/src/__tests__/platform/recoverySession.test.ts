@@ -5,9 +5,9 @@ import {
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
 import {
-  getRecoverySession, installRecoveryKey, prepareRecoveryInbox, probeRecoveryInbox, verifyRecovery,
+  getRecoverySession, installRecoveryKey, prepareRecoveryInbox, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
-import { markRecovery, recoveryEnabled } from '@/platform/privacy/recoveryMarker';
+import { affectsRecovery, markRecovery, recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { randomBytes } from 'node:crypto';
 
 const mockCall = jest.fn();
@@ -32,8 +32,7 @@ const expected = { action: 'authorize', householdId: 'home', memberId: 'member' 
 const response = { data: { ...expected, principalUid: 'user' } };
 const items = [{ path: 'households/home/assets/item', fields: { balance: 'ciphertext' } }];
 const flags = new Map<string, string>();
-const { probeInbox, seal, sealInboxMessage } = jest.requireActual<{
-  probeInbox(key: string, id: string): { messageId: string; packet: object };
+const { seal, sealInboxMessage } = jest.requireActual<{
   seal(key: string, id: string, messageId: string, text: string): { packet: object };
   sealInboxMessage(key: string, id: string, messageId: string, data: object): { packet: object };
 }>('../../../../functions/src/adapters/firebase/privacy/deviceOnly');
@@ -73,22 +72,41 @@ it('등록 여부를 읽을 수 없으면 저장소 오류를 감추고 서버 �
   expect(mockCall).not.toHaveBeenCalled();
 });
 
-it('안내 문구만 기기에서 복호화하며 서버에는 공개키와 조회 범위만 보내고 설정을 유지한다', async () => {
+it('다른 회원의 변경과 같은 기기의 검사 시각은 현재 가구의 연결 상태를 바꾸지 않는다', async () => {
   const scope = requireClientSessionScope();
   await markRecovery(scope);
+  const name = Array.from(flags.keys())[0];
+  expect(await affectsRecovery(scope, name)).toBe(true);
+  expect(await affectsRecovery(scope, name + ':checked')).toBe(false);
+  expect(await affectsRecovery(scope, null)).toBe(true);
+  expect(await affectsRecovery({ ...scope, memberId: 'other' }, name)).toBe(false);
+  expect(await affectsRecovery({ ...scope, householdId: 'other' }, name)).toBe(false);
+});
+
+it('연결을 해제한 기기는 저장된 키가 있어도 수신 검사를 다시 시작하지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  flags.forEach((_, key) => flags.set(key, 'removed'));
   const original = new Map(flags);
-  mockRead.mockResolvedValue(await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']));
-  mockCall.mockImplementation(({ publicKey, householdId }) => ({
-    data: { action: 'probe', ...probeInbox(publicKey, householdId) },
-  }));
-  await expect(probeRecoveryInbox(scope, () => true)).resolves.toBeUndefined();
-  expect(mockCall.mock.calls).toEqual([[{
-    action: 'probe', householdId: 'home', memberId: 'member', publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-  }]]);
+  await expect(prepareRecoveryInbox(scope, () => true)).rejects.toThrow('RECOVERY_KEY_MISSING');
+  expect(mockCall).not.toHaveBeenCalled();
+  expect(mockRead).not.toHaveBeenCalled();
   expect(flags).toEqual(original);
   expect(mockSave).not.toHaveBeenCalled();
   expect(mockChallenge).not.toHaveBeenCalled();
   expect(mockQuery).not.toHaveBeenCalled();
+});
+
+it('카테고리를 검증하는 동안 다른 탭에서 연결을 해제하면 이전 상태를 덮어쓰지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  mockOpen.mockImplementationOnce(() => {
+    flags.forEach((_, key) => flags.set(key, 'removed'));
+    return { items: [{ categories: [] }] };
+  });
+  await expect(prepareRecoveryInbox(scope, () => true)).rejects.toThrow('RECOVERY_KEY_MISSING');
+  expect(Array.from(flags.values())).toEqual(['removed']);
+  expect(mockCall.mock.calls).toEqual([[expected]]);
 });
 
 it('전환 준비는 저장된 키를 다시 검증하고 같은 가구의 일회용 응답만 확인한다', async () => {
@@ -111,6 +129,8 @@ it('전환 준비는 저장된 키를 다시 검증하고 같은 가구의 일�
     [{ ...expected, action: 'prepare', publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }],
     [{ ...expected, action: 'confirm', messageId, proof }],
   ]);
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  expect(mockQuery).not.toHaveBeenCalled();
   expect(mockSave).not.toHaveBeenCalled();
   expect(Array.from(flags.values())).toEqual(['1']);
 });
@@ -163,27 +183,26 @@ it('준비 확인 응답이 미완료이거나 다른 회원으로 바뀌면 성
   await expect(prepareRecoveryInbox(scope, () => true)).rejects.toThrow('DEVICE_SESSION_CHANGED');
 });
 
-it('등록 전·화면 이탈·다른 문구·세션 교체에서는 알림 암호화 확인에 성공하지 않는다', async () => {
+it('화면 이탈·잘못된 응답·일반 결제·세션 교체는 수신 준비 증명으로 사용하지 않는다', async () => {
   const scope = requireClientSessionScope();
-  const probe = () => probeRecoveryInbox(scope, () => true);
-  mockRead.mockResolvedValueOnce(undefined);
-  await expect(probe()).rejects.toThrow('RECOVERY_KEY_MISSING');
+  const prepare = () => prepareRecoveryInbox(scope, () => true);
   await markRecovery(scope);
   mockRead.mockResolvedValue(await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']));
-  await expect(probeRecoveryInbox(scope, () => false)).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  await expect(prepareRecoveryInbox(scope, () => false)).rejects.toThrow('DEVICE_SESSION_CHANGED');
   expect(mockCall).not.toHaveBeenCalled();
-  await expect(probe()).rejects.toThrow('DEVICE_PROBE_INVALID');
-  mockCall.mockImplementationOnce(({ publicKey, householdId }) => {
+  await expect(prepare()).rejects.toThrow('DEVICE_PREPARE_INVALID');
+  mockCall.mockResolvedValueOnce(response).mockImplementationOnce(({ publicKey, householdId }) => {
     const messageId = 'c'.repeat(64);
     const other = sealInboxMessage(publicKey, householdId, messageId, { actor: { householdId } });
-    return { data: { action: 'probe', messageId, ...other } };
+    return { data: { action: 'prepare', messageId, ...other } };
   });
-  await expect(probe()).rejects.toThrow('DEVICE_PROBE_INVALID');
-  mockCall.mockImplementationOnce(({ publicKey, householdId }) => {
+  await expect(prepare()).rejects.toThrow('DEVICE_PREPARE_INVALID');
+  mockCall.mockResolvedValueOnce(response).mockImplementationOnce(() => {
     setClientSessionScope({ ...session, sessionGeneration: 2 });
-    return { data: { action: 'probe', ...probeInbox(publicKey, householdId) } };
+    return { data: {} };
   });
-  await expect(probe()).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  await expect(prepare()).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  expect(mockCall.mock.calls.some(([request]) => request.action === 'confirm')).toBe(false);
 });
 
 it('등록과 재확인 후 일반 조회도 매번 권한만 서버에 요청하고 기기에서 엽니다', async () => {

@@ -5,7 +5,7 @@ import { createHomeHouseholdCommandHandlers } from "../../src/bootstrap/commands
 import { createPaymentConfigurationHouseholdCommandHandlers } from "../../src/bootstrap/commands/paymentConfigurationHouseholdCommandHandlers";
 
 describe("Payment Configuration / Home household command 등록", () => {
-  it("공개 manifest의 10개 command를 placeholder가 아닌 handler로 제공한다", () => {
+  it("공개 manifest의 9개 command를 placeholder가 아닌 handler로 제공한다", () => {
     const database = {} as firestore.Firestore;
     const paymentHandlers =
       createPaymentConfigurationHouseholdCommandHandlers(database);
@@ -22,7 +22,6 @@ describe("Payment Configuration / Home household command 등록", () => {
       "payment-configuration.delete-card.v1",
       "payment-configuration.reorder-cards.v1",
       "home.update-summary-preferences.v1",
-      "home.select-local-currency.v1",
     ]);
     expect(
       paymentHandlers.get("payment-configuration.update-card.v1")

@@ -31,7 +31,6 @@ export const WEB_STARTUP_MARKS = {
   ledgerCacheMiss: `${STARTUP_PREFIX}:ledger-cache:miss`,
   ledgerReady: `${STARTUP_PREFIX}:ledger:ready`,
   categoriesReady: `${STARTUP_PREFIX}:categories:ready`,
-  localCurrencyReady: `${STARTUP_PREFIX}:local-currency:ready`,
   yearSummaryReady: `${STARTUP_PREFIX}:year-summary:ready`,
   homeReady: `${STARTUP_PREFIX}:home:ready`,
   firstLedgerPaint: `${STARTUP_PREFIX}:ledger:first-paint`,
@@ -40,7 +39,7 @@ export const WEB_STARTUP_MARKS = {
 
 const STARTUP_TIMING_BY_MARK: Record<string, ClientStartupTiming> = Object.fromEntries(
   (['bootstrapStarted', 'authStarted', 'authReady', 'membershipStarted', 'membershipReady',
-    'householdStarted', 'householdReady', 'ledgerReady', 'categoriesReady', 'localCurrencyReady',
+    'householdStarted', 'householdReady', 'ledgerReady', 'categoriesReady',
     'yearSummaryReady', 'homeReady', 'firstLedgerPaint', 'firstHomeCompletePaint'] as const)
     .map((timing) => [WEB_STARTUP_MARKS[timing], timing])
 );
@@ -198,16 +197,15 @@ export function markWebLedgerCacheResult(hit: boolean): void {
 export function markWebHomeReadiness(input: {
   ledgerReady: boolean;
   categoriesReady: boolean;
-  currencyReady: boolean;
+  preferencesReady: boolean;
   yearSummaryReady: boolean;
   yearSummaryRequired: boolean;
 }): void {
   recordClientStartupYearSummaryRequired(input.yearSummaryRequired);
   if (input.ledgerReady) markOnce(WEB_STARTUP_MARKS.ledgerReady);
   if (input.categoriesReady) markOnce(WEB_STARTUP_MARKS.categoriesReady);
-  if (input.currencyReady) markOnce(WEB_STARTUP_MARKS.localCurrencyReady);
   if (input.yearSummaryRequired && input.yearSummaryReady) markOnce(WEB_STARTUP_MARKS.yearSummaryReady);
-  if (input.ledgerReady && input.categoriesReady && input.currencyReady && input.yearSummaryReady) {
+  if (input.ledgerReady && input.categoriesReady && input.preferencesReady && input.yearSummaryReady) {
     markOnce(WEB_STARTUP_MARKS.homeReady);
   }
 }

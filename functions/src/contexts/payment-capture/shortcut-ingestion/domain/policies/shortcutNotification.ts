@@ -40,15 +40,14 @@ export function parseShortcutCardMessage(input: {
     return UNSUPPORTED;
   }
   if (result.foreignCurrencyPayment) return { kind: "ForeignPayment", foreignCurrencyPayment: result.foreignCurrencyPayment };
-  const { payment, balance } = result;
-  if (!payment) return balance ? { kind: "BalanceOnly", balance } : UNSUPPORTED;
+  const { payment } = result;
+  if (!payment) return UNSUPPORTED;
   return {
     kind: "Parsed",
     observationType: payment.type,
     amountInWon: payment.amountInWon,
     ...(payment.approvalAmountInWon === undefined ? {} : { approvalAmountInWon: payment.approvalAmountInWon }),
     ...(payment.localCurrencyType ? { localCurrencyType: payment.localCurrencyType } : {}),
-    ...(balance ? { balance } : {}),
     occurredLocalDate: payment.occurredLocalDate,
     occurredLocalTime: payment.occurredLocalTime,
     merchant: payment.merchant,

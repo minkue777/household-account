@@ -158,7 +158,6 @@ export interface HouseholdCommandPayloads {
   'category.reorder.v1': { categories: ReadonlyArray<{ categoryId: string; order: number }>; expectedCatalogVersion: number };
   'category.set-default.v1': { categoryId: string; expectedCatalogVersion: number };
   'home.update-summary-preferences.v1': { leftCard: string; rightCard: string; expectedVersion: number };
-  'home.select-local-currency.v1': { localCurrencyTypeId: string; expectedVersion: number };
 
   'portfolio.create-asset.v1': { asset: Record<string, unknown> };
   'portfolio.update-asset.v1': { assetId: string; changes: Record<string, unknown>; expectedVersion: number };
@@ -226,7 +225,6 @@ export interface HouseholdCommandResults {
             rightCard: string;
           };
           homeSummaryConfigVersion?: number;
-          selectedLocalCurrencyType?: string;
           members: Array<{
             id: string;
             name: string;
@@ -270,7 +268,6 @@ export interface HouseholdCommandResults {
   'category.reorder.v1': { catalogVersion?: number };
   'category.set-default.v1': { catalogVersion?: number };
   'home.update-summary-preferences.v1': Record<string, never>;
-  'home.select-local-currency.v1': Record<string, never>;
 
   'portfolio.create-asset.v1': PortfolioMutationResult & { assetId: string };
   'portfolio.update-asset.v1': PortfolioMutationResult;

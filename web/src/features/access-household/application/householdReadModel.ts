@@ -15,7 +15,6 @@ export function householdFromResolution(
     ...(value.devicePilot ? { devicePilot: value.devicePilot } : {}),
     categoryCatalogVersion: value.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: value.homeSummaryConfigVersion ?? 0,
-    selectedLocalCurrencyType: value.selectedLocalCurrencyType,
     initializationStatus: value.initializationStatus,
     ...(value.defaultCategoryKey === undefined
       ? {}
@@ -38,7 +37,6 @@ export function householdToResolutionView(
     ...(household.devicePilot ? { devicePilot: household.devicePilot } : {}),
     categoryCatalogVersion: household.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: household.homeSummaryConfigVersion ?? 0,
-    selectedLocalCurrencyType: household.selectedLocalCurrencyType,
     initializationStatus: household.initializationStatus,
     ...(household.defaultCategoryKey === undefined
       ? {}
@@ -61,7 +59,6 @@ export function sameHousehold(left: Household | null, right: Household): boolean
     || left.defaultCategoryKey !== right.defaultCategoryKey
     || (left.categoryCatalogVersion ?? 0) !== (right.categoryCatalogVersion ?? 0)
     || (left.homeSummaryConfigVersion ?? 0) !== (right.homeSummaryConfigVersion ?? 0)
-    || left.selectedLocalCurrencyType !== right.selectedLocalCurrencyType
     || left.initializationStatus !== right.initializationStatus
     || left.homeSummaryConfig?.leftCard !== right.homeSummaryConfig?.leftCard
     || left.homeSummaryConfig?.rightCard !== right.homeSummaryConfig?.rightCard
