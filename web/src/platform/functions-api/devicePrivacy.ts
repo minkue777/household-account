@@ -99,17 +99,30 @@ export async function settleDeviceVisit(scope: ClientSessionScope) {
   return { mode: 'session', settled: true } as const;
 }
 
-export async function readDeviceInbox(scope: ClientSessionScope) {
+function validTransactionId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id);
+}
+
+export async function readDeviceInbox(scope: ClientSessionScope, quickEdit: boolean) {
   checkDeviceSession(scope);
-  const call = httpsCallable<unknown, { action: string; rows: InboxRow[] }>(
+  const call = httpsCallable<unknown, { action: string; rows: InboxRow[]; quickEditIds?: string[] }>(
     getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 15000 }
   );
-  const { data } = await call({ action: 'inbox', householdId: scope.householdId, memberId: scope.memberId });
+  const request = { action: 'inbox', householdId: scope.householdId, memberId: scope.memberId };
+  const { data } = await call(quickEdit ? { ...request, quickEdit: true } : request).catch(error => {
+    // 이전 서버가 추가 필드를 거부한 경우에만 기존 수신함을 읽습니다.
+    if (!quickEdit || error?.code !== 'functions/invalid-argument') throw error;
+    checkDeviceSession(scope);
+    return call(request);
+  });
   checkDeviceSession(scope);
+  const ids = data?.quickEditIds === undefined ? [] : data.quickEditIds;
   if (data?.action !== 'inbox' || !Array.isArray(data.rows) || data.rows.length > 10
     || data.rows.some(row => typeof row?.messageId !== 'string' || !/^[a-f0-9]{64}$/.test(row.messageId) || !row.packet)
-    || new Set(data.rows.map(row => row.messageId)).size !== data.rows.length) throw new Error('DEVICE_INBOX_INVALID');
-  return data.rows;
+    || new Set(data.rows.map(row => row.messageId)).size !== data.rows.length
+    || !Array.isArray(ids) || ids.length > 100 || !ids.every(validTransactionId)
+    || new Set(ids).size !== ids.length) throw new Error('DEVICE_INBOX_INVALID');
+  return { rows: data.rows, quickEditIds: quickEdit ? ids : [] };
 }
 
 async function commitInbox(scope: ClientSessionScope, action: 'apply' | 'settle', fields?: { messageId: string; body: string }) {
@@ -131,7 +144,7 @@ async function commitInbox(scope: ClientSessionScope, action: 'apply' | 'settle'
 export async function applyDeviceCapture(scope: ClientSessionScope, messageId: string, body: string) {
   const data = await commitInbox(scope, 'apply', { messageId, body });
   if (typeof data.applied !== 'boolean') throw new Error('DEVICE_APPLY_INCOMPLETE');
-  if (data.applied && typeof data.transactionId === 'string' && /^[a-zA-Z0-9_-]{1,256}$/.test(data.transactionId)) {
+  if (data.applied && validTransactionId(data.transactionId)) {
     return data.transactionId;
   }
 }

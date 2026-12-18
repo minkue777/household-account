@@ -3,13 +3,14 @@ import { branchEnvelope } from "../../../contexts/payment-capture/android-paymen
 import { createCaptureTransactionGatewayApplication } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 import { enableCaptureWrites } from "../privacy/deviceCaptureFields";
-import { prepareCaptureApproval, recordedEventId, writeCaptureApproval } from "./firebaseCaptureApproval";
+import { captureCardRecipient, prepareCaptureApproval, recordedEventId, writeCaptureApproval } from "./firebaseCaptureApproval";
 import { readPublicCaptureConfiguration } from "./firebaseCaptureConfigurationQuery";
 import { captureLedgerReceipt } from "./firebaseCaptureLedgerPersistence";
 
 export interface ImmediateApproval {
   readonly eventId: string;
   readonly transactionId: string;
+  readonly forwardToFamily: boolean;
   readonly preview: { merchantName: string; amountInWon: number };
 }
 
@@ -27,6 +28,7 @@ export async function recordDeviceApproval(
   if (!config) return;
   const downstreamKey = command.envelope.originChannel === "android-notification" && !balanceBranch
     ? command.rootIdempotencyKey : branch.branchKey;
+  let forwardToFamily = false;
   const gateway = createCaptureTransactionGatewayApplication({
     configuration: { load: async () => ({ kind: "available", value: config }) },
     ledger: {
@@ -38,6 +40,7 @@ export async function recordDeviceApproval(
         const [existing, preferences] = await transaction.getAll(receipt.reference, ...write.preferenceRefs,
           { fieldMask: ["householdId", "status", "androidCardRecipients"] });
         if (existing.exists) return { kind: "rejected", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+        forwardToFamily = captureCardRecipient(write, preferences) !== undefined;
         enableCaptureWrites(transaction, householdId, publicKey);
         const result = writeCaptureApproval(transaction, write, claim, preferences);
         if (result.kind !== "recorded") throw new Error("DEVICE_APPROVAL_MISMATCH");
@@ -53,6 +56,7 @@ export async function recordDeviceApproval(
   return {
     eventId: recordedEventId(householdId, downstreamKey),
     transactionId: result.transactionId,
+    forwardToFamily,
     preview: { merchantName: result.quickEditSnapshot.merchant, amountInWon: result.quickEditSnapshot.amountInWon },
   };
 }

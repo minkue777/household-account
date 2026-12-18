@@ -95,6 +95,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       observedAt: "2026-01-01T01:00:00Z", updatedAt: Timestamp.fromMillis(Date.parse("2026-01-01T01:01:00Z")) });
     await raw.doc(root + "/registeredCards/test").set({ householdId, ownerMemberId: memberId,
       companyLabel: "국민", lastFour: "1234" });
+    await raw.doc(root + "/notificationRecipientPreferences/" + memberId).set({
+      androidCardRecipients: { "국민:1234": "member-b" },
+    });
     await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: receiver.publicKey });
     const deny = vi.fn(async (): Promise<never> => { throw new Error("NO_KMS"); });
     const isolated = privacyFirestore(raw, { wrap: deny, unwrap: deny });
@@ -133,7 +136,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
           capabilities: ["paymentCapture:submit"] },
         rootIdempotencyKey: "test-approval", verifiedRawPayloadHash: rawPayloadHash,
         envelope: { contractVersion: "capture-envelope.v1", observationId: "test-approval",
-          observedAt: "2026-12-12T09:30:00+09:00", rawPayloadHash, originChannel: "android-notification",
+          observedAt: new Date().toISOString(), rawPayloadHash, originChannel: "android-notification",
           parser: { parserId: "fixture", parserVersion: "1" },
           sourceEvidence: { kind: "android-registered-package", sourceType: "test", packageName: "example.app", registryVersion: "1" },
           paymentObservation: { branchId: "test-approval", observationType: "approval", amountInWon: 1234, zoneId: "Asia/Seoul",
@@ -150,6 +153,13 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       expect(openMap(secret, householdId, entry.ref.path, entry.get("privateFieldsV1"))).toMatchObject({
         amountInWon: 1234, merchant: "분류한 상점", categoryId: "food", memo: "자동 메모",
       });
+      const incoming = { action: "inbox", householdId, memberId, quickEdit: true };
+      const empty = { action: "inbox", rows: [] };
+      await expect(accessDevicePilot(isolated, "account-b", { ...incoming, memberId: "member-b" })).resolves.toEqual(empty);
+      const receive = () => accessDevicePilot(isolated, uid, incoming);
+      const screens = await Promise.all([receive(), receive()]);
+      expect(screens).toEqual(expect.arrayContaining([empty, { ...empty, quickEditIds: [entry.id] }]));
+      await expect(receive()).resolves.toEqual(empty);
       expect(deny).not.toHaveBeenCalled();
     } finally { stop(); vi.unstubAllEnvs(); }
   }, 30000);

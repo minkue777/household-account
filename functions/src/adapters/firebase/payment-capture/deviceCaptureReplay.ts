@@ -8,6 +8,7 @@ import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import { membershipGeneration } from "../access/firebaseAccessPersistence";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 import { deterministicIds, incomingApprovalFingerprint } from "./captureLedgerIdentity";
+import { approvalFields, unchangedApproval } from "./deviceQuickEdits";
 import { deviceCaptureMessageId, deviceCaptureProof, requireCaptureMember, validCaptureId } from "./deviceCaptureInbox";
 import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 
@@ -108,11 +109,10 @@ async function recordedApproval(
   if (!fingerprint) throw new Error("DEVICE_CAPTURE_INVALID");
   const { transactionId, captureLineageId } = deterministicIds(householdId, fingerprint);
   const [snapshot] = await tx.getAll(db.doc(`households/${householdId}/ledgerTransactions/${transactionId}`), {
-    fieldMask: ["householdId", "captureLineageId", "aggregateVersion", "lifecycleState", "deletedAt"],
+    fieldMask: approvalFields,
   });
   const current = snapshot.data();
-  if (current?.householdId !== householdId || current.captureLineageId !== captureLineageId ||
-      current.aggregateVersion !== 1 || current.lifecycleState !== "active" || current.deletedAt != null) {
+  if (!unchangedApproval(current, householdId, captureLineageId)) {
     return { kind: "rejected", code: "DEVICE_APPROVAL_CHANGED" };
   }
   return { kind: "recorded", transactionId, captureLineageId, aggregateVersion: 1, editable: true };
@@ -172,7 +172,7 @@ export async function applyDeviceCapture(
   if (!applied) return { status: "duplicate" };
   const payment = result.transactionResult;
   const age = Date.now() - Date.parse(command.envelope.observedAt);
-  if (actor.principalId === principalUid && command.envelope.originChannel === "android-notification" &&
+  if (row.directQuickEdit !== true && actor.principalId === principalUid && command.envelope.originChannel === "android-notification" &&
       command.envelope.paymentObservation?.observationType === "approval" && payment?.kind === "created" &&
       payment.editable && age >= 0 && age <= 60_000) return { status: "applied", transactionId: payment.transactionId };
   return { status: "applied" };

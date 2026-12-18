@@ -379,8 +379,8 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
     throw error;
   }
   const { envelope } = command;
-  // 이전 typed APK에는 각 분기의 수신함 접수 상태를 돌려준다. 현재 APK는 웹에서
-  // 승인 영수증과 변경 여부를 확인한 뒤 퀵에딧을 열어야 이중으로 표시되지 않는다.
+  // 이전 typed APK에는 각 분기의 수신함 접수 상태를 돌려준다. 현재 APK는 웹을 깨우고
+  // 웹이 본인에게 배정된 거래 ID를 받아 기기 키로 편집한다.
   const typed = envelope.originChannel === "android-notification" && !command.verifiedRawPayloadHash;
   const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;
   return { kind: "success", value: {

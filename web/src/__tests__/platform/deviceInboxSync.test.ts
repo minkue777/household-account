@@ -7,6 +7,7 @@ import { getExpenseStatisticsRevision } from '@/platform/reporting/expenseStatis
 import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
 
 const mockCall = jest.fn();
+const mockAndroid = jest.fn();
 const mockKey = jest.fn();
 const mockOpen = jest.fn();
 const mockReceiver = jest.fn();
@@ -25,6 +26,7 @@ jest.mock('@/platform/privacy/recoveryMarker', () => ({
   pendingReadinessCheck: (...args: unknown[]) => mockReadiness(...args),
 }));
 jest.mock('firebase/functions', () => ({ httpsCallable: () => mockCall }));
+jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: () => mockAndroid() } }));
 jest.mock('@/platform/functions-api/fidSafeFirebaseFunctions', () => ({ getFidSafeFirebaseFunctions: () => ({}) }));
 jest.mock('@/platform/privacy/recoverySession', () => ({
   activeRecoveryKey: () => mockKey(),
@@ -45,7 +47,7 @@ const session = { ...identity, principalUid: 'user', accessMode: 'member' as con
 const issue = jest.fn();
 const edits = jest.fn();
 const row = (n: number) => ({ messageId: n.toString(16).padStart(64, '0'), packet: { ephemeral: 'a', iv: 'b', ciphertext: 'c' } });
-const response = (rows: ReturnType<typeof row>[]) => ({ data: { action: 'inbox', rows } });
+const response = (rows: ReturnType<typeof row>[], quickEditIds?: unknown) => ({ data: { action: 'inbox', rows, quickEditIds } });
 const actions = (name: string) => mockCall.mock.calls.map(([request]) => request).filter(data => data.action === name);
 const flush = () => jest.advanceTimersByTimeAsync(0);
 let visits: ReturnType<typeof startDeviceVisits>;
@@ -63,6 +65,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: new Date('2026-12-18T14:00:00Z') });
   jest.resetAllMocks();
   setClientSessionScope(session);
+  mockAndroid.mockReturnValue(false);
   mockSubscribe.mockReturnValue(mockUnsubscribe);
   mockKey.mockResolvedValue('local-key');
   mockReceiver.mockResolvedValue({ open: mockOpen });
@@ -172,6 +175,94 @@ it('한 번에 10건까지만 읽고 남은 페이지까지 처리한 뒤 정산
   expect(actions('apply')).toHaveLength(11);
   expect(mockCall.mock.calls.at(-1)?.[0].action).toBe('settle');
 });
+
+it('Android에서 서버가 확정한 지출은 봉투를 열거나 재처리하지 않고 한 번만 편집에 전달한다', async () => {
+  const revision = getExpenseStatisticsRevision();
+  mockAndroid.mockReturnValue(true);
+  await start();
+  mockCall.mockResolvedValueOnce(response([], ['first', 'second']));
+  signal(1);
+  await flush();
+  expect(actions('inbox')).toEqual([{ action: 'inbox', ...identity, quickEdit: true }]);
+  expect(edits).toHaveBeenCalledWith(['first', 'second']);
+  expect(mockReceiver).not.toHaveBeenCalled();
+  expect(actions('apply')).toHaveLength(0);
+  expect(actions('settle')).toHaveLength(1);
+  mockCall.mockResolvedValueOnce(response([], ['second']));
+  window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+  await flush();
+  expect(edits).toHaveBeenCalledTimes(1);
+  expect(getExpenseStatisticsRevision()).toBe(revision + 1);
+});
+
+it('같은 응답의 남은 처리보다 확정 지출 편집을 먼저 열고 후속 결과가 겹쳐도 한 번만 연다', async () => {
+  mockAndroid.mockReturnValue(true);
+  await start();
+  mockCall.mockResolvedValueOnce(response([row(1)], ['new-event']));
+  let complete!: (text: string) => void;
+  mockOpen.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  signal(1);
+  await flush();
+  expect(edits).toHaveBeenCalledWith(['new-event']);
+  expect(actions('apply')).toHaveLength(0);
+  complete('remaining');
+  await flush();
+  expect(actions('apply')).toEqual([{ action: 'apply', ...identity, messageId: row(1).messageId, body: 'remaining' }]);
+  expect(edits).toHaveBeenCalledTimes(1);
+});
+
+it('다른 기기는 편집을 요청하지 않고 새 신호에서만 봉투 없는 가족 지출의 통계를 갱신한다', async () => {
+  const revision = getExpenseStatisticsRevision();
+  await start();
+  signal(1);
+  await flush();
+  expect(actions('inbox')).toEqual([{ action: 'inbox', ...identity }]);
+  expect(getExpenseStatisticsRevision()).toBe(revision);
+  signal(2);
+  await flush();
+  signal(2);
+  window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+  await flush();
+  expect(getExpenseStatisticsRevision()).toBe(revision + 1);
+  expect(edits).not.toHaveBeenCalled();
+});
+
+it('이전 서버가 편집 요청 필드를 거부하면 기존 봉투 처리를 유지한다', async () => {
+  mockAndroid.mockReturnValue(true);
+  await start();
+  mockCall.mockRejectedValueOnce({ code: 'functions/invalid-argument' })
+    .mockResolvedValueOnce(response([row(1)]));
+  signal(1);
+  await flush();
+  expect(actions('inbox')).toEqual([
+    { action: 'inbox', ...identity, quickEdit: true }, { action: 'inbox', ...identity },
+  ]);
+  expect(edits).toHaveBeenCalledWith(['new-event']);
+});
+
+it('응답 전 회원이 변경되면 확정 지출 편집을 시작하지 않는다', async () => {
+  mockAndroid.mockReturnValue(true);
+  await start();
+  mockCall.mockImplementationOnce(async () => {
+    setClientSessionScope({ ...session, memberId: 'other' });
+    return response([], ['first']);
+  });
+  signal(1);
+  await flush();
+  expect(edits).not.toHaveBeenCalled();
+  expect(actions('settle')).toHaveLength(0);
+});
+
+it.each([null, 'bad', [1], ['bad/path'], ['one', 'one'], Array.from({ length: 101 }, (_, i) => String(i))]
+  .map(ids => ({ ids })))('잘못된 확정 지출 목록은 편집하지 않는다 (%#)', async ({ ids }) => {
+    mockAndroid.mockReturnValue(true);
+    await start();
+    mockCall.mockResolvedValueOnce(response([], ids));
+    signal(1);
+    await flush();
+    expect(edits).not.toHaveBeenCalled();
+    expect(issue).toHaveBeenLastCalledWith('retry');
+  });
 
 it('복호화 도중 신호가 여러 번 와도 한 번 더 조회하며 동시에 처리하지 않는다', async () => {
   let complete!: (text: string) => void;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Firestore } from "firebase-admin/firestore";
+import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import { branchEnvelope } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 import { validateBalanceObservationEnvelope } from "../../../contexts/household-finance/local-currency/domain/policies/balanceObservationEnvelope";
@@ -11,7 +11,9 @@ import { DeviceReplayAccess } from "./deviceCaptureReplay";
 import { FirebaseCaptureMembershipResolver } from "./firebaseCaptureMembershipResolver";
 
 /** 최초 잔액 또는 종전 커밋보다 확실히 늦은 관측만 키를 열지 않고 반영합니다. */
-export async function tryRecordDeviceBalance(db: Firestore, message: CaptureSubmissionCommand, messageId: string) {
+export async function tryRecordDeviceBalance(
+  db: Firestore, message: CaptureSubmissionCommand, messageId: string, awaitingNotification: boolean,
+) {
   const { householdId, principalId, actingMemberId } = message.actor;
   if (!householdId || !actingMemberId || messageId !== deviceCaptureMessageId(message)) return;
   const observation = branchEnvelope(message, householdId, actingMemberId).balanceBranch?.observation;
@@ -21,7 +23,7 @@ export async function tryRecordDeviceBalance(db: Firestore, message: CaptureSubm
   const root = db.collection("households").doc(householdId);
   const target = root.collection("deviceCaptureInbox").doc(messageId);
   const receiptId = createHash("sha256").update(householdId + "\u0000" + observation.observationId).digest("hex");
-  await db.runTransaction(async tx => {
+  return db.runTransaction(async tx => {
     const [row, config] = await tx.getAll(target, db.doc("operations/devicePrivacyPilot"));
     const settings = config.data();
     const generation = row.data()?.membershipGeneration;
@@ -49,5 +51,9 @@ export async function tryRecordDeviceBalance(db: Firestore, message: CaptureSubm
     }, prior ? {
       householdId, localCurrencyType: valid.localCurrencyType, balanceId: prior.balanceId, balanceVersion: prior.balanceVersion,
     } : null, new Date().toISOString());
+    if (row.data()?.directQuickEdit === true && !awaitingNotification) {
+      tx.update(target, { status: "applied", appliedAt: Timestamp.now() });
+    }
+    return true;
   });
 }

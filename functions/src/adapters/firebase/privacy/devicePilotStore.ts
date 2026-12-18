@@ -7,6 +7,8 @@ import { isDeviceOnlyHousehold, isKmsAccount, probeInbox, seal } from "./deviceO
 import { wrapDeviceEnrollmentKey } from "./householdPrivacy";
 import { checkDeviceMember, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
 import { pairDevice, pairingFields } from "./devicePairing";
+import { membershipGeneration } from "../access/firebaseAccessPersistence";
+import { quickEditRef, takeQuickEdits } from "../payment-capture/deviceQuickEdits";
 
 export { DeviceRequestError } from "./devicePilotAccess";
 
@@ -14,10 +16,12 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
+  const quickEdit = action === "inbox" && (input as { quickEdit?: unknown }).quickEdit === true;
   if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe" &&
       action !== "inbox" && action !== "apply" && action !== "settle" &&
       action !== "prepare" && action !== "confirm" && action !== "enroll" && action !== "pair") invalid();
   const request = deviceRequest(input, ["action", "householdId", "memberId",
+    ...(quickEdit ? ["quickEdit"] : []),
     ...(action === "pair" ? pairingFields((input as { step?: unknown }).step) : []),
     ...(action === "enroll" ? ["devicePublicKey"] : []),
     ...(action === "apply" ? ["messageId", "body"] : []),
@@ -107,8 +111,12 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
         throw new DeviceRequestError("failed-precondition");
       }
       if (action === "inbox") {
-        const page = await transaction.get(root.collection("deviceCaptureInbox")
-          .where("status", "==", "stored").orderBy("createdAt", "asc").limit(10));
+        const generation = membershipGeneration(claim.exists ? claim : binding).membershipGeneration;
+        const [page, pending] = await Promise.all([
+          transaction.get(root.collection("deviceCaptureInbox")
+            .where("status", "==", "stored").orderBy("createdAt", "asc").limit(10)),
+          quickEdit && generation ? transaction.get(quickEditRef(root, uid, memberId, generation)) : undefined,
+        ]);
         const rows = page.docs.map(doc => {
           const entry = doc.data();
           if (entry.householdId !== householdId || entry.messageId !== doc.id || !/^[a-f0-9]{64}$/.test(doc.id) ||
@@ -117,7 +125,8 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
           const { ephemeral, iv, ciphertext } = entry.packet;
           return { messageId: doc.id, packet: { ephemeral, iv, ciphertext } };
         });
-        return { action, rows } as const;
+        const quickEditIds = pending ? await takeQuickEdits(transaction, root, pending, memberId) : [];
+        return { action, rows, ...(quickEditIds.length ? { quickEditIds } : {}) } as const;
       }
       if (action === "settle") return { action, householdId, memberId,
         ...(request.captureFieldVersion === 1 ? { captureFieldVersion: 1 as const } : {}) } as const;
@@ -145,6 +154,6 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     });
     return { action, rows } as const;
   // 최초 전달은 문서를 쓰지 않지만 키를 감쌀 때까지 전환 설정과 회원 권한의 읽기 잠금을 유지합니다.
-  }, action === "prepare" || action === "confirm" || action === "enroll" || action === "pair"
+  }, quickEdit || action === "prepare" || action === "confirm" || action === "enroll" || action === "pair"
     ? { readOnly: false } : { readOnly: true });
 }

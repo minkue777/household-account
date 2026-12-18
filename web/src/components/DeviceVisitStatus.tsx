@@ -53,7 +53,7 @@ export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope
             const newest = ids.slice().reverse();
             setQueue(previous => ({
               ids: Array.from(new Set([...previous.ids, ...newest])),
-              auto: enabled && onHome && !previous.ids.length,
+              auto: previous.ids.length ? previous.auto : enabled && onHome,
             }));
           });
       });

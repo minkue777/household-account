@@ -154,7 +154,11 @@ async function readyForImmediateCapture() {
         () => replayDeviceCapture(actor, { messageId: inbox.deviceCaptureMessageId(command), payload: JSON.stringify(command) }));
     };
   }
-  return { ...fixture, rows, decode, root, connect };
+  const { accessDevicePilot } = await import("../../src/adapters/firebase/privacy/devicePilotStore");
+  const inboxPage = (quickEdit = true) => accessDevicePilot(db, "user", {
+    householdId: id, memberId: "member", action: "inbox", ...(quickEdit ? { quickEdit } : {}),
+  });
+  return { ...fixture, rows, decode, root, connect, inboxPage };
 }
 
 describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
@@ -172,8 +176,8 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it("Android에 웹 퀵에딧만 요청하고 다음 열기에서 원장 영수증의 거래를 한 번 돌려준다", async () => {
-    const { submitAndroidRawNotification, context, memory, root, rows, decode, connect, send, unavailable } = await readyForImmediateCapture();
+  it("Android 정상 승인은 재처리 봉투와 복호화 없이 본인 앱에 거래 ID만 한 번 돌려준다", async () => {
+    const { submitAndroidRawNotification, context, memory, root, rows, decode, inboxPage, send, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
     await expect(submitAndroidRawNotification.run(raw, context)).resolves.toEqual({
       contractVersion: "capture-submission-response.v1",
@@ -184,27 +188,87 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(decode(entry.path)).toMatchObject({ merchant: "테스트 상점", amountInWon: 10000, categoryId: "food" });
     memory.remove(root + "registeredCards/토스");
     memory.remove(root + "categoryCatalog/current");
-    const replay = connect();
-    await expect(replay()).resolves.toEqual({ status: "applied", transactionId: entry.path.split("/").at(-1) });
-    await expect(replay()).resolves.toEqual({ status: "duplicate" });
+    const [receipt] = memory.documentsInCollection(root + "deviceCaptureInbox");
+    expect(receipt.value.status).toBe("applied");
+    expect(receipt.value).not.toHaveProperty("packet");
+    expect(memory.document(root + "deviceSignals/captures")).toEqual({ changedAt: expect.anything() });
+    await expect(inboxPage(false)).resolves.toEqual({ action: "inbox", rows: [] });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [], quickEditIds: [entry.path.split("/").at(-1)] });
+    await expect(submitAndroidRawNotification.run(raw, context)).resolves.toMatchObject({
+      result: { completion: "terminal" },
+    });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(rows()).toEqual([entry]);
     expect(send).not.toHaveBeenCalled();
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it.each(["edit", "delete"])("기기 연결 전에 바뀐 승인(%s)은 다시 저장하거나 퀵에딧을 열지 않는다", async change => {
-    const { submitAndroidRawNotification, context, memory, rows, connect, send, unavailable } = await readyForImmediateCapture();
+  it.each(["edit", "delete", "expired", "rejoined"])("편집할 수 없는 승인(%s)은 다시 저장하거나 퀵에딧을 열지 않는다", async change => {
+    const { submitAndroidRawNotification, context, memory, rows, inboxPage, send, unavailable, db } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
     await submitAndroidRawNotification.run(raw, context);
     const [entry] = rows();
     if (change === "delete") memory.remove(entry.path);
-    else memory.seed(entry.path, { ...entry.value, aggregateVersion: 2 });
+    if (change === "edit") memory.seed(entry.path, { ...entry.value, aggregateVersion: 2 });
+    if (change === "expired") vi.setSystemTime(Date.now() + 60_001);
+    if (change === "rejoined") {
+      const claim = new FirebaseHouseholdCommandMembershipAdapter(db).claimReference("user").path;
+      memory.seed(claim, { ...memory.document(claim), aggregateVersion: 2 });
+    }
     const previous = rows();
-    const replay = connect();
-    await expect(replay()).resolves.toEqual({ status: "applied" });
-    await expect(replay()).resolves.toEqual({ status: "duplicate" });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(rows()).toEqual(previous);
     expect(send).not.toHaveBeenCalled();
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("연속 결제는 수신 시각 순서대로 전달하고 중복 승인은 제외한다", async () => {
+    const { submitAndroidRawNotification, context, inboxPage, rows, decode, unavailable } = await readyForImmediateCapture();
+    vi.setSystemTime(new Date(raw.notification.postedAt));
+    await submitAndroidRawNotification.run(raw, context);
+    await submitAndroidRawNotification.run({ ...raw, observationId: "second", notification: { ...raw.notification,
+      postedAt: new Date(Date.now() - 10_000).toISOString(), textLines: ["토스뱅크 체크카드 | 합성 카페", "5,000원 결제"],
+    } }, context);
+    await submitAndroidRawNotification.run({ ...raw, observationId: "duplicate" }, context);
+    expect(rows()).toHaveLength(2);
+    const ids = rows().sort((a, b) => Number(decode(a.path).amountInWon) - Number(decode(b.path).amountInWon))
+      .map(entry => entry.path.split("/").at(-1));
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [], quickEditIds: ids });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("전송이 1분 넘게 지연된 승인은 저장만 하고 Android 앱을 깨우지 않는다", async () => {
+    const { submitAndroidRawNotification, context, rows, inboxPage, unavailable } = await readyForImmediateCapture();
+    vi.setSystemTime(Date.parse(raw.notification.postedAt) + 60_001);
+    const { result } = await submitAndroidRawNotification.run(raw, context);
+    expect(result.completion).toBe("terminal");
+    expect(result.quickEditPending).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("지역화폐 지출은 잔액 재처리 여부와 관계없이 한 번만 편집한다 (재시도 %s)", async retry => {
+    const { submitAndroidRawNotification, context, rows, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
+    vi.setSystemTime(new Date(raw.notification.postedAt));
+    if (retry) {
+      const adapter = await import("../../src/adapters/firebase/payment-capture/deviceCaptureBalance");
+      vi.spyOn(adapter, "tryRecordDeviceBalance").mockRejectedValueOnce(new Error("offline"));
+    }
+    await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard", notification: {
+      postedAt: raw.notification.postedAt, title: "결제 완료 3,500원",
+      textLines: ["테스트약국", "희망화성지역화폐 총 보유 잔액 96,500원"],
+    } }, context);
+    const [entry] = rows();
+    expect(decode(entry.path)).toMatchObject({ amountInWon: 3500, localCurrencyType: "gyeonggi" });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", quickEditIds: [entry.path.split("/").at(-1)],
+      rows: retry ? [{ messageId: expect.any(String), packet: expect.any(Object) }] : [] });
+    if (retry) await expect(connect()()).resolves.toEqual({ status: "applied" });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    expect(rows()).toEqual([entry]);
+    expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
     expect(unavailable).not.toHaveBeenCalled();
   });
 

@@ -87,13 +87,21 @@ export function prepareCaptureApproval(
   return { kind: "approval" as const, database, household, command, fingerprintHash, dedup, ids, forwardKey, preferenceRefs };
 }
 
+export function captureCardRecipient(
+  { forwardKey, command }: ReturnType<typeof prepareCaptureApproval>, preferences?: firestore.DocumentSnapshot,
+) {
+  const recipient: unknown = forwardKey === undefined ? undefined : preferences?.get("androidCardRecipients")?.[forwardKey];
+  return typeof recipient === "string" && recipient.length > 0 && recipient !== command.branch.creatorMemberId
+    ? recipient : undefined;
+}
+
 export function writeCaptureApproval(
   transaction: firestore.Transaction,
   approval: ReturnType<typeof prepareCaptureApproval>,
   claimSnapshot: firestore.DocumentSnapshot,
   preferences?: firestore.DocumentSnapshot,
 ): CaptureTransactionBranchResult {
-  const { database, household, command, fingerprintHash, dedup, ids, forwardKey } = approval;
+  const { database, household, command, fingerprintHash, dedup, ids } = approval;
   const { branch, householdId } = command;
   if (claimSnapshot.exists) {
     const claim = claimSnapshot.data() ?? {};
@@ -134,9 +142,7 @@ export function writeCaptureApproval(
     branch.cardEvidence,
     branch.resolvedCardEvidence,
   );
-  const recipient: unknown = forwardKey === undefined ? undefined : preferences?.get("androidCardRecipients")?.[forwardKey];
-  const cardRecipientMemberId = typeof recipient === "string" && recipient.length > 0 && recipient !== branch.creatorMemberId
-    ? recipient : undefined;
+  const cardRecipientMemberId = captureCardRecipient(approval, preferences);
   const normalPolicy = branch.originChannel === "android-notification" ? "android-quick-edit-only" : "creator-notification";
   const notificationPolicy = cardRecipientMemberId === undefined ? normalPolicy : "android-quick-edit-and-ios-card-recipient";
   const ledgerDocument = {

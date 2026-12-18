@@ -84,6 +84,19 @@ it('여러 결제를 받으면 가장 최근 한 건만 자동으로 열고 이�
   expect(screen.queryByRole('status')).toBeNull();
 });
 
+it('확정한 지출과 남은 수신함 결과가 함께 와도 첫 자동 편집을 취소하지 않는다', async () => {
+  mount();
+  await act(async () => {
+    const receiveEdits = mockStart.mock.calls[0][2];
+    receiveEdits(['confirmed']);
+    receiveEdits(['replayed']);
+  });
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  expect(mockRouter.replace).toHaveBeenCalledWith('/?edit=confirmed', { scroll: false });
+  fireEvent.click(screen.getByRole('button', { name: '새 결제 1건 편집' }));
+  expect(mockRouter.push).toHaveBeenCalledWith('/?edit=replayed', { scroll: false });
+});
+
 it('기존 입력이나 다른 화면을 자동 전환하지 않는다', async () => {
   window.history.replaceState({}, '', '/assets');
   const view = mount();
