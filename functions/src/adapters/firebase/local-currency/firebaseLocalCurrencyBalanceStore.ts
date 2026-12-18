@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
-import { selectFirstLocalCurrency } from "../home-preferences/firebaseHomePreferenceAtomicStore";
+import { prepareFirstLocalCurrencySelection } from "../home-preferences/firebaseHomePreferenceAtomicStore";
 
 import type {
   BalanceObservationReceipt,
@@ -20,6 +20,10 @@ import {
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+export function balanceObservationReceiptId(householdId: string, observationId: string) {
+  return hash(`${householdId}\u0000${observationId}`);
 }
 
 function instant(value: unknown): string | undefined {
@@ -114,7 +118,11 @@ export class FirebaseLocalCurrencyBalanceStore
     });
   }
 
-  forTransaction(unitOfWork: firestore.Transaction, householdId: string, readMillis?: number): LocalCurrencyBalanceTransaction {
+  forTransaction(
+    unitOfWork: firestore.Transaction, householdId: string,
+    prepared?: { readMillis?: number; selectHome?: () => void },
+  ): LocalCurrencyBalanceTransaction {
+    let readMillis = prepared?.readMillis;
     const household = this.database.collection("households").doc(householdId);
     return {
       readBalance: async (scope, localCurrencyType) => {
@@ -128,18 +136,18 @@ export class FirebaseLocalCurrencyBalanceStore
         const snapshot = await unitOfWork.get(
           household
             .collection("balanceObservationReceipts")
-            .doc(hash(`${householdId}\u0000${observationId}`)),
+            .doc(balanceObservationReceiptId(householdId, observationId)),
         );
         return snapshot.exists
           ? (snapshot.data() as BalanceObservationReceipt)
           : null;
       },
       saveBalance: async (balance) => {
-        // Replay and stale observations do not need Home data. Prepare it only
-        // for a balance write, still before any writes in this transaction.
-        await selectFirstLocalCurrency(
+        // 승인과 함께 저장할 때는 미리 읽어 둔다. 일반 경로는 실제 저장할 때만 읽는다.
+        const selectHome = prepared ? prepared.selectHome : await prepareFirstLocalCurrencySelection(
           this.database, unitOfWork, householdId, balance.localCurrencyType, balance.observedAt,
         );
+        selectHome?.();
         const canonical = household
           .collection("localCurrencyBalances")
           .doc(balance.localCurrencyType);
@@ -181,7 +189,7 @@ export class FirebaseLocalCurrencyBalanceStore
         unitOfWork.set(
           household
             .collection("balanceObservationReceipts")
-            .doc(hash(`${householdId}\u0000${receipt.observationId}`)),
+            .doc(balanceObservationReceiptId(householdId, receipt.observationId)),
           {
             ...receipt,
             schemaVersion: 1,

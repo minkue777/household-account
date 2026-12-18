@@ -100,6 +100,7 @@ export function writeCaptureApproval(
   approval: ReturnType<typeof prepareCaptureApproval>,
   claimSnapshot: firestore.DocumentSnapshot,
   preferences?: firestore.DocumentSnapshot,
+  retryOnDeviceVisit = false,
 ): CaptureTransactionBranchResult {
   const { database, household, command, fingerprintHash, dedup, ids } = approval;
   const { branch, householdId } = command;
@@ -231,6 +232,7 @@ export function writeCaptureApproval(
   });
   new FirebaseTransactionalOutbox(database).append(transaction, {
     eventId: recordedEventId(householdId, command.downstreamKey),
+    retryOnDeviceVisit,
     eventType: "TransactionRecorded.v1",
     householdId,
     aggregateId: ids.transactionId,

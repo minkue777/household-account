@@ -17,11 +17,13 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
   const quickEdit = action === "inbox" && (input as { quickEdit?: unknown }).quickEdit === true;
+  const notificationsOnly = action === "settle" && (input as { notificationsOnly?: unknown }).notificationsOnly === true;
   if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe" &&
       action !== "inbox" && action !== "apply" && action !== "settle" &&
       action !== "prepare" && action !== "confirm" && action !== "enroll" && action !== "pair") invalid();
   const request = deviceRequest(input, ["action", "householdId", "memberId",
     ...(quickEdit ? ["quickEdit"] : []),
+    ...(notificationsOnly ? ["notificationsOnly"] : []),
     ...(action === "pair" ? pairingFields((input as { step?: unknown }).step) : []),
     ...(action === "enroll" ? ["devicePublicKey"] : []),
     ...(action === "apply" ? ["messageId", "body"] : []),
@@ -112,14 +114,17 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
       }
       if (action === "inbox") {
         const generation = membershipGeneration(claim.exists ? claim : binding).membershipGeneration;
-        const [page, pending] = await Promise.all([
+        // 전환 전에 받은 미처리 건을 먼저 비우고 빈 자리에 새 예외만 채웁니다.
+        const [legacy, retries, pending] = await Promise.all([
           transaction.get(root.collection("deviceCaptureInbox")
             .where("status", "==", "stored").orderBy("createdAt", "asc").limit(10)),
+          transaction.get(root.collection("captureSubmissionReceipts")
+            .where("retryAt", ">", 0).orderBy("retryAt", "asc").limit(10)),
           quickEdit && generation ? transaction.get(quickEditRef(root, uid, memberId, generation)) : undefined,
         ]);
-        const rows = page.docs.map(doc => {
+        const rows = [...legacy.docs, ...retries.docs].slice(0, 10).map(doc => {
           const entry = doc.data();
-          if (entry.householdId !== householdId || entry.messageId !== doc.id || !/^[a-f0-9]{64}$/.test(doc.id) ||
+          if (entry.status !== "stored" || entry.householdId !== householdId || entry.messageId !== doc.id || !/^[a-f0-9]{64}$/.test(doc.id) ||
               !entry.packet || typeof entry.packet.ciphertext !== "string" || typeof entry.packet.iv !== "string" ||
               typeof entry.packet.ephemeral !== "string") throw new DeviceRequestError("failed-precondition");
           const { ephemeral, iv, ciphertext } = entry.packet;
@@ -128,7 +133,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
         const quickEditIds = pending ? await takeQuickEdits(transaction, root, pending, memberId) : [];
         return { action, rows, ...(quickEditIds.length ? { quickEditIds } : {}) } as const;
       }
-      if (action === "settle") return { action, householdId, memberId,
+      if (action === "settle") return { action, householdId, memberId, ...(notificationsOnly ? { notificationsOnly: true } : {}),
         ...(request.captureFieldVersion === 1 ? { captureFieldVersion: 1 as const } : {}) } as const;
       const { messageId, body } = request;
       if (typeof messageId !== "string" || !/^[a-f0-9]{64}$/.test(messageId) ||

@@ -11,7 +11,7 @@ import {
 import { HmacShortcutCredentialSecretAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutCredentialInfrastructure";
 import { FirebaseShortcutMessageDiagnosticAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic";
 import { usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
-import { runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
+import { runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCapture";
 import { CaptureMembershipLost } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import {
   createShortcutHttpRequestProcessorApplication,

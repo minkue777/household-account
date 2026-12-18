@@ -133,8 +133,8 @@ function expiry(occurredAt: string) {
   );
 }
 
-/** 잔액과 홈 선택을 한 번에 기록한다. 이미 선택한 가구는 잔액 목록을 읽지 않는다. */
-export async function selectFirstLocalCurrency(
+/** 결제와 잔액을 함께 저장할 때도 모든 읽기가 끝난 뒤 홈 선택을 기록한다. */
+export async function prepareFirstLocalCurrencySelection(
   database: firestore.Firestore,
   transaction: firestore.Transaction,
   householdId: string,
@@ -161,16 +161,18 @@ export async function selectFirstLocalCurrency(
   const selection = autoSelectFirstLocalCurrency(current, available);
   if (!selection.changed || selection.selectedType === undefined) return;
   const version = current.aggregateVersion + 1;
-  transaction.set(preference, { householdId, left: current.left, right: current.right,
-    selectedLocalCurrencyType: selection.selectedType, aggregateVersion: version, schemaVersion: 2,
-    updatedAt: FieldValue.serverTimestamp(), ...(!canonical.exists ? { createdAt: FieldValue.serverTimestamp() } : {}) }, { merge: true });
-  transaction.set(household, { selectedLocalCurrencyType: selection.selectedType, homeSummaryConfigVersion: version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  new FirebaseTransactionalOutbox(database).append(transaction, {
-    eventId: `${hash(`${householdId}\u0000home-auto-select\u0000${version}`)}-home-preference`, eventType: "HomeConfigurationChanged.v1",
-    householdId, aggregateId: `home-preferences:${householdId}`, aggregateVersion: version, occurredAt,
-    correlationId: `home-auto-select:${householdId}`, causationId: `local-currency:${type}`,
-    payload: { changedField: "local-currency", left: current.left, right: current.right, selectedLocalCurrencyType: selection.selectedType },
-  });
+  return () => {
+    transaction.set(preference, { householdId, left: current.left, right: current.right,
+      selectedLocalCurrencyType: selection.selectedType, aggregateVersion: version, schemaVersion: 2,
+      updatedAt: FieldValue.serverTimestamp(), ...(!canonical.exists ? { createdAt: FieldValue.serverTimestamp() } : {}) }, { merge: true });
+    transaction.set(household, { selectedLocalCurrencyType: selection.selectedType, homeSummaryConfigVersion: version, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    new FirebaseTransactionalOutbox(database).append(transaction, {
+      eventId: `${hash(`${householdId}\u0000home-auto-select\u0000${version}`)}-home-preference`, eventType: "HomeConfigurationChanged.v1",
+      householdId, aggregateId: `home-preferences:${householdId}`, aggregateVersion: version, occurredAt,
+      correlationId: `home-auto-select:${householdId}`, causationId: `local-currency:${type}`,
+      payload: { changedField: "local-currency", left: current.left, right: current.right, selectedLocalCurrencyType: selection.selectedType },
+    });
+  };
 }
 
 export class FirebaseHomePreferenceAtomicStore

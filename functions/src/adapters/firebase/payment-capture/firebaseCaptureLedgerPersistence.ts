@@ -20,19 +20,25 @@ type CaptureWrite =
   | ReturnType<typeof prepareCaptureApproval>
   | { kind: "cancellation"; command: CaptureCancellationPersistenceCommand };
 
+export function ledgerReceiptRef(database: firestore.Firestore, householdId: string, downstreamKey: string) {
+  return database.collection("commandReceipts").doc(RECEIPT_CONTEXT)
+    .collection("receipts").doc(commandReceiptId(householdId, downstreamKey));
+}
+
 // 기기 동반 처리와 공개키로 바로 저장한 승인은 같은 영수증을 사용합니다.
 export function captureLedgerReceipt(database: firestore.Firestore, write: CaptureWrite) {
   const { householdId, downstreamKey } = write.command;
-  const reference = database.collection("commandReceipts").doc(RECEIPT_CONTEXT)
-    .collection("receipts").doc(commandReceiptId(householdId, downstreamKey));
+  const reference = ledgerReceiptRef(database, householdId, downstreamKey);
   const payloadFingerprint = branchPayloadFingerprint(write.command);
   const terminalAt = write.kind === "approval" ? write.command.branch.occurredAt : write.command.branch.observedAt;
   return {
     reference,
     payloadFingerprint,
-    save(transaction: firestore.Transaction, result: CaptureTransactionBranchResult, membershipGeneration?: string) {
+    save(transaction: firestore.Transaction, result: CaptureTransactionBranchResult, membershipGeneration?: string,
+      deviceReceipt?: { messageId: string; fingerprint: string }) {
       transaction.create(reference, {
         householdId, downstreamKey, result, payloadFingerprint,
+        ...(deviceReceipt ? { deviceReceipt } : {}),
         ...(membershipGeneration ? { membershipGeneration } : {}),
         status: "completed", terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
         schemaVersion: 1, createdAt: FieldValue.serverTimestamp(),

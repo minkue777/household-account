@@ -1,15 +1,16 @@
-import { FieldValue, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { FieldValue, type DocumentData, type DocumentReference, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import type { CaptureTransactionBranchResult } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
 import type {
   CaptureSubmissionCommand, CaptureSubmissionOutcome,
 } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureSubmissionInputPort";
 import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
-import { membershipGeneration } from "../access/firebaseAccessPersistence";
+import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { membershipGeneration, sha256 } from "../access/firebaseAccessPersistence";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 import { deterministicIds, incomingApprovalFingerprint } from "./captureLedgerIdentity";
 import { approvalFields, unchangedApproval } from "./deviceQuickEdits";
-import { deviceCaptureMessageId, deviceCaptureProof, requireCaptureMember, validCaptureId } from "./deviceCaptureInbox";
+import { deviceCaptureMessageId, deviceCaptureProof, requireCaptureMember, validCaptureId } from "./deviceCapture";
 import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 
 export interface DeviceReplayActor {
@@ -29,7 +30,18 @@ export interface DeviceReplayResult {
   transactionId?: string;
 }
 
-class SenderMembershipEnded extends CaptureMembershipLost {}
+class SenderMembershipEnded extends CaptureMembershipLost {
+  constructor(readonly alreadyHeld: boolean) { super(); }
+}
+
+// 완료 후에는 같은 원문에 대한 재시도만 인정합니다. 이전 형식은 봉인된 원문으로 검증합니다.
+function matchesInput(row: DocumentData, householdId: string, key: string, input: DeviceReplayInput) {
+  if (row.householdId !== householdId || row.messageId !== input.messageId ||
+      !["stored", "applied", "held"].includes(row.status)) return false;
+  if (!row.packet) return row.status === "applied" && row.inputDigest === sha256(input.payload);
+  return row.proof === deviceCaptureProof(householdId, input.messageId, row.membershipGeneration,
+    key, row.packet, input.payload);
+}
 
 // 발신자는 수신 시점의 회원이고 실행자는 현재 앱을 연 회원이다. 각 쓰기 트랜잭션에서
 // 두 사람의 소속과 권한을 확인하며 거래의 작성자·카드·규칙은 항상 발신자 기준이다.
@@ -63,11 +75,8 @@ export class DeviceReplayAccess extends FirebaseCaptureWriteAccess {
     const settings = config.data();
     if (!isDeviceOnlyHousehold(householdId) || !matchesDevicePilot(householdId, settings, root.data()) ||
         root.data()?.householdId !== householdId || settings?.inboxReady !== true ||
-        typeof settings.inboxPublicKey !== "string" || row?.householdId !== householdId ||
-        row.messageId !== this.input.messageId || row.membershipGeneration !== this.membershipGeneration ||
-        !["stored", "applied", "held"].includes(row.status) || !row.packet ||
-        row.proof !== deviceCaptureProof(householdId, row.messageId, this.membershipGeneration,
-          settings.inboxPublicKey, row.packet, this.input.payload)) throw new CaptureMembershipLost();
+        typeof settings.inboxPublicKey !== "string" || !row || row.membershipGeneration !== this.membershipGeneration ||
+        !matchesInput(row, householdId, settings.inboxPublicKey, this.input)) throw new CaptureMembershipLost();
     const current = await this.resolver.resolve(principalUid, undefined, { claim: claim ?? origin, transaction });
     if (current.kind !== "active" || current.householdId !== householdId ||
         current.memberId !== actingMemberId || current.membershipGeneration !== callerGeneration) throw new CaptureMembershipLost();
@@ -79,7 +88,7 @@ export class DeviceReplayAccess extends FirebaseCaptureWriteAccess {
         return !member || member.status === "removed" || member.lifecycleState === "removed" ||
           member.lifecycleState === "deleted" || member.removedAt != null || member.deletedAt != null;
       });
-    if (row.status === "held" || (row.status === "stored" && ended)) throw new SenderMembershipEnded();
+    if (row.status === "held" || (row.status === "stored" && ended)) throw new SenderMembershipEnded(row.status === "held");
     await this.verifySender(transaction, origin, docs[0]);
     requireCaptureMember(householdId, principalId, senderMemberId!, binding.data(), profile.data());
     return docs;
@@ -87,16 +96,6 @@ export class DeviceReplayAccess extends FirebaseCaptureWriteAccess {
 
   async check(transaction: Transaction) {
     return (await this.read(transaction, this.target))[0].data()!.status;
-  }
-
-  async begin(transaction: Transaction) {
-    try {
-      return await this.check(transaction);
-    } catch (error) {
-      if (!(error instanceof SenderMembershipEnded)) throw error;
-      transaction.update(this.target, { status: "held", holdReason: "sender-membership-ended" });
-      return "held";
-    }
   }
 }
 
@@ -129,16 +128,21 @@ export async function applyDeviceCapture(
       typeof input.payload !== "string" || !input.payload || input.payload.length > 1_048_576) {
     throw new Error("DEVICE_CAPTURE_INVALID");
   }
-  const target = db.collection("households").doc(householdId).collection("deviceCaptureInbox").doc(input.messageId);
+  const root = db.collection("households").doc(householdId);
   const resolver = new FirebaseCaptureMembershipResolver(db);
-  const [snapshot, config, claim] = await db.getAll(target, db.doc("operations/devicePrivacyPilot"), resolver.claimReference(principalUid));
+  const [legacy, receipt, config, claim] = await db.getAll(
+    root.collection("deviceCaptureInbox").doc(input.messageId),
+    root.collection("captureSubmissionReceipts").doc(input.messageId),
+    db.doc("operations/devicePrivacyPilot"), resolver.claimReference(principalUid));
+  const snapshot = legacy.exists ? legacy : receipt;
+  const target = snapshot.ref;
   const row = snapshot.data();
   const generation = row?.membershipGeneration;
   const key = config.data()?.inboxPublicKey;
   const current = membershipGeneration(claim);
   if (!current.membershipGeneration || (caller.membershipGeneration !== undefined && current.membershipGeneration !== caller.membershipGeneration) ||
-      !row?.packet || typeof generation !== "string" || typeof key !== "string" ||
-      deviceCaptureProof(householdId, input.messageId, generation, key, row.packet, input.payload) !== row.proof) {
+      !row || typeof generation !== "string" || typeof key !== "string" ||
+      !matchesInput(row, householdId, key, input)) {
     throw new CaptureMembershipLost();
   }
   // 서버 전용 문서에 결합된 원래 문자열만 JSON으로 연다. 단말이 구성한 명령은 받지 않는다.
@@ -150,8 +154,25 @@ export async function applyDeviceCapture(
   const sender = { ...actor, membershipGeneration: generation };
   const access = new DeviceReplayAccess(db, resolver, { ...caller, membershipGeneration: current.membershipGeneration },
     sender, target, input);
+  // 원장이 확정한 중복 키는 유지합니다. 처리 중에만 쓰는 예약은 해당 요청이 끝날 때 함께 해제합니다.
+  async function releaseReservation(tx: Transaction) {
+    const fingerprint = incomingApprovalFingerprint(command);
+    if (!fingerprint) return;
+    const reservation = root.collection("deviceCaptureDedup").doc(fingerprint);
+    if ((await tx.get(reservation)).data()?.messageId === input.messageId) tx.delete(reservation);
+  }
   const { status, recorded } = await db.runTransaction(async tx => {
-    const status = await access.begin(tx);
+    let status: "stored" | "applied";
+    try {
+      status = await access.check(tx);
+    } catch (error) {
+      if (!(error instanceof SenderMembershipEnded)) throw error;
+      if (!error.alreadyHeld) {
+        await releaseReservation(tx);
+        tx.update(target, { status: "held", holdReason: "sender-membership-ended", ...(legacy.exists ? {} : { retryAt: 0 }) });
+      }
+      return { status: "held" };
+    }
     const recorded = status === "stored" && row.approvalRecorded === true
       ? await recordedApproval(tx, db, householdId, command) : undefined;
     return { status, recorded };
@@ -166,7 +187,12 @@ export async function applyDeviceCapture(
   // 중단되면 원장의 기존 멱등 영수증으로 이어서 처리한다. 동시 실행 중 한 요청만 결과를 받는다.
   const applied = await db.runTransaction(async transaction => {
     if (await access.check(transaction) === "applied") return false;
-    transaction.update(target, { status: "applied", appliedAt: FieldValue.serverTimestamp() });
+    await releaseReservation(transaction);
+    transaction.update(target, {
+      status: "applied", appliedAt: FieldValue.serverTimestamp(),
+      ...(legacy.exists ? {} : { retryAt: 0, expiresAt: firestoreTtlAfter(new Date()) }),
+      inputDigest: sha256(input.payload), packet: FieldValue.delete(), proof: FieldValue.delete(),
+    });
     return true;
   });
   if (!applied) return { status: "duplicate" };

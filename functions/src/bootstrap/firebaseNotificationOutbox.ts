@@ -1,8 +1,11 @@
+import { FieldValue } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { db, messaging, REGION } from "../config";
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
+import { FirebaseCaptureMembershipResolver } from "../adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
+import { CaptureMembershipLost } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import { createDeliveryAssuranceApplication } from "../contexts/notifications/application/deliveryAssuranceApplication";
 import { createNotificationOutboxDispatchApplication } from "../contexts/notifications/application/notificationOutboxDispatchApplication";
 import { createNotificationTargetPlanner } from "../contexts/notifications/public";
@@ -35,15 +38,20 @@ const dispatcher = createDispatcher(new FirebaseDeliveryAssuranceStore(db));
 
 type NotificationEnvelope = Parameters<typeof dispatcher.consume>[0];
 
+async function finish(snapshot: FirebaseFirestore.DocumentSnapshot, kind: string, code?: string) {
+  const terminalAt = new Date().toISOString();
+  await snapshot.ref.update({
+    notificationConsumerStatus: kind,
+    ...(code ? { notificationConsumerCode: code } : {}),
+    ...(snapshot.get("deviceCaptureRetry") ? { deviceCaptureRetry: FieldValue.delete() } : {}),
+    notificationConsumerProcessedAt: terminalAt, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
+  }, { lastUpdateTime: snapshot.updateTime! });
+}
+
 async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: NotificationEnvelope, consumer = dispatcher) {
   const result = await consumer.consume(event);
   if (result.kind === "Ignored") return;
-  const terminalAt = new Date().toISOString();
-  await snapshot.ref.update({
-    notificationConsumerStatus: result.kind,
-    ...("code" in result ? { notificationConsumerCode: result.code } : {}),
-    notificationConsumerProcessedAt: terminalAt, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
-  }, { lastUpdateTime: snapshot.updateTime! });
+  await finish(snapshot, result.kind, "code" in result ? result.code : undefined);
   return result.status;
 }
 
@@ -51,6 +59,62 @@ async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: Not
 export async function dispatchDeviceNotification(householdId: string, eventId: string, expenseId: string) {
   if (!isKmsAccountRequest(householdId) && !deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
   return dispatchExpense(householdId, eventId, expenseId);
+}
+
+// 접속한 기기와 원승인 발신자가 다를 수 있습니다. 발신자가 탈퇴 후 같은 계정으로
+// 돌아와도 승인 영수증에 기록된 가입 세대가 달라지므로 이전 알림을 보내지 않습니다.
+async function canRetryCapture(householdId: string, event: FirebaseFirestore.DocumentData) {
+  const { requireCaptureMember, validCaptureId } = await import("../adapters/firebase/payment-capture/deviceCapture");
+  const { recordedEventId } = await import("../adapters/firebase/payment-capture/firebaseCaptureApproval");
+  const { ledgerReceiptRef } = await import("../adapters/firebase/payment-capture/firebaseCaptureLedgerPersistence");
+  const { aggregateId, correlationId, payload } = event;
+  const creator = payload?.creatorMemberId;
+  if (!validCaptureId(creator) || !validCaptureId(aggregateId) || !text(correlationId) ||
+      recordedEventId(householdId, correlationId) !== event.eventId || event.aggregateVersion !== 1) return false;
+  const root = db.collection("households").doc(householdId);
+  const [entry, profile, receipt] = await db.getAll(
+    root.collection("ledgerTransactions").doc(aggregateId), root.collection("members").doc(creator),
+    ledgerReceiptRef(db, householdId, correlationId), {
+      fieldMask: ["householdId", "lifecycleState", "deletedAt", "aggregateVersion", "transactionType", "creatorMemberId",
+        "status", "memberId", "linkedPrincipalUid", "removedAt", "membershipGeneration", "deviceReceipt"],
+    });
+  const expense = entry.data();
+  const uid = profile.get("linkedPrincipalUid");
+  if (!validCaptureId(uid) || expense?.householdId !== householdId || expense.creatorMemberId !== creator ||
+      expense.transactionType !== "expense" || expense.lifecycleState !== "active" || expense.deletedAt != null ||
+      expense.aggregateVersion !== 1 || receipt.get("householdId") !== householdId ||
+      receipt.get("status") !== "completed" || !receipt.get("deviceReceipt")) return false;
+  const [sender, binding] = await Promise.all([
+    new FirebaseCaptureMembershipResolver(db).resolve(uid), root.collection("memberships").doc(uid).get(),
+  ]);
+  if (sender.kind !== "active" || sender.householdId !== householdId || sender.memberId !== creator ||
+      !sender.membershipGeneration || sender.membershipGeneration !== receipt.get("membershipGeneration")) return false;
+  try {
+    requireCaptureMember(householdId, uid, creator, binding.data(), profile.data());
+    return true;
+  } catch (error) {
+    if (error instanceof CaptureMembershipLost) return false;
+    throw error;
+  }
+}
+
+export async function retryDeviceCaptureNotifications(householdId: string): Promise<boolean> {
+  if (!deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
+  const limit = 10;
+  const pending = await db.collection("outboxEvents").where("deviceCaptureRetry", "==", householdId).limit(limit).get();
+  const results = await Promise.allSettled(pending.docs.map(async snapshot => {
+    const event = snapshot.data();
+    if (event.householdId !== householdId || event.eventId !== snapshot.id || event.eventType !== "TransactionRecorded" ||
+        event.payload?.deviceDelivery !== true) throw new Error("OUTBOX_EVENT_ENVELOPE_INVALID");
+    if (notificationOutboxConsumerAlreadyTerminal(event)) {
+      await snapshot.ref.update({ deviceCaptureRetry: FieldValue.delete() }, { lastUpdateTime: snapshot.updateTime });
+      return;
+    }
+    return dispatchDeviceNotification(householdId, event.eventId, event.aggregateId);
+  }));
+  const failed = results.find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+  return pending.size < limit;
 }
 
 type CapturePreview = { merchantName: string; amountInWon: number };
@@ -71,9 +135,18 @@ async function dispatchExpense(householdId: string, eventId: string, expenseId: 
       payload.transactionId !== expenseId || data.eventVersion !== 1 || (preview && data.eventType !== "TransactionRecorded") ||
       !["TransactionRecorded", "CaptureDuplicateObserved", "HouseholdNotificationRequested"].includes(data.eventType) ||
       !Number.isFinite(Date.parse(data.occurredAt))) throw new Error("OUTBOX_EVENT_ENVELOPE_INVALID");
-  // 'sending' 선점 전에 기기 응답을 확인한다. 끊기면 원장 영수증부터 다시 시도한다.
+  // 발송 선점 전에 기기 응답을 확인합니다. 응답이 끊기면 발송 대기 표시를 유지합니다.
+  if (!preview && data.deviceCaptureRetry === householdId) {
+    if (!deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
+    if (!await canRetryCapture(householdId, data)) return finish(snapshot, "NoTarget");
+    const current = await new FirebaseDeliveryAssuranceStore(db).readExpensePreview(householdId, expenseId, true);
+    if (!current) return finish(snapshot, "NoTarget");
+    // 기기 응답을 기다리는 사이에 거래가 바뀌면 최초 승인 알림을 보내지 않습니다.
+    preview = { merchantName: current.merchant, amountInWon: current.amountInWon };
+  }
   const store = new FirebaseDeliveryAssuranceStore(db, preview && { ...preview, householdId, expenseId });
-  await store.readExpensePreview(householdId, expenseId, true);
+  const current = await store.readExpensePreview(householdId, expenseId, true);
+  if (!current && data.deviceCaptureRetry === householdId) return finish(snapshot, "NoTarget");
   await dispatch(snapshot, { householdId, eventId, eventType: data.eventType + ".v1",
     occurredAt: data.occurredAt, aggregateId: expenseId, payload }, preview ? createDispatcher(store) : dispatcher);
 }

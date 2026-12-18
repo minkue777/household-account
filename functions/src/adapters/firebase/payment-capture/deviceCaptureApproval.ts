@@ -14,11 +14,11 @@ export interface ImmediateApproval {
   readonly preview: { merchantName: string; amountInWon: number };
 }
 
-// 설정·승인키·영수증을 수신함과 같은 트랜잭션에서 읽습니다. 과거 거래를 열어야
-// 하거나 분류를 확정할 수 없으면 원장을 건드리지 않고 기존 기기 처리로 넘깁니다.
+// 발신 권한, 분류, 중복 판정과 원장 저장을 한 트랜잭션에서 처리합니다.
 export async function recordDeviceApproval(
   db: Firestore, transaction: Transaction, command: CaptureSubmissionCommand, claim: DocumentSnapshot,
-  membershipGeneration: string, publicKey: string,
+  ledgerReceipt: DocumentSnapshot, membershipGeneration: string, publicKey: string,
+  deviceReceipt: { messageId: string; fingerprint: string },
 ): Promise<ImmediateApproval | "conflict" | undefined> {
   const { householdId, actingMemberId } = command.actor;
   if (!householdId || !actingMemberId || claim.exists || command.envelope.paymentObservation?.observationType !== "approval") return;
@@ -37,14 +37,16 @@ export async function recordDeviceApproval(
         const write = prepareCaptureApproval(db, approval);
         if (write.dedup.path !== claim.ref.path) throw new Error("DEVICE_APPROVAL_MISMATCH");
         const receipt = captureLedgerReceipt(db, write);
-        const [existing, preferences] = await transaction.getAll(receipt.reference, ...write.preferenceRefs,
-          { fieldMask: ["householdId", "status", "androidCardRecipients"] });
-        if (existing.exists) return { kind: "rejected", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+        if (receipt.reference.path !== ledgerReceipt.ref.path) throw new Error("DEVICE_APPROVAL_MISMATCH");
+        if (ledgerReceipt.exists) return { kind: "rejected", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+        const [preferences] = write.preferenceRefs.length ? await transaction.getAll(...write.preferenceRefs,
+          { fieldMask: ["androidCardRecipients"] }) : [];
         forwardToFamily = captureCardRecipient(write, preferences) !== undefined;
         enableCaptureWrites(transaction, householdId, publicKey);
-        const result = writeCaptureApproval(transaction, write, claim, preferences);
+        const result = writeCaptureApproval(transaction, write, claim, preferences,
+          forwardToFamily || command.envelope.originChannel === "ios-shortcut");
         if (result.kind !== "recorded") throw new Error("DEVICE_APPROVAL_MISMATCH");
-        receipt.save(transaction, result, membershipGeneration);
+        receipt.save(transaction, result, membershipGeneration, deviceReceipt);
         return result;
       },
     },

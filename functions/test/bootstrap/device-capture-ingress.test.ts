@@ -28,7 +28,7 @@ const typed = {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.doUnmock("../../src/config");
-  vi.doUnmock("../../src/adapters/firebase/payment-capture/deviceCaptureInbox");
+  vi.doUnmock("../../src/adapters/firebase/payment-capture/deviceCapture");
   vi.restoreAllMocks();
 });
 
@@ -55,14 +55,14 @@ async function setup(householdId = id) {
   memory.seed("households/" + householdId + "/members/member", { ...member, linkedPrincipalUid: "user" });
   memory.seed("operations/devicePrivacyPilot", { version: 1, householdId: id, inboxReady: true,
     inboxPublicKey: generateKeyPairSync("x25519").publicKey.export({ format: "jwk" }).x });
-  const enqueue = vi.fn<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox").enqueueDeviceCapture>()
+  const enqueue = vi.fn<typeof import("../../src/adapters/firebase/payment-capture/deviceCapture").submitDeviceCapture>()
     .mockResolvedValue("queued");
   const send = vi.fn(async (_message: unknown) => "synthetic");
   vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3", messaging: { send } }));
-  vi.doMock("../../src/adapters/firebase/payment-capture/deviceCaptureInbox", async () => ({
-    ...await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox")>(
-      "../../src/adapters/firebase/payment-capture/deviceCaptureInbox"),
-    enqueueDeviceCapture: enqueue,
+  vi.doMock("../../src/adapters/firebase/payment-capture/deviceCapture", async () => ({
+    ...await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCapture")>(
+      "../../src/adapters/firebase/payment-capture/deviceCapture"),
+    submitDeviceCapture: enqueue,
   }));
   const { submitCaptureEnvelope, submitAndroidRawNotification } = await import("../../src/bootstrap/firebaseCaptureSubmission");
   const { submitNotificationDiagnostic } = await import("../../src/bootstrap/firebaseNotificationDiagnostic");
@@ -112,9 +112,9 @@ async function readyForImmediateCapture() {
   const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
   snapshot.createTime = Timestamp.fromMillis(1000);
   onTestFinished(() => { delete snapshot.createTime; });
-  const inbox = await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox")>(
-    "../../src/adapters/firebase/payment-capture/deviceCaptureInbox");
-  enqueue.mockImplementation(inbox.enqueueDeviceCapture);
+  const inbox = await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCapture")>(
+    "../../src/adapters/firebase/payment-capture/deviceCapture");
+  enqueue.mockImplementation(inbox.submitDeviceCapture);
   const deviceKey = Buffer.alloc(32, 8);
   const info = Buffer.from(JSON.stringify(["device-inbox-private-v1", id]));
   const seed = Buffer.from(hkdfSync("sha256", deviceKey, Buffer.alloc(32), info, 32));
@@ -144,26 +144,39 @@ async function readyForImmediateCapture() {
   const rows = () => memory.documentsInCollection(root + "ledgerTransactions");
   const decode = (path: string) => decodeProtectedDocument(deviceKey, id, path, memory.document(path)!);
   // 앱이 열리기 전에는 기기에서 읽기/쓰기를 수행할 방법이 없습니다.
-  function connect() {
+  function linkDevice() {
     vi.spyOn(DeviceWork.prototype, "read").mockImplementation(async (path, fields) => openMap(deviceKey, id, path, fields));
     vi.spyOn(DeviceWork.prototype, "write").mockImplementation(async (path, values) =>
       Object.fromEntries(Object.entries(values).map(([name, value]) => [name, sealField(deviceKey, id, path, name, value)])));
-    return (index = 0) => {
+  }
+  const session = { householdId: id, uid: "user", memberId: "member", session: "b".repeat(64) };
+  function connect() {
+    linkDevice();
+    return (index = 0, balanceOnly = false) => {
       const command = enqueue.mock.calls[index][1];
-      return runDeviceWork(db, { householdId: id, uid: "user", memberId: "member", session: "b".repeat(64) },
-        () => replayDeviceCapture(actor, { messageId: inbox.deviceCaptureMessageId(command), payload: JSON.stringify(command) }));
+      const { paymentObservation: _payment, ...balance } = command.envelope;
+      const payload = balanceOnly
+        ? { actor: command.actor, rootIdempotencyKey: command.rootIdempotencyKey, envelope: balance } : command;
+      return runDeviceWork(db, session, () => replayDeviceCapture(actor, {
+        messageId: inbox.deviceCaptureMessageId(command), payload: JSON.stringify(payload),
+      }));
     };
+  }
+  async function retryNotifications() {
+    linkDevice();
+    const { retryDeviceCaptureNotifications } = await import("../../src/bootstrap/firebaseNotificationOutbox");
+    return runDeviceWork(db, session, () => retryDeviceCaptureNotifications(id));
   }
   const { accessDevicePilot } = await import("../../src/adapters/firebase/privacy/devicePilotStore");
   const inboxPage = (quickEdit = true) => accessDevicePilot(db, "user", {
     householdId: id, memberId: "member", action: "inbox", ...(quickEdit ? { quickEdit } : {}),
   });
-  return { ...fixture, rows, decode, root, connect, inboxPage };
+  return { ...fixture, rows, decode, root, connect, inboxPage, retryNotifications };
 }
 
 describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
   it("앱을 닫은 동안 승인·분류·상세 알림을 끝내고 기기에서 같은 지출을 다시 만들지 않는다", async () => {
-    const { shortcut, memory, root, rows, decode, send, connect, unavailable } = await readyForImmediateCapture();
+    const { shortcut, memory, root, rows, decode, send, inboxPage, unavailable } = await readyForImmediateCapture();
     for (let n = 0; n < 2; n++) await expect(shortcut(message)).resolves.toEqual({ status: 204, body: "" });
     expect(rows()).toHaveLength(1);
     expect(decode(rows()[0].path)).toMatchObject({ amountInWon: 10000, merchant: "테스트 상점",
@@ -171,8 +184,10 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(JSON.stringify(memory.paths().map(path => memory.document(path)))).not.toContain("합성가맹점");
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ notification: { title: "테스트 상점 10,000원 결제" } }));
-    expect(memory.documentsInCollection(root + "deviceCaptureInbox")[0].value.status).toBe("applied");
-    await expect(connect()()).resolves.toEqual({ status: "duplicate" });
+    expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(0);
+    expect(memory.documentsInCollection(root + "deviceCaptureDedup")).toHaveLength(0);
+    expect(memory.documentsInCollection(root + "captureSubmissionReceipts")).toHaveLength(0);
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(unavailable).not.toHaveBeenCalled();
   });
 
@@ -188,8 +203,11 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(decode(entry.path)).toMatchObject({ merchant: "테스트 상점", amountInWon: 10000, categoryId: "food" });
     memory.remove(root + "registeredCards/토스");
     memory.remove(root + "categoryCatalog/current");
-    const [receipt] = memory.documentsInCollection(root + "deviceCaptureInbox");
-    expect(receipt.value.status).toBe("applied");
+    for (const name of ["deviceCaptureInbox", "deviceCaptureDedup", "captureSubmissionReceipts"]) {
+      expect(memory.documentsInCollection(root + name)).toHaveLength(0);
+    }
+    const [receipt] = memory.documentsInCollection("commandReceipts/payment-capture-ledger/receipts");
+    expect(receipt.value.status).toBe("completed");
     expect(receipt.value).not.toHaveProperty("packet");
     expect(memory.document(root + "deviceSignals/captures")).toEqual({ changedAt: expect.anything() });
     await expect(inboxPage(false)).resolves.toEqual({ action: "inbox", rows: [] });
@@ -255,7 +273,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     vi.setSystemTime(new Date(raw.notification.postedAt));
     if (retry) {
       const adapter = await import("../../src/adapters/firebase/payment-capture/deviceCaptureBalance");
-      vi.spyOn(adapter, "tryRecordDeviceBalance").mockRejectedValueOnce(new Error("offline"));
+      vi.spyOn(adapter, "prepareDeviceBalance").mockRejectedValueOnce(new Error("offline"));
     }
     await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard", notification: {
       postedAt: raw.notification.postedAt, title: "결제 완료 3,500원",
@@ -265,7 +283,11 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(decode(entry.path)).toMatchObject({ amountInWon: 3500, localCurrencyType: "gyeonggi" });
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", quickEditIds: [entry.path.split("/").at(-1)],
       rows: retry ? [{ messageId: expect.any(String), packet: expect.any(Object) }] : [] });
-    if (retry) await expect(connect()()).resolves.toEqual({ status: "applied" });
+    if (retry) {
+      const replay = connect();
+      await expect(replay()).rejects.toThrow();
+      await expect(replay(0, true)).resolves.toEqual({ status: "applied" });
+    }
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(rows()).toEqual([entry]);
     expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
@@ -273,7 +295,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
   });
 
   it("Android 지정 카드 승인은 다른 가구원의 iPhone에 즉시 알리고 기기 재처리 때 다시 보내지 않는다", async () => {
-    const { submitCaptureEnvelope, context, memory, root, send, connect, unavailable } = await readyForImmediateCapture();
+    const { submitCaptureEnvelope, context, memory, root, send, retryNotifications, unavailable } = await readyForImmediateCapture();
     memory.seed(root + "notificationRecipientPreferences/member", { androidCardRecipients: { "국민:1234": "recipient" } });
     memory.seed(root + "members/recipient", { lifecycleState: "active" });
     memory.seed("notificationEndpoints/recipient", { ...memory.document("notificationEndpoints/endpoint"),
@@ -283,7 +305,8 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(memory.documentsInCollection("outboxEvents")[0].value.payload).toMatchObject({ cardRecipientMemberId: "recipient" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ notification: { title: "가맹점 A 12,000원 결제" } }));
-    await expect(connect()()).resolves.toMatchObject({ status: "applied" });
+    expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(0);
+    await retryNotifications();
     expect(send).toHaveBeenCalledTimes(1);
     expect(unavailable).not.toHaveBeenCalled();
   });
@@ -294,19 +317,20 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(rows()).toHaveLength(1);
     await submitCaptureEnvelope.run({ ...typed, observationId: "second" }, context);
     expect(rows()).toHaveLength(1);
-    expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(1);
+    expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(0);
     await submitCaptureEnvelope.run({ ...typed, observationId: "cancel",
       paymentObservation: { ...typed.paymentObservation, observationType: "cancellation", branchId: "payment-cancel" } }, context);
     expect(rows()).toHaveLength(1);
     const replay = connect();
-    await expect(replay(0)).resolves.toMatchObject({ status: "applied" });
+    await expect(replay(0)).rejects.toThrow();
     await expect(replay(2)).resolves.toMatchObject({ status: "applied" });
+    await expect(replay(2)).resolves.toEqual({ status: "duplicate" });
     expect(rows()).toHaveLength(0);
     expect(unavailable).not.toHaveBeenCalled();
   });
 
   it("알림이 지연돼도 최초 승인과 잔액을 즉시 저장하고 다음 연결에서 알림만 보낸다", async () => {
-    const { shortcut, rows, memory, root, connect, send, decode, unavailable } = await readyForImmediateCapture();
+    const { shortcut, rows, memory, root, retryNotifications, send, decode, unavailable } = await readyForImmediateCapture();
     const { FirebaseDeliveryAssuranceStore } = await import("../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters");
     vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "readExpensePreview").mockRejectedValueOnce(new Error("delivery"));
     await expect(shortcut("[카드알림]\n결제 완료 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 96,500원"))
@@ -317,30 +341,43 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
     expect(memory.documentsInCollection(root + "balanceObservationReceipts")).toHaveLength(1);
     expect(send).not.toHaveBeenCalled();
-    const replay = connect();
-    await expect(replay()).resolves.toEqual({ status: "applied" });
-    await expect(replay()).resolves.toEqual({ status: "duplicate" });
+    expect(memory.documentsInCollection(root + "deviceCaptureInbox")).toHaveLength(0);
+    expect(memory.documentsInCollection(root + "captureSubmissionReceipts").some(r => r.value.packet)).toBe(false);
+    expect(memory.document(root + "deviceSignals/captures")).toEqual({
+      changedAt: expect.anything(), notificationRetry: expect.any(String),
+    });
+    await retryNotifications();
+    await retryNotifications();
+    expect(memory.documentsInCollection("outboxEvents").some(r => r.value.deviceCaptureRetry)).toBe(false);
     expect(rows()).toEqual([entry]);
     expect(decode(root + "localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 96500, balanceVersion: 1 });
     expect(send).toHaveBeenCalledTimes(1);
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it("iOS 알림 재시도 전에 취소된 지출은 새 알림을 보내지 않고 삭제 상태를 유지한다", async () => {
-    const { shortcut, rows, memory, connect, send, unavailable } = await readyForImmediateCapture();
+  it.each(["delete", "edit", "rejoined"])("iOS 알림 재시도 전 지출이나 회원이 바뀌면 발송하지 않는다 (%s)", async change => {
+    const { shortcut, rows, memory, retryNotifications, send, unavailable, db } = await readyForImmediateCapture();
     const { FirebaseDeliveryAssuranceStore } = await import("../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters");
     vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "readExpensePreview").mockRejectedValueOnce(new Error("delivery"));
     await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
     const [entry] = rows();
-    memory.seed(entry.path, { ...entry.value, lifecycleState: "deleted", deletedAt: "2026-12-18T08:51:00+09:00" });
-    await expect(connect()()).resolves.toEqual({ status: "applied" });
-    expect(rows()[0].value.lifecycleState).toBe("deleted");
+    if (change === "delete") memory.seed(entry.path, { ...entry.value, lifecycleState: "deleted", deletedAt: "2026-12-18T08:51:00+09:00" });
+    if (change === "edit") memory.seed(entry.path, { ...entry.value, aggregateVersion: 2 });
+    if (change === "rejoined") {
+      const claim = new FirebaseHouseholdCommandMembershipAdapter(db).claimReference("user").path;
+      memory.seed(claim, { ...memory.document(claim), aggregateVersion: 2 });
+    }
+    const previous = rows();
+    expect(memory.documentsInCollection("outboxEvents").some(r => r.value.deviceCaptureRetry === id)).toBe(true);
+    await retryNotifications();
+    expect(rows()).toEqual(previous);
+    expect(memory.documentsInCollection("outboxEvents").some(r => r.value.deviceCaptureRetry)).toBe(false);
     expect(send).not.toHaveBeenCalled();
     expect(unavailable).not.toHaveBeenCalled();
   });
 
   it.each(["iOS", "Android"])("%s 잔액만 수신해도 첫 잔액은 바로 표시하고 지출·알림을 생성하지 않는다", async platform => {
-    const { shortcut, submitAndroidRawNotification, context, rows, root, connect, send, decode, unavailable } = await readyForImmediateCapture();
+    const { shortcut, submitAndroidRawNotification, context, rows, root, inboxPage, send, decode, unavailable } = await readyForImmediateCapture();
     const title = "경기지역화폐";
     const text = "희망화성지역화폐 총 보유 잔액 88,000원";
     if (platform === "iOS") {
@@ -352,7 +389,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     }
     const path = root + "localCurrencyBalances/gyeonggi";
     expect(decode(path)).toMatchObject({ balanceInWon: 88000, balanceVersion: 1 });
-    await expect(connect()()).resolves.toEqual({ status: "applied" });
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(decode(path)).toMatchObject({ balanceInWon: 88000, balanceVersion: 1 });
     expect(rows()).toHaveLength(0);
     expect(send).not.toHaveBeenCalled();
@@ -364,7 +401,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     memory.remove(root + "categoryCatalog/current");
     await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
     expect(rows()).toHaveLength(0);
-    expect(memory.documentsInCollection(root + "deviceCaptureInbox")[0].value).toMatchObject({
+    expect(memory.documentsInCollection(root + "captureSubmissionReceipts")[0].value).toMatchObject({
       status: "stored", packet: { ciphertext: expect.any(String) },
     });
     expect(send).not.toHaveBeenCalled();
@@ -465,12 +502,12 @@ describe("기기 전용 가구에서 지정된 발신자의 자동 결제", () =
 });
 
 describe("기기 전용 가구의 결제 수신", () => {
-  it("실제 수신함에 Android와 단축어 결제를 각각 한 번만 봉인하고 원문을 저장하지 않는다", async () => {
+  it("분류 준비 전 Android와 단축어 결제를 예외 영수증에 한 번만 봉인한다", async () => {
     const { memory, unavailable, enqueue, context, shortcut, submitAndroidRawNotification } = await setup();
-    const realInbox = await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox")>(
-      "../../src/adapters/firebase/payment-capture/deviceCaptureInbox",
+    const realInbox = await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCapture")>(
+      "../../src/adapters/firebase/payment-capture/deviceCapture",
     );
-    enqueue.mockImplementation(realInbox.enqueueDeviceCapture);
+    enqueue.mockImplementation(realInbox.submitDeviceCapture);
     // 메모리 저장소에 없는 생성 시각만 보충해 실제 회원 세대 검사까지 거친다.
     const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
     snapshot.createTime = Timestamp.fromMillis(1000);
@@ -484,7 +521,7 @@ describe("기기 전용 가구의 결제 수신", () => {
     } finally {
       delete snapshot.createTime;
     }
-    const stored = memory.documentsInCollection("households/" + id + "/deviceCaptureInbox");
+    const stored = memory.documentsInCollection("households/" + id + "/captureSubmissionReceipts");
     expect(stored).toHaveLength(2);
     for (const { value } of stored) expect(value).toMatchObject({ packet: { ciphertext: expect.any(String) } });
     expect(JSON.stringify(memory.paths().map(path => memory.document(path)))).not.toMatch(/합성가맹점|합성 가게|캐시백/);

@@ -58,12 +58,26 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
         if (result.action === "apply" || result.action === "settle") {
           if (!data?.deviceOperation) throw new DeviceRequestError("failed-precondition");
           if (result.action === "settle") {
+            const { retryDeviceCaptureNotifications } = await import("./firebaseNotificationOutbox");
+            if (result.notificationsOnly) return {
+              action: result.action, settled: await retryDeviceCaptureNotifications(result.householdId),
+            };
             const { settleDeviceVisit } = await import("../operations/scheduling/deviceVisit");
-            const settled = await settleDeviceVisit(db, result.householdId, undefined, result.captureFieldVersion, (stage, cause) => {
-              logSyncFailure("settle", stage, cause);
+            // 한쪽이 실패하더라도 두 작업이 끝날 때까지 기기 연결을 유지합니다.
+            const [visit, notifications] = await Promise.allSettled([
+              settleDeviceVisit(db, result.householdId, undefined, result.captureFieldVersion, (stage, cause) => {
+                logSyncFailure("settle", stage, cause);
+                reported = true;
+              }),
+              retryDeviceCaptureNotifications(result.householdId),
+            ]);
+            if (notifications.status === "rejected") {
+              logSyncFailure("settle", "notifications", notifications.reason);
               reported = true;
-            });
-            return { action: result.action, settled };
+              throw notifications.reason;
+            }
+            if (visit.status === "rejected") throw visit.reason;
+            return { action: result.action, settled: visit.value && notifications.value };
           }
           const { replayDeviceCapture } = await import("./firebaseCaptureSubmission");
           const processed = await replayDeviceCapture({

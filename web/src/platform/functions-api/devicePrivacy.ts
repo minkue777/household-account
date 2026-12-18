@@ -125,7 +125,8 @@ export async function readDeviceInbox(scope: ClientSessionScope, quickEdit: bool
   return { rows: data.rows, quickEditIds: quickEdit ? ids : [] };
 }
 
-async function commitInbox(scope: ClientSessionScope, action: 'apply' | 'settle', fields?: { messageId: string; body: string }) {
+async function commitInbox(scope: ClientSessionScope, action: 'apply' | 'settle',
+  fields?: { messageId: string; body: string } | { notificationsOnly: true }) {
   const { withDeviceOperation } = await import('@/platform/privacy/deviceOperation');
   checkDeviceSession(scope);
   const call = httpsCallable<unknown, { action: string; applied?: boolean; settled?: boolean; transactionId?: string }>(
@@ -149,8 +150,8 @@ export async function applyDeviceCapture(scope: ClientSessionScope, messageId: s
   }
 }
 
-export async function settleDeviceInbox(scope: ClientSessionScope) {
-  const data = await commitInbox(scope, 'settle');
+export async function settleDeviceInbox(scope: ClientSessionScope, notificationsOnly = false) {
+  const data = await commitInbox(scope, 'settle', notificationsOnly ? { notificationsOnly: true } : undefined);
   if (typeof data.settled !== 'boolean') throw new Error('DEVICE_VISIT_INCOMPLETE');
   return data.settled;
 }

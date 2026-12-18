@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { branchEnvelope } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 import { memberCapabilities, sha256 } from "../access/firebaseAccessPersistence";
 import { isDeviceOnlyHousehold, isKmsAccount, runWithKmsAccount, sealInboxMessage } from "../privacy/deviceOnly";
+import { enableCaptureWrites } from "../privacy/deviceCaptureFields";
+import { firestoreTtlAfter } from "../shared/firestoreTtl";
+import { ledgerReceiptRef } from "./firebaseCaptureLedgerPersistence";
+import { prepareDeviceBalance } from "./deviceCaptureBalance";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 import { commandReceiptId, incomingApprovalFingerprint } from "./captureLedgerIdentity";
 import { recordDeviceApproval, type ImmediateApproval } from "./deviceCaptureApproval";
@@ -20,7 +25,7 @@ export function validCaptureId(id?: string): id is string {
   return typeof id === "string" && !!id && id.trim() === id && id !== "." && id !== ".." && !/[/\x00]/.test(id);
 }
 
-// 단말이 전달하는 JSON은 원격 입력이다. 서버 전용 수신함에서 발신 세대와 봉인된 내용이 일치해야 한다.
+// 단말이 전달하는 JSON은 원격 입력이다. 미처리 영수증에서 발신 세대와 봉인된 내용이 일치해야 한다.
 export function deviceCaptureProof(
   householdId: string, messageId: string, generation: string, key: string,
   packet: { ephemeral: string; iv: string; ciphertext: string }, payload: string,
@@ -105,13 +110,13 @@ export async function runAsCaptureSender<T>(
   return runWithKmsAccount(householdId, principalId, actingMemberId, submit);
 }
 
-type SavedCapture = { message: CaptureSubmissionCommand; recorded?: ImmediateApproval; status: "queued" | "balance-only" | "recorded" };
-type InboxResult = SavedCapture["status"] | "duplicate" | "conflict";
+type SavedCapture = { recorded?: ImmediateApproval; status: "queued" | "balance-only" | "recorded" };
+type DeviceCaptureResult = SavedCapture["status"] | "duplicate" | "conflict";
 
-export async function enqueueDeviceCapture(
+export async function submitDeviceCapture(
   db: Firestore, command: CaptureSubmissionCommand, credentialId?: string,
   notify?: (householdId: string, approval: ImmediateApproval) => Promise<void>,
-): Promise<InboxResult> {
+): Promise<DeviceCaptureResult> {
   const { actor, envelope, rootIdempotencyKey, verifiedRawPayloadHash } = command;
   const { householdId, principalId, actingMemberId } = actor;
   const ios = envelope.originChannel === "ios-shortcut";
@@ -139,20 +144,26 @@ export async function enqueueDeviceCapture(
   const access = new FirebaseCaptureWriteAccess(resolver, authorized);
   const root = db.collection("households").doc(householdId);
   const messageId = deviceCaptureMessageId(command);
-  const target = root.collection("deviceCaptureInbox").doc(messageId);
+  const target = root.collection("captureSubmissionReceipts").doc(messageId);
+  const legacyInbox = root.collection("deviceCaptureInbox").doc(messageId);
+  // Android는 같은 요청이 단독 승인에서 복합 승인으로 바뀌어도 최초 영수증을 확인합니다.
+  const branchId = envelope.paymentObservation?.branchId;
+  const ledgerKey = ios && branchId ? branchId : rootIdempotencyKey;
+  const extraBranch = !ios && envelope.balanceObservation && branchId && branchId !== ledgerKey
+    ? [ledgerReceiptRef(db, householdId, branchId)] : [];
   const approval = incomingApprovalFingerprint(command);
   const dedup = approval && root.collection("deviceCaptureDedup").doc(approval);
-  const edits = !ios && verifiedRawPayloadHash && approval
+  const edits = !ios && approval
     ? quickEditRef(root, principalId, actingMemberId, access.membershipGeneration) : undefined;
   // 구형 Android typed 요청의 해시는 클라이언트가 지정하므로 검증된 입력 전체에 결합합니다.
   const fingerprint = ios || verifiedRawPayloadHash ? envelope.rawPayloadHash :
     new Sha256CapturePayloadFingerprint().fingerprint(branchEnvelope(command, householdId, actingMemberId));
   const credentials = shortcutReferences(db, householdId, principalId, actingMemberId, credentialId);
 
-  let attemptedApproval = false;
+  let attemptedWrite = false;
   const commit = (immediate: boolean) => db.runTransaction<"duplicate" | "conflict" | SavedCapture>(async transaction => {
-    const [prior, config, house, binding, profile, credential, pointer] = await access.read(
-      transaction, target, db.doc("operations/devicePrivacyPilot"), root,
+    const [prior, old, config, house, binding, profile, credential, pointer] = await access.read(
+      transaction, target, legacyInbox, db.doc("operations/devicePrivacyPilot"), root,
       root.collection("memberships").doc(principalId), root.collection("members").doc(actingMemberId), ...credentials,
     );
     requireCaptureMember(householdId, principalId, actingMemberId, binding.data(), profile.data());
@@ -164,14 +175,17 @@ export async function enqueueDeviceCapture(
         Buffer.from(key, "base64url").toString("base64url") !== key) {
       throw new Error("DEVICE_INBOX_UNAVAILABLE");
     }
-    const existing = prior.data();
+    const existing = prior.data() ?? old.data();
     if (existing) {
+      if (existing.membershipGeneration !== access.membershipGeneration) throw new CaptureMembershipLost();
       return existing.householdId === householdId && existing.messageId === messageId &&
         ["stored", "applied", "held"].includes(existing.status) && existing.fingerprint === fingerprint
         ? "duplicate" : "conflict";
     }
-    // 전환 전 완료 기록과 기존 승인 키는 보호 필드를 제외하고 조회합니다.
-    const [[legacy], claims, pending] = await Promise.all([
+    // 직접 저장한 승인은 기존 원장 영수증으로 재전송과 본문 충돌을 구별합니다.
+    const [[ledger, branch], [legacy], claims, pending] = await Promise.all([
+      transaction.getAll(ledgerReceiptRef(db, householdId, ledgerKey), ...extraBranch,
+        { fieldMask: ["deviceReceipt", "membershipGeneration", "householdId", "status"] }),
       ios ? [] : transaction.getAll(
         root.collection("captureSubmissionReceipts").doc(commandReceiptId(householdId, rootIdempotencyKey)),
         { fieldMask: ["householdId", "rootIdempotencyKey", "state", "membershipGeneration"] },
@@ -180,6 +194,12 @@ export async function enqueueDeviceCapture(
         { fieldMask: ["state", "transactionId"] }) : [],
       immediate && edits && settings.publicClassificationReady === true ? transaction.get(edits) : undefined,
     ]);
+    const direct = ledger.data();
+    if (direct?.deviceReceipt) {
+      return direct.householdId === householdId && direct.membershipGeneration === access.membershipGeneration &&
+        direct.status === "completed" && direct.deviceReceipt.messageId === messageId &&
+        direct.deviceReceipt.fingerprint === fingerprint ? "duplicate" : "conflict";
+    }
     const previous = legacy?.data();
     if (previous) {
       return previous.householdId === householdId && previous.rootIdempotencyKey === rootIdempotencyKey &&
@@ -187,66 +207,65 @@ export async function enqueueDeviceCapture(
         ? "duplicate" : "conflict";
     }
     const duplicateApproval = claims.some(claim => claim.exists);
-    let message = command;
+    if (duplicateApproval && !envelope.balanceObservation) return "duplicate";
+
+    // 잔액과 승인에 필요한 조회는 쓰기 전에 마치고, 함께 커밋합니다.
+    const balance = immediate && envelope.balanceObservation
+      ? await prepareDeviceBalance(db, transaction, command).catch(error => {
+        if (error instanceof CaptureMembershipLost) throw error;
+        return undefined;
+      }) : undefined;
+    const membershipGeneration = access.membershipGeneration;
     let recorded: ImmediateApproval | undefined;
-    if (duplicateApproval) {
-      // 다른 채널에서 같은 승인을 받아도 이번 알림에만 있는 잔액은 보존합니다.
-      if (!envelope.balanceObservation) return "duplicate";
-      const { paymentObservation: _payment, ...balance } = envelope;
-      message = { actor, rootIdempotencyKey, envelope: balance };
-    } else if (immediate && approval && settings.publicClassificationReady === true) {
-      attemptedApproval = true;
-      const result = await recordDeviceApproval(db, transaction, command, claims[0], access.membershipGeneration, key);
+    if (immediate && !duplicateApproval && approval && settings.publicClassificationReady === true) {
+      attemptedWrite = true;
+      const result = await recordDeviceApproval(db, transaction, command, claims[0], branch ?? ledger, membershipGeneration, key,
+        { messageId, fingerprint });
       if (result === "conflict") return result;
       recorded = result;
     }
-    const membershipGeneration = access.membershipGeneration;
-    const createdAt = Timestamp.now();
-    const receipt = { householdId, messageId, createdAt, fingerprint, membershipGeneration };
-    if (dedup && !duplicateApproval) transaction.create(dedup, { messageId });
+    if (balance) {
+      attemptedWrite = true;
+      if (!recorded) enableCaptureWrites(transaction, householdId, key);
+      await balance();
+    }
     const edit = recorded && pending && approval
       ? queueQuickEdit(transaction, pending, approval, envelope.observedAt) : undefined;
-    if (edit && !recorded?.forwardToFamily && !envelope.balanceObservation) {
-      // 일반 승인은 거래와 편집 대상을 한 번에 확정한다. 재전송 판정에는 영수증만 필요하다.
-      transaction.create(target, { ...receipt, status: "applied", appliedAt: createdAt });
-    } else {
+    const createdAt = Timestamp.now();
+    const paymentPending = envelope.paymentObservation && !duplicateApproval && !recorded;
+    const balancePending = envelope.balanceObservation && !balance;
+    const receipt = { householdId, messageId, createdAt, fingerprint, membershipGeneration };
+    if (paymentPending || balancePending) {
+      // 이미 반영한 분기는 다시 보내지 않습니다. 예외만 기기 공개키로 봉인합니다.
+      const { paymentObservation: _payment, ...balanceOnly } = envelope;
+      const { balanceObservation: _balance, ...paymentOnly } = envelope;
+      const message = !paymentPending ? { actor, rootIdempotencyKey, envelope: balanceOnly }
+        : balancePending || !envelope.balanceObservation ? command : { ...command, envelope: paymentOnly };
       const { packet } = sealInboxMessage(key, householdId, messageId, message);
       const proof = deviceCaptureProof(householdId, messageId, membershipGeneration, key, packet, JSON.stringify(message));
-      transaction.create(target, { ...receipt, status: "stored", proof, packet,
-        ...(recorded ? { approvalRecorded: true } : {}), ...(edit ? { directQuickEdit: true } : {}) });
+      transaction.create(target, { ...receipt, status: "stored", retryAt: createdAt.toMillis(), proof, packet });
+      if (paymentPending && dedup) transaction.create(dedup, { messageId });
+    } else if (!recorded || envelope.balanceObservation) {
+      // 잔액 전용·복합 요청은 원장 분기 ID와 별도로 원래 요청 ID를 보존합니다.
+      transaction.create(target, { ...receipt, status: "applied", expiresAt: firestoreTtlAfter(createdAt.toDate()) });
     }
-    transaction.set(root.collection("deviceSignals").doc("captures"), { changedAt: createdAt });
-    return { message, recorded, status: duplicateApproval ? "balance-only" : edit ?? "queued" };
+    transaction.set(root.collection("deviceSignals").doc("captures"), { changedAt: createdAt }, { merge: true });
+    return { recorded, status: duplicateApproval ? "balance-only" : edit ?? "queued" };
   });
   const saved = await commit(true).catch(error => {
-    // 공개키 저장을 포함한 트랜잭션 전체가 실패하면 권한·중복부터 다시 확인해 봉투만 남긴다.
-    if (!attemptedApproval || error instanceof CaptureMembershipLost) throw error;
+    if (!attemptedWrite || error instanceof CaptureMembershipLost) throw error;
+    // 원자적 저장 실패 시 권한·중복 판정부터 다시 수행하여 미처리 내역을 보존합니다.
     return commit(false);
   });
   if (typeof saved === "string") return saved;
-  // 중복 승인에서 잔액만 남겼을 때도 실제로 봉인한 명령으로 처리한다.
-  const awaitingNotification = ios || saved.recorded?.forwardToFamily === true;
-  const balance = saved.message.envelope.balanceObservation
-    ? import("./deviceCaptureBalance").then(module => module.tryRecordDeviceBalance(db, saved.message, messageId, awaitingNotification))
-      .catch(() => { /* 저장된 봉투에서 기기가 재시도한다. */ })
-    : undefined;
-  if (saved.recorded && notify && awaitingNotification) {
-    try {
-      await notify(householdId, saved.recorded);
-      // 구형 typed 요청은 기존 기기 처리에서 편집 대상을 결정한다.
-      if (ios ? !balance : verifiedRawPayloadHash && (!balance || await balance)) {
-        await db.runTransaction(async tx => {
-          const row = (await tx.get(target)).data();
-          if (row?.status === "stored" && row.fingerprint === fingerprint &&
-              row.membershipGeneration === access.membershipGeneration) {
-            tx.update(target, { status: "applied", appliedAt: Timestamp.now() });
-          }
-        });
-      }
-    } catch {
-      // 알림 및 마감 실패 시 봉투는 stored다. 다음 접속에서 같은 원장 영수증과 발송 기록을 사용한다.
+  if (saved.recorded && notify && (ios || saved.recorded.forwardToFamily)) {
+    try { await notify(householdId, saved.recorded); }
+    catch {
+      // 당일 정산을 이미 마친 앱에도 알림 재시도를 요청합니다. 신호가 유실돼도 발송 이벤트는 남습니다.
+      await root.collection("deviceSignals").doc("captures").set({
+        notificationRetry: randomUUID(), changedAt: Timestamp.now(),
+      }, { merge: true }).catch(() => undefined);
     }
   }
-  await balance;
   return saved.status;
 }

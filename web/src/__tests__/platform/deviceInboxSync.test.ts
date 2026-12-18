@@ -51,9 +51,9 @@ const response = (rows: ReturnType<typeof row>[], quickEditIds?: unknown) => ({ 
 const actions = (name: string) => mockCall.mock.calls.map(([request]) => request).filter(data => data.action === name);
 const flush = () => jest.advanceTimersByTimeAsync(0);
 let visits: ReturnType<typeof startDeviceVisits>;
-function signal(seconds: number, fromCache = false) {
+function signal(seconds: number, fromCache = false, notificationRetry?: string) {
   mockSubscribe.mock.calls.at(-1)![2]({ metadata: { fromCache }, data: () => ({
-    changedAt: { seconds, nanoseconds: 0 },
+    changedAt: { seconds, nanoseconds: 0 }, notificationRetry,
   }) });
 }
 async function start() {
@@ -162,6 +162,25 @@ it('신호로 누락분을 순서대로 처리하고 다른 기기의 선반영�
   await flush();
   expect(actions('settle')).toHaveLength(1);
   expect(actions('inbox')).toHaveLength(2);
+});
+
+it('오늘 정산한 뒤에는 미발송 신호마다 알림만 한 번 재시도하고 지출을 재제출하지 않는다', async () => {
+  await start();
+  signal(1);
+  await flush();
+  signal(1, false, 'first');
+  await flush();
+  signal(2, false, 'first');
+  await flush();
+  signal(3, false, 'second');
+  await flush();
+  expect(actions('settle')).toEqual([
+    { action: 'settle', ...identity },
+    { action: 'settle', ...identity, notificationsOnly: true },
+    { action: 'settle', ...identity, notificationsOnly: true },
+  ]);
+  expect(actions('apply')).toHaveLength(0);
+  expect(mockOpen).not.toHaveBeenCalled();
 });
 
 it('한 번에 10건까지만 읽고 남은 페이지까지 처리한 뒤 정산한다', async () => {

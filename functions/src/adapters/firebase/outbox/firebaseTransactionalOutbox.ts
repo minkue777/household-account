@@ -41,6 +41,7 @@ export interface FirebaseOutboxAppendInput {
   readonly correlationId: string;
   readonly causationId: string;
   readonly payload: Readonly<Record<string, unknown>>;
+  readonly retryOnDeviceVisit?: boolean;
 }
 
 export class FirebaseTransactionalOutbox {
@@ -65,6 +66,7 @@ export class FirebaseTransactionalOutbox {
       correlationId: input.correlationId,
       causationId: input.causationId,
       payload: input.payload,
+      ...(input.retryOnDeviceVisit ? { deviceCaptureRetry: input.householdId } : {}),
       status: "pending",
       schemaVersion: 1,
       createdAt: FieldValue.serverTimestamp(),

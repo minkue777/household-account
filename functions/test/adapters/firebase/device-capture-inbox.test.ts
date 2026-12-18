@@ -1,11 +1,12 @@
-import { createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync } from "node:crypto";
+import { createDecipheriv, createPrivateKey, createPublicKey, diffieHellman, hkdfSync } from "node:crypto";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sha256 } from "../../../src/adapters/firebase/access/firebaseAccessPersistence";
 import { commandReceiptId, incomingApprovalFingerprint } from "../../../src/adapters/firebase/payment-capture/captureLedgerIdentity";
-import { deviceCaptureMessageId, enqueueDeviceCapture } from "../../../src/adapters/firebase/payment-capture/deviceCaptureInbox";
+import { deviceCaptureMessageId, submitDeviceCapture } from "../../../src/adapters/firebase/payment-capture/deviceCapture";
 import { applyDeviceCapture } from "../../../src/adapters/firebase/payment-capture/deviceCaptureReplay";
 import { FirebaseCaptureMembershipResolver } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureMembershipResolver";
+import { sealInboxMessage } from "../../../src/adapters/firebase/privacy/deviceOnly";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { DeviceWork, runDeviceWork } from "../../../src/adapters/firebase/privacy/deviceWork";
 import { accessDevicePilot } from "../../../src/adapters/firebase/privacy/devicePilotStore";
@@ -17,14 +18,20 @@ import { categoryCatalogDocument } from "../../support/category-catalog-document
 
 const householdId = "pilot";
 const root = "households/" + householdId;
-const inbox = root + "/deviceCaptureInbox/";
+const legacyInbox = root + "/deviceCaptureInbox/";
+const receipts = root + "/captureSubmissionReceipts/";
 const dedup = root + "/deviceCaptureDedup/";
 const config = "operations/devicePrivacyPilot";
 const credentialId = "test-shortcut";
 const credential = root + "/shortcutCredentials/" + credentialId;
 const pointer = root + "/shortcutCredentialSubjects/" + sha256(["user", householdId, "member"].join("\u0000"));
-const receiver = generateKeyPairSync("x25519");
-const inboxPublicKey = receiver.publicKey.export({ format: "jwk" }).x!;
+const deviceKey = Buffer.alloc(32, 7);
+const seed = hkdfSync("sha256", deviceKey, Buffer.alloc(32), Buffer.from(JSON.stringify(["device-inbox-private-v1", householdId])), 32);
+const receiver = createPrivateKey({
+  key: Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), Buffer.from(seed)]),
+  format: "der", type: "pkcs8",
+});
+const inboxPublicKey = createPublicKey(receiver).export({ format: "jwk" }).x!;
 const settings = { version: 1, householdId, inboxReady: true, inboxPublicKey };
 const capabilities = ["paymentCapture:submit"];
 const grant = { subjectUid: "user", householdId, memberId: "member", credentialId, credentialVersion: 1, status: "active" };
@@ -91,9 +98,9 @@ async function fixture() {
 
 function open(raw: InMemoryFirestore, command: CaptureSubmissionCommand): CaptureSubmissionCommand {
   const messageId = deviceCaptureMessageId(command);
-  const { ephemeral, iv, ciphertext } = raw.document(inbox + messageId)!.packet as Record<string, string>;
+  const { ephemeral, iv, ciphertext } = raw.document(receipts + messageId)!.packet as Record<string, string>;
   const aad = Buffer.from(JSON.stringify(["device-inbox-v1", householdId, messageId, inboxPublicKey, ephemeral]));
-  const shared = diffieHellman({ privateKey: receiver.privateKey, publicKey: createPublicKey({
+  const shared = diffieHellman({ privateKey: receiver, publicKey: createPublicKey({
     key: { kty: "OKP", crv: "X25519", x: ephemeral }, format: "jwk",
   }) });
   const nonce = Buffer.from(iv, "base64url");
@@ -123,11 +130,45 @@ async function received({ raw, db }: Awaited<ReturnType<typeof fixture>>, comman
   const incoming = { ...command, envelope: { ...command.envelope, paymentObservation: {
     ...command.envelope.paymentObservation!, cardEvidence,
   } } };
-  expect(await enqueueDeviceCapture(db, incoming, source === "ios-shortcut" ? credentialId : undefined)).toBe("queued");
+  expect(await submitDeviceCapture(db, incoming, source === "ios-shortcut" ? credentialId : undefined)).toBe("queued");
   return { messageId: deviceCaptureMessageId(incoming), payload: JSON.stringify(open(raw, incoming)) };
 }
 
-describe("기기에서 읽은 결제 원장 반영", () => {
+describe("결제 예외 재처리", () => {
+  it("구버전이 보관한 승인도 중복 수신을 막고 원래 암호문으로 한 번만 처리한다", async () => {
+    const { raw, db, android, blocked } = await fixture();
+    const messageId = deviceCaptureMessageId(android);
+    const membershipGeneration = android.actor.membershipGeneration!;
+    const payload = JSON.stringify(android);
+    const { packet } = sealInboxMessage(inboxPublicKey, householdId, messageId, android);
+    // 구버전의 증명값과 저장 형식을 고정해 새 영수증의 구현이 바뀌어도 호환성을 검사합니다.
+    const proof = sha256(JSON.stringify(["capture-proof-v1", householdId, messageId, membershipGeneration,
+      inboxPublicKey, packet.ephemeral, packet.iv, packet.ciphertext, payload]));
+    raw.seed(legacyInbox + messageId, {
+      householdId, messageId, membershipGeneration, fingerprint: android.verifiedRawPayloadHash,
+      packet, proof, status: "stored", createdAt: new Date(observedAt),
+    });
+    raw.seed(dedup + incomingApprovalFingerprint(android), { messageId });
+    const read = () => accessDevicePilot(db, caller.principalUid, { action: "inbox", householdId, memberId: caller.actingMemberId });
+    await expect(read()).resolves.toMatchObject({ rows: [{ messageId, packet }] });
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
+    const changed = "sha256:" + sha256("other");
+    expect(await submitDeviceCapture(db, { ...android, verifiedRawPayloadHash: changed,
+      envelope: { ...android.envelope, rawPayloadHash: changed } })).toBe("conflict");
+    const submit = vi.fn<Parameters<typeof applyDeviceCapture>[3]>(async command => ({
+      kind: "success", value: { completion: "terminal", observationId: command.envelope.observationId },
+    }));
+    await expect(applyDeviceCapture(db, caller, { messageId, payload }, submit)).resolves.toEqual({ status: "applied" });
+    await expect(applyDeviceCapture(db, caller, { messageId, payload }, submit)).resolves.toEqual({ status: "duplicate" });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(raw.document(legacyInbox + messageId)?.status).toBe("applied");
+    expect(raw.document(legacyInbox + messageId)?.packet).toBeUndefined();
+    expect(raw.document(dedup + incomingApprovalFingerprint(android))).toBeUndefined();
+    expect(raw.document(receipts + messageId)).toBeUndefined();
+    await expect(read()).resolves.toMatchObject({ rows: [] });
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
   it("기기에서 바꾼 금액·송신자·다른 가구·변형된 암호문은 제출하지 않는다", async () => {
     const state = await fixture();
     const { db, raw, android } = state;
@@ -137,7 +178,7 @@ describe("기기에서 읽은 결제 원장 반영", () => {
       await expect(applyDeviceCapture(db, caller, { ...request, payload }, submit)).rejects.toThrow(CaptureMembershipLost);
     }
     await expect(applyDeviceCapture(db, { ...caller, householdId: "other" }, request, submit)).rejects.toThrow(CaptureMembershipLost);
-    const path = inbox + request.messageId;
+    const path = receipts + request.messageId;
     const row = raw.document(path)!;
     raw.seed(path, { ...row, packet: { ...(row.packet as object), ciphertext: "modified" } });
     await expect(applyDeviceCapture(db, caller, request, submit)).rejects.toThrow(CaptureMembershipLost);
@@ -155,12 +196,44 @@ describe("기기에서 읽은 결제 원장 반영", () => {
       throw new Error("실행 권한이 만료됐습니다.");
     });
     await expect(applyDeviceCapture(db, family, request, submit)).rejects.toThrow(CaptureMembershipLost);
-    expect(raw.document(inbox + request.messageId)?.status).toBe("stored");
+    expect(raw.document(receipts + request.messageId)?.status).toBe("stored");
+    expect(raw.document(dedup + incomingApprovalFingerprint(ios))?.messageId).toBe(request.messageId);
     addFamily(raw);
     raw.seed(claim, { ...membership, aggregateVersion: 2 });
     await expect(applyDeviceCapture(db, family, request, submit)).resolves.toEqual({ status: "held" });
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(raw.document(inbox + request.messageId)?.status).toBe("held");
+    expect(raw.document(receipts + request.messageId)).toMatchObject({ status: "held", retryAt: 0 });
+    expect(raw.document(dedup + incomingApprovalFingerprint(ios))).toBeUndefined();
+  });
+
+  it("카드 미등록으로 거절된 요청의 재전송은 막고 다른 채널의 같은 승인은 다시 접수한다", async () => {
+    const state = await fixture();
+    const { db, raw, android, ios } = state;
+    const request = await received(state, android);
+    await expect(applyDeviceCapture(db, caller, request, async () => ({
+      kind: "success", value: { observationId: android.envelope.observationId, completion: "terminal",
+        transactionResult: { kind: "rejected", code: "CARD_NOT_REGISTERED_FOR_ACTOR" } },
+    }))).resolves.toEqual({ status: "applied" });
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
+    const retry = await received(state, ios);
+    expect(raw.document(dedup + incomingApprovalFingerprint(ios))?.messageId).toBe(retry.messageId);
+    await expect(applyDeviceCapture(db, caller, request, vi.fn())).resolves.toEqual({ status: "duplicate" });
+    expect(await submitDeviceCapture(db, { ...android, rootIdempotencyKey: "another" })).toBe("duplicate");
+  });
+
+  it.each(["applied", "held"])("다른 요청이 확보한 승인 예약은 해제하지 않는다 (%s)", async status => {
+    const state = await fixture();
+    const { db, raw, android, ios, claim } = state;
+    addFamily(raw);
+    const request = await received(state, android);
+    const path = dedup + incomingApprovalFingerprint(android);
+    const other = { messageId: deviceCaptureMessageId(ios) };
+    raw.seed(path, other);
+    if (status === "held") raw.remove(claim);
+    await expect(applyDeviceCapture(db, family, request, async () => ({
+      kind: "success", value: { observationId: android.envelope.observationId, completion: "terminal" },
+    }))).resolves.toEqual({ status });
+    expect(raw.document(path)).toEqual(other);
   });
 
   it("탈퇴한 발신자의 봉투는 보존하고 다음 정상 수신 건은 계속 처리한다", async () => {
@@ -168,7 +241,7 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     const { db, raw, android, ios, claim } = state;
     addFamily(raw);
     const request = await received(state, ios);
-    const original = raw.document(inbox + request.messageId)!.packet;
+    const original = raw.document(receipts + request.messageId)!.packet;
     const member = await new FirebaseCaptureMembershipResolver(db).resolve(family.principalUid);
     if (member.kind !== "active") throw new Error("MISSING_MEMBER");
     const next = await received(state, {
@@ -182,10 +255,10 @@ describe("기기에서 읽은 결제 원장 반영", () => {
       kind: "success", value: { completion: "terminal", observationId: command.envelope.observationId },
     }));
     await expect(applyDeviceCapture(db, family, { ...request, payload: request.payload + " " }, submit)).rejects.toThrow(CaptureMembershipLost);
-    expect(raw.document(inbox + request.messageId)?.status).toBe("stored");
+    expect(raw.document(receipts + request.messageId)?.status).toBe("stored");
     await expect(applyDeviceCapture(db, family, request, submit)).resolves.toEqual({ status: "held" });
-    expect(raw.document(inbox + request.messageId)).toMatchObject({
-      packet: original, status: "held", holdReason: "sender-membership-ended",
+    expect(raw.document(receipts + request.messageId)).toMatchObject({
+      packet: original, status: "held", holdReason: "sender-membership-ended", retryAt: 0,
     });
     const read = () => accessDevicePilot(db, family.principalUid, { action: "inbox", householdId, memberId: family.actingMemberId });
     await expect(read()).resolves.toMatchObject({ rows: [{ messageId: next.messageId }] });
@@ -202,7 +275,9 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     await expect(applyDeviceCapture(db, caller, request, async () => ({
       kind: "success", value: { observationId, completion: "partial-retryable" },
     }))).resolves.toEqual({ status: "retryable" });
-    expect(raw.document(inbox + request.messageId)?.status).toBe("stored");
+    expect(raw.document(receipts + request.messageId)?.status).toBe("stored");
+    expect(raw.document(receipts + request.messageId)?.retryAt).toBeGreaterThan(0);
+    expect(raw.document(dedup + incomingApprovalFingerprint(android))?.messageId).toBe(request.messageId);
     const result = { kind: "success", value: { observationId, completion: "terminal" } } as const;
     const stalled = applyDeviceCapture(db, caller, request, async () => {
       await expect(applyDeviceCapture(db, caller, request, async () => result))
@@ -211,7 +286,11 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     });
     await expect(stalled).resolves.toEqual({ status: "duplicate" });
     await expect(applyDeviceCapture(db, caller, request, vi.fn())).resolves.toEqual({ status: "duplicate" });
-    expect(raw.document(inbox + request.messageId)?.status).toBe("applied");
+    expect(raw.document(receipts + request.messageId)).toMatchObject({ status: "applied", retryAt: 0 });
+    expect(raw.document(receipts + request.messageId)?.packet).toBeUndefined();
+    expect(raw.document(receipts + request.messageId)?.proof).toBeUndefined();
+    await expect(applyDeviceCapture(db, caller, { ...request, payload: request.payload + " " }, vi.fn()))
+      .rejects.toThrow(CaptureMembershipLost);
   });
 
   it("다른 가구원이 처리하거나 오래된 승인이라면 거래 ID를 편집창으로 전달하지 않는다", async () => {
@@ -241,7 +320,6 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     raw.seed(root + "/categoryCatalog/current", categoryCatalogDocument(householdId, [{ categoryId: "food" }, { categoryId: "etc" }], { defaultCategoryId: "etc" }));
     raw.seed(root + "/merchantRules/rule", { householdId, keyword: "테스트", priority: 1, mapping: { categoryId: "food", memo: "규칙 적용" } });
     // 기기와의 통신 및 FCM만 대체하고 실제 보호 저장소와 승인·취소·발송 경로를 연결한다.
-    const deviceKey = Buffer.alloc(32, 7);
     vi.spyOn(DeviceWork.prototype, "read").mockImplementation(async (path, fields) => openMap(deviceKey, householdId, path, fields));
     vi.spyOn(DeviceWork.prototype, "write").mockImplementation(async (path, values) =>
       Object.fromEntries(Object.entries(values).map(([name, value]) => [name, sealField(deviceKey, householdId, path, name, value)])));
@@ -268,6 +346,8 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     expect(applied).toEqual({ status: "applied", transactionId: expect.any(String) });
     expect(stored(root + "/ledgerTransactions/" + applied.transactionId))
       .toMatchObject({ amountInWon: 1234, categoryId: "food", memo: "규칙 적용" });
+    expect(raw.document(dedup + incomingApprovalFingerprint(android))).toBeUndefined();
+    expect(await submitDeviceCapture(db, { ...android, rootIdempotencyKey: "different-request" })).toBe("duplicate");
     await expect(replayDeviceCapture(caller, request)).resolves.toEqual({ status: "duplicate" });
     expect(stored(root + "/localCurrencyBalances/gyeonggi")).toMatchObject({ balanceInWon: 9876, balanceVersion: 1 });
     const cancellation = await received(state, { ...android, rootIdempotencyKey: "cancel",
@@ -284,7 +364,7 @@ describe("기기에서 읽은 결제 원장 반영", () => {
     const { FirebaseDeliveryAssuranceStore } = await import("../../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters");
     vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "readExpensePreview").mockRejectedValueOnce(new Error("DEVICE_WORK_UNAVAILABLE"));
     await expect(replayDeviceCapture(family, shortcut)).rejects.toThrow("DEVICE_WORK_UNAVAILABLE");
-    expect(raw.document(inbox + shortcut.messageId)?.status).toBe("stored");
+    expect(raw.document(receipts + shortcut.messageId)?.status).toBe("stored");
     expect(send).not.toHaveBeenCalled();
     const [pending] = raw.documentsInCollection("outboxEvents").filter(({ value }) => (value.payload as Record<string, unknown>).deviceDelivery);
     const { consumeNotificationOutbox } = await import("../../../src/bootstrap/firebaseNotificationOutbox");
@@ -337,63 +417,132 @@ describe("기기에서 읽은 결제 원장 반영", () => {
 });
 
 describe("기기 전용 결제 수신", () => {
-  it("원장 변경 없이 암호문과 승인 중복 키만 저장하고 원본 재시도와 충돌을 구분한다", async () => {
+  it.each([
+    ["android", false], ["ios", false], ["android", true], ["ios", true],
+  ] as const)("%s 승인은 기기 재처리 없이 한 번만 기록한다 (잔액 포함 %s)", async (source, withBalance) => {
+    const state = await fixture();
+    const { db, raw, blocked } = state;
+    raw.seed(config, { ...settings, publicClassificationReady: true });
+    const { categories, ...catalog } = categoryCatalogDocument(householdId, [{ categoryId: "etc" }], { defaultCategoryId: "etc" });
+    raw.seed(root + "/categoryCatalog/current", { ...catalog, categoryOptionsVersion: catalog.catalogVersion,
+      categoryOptions: categories.map(({ budgetInWon: _budget, ...row }) => row) });
+    raw.seed(root + "/registeredCards/card", { householdId, companyLabel: "국민", lastFour: "1234", ownerMemberId: "member" });
+    const command = { ...state[source], envelope: { ...state[source].envelope, ...(withBalance ? { balanceObservation: balance } : {}),
+      paymentObservation: { ...payment, cardEvidence: { companyLabel: "국민", maskedToken: "1234" } },
+    } };
+    const notify = vi.fn(async () => {});
+    const submit = () => submitDeviceCapture(db, command, source === "ios" ? credentialId : undefined, notify);
+    await submit();
+    expect(await submit()).toBe("duplicate");
+    const hash = "sha256:" + sha256("different");
+    expect(await submitDeviceCapture(db, {
+      ...command, ...(source === "android" ? { verifiedRawPayloadHash: hash } : {}),
+      envelope: { ...command.envelope, rawPayloadHash: hash },
+    }, source === "ios" ? credentialId : undefined, notify)).toBe("conflict");
+    if (source === "android" && !withBalance) {
+      expect(await submitDeviceCapture(db, {
+        ...command, verifiedRawPayloadHash: hash,
+        envelope: { ...command.envelope, rawPayloadHash: hash, balanceObservation: balance,
+          paymentObservation: { ...command.envelope.paymentObservation, amountInWon: 4321 } },
+      })).toBe("conflict");
+      expect(raw.paths(root + "/localCurrencyBalances/")).toHaveLength(0);
+    }
+    expect(notify).toHaveBeenCalledTimes(source === "ios" ? 1 : 0);
+    const transactions = raw.paths(root + "/ledgerTransactions/");
+    expect(transactions).toHaveLength(1);
+    const path = transactions[0];
+    expect(raw.document(path)?.amountInWon).toBeUndefined();
+    expect(decodeProtectedDocument(deviceKey, householdId, path, raw.document(path)!)).toMatchObject({
+      amountInWon: 1234, creatorMemberId: "member", originChannel: command.envelope.originChannel,
+    });
+    expect(raw.paths(legacyInbox)).toEqual([]);
+    if (withBalance) {
+      const balancePath = root + "/localCurrencyBalances/gyeonggi";
+      expect(raw.document(balancePath)?.balanceInWon).toBeUndefined();
+      expect(decodeProtectedDocument(deviceKey, householdId, balancePath, raw.document(balancePath)!)).toMatchObject({
+        balanceVersion: 1, balanceInWon: 9876,
+      });
+      expect(raw.paths(root + "/balanceObservationReceipts/")).toHaveLength(1);
+      const receipt = raw.document(receipts + deviceCaptureMessageId(command));
+      expect(receipt?.status).toBe("applied");
+      expect(receipt?.packet).toBeUndefined();
+    } else {
+      expect(raw.paths(receipts)).toEqual([]);
+      expect(raw.paths(dedup)).toEqual([]);
+    }
+    await expect(accessDevicePilot(db, caller.principalUid, { action: "inbox", householdId, memberId: caller.actingMemberId }))
+      .resolves.toMatchObject({ rows: [] });
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
+  it("분류 준비 전에는 재시도용 영수증과 승인 중복 키만 저장하고 원본 재시도와 충돌을 구분한다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(observedAt));
     const { db, raw, android, blocked } = await fixture();
     const before = raw.paths();
     const id = deviceCaptureMessageId(android);
     expect(id).toMatch(/^[a-f0-9]{64}$/);
-    expect(await enqueueDeviceCapture(db, android)).toBe("queued");
+    expect(await submitDeviceCapture(db, android)).toBe("queued");
     const claim = dedup + incomingApprovalFingerprint(android);
     const signal = root + "/deviceSignals/captures";
-    expect(raw.paths().filter(path => !before.includes(path)).sort()).toEqual([inbox + id, claim, signal].sort());
+    expect(raw.paths().filter(path => !before.includes(path)).sort()).toEqual([receipts + id, claim, signal].sort());
     expect(raw.document(claim)).toEqual({ messageId: id });
-    const stored = raw.document(inbox + id);
+    const stored = raw.document(receipts + id);
     expect(stored).toEqual({
-      householdId, messageId: id, fingerprint: android.verifiedRawPayloadHash, status: "stored", createdAt: expect.anything(),
+      householdId, messageId: id, fingerprint: android.verifiedRawPayloadHash, status: "stored", createdAt: expect.anything(), retryAt: Date.now(),
       membershipGeneration: android.actor.membershipGeneration, proof: expect.stringMatching(/^[0-9a-f]{64}$/),
       packet: { ephemeral: expect.any(String), iv: expect.any(String), ciphertext: expect.any(String) },
     });
     expect(raw.document(signal)).toEqual({ changedAt: stored?.createdAt });
     expect(open(raw, android)).toEqual(android);
-    expect(await enqueueDeviceCapture(db, android)).toBe("duplicate");
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
     const changed = "sha256:" + sha256("other");
-    expect(await enqueueDeviceCapture(db, { ...android, verifiedRawPayloadHash: changed,
+    expect(await submitDeviceCapture(db, { ...android, verifiedRawPayloadHash: changed,
       envelope: { ...android.envelope, rawPayloadHash: changed } })).toBe("conflict");
-    expect(raw.document(inbox + id)).toEqual(stored);
+    expect(raw.document(receipts + id)).toEqual(stored);
     expect(blocked).not.toHaveBeenCalled();
   });
 
   it("구형 APK가 같은 해시를 보내도 본문이 바뀌면 거절한다", async () => {
     const { db, android } = await fixture();
     const typed = { ...android, verifiedRawPayloadHash: undefined };
-    expect(await enqueueDeviceCapture(db, typed)).toBe("queued");
-    expect(await enqueueDeviceCapture(db, { ...typed, envelope: { ...typed.envelope,
+    expect(await submitDeviceCapture(db, typed)).toBe("queued");
+    expect(await submitDeviceCapture(db, { ...typed, envelope: { ...typed.envelope,
       paymentObservation: { ...payment, amountInWon: 9999 } } })).toBe("conflict");
   });
 
   it("잔액 단독 수신은 승인 키를 만들지 않고, 빈 알림과 검증 해시 불일치는 저장하지 않는다", async () => {
-    const { db, raw, android } = await fixture();
+    const { db, raw, android, blocked } = await fixture();
+    raw.seed(config, { ...settings, publicClassificationReady: true });
     const { paymentObservation: _payment, ...empty } = android.envelope;
-    await expect(enqueueDeviceCapture(db, { ...android, envelope: empty })).rejects.toThrow("DEVICE_CAPTURE_INVALID");
-    await expect(enqueueDeviceCapture(db, { ...android, verifiedRawPayloadHash: "sha256:" + sha256("wrong") }))
+    await expect(submitDeviceCapture(db, { ...android, envelope: empty })).rejects.toThrow("DEVICE_CAPTURE_INVALID");
+    await expect(submitDeviceCapture(db, { ...android, verifiedRawPayloadHash: "sha256:" + sha256("wrong") }))
       .rejects.toThrow("DEVICE_CAPTURE_INVALID");
     const incoming = { ...android, envelope: { ...empty, balanceObservation: balance } };
-    expect(await enqueueDeviceCapture(db, incoming)).toBe("queued");
-    expect(open(raw, incoming)).toEqual(incoming);
+    expect(await submitDeviceCapture(db, incoming)).toBe("queued");
+    expect(await submitDeviceCapture(db, incoming)).toBe("duplicate");
+    const receipt = raw.document(receipts + deviceCaptureMessageId(incoming));
+    expect(receipt?.status).toBe("applied");
+    expect(receipt?.packet).toBeUndefined();
+    expect(raw.document(root + "/localCurrencyBalances/gyeonggi")).toMatchObject({
+      balanceVersion: 1, privateFieldsV1: expect.any(Object),
+    });
+    expect(raw.paths(legacyInbox)).toEqual([]);
     expect(raw.paths(dedup)).toHaveLength(0);
+    expect(blocked).not.toHaveBeenCalled();
   });
 
   it("iOS에서 받은 승인은 Android 재수신 시 추가하지 않으며 별도 취소는 보존한다", async () => {
     const { db, raw, ios, android, blocked } = await fixture();
-    expect(await enqueueDeviceCapture(db, ios, credentialId)).toBe("queued");
+    expect(await submitDeviceCapture(db, ios, credentialId)).toBe("queued");
     expect(open(raw, ios)).toEqual(ios);
-    expect(await enqueueDeviceCapture(db, ios, credentialId)).toBe("duplicate");
-    expect(await enqueueDeviceCapture(db, android)).toBe("duplicate");
-    expect(raw.paths(inbox)).toHaveLength(1);
+    expect(await submitDeviceCapture(db, ios, credentialId)).toBe("duplicate");
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
+    expect(raw.paths(receipts)).toHaveLength(1);
     const cancel: CaptureSubmissionCommand = { ...android, rootIdempotencyKey: "cancel", envelope: {
       ...android.envelope, observationId: "cancel", paymentObservation: { ...payment, observationType: "cancellation" },
     } };
-    expect(await enqueueDeviceCapture(db, cancel)).toBe("queued");
+    expect(await submitDeviceCapture(db, cancel)).toBe("queued");
     expect(open(raw, cancel)).toEqual(cancel);
     expect(raw.paths(dedup)).toHaveLength(1);
     expect(blocked).not.toHaveBeenCalled();
@@ -401,14 +550,19 @@ describe("기기 전용 결제 수신", () => {
 
   it("다른 채널의 중복 승인과 함께 도착한 잔액은 결제 정보 없이 한 번 보존한다", async () => {
     const { db, raw, ios, android } = await fixture();
-    await enqueueDeviceCapture(db, android);
+    await submitDeviceCapture(db, android);
+    raw.seed(config, { ...settings, publicClassificationReady: true });
+    const previous = { householdId, balanceId: "earlier", localCurrencyType: "gyeonggi", balanceVersion: 2 };
+    raw.seed(root + "/localCurrencyBalances/gyeonggi", previous);
     const other = { ...ios, approvalAmountInWon: 2300, parsedMemo: "테스트 메모",
       envelope: { ...ios.envelope, balanceObservation: balance } };
-    expect(await enqueueDeviceCapture(db, other, credentialId)).toBe("balance-only");
+    expect(await submitDeviceCapture(db, other, credentialId)).toBe("balance-only");
     const { paymentObservation: _payment, ...rest } = other.envelope;
     expect(open(raw, other)).toEqual({ actor: ios.actor, rootIdempotencyKey: ios.rootIdempotencyKey, envelope: rest });
-    expect(await enqueueDeviceCapture(db, other, credentialId)).toBe("duplicate");
-    expect(raw.paths(inbox)).toHaveLength(2);
+    expect(raw.document(receipts + deviceCaptureMessageId(other))?.retryAt).toBeGreaterThan(0);
+    expect(raw.document(root + "/localCurrencyBalances/gyeonggi")).toEqual(previous);
+    expect(await submitDeviceCapture(db, other, credentialId)).toBe("duplicate");
+    expect(raw.paths(receipts)).toHaveLength(2);
     expect(raw.paths(dedup)).toHaveLength(1);
   });
 
@@ -417,8 +571,8 @@ describe("기기 전용 결제 수신", () => {
     raw.seed(root + "/ledgerDedupKeys/" + incomingApprovalFingerprint(android), {
       householdId, state, privateFieldsV1: { claimedAt: "offline" },
     });
-    expect(await enqueueDeviceCapture(db, android)).toBe("duplicate");
-    expect(raw.paths(inbox)).toHaveLength(0);
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
+    expect(raw.paths(receipts)).toHaveLength(0);
     expect(raw.paths(dedup)).toHaveLength(0);
     expect(blocked).not.toHaveBeenCalled();
   });
@@ -426,12 +580,14 @@ describe("기기 전용 결제 수신", () => {
   it("이전 APK가 완료했던 요청을 보호된 영수증의 본문 없이 구별한다", async () => {
     const { db, raw, android, blocked } = await fixture();
     const key = android.rootIdempotencyKey;
-    raw.seed(root + "/captureSubmissionReceipts/" + commandReceiptId(householdId, key), {
+    const path = receipts + commandReceiptId(householdId, key);
+    raw.seed(path, {
       householdId, rootIdempotencyKey: key, membershipGeneration: android.actor.membershipGeneration,
       state: "completed", privateFieldsV1: { payloadFingerprint: "offline" },
     });
-    expect(await enqueueDeviceCapture(db, android)).toBe("duplicate");
-    expect(raw.paths(inbox)).toHaveLength(0);
+    expect(await submitDeviceCapture(db, android)).toBe("duplicate");
+    expect(raw.paths(receipts)).toEqual([path]);
+    expect(raw.paths(legacyInbox)).toEqual([]);
     expect(blocked).not.toHaveBeenCalled();
   });
 
@@ -441,19 +597,19 @@ describe("기기 전용 결제 수신", () => {
   ])("등록을 검증할 수 없으면 암호문과 중복 키를 모두 남기지 않는다 (#%#)", async override => {
     const { db, raw, android } = await fixture();
     raw.seed(config, { ...settings, ...override });
-    await expect(enqueueDeviceCapture(db, android)).rejects.toThrow();
-    expect(raw.paths(inbox)).toHaveLength(0);
+    await expect(submitDeviceCapture(db, android)).rejects.toThrow();
+    expect(raw.paths(receipts)).toHaveLength(0);
     expect(raw.paths(dedup)).toHaveLength(0);
   });
 
   it("활성 대상에서 빠진 가구와 재가입 전 요청을 거절한다", async () => {
     const { db, raw, android, claim } = await fixture();
     vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", "other");
-    await expect(enqueueDeviceCapture(db, android)).rejects.toThrow(CaptureMembershipLost);
+    await expect(submitDeviceCapture(db, android)).rejects.toThrow(CaptureMembershipLost);
     vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
     raw.seed(claim, { ...membership, aggregateVersion: 2 });
-    await expect(enqueueDeviceCapture(db, android)).rejects.toThrow(CaptureMembershipLost);
-    expect(raw.paths(inbox)).toHaveLength(0);
+    await expect(submitDeviceCapture(db, android)).rejects.toThrow(CaptureMembershipLost);
+    expect(raw.paths(receipts)).toHaveLength(0);
   });
 
   it.each([
@@ -464,11 +620,11 @@ describe("기기 전용 결제 수신", () => {
     [pointer, { ...grant, credentialVersion: 2, credentialId: "replaced" }],
   ] as const)("이미 보낸 요청도 접근 권한과 단축어 소유 상태를 다시 검증한다 (#%#)", async (path, value) => {
     const { db, raw, ios } = await fixture();
-    await expect(enqueueDeviceCapture(db, ios)).rejects.toThrow(CaptureMembershipLost);
-    await expect(enqueueDeviceCapture(db, ios, "wrong")).rejects.toThrow(CaptureMembershipLost);
-    await enqueueDeviceCapture(db, ios, credentialId);
+    await expect(submitDeviceCapture(db, ios)).rejects.toThrow(CaptureMembershipLost);
+    await expect(submitDeviceCapture(db, ios, "wrong")).rejects.toThrow(CaptureMembershipLost);
+    await submitDeviceCapture(db, ios, credentialId);
     raw.seed(path, value);
-    await expect(enqueueDeviceCapture(db, ios, credentialId)).rejects.toThrow(CaptureMembershipLost);
-    expect(raw.paths(inbox)).toHaveLength(1);
+    await expect(submitDeviceCapture(db, ios, credentialId)).rejects.toThrow(CaptureMembershipLost);
+    expect(raw.paths(receipts)).toHaveLength(1);
   });
 });

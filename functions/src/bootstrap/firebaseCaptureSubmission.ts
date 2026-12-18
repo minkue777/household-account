@@ -4,7 +4,7 @@ import * as functions from "firebase-functions/v1";
 import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { recordedEventId } from "../adapters/firebase/payment-capture/firebaseCaptureApproval";
-import { enqueueDeviceCapture, runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
+import { submitDeviceCapture, runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCapture";
 import { applyDeviceCapture, DeviceReplayAccess, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
 import {
   CoalescingCaptureConfigurationQuery,
@@ -369,7 +369,7 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
   if (validation.kind !== "Authorized") return validation;
   let saved;
   try {
-    saved = await enqueueDeviceCapture(db, command, credentialId, async (householdId, approval) => {
+    saved = await submitDeviceCapture(db, command, credentialId, async (householdId, approval) => {
       const { dispatchCapturePreview } = await import("./firebaseNotificationOutbox");
       await dispatchCapturePreview(householdId, approval.eventId, approval.transactionId, approval.preview);
     });
@@ -379,7 +379,7 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
     throw error;
   }
   const { envelope } = command;
-  // 이전 typed APK에는 각 분기의 수신함 접수 상태를 돌려준다. 현재 APK는 웹을 깨우고
+  // 이전 typed APK에는 호환용 접수 상태를 돌려준다. 현재 APK는 웹을 깨우고
   // 웹이 본인에게 배정된 거래 ID를 받아 기기 키로 편집한다.
   const typed = envelope.originChannel === "android-notification" && !command.verifiedRawPayloadHash;
   const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;

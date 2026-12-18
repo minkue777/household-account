@@ -10,7 +10,7 @@ import { activeRecoveryKey } from './recoverySession';
 
 type ReceiptIssue = 'missing' | 'unsupported' | 'retry';
 export type DeviceInboxIssue = ReceiptIssue | 'settlement';
-const settled = new WeakMap<ClientSessionScope, string>();
+const settled = new WeakMap<ClientSessionScope, { day: string; retry?: string }>();
 const delays = [5000, 30000, 120000];
 
 // 신호에는 결제 데이터가 없습니다. 최초 구독과 화면 복귀 때는 신호 유무와 무관하게
@@ -31,6 +31,7 @@ export function startDeviceInboxSync(
   let inboxIssue: ReceiptIssue | undefined;
   let settlementFailed = false;
   let signalVersion: string | undefined;
+  let notificationRetry: string | undefined;
   let syncedVersion: string | undefined;
   let offered: string[] = [];
 
@@ -98,15 +99,18 @@ export function startDeviceInboxSync(
   // 장기간 미접속분은 여러 번에 나눠 마감합니다. 그동안 새 결제 신호는 별도로 처리합니다.
   async function settle(id: number) {
     const day = getTodayLocalDate();
-    if (!current(id) || settling === id || settled.get(scope) === day) return;
+    const previous = settled.get(scope);
+    const retry = notificationRetry;
+    const notificationsOnly = previous?.day === day;
+    if (!current(id) || settling === id || (notificationsOnly && (!retry || previous.retry === retry))) return;
     settling = id;
     window.clearTimeout(settlementTimer);
     try {
       for (let page = 0; page < 10; page++) {
-        const done = await settleDeviceInbox(scope);
+        const done = await settleDeviceInbox(scope, notificationsOnly);
         if (!current(id)) return;
         if (done) {
-          settled.set(scope, day);
+          settled.set(scope, { day, retry });
           settlementRetries = 0;
           if (settlementFailed) {
             settlementFailed = false;
@@ -120,6 +124,7 @@ export function startDeviceInboxSync(
       settlementFailed = true;
     } finally {
       if (settling === id) settling = undefined;
+      if (current(id) && retry !== notificationRetry && notificationRetry) void settle(id);
     }
     if (settlementRetries < delays.length) {
       settlementTimer = window.setTimeout(() => void settle(id), delays[settlementRetries++]);
@@ -167,10 +172,13 @@ export function startDeviceInboxSync(
     const signal = doc(db, 'households', scope.householdId, 'deviceSignals', 'captures');
     unsubscribe = onDocumentSnapshot(signal, { includeMetadataChanges: true }, snapshot => {
       if (!current(id) || snapshot.metadata.fromCache) return;
-      const stamp = snapshot.data()?.changedAt;
+      const data = snapshot.data();
+      const stamp = data?.changedAt;
       const version = stamp ? String(stamp.seconds) + '/' + String(stamp.nanoseconds) : 'empty';
-      if (!initial && signalVersion === version) return;
+      const retry = typeof data?.notificationRetry === 'string' ? data.notificationRetry : undefined;
+      if (!initial && signalVersion === version && notificationRetry === retry) return;
       initial = false;
+      notificationRetry = retry;
       signalVersion = version;
       void refresh();
     }, () => {
