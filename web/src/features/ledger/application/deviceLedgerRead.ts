@@ -13,7 +13,7 @@ import { isVisibleLedgerReadDocument } from './ledgerReadVisibility';
 import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 type Range = { startDate: string; endDate: string };
-const preparingDetails = new WeakMap<ClientSessionScope, { range: Range; done: Promise<void> }>();
+const preparingDetails = new WeakMap<ClientSessionScope, { range?: Range; done: Promise<void> }>();
 const started = new WeakSet<ClientSessionScope>();
 
 /** 지출이 많은 기기의 첫 1년 사본만 준비합니다. 결과는 화면에 직접 전달하지 않습니다. */
@@ -43,11 +43,13 @@ export async function readDeviceLedger(
 ): Promise<Expense[]> {
   if (overview && (!range || transactionType !== 'expense')) throw new Error('INVALID_LEDGER_QUERY');
   if (transactionType === 'expense') started.add(scope);
-  // 통계 상세 수신 중 검색을 열면 같은 대용량 응답을 이중으로 받지 않습니다.
+  // 검색과 통계 상세 중 어느 쪽이 먼저 시작해도 겹치는 원장을 이중으로 받지 않습니다.
   // 이전 결과 자체를 사용하지 않고 새 요청에서 권한과 월별 해시를 다시 확인합니다.
-  const pending = preparingDetails.get(scope);
-  if (!overview && transactionType === 'expense' && pending && (!range ||
-      (pending.range.startDate <= range.startDate && pending.range.endDate >= range.endDate))) {
+  const fullExpense = !overview && transactionType === 'expense';
+  while (fullExpense) {
+    const pending = preparingDetails.get(scope);
+    if (!pending || (pending.range && range &&
+        (pending.range.startDate > range.endDate || pending.range.endDate < range.startDate))) break;
     await pending.done;
     assertCurrent();
     checkDeviceSession(scope);
@@ -60,7 +62,7 @@ export async function readDeviceLedger(
     assertCurrent();
     return attempt(true);
   });
-  if (!overview && range && transactionType === 'expense') {
+  if (fullExpense) {
     const done = result.then(() => {}, () => {});
     preparingDetails.set(scope, { range, done });
     void done.then(() => {

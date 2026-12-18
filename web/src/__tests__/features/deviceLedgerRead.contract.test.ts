@@ -223,6 +223,34 @@ it('뒤늦게 끝난 이전 통계는 숨기되 동시에 연 검색은 같은 �
   expect(mockQuery).toHaveBeenCalledTimes(3);
 });
 
+it('검색이 먼저 시작돼도 통계 합계는 기다리지 않고 뒤따르는 상세만 같은 달의 전송을 공유한다', async () => {
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const requested = new Promise<void>(resolve => {
+    mockQuery.mockImplementationOnce(async () => {
+      resolve();
+      await gate;
+      return page;
+    }).mockResolvedValueOnce(page).mockImplementationOnce(async (_, payload) => {
+      expect(payload.knownMonths).toEqual(months);
+      return { ...page, reusedMonths: ['2026-01'] };
+    });
+  });
+  mockOpen.mockResolvedValueOnce([{ ...row('a'), values: { amountInWon: 7000, categoryId: 'etc' } }])
+    .mockResolvedValueOnce([row('a')]).mockResolvedValueOnce([]);
+  const search = searchExpenses('서점', { transactionType: 'expense', sourceWindow: 'opened' });
+  await requested;
+  const onOverview = jest.fn();
+  const stats = readExpenseStatistics(start, end, { onOverview });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(onOverview).toHaveBeenCalledWith([expect.objectContaining({ amount: 7000 })]);
+  expect(mockQuery).toHaveBeenCalledTimes(2);
+  finish();
+  await expect(search).resolves.toEqual([expect.objectContaining({ merchant: item.merchant })]);
+  await expect(stats).resolves.toEqual([expect.objectContaining({ merchant: item.merchant })]);
+  expect(mockQuery).toHaveBeenCalledTimes(3);
+});
+
 it('통계 요약의 다음 페이지가 실패하면 일부 합계나 상세 요청을 만들지 않는다', async () => {
   const onOverview = jest.fn();
   mockQuery.mockResolvedValueOnce(next).mockRejectedValueOnce(new Error('denied'));
