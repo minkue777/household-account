@@ -35,6 +35,7 @@ import {
 import { resetClientOptimisticProjections } from '@/composition/resetClientOptimisticProjections';
 import { clearPwaRuntimeCaches } from '@/platform/pwa/sessionCache';
 import { setHomeProtectionHint } from '@/platform/read-model/protectedHome';
+import { prepareDevice } from '@/platform/privacy/deviceBinding';
 import {
   OperationDeadlineExceededError,
   withinDeadline,
@@ -358,6 +359,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         const { self, nextHousehold, householdChanged } = updateProfile(
           loadedHousehold, resolvedSelf, membership.householdId
         );
+        prepareDevice(scope, nextHousehold.devicePilot?.keyId);
         setLegacyCandidate(null);
         clearLegacySessionCandidate();
         if (persist && (householdChanged || forcePersist)) {
@@ -756,6 +758,18 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
     }
     if (logoutError) throw logoutError;
   }, [beginAuthAction, clearResolvedSession]);
+
+  useEffect(() => {
+    const scope = getClientSessionScope();
+    if (!isSessionVerified || adminHouseholdView || !household?.devicePilot || !scope ||
+        scope.accessMode !== 'member' || scope.householdId !== household.id || scope.memberId !== currentMember?.id) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void import('@/platform/privacy/deviceSession').then(({ startDeviceVisits }) => {
+      if (!disposed && getClientSessionScope() === scope) stop = startDeviceVisits(scope);
+    }).catch(() => { /* 기존 가계부 로딩은 유지하며 설정에서 다시 시도할 수 있습니다. */ });
+    return () => { disposed = true; stop?.(); };
+  }, [isSessionVerified, adminHouseholdView, household?.id, household?.devicePilot?.keyId, currentMember?.id]);
 
   return (
     <HouseholdContext.Provider value={{

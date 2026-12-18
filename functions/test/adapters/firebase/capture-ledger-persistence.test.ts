@@ -500,6 +500,9 @@ describe("Firebase Capture → Ledger transaction adapter", () => {
           left.localeCompare(right, "en"),
         ),
       });
+      expect(fixture.memory.transactionReads()).not.toContainEqual({
+        kind: "document", path: "operations/devicePrivacyPilot",
+      });
       for (const transactionId of expectedDeleted) {
         expect(
           fixture.memory.document(
@@ -557,6 +560,54 @@ describe("Firebase Capture → Ledger transaction adapter", () => {
           fixture.memory.document(`expenses/${fixture.mergedABId}`),
         ).toBeUndefined();
       }
+    },
+  );
+
+  it.each([
+    ["항목 분리", "derivedFromTransactionId", "house-1", {}, "active"],
+    ["월별 분할", "splitOriginalId", "house-1", {}, "active"],
+    ["대상이 다른 가구", "derivedFromTransactionId", "house-2", {}, "superseded"],
+    ["미참여 가구", "derivedFromTransactionId", "house-1", { devicePilot: false }, "superseded"],
+    ["평문 가구", "splitOriginalId", "house-1", { encryptionVersion: undefined }, "superseded"],
+    ["비활성 가구", "splitOriginalId", "house-1", { lifecycleState: "deleted" }, "superseded"],
+  ] as const)("병합 후 %s에서 B 취소와 재전송은 대상 가구에서만 A·C 원본을 복원한다",
+    async (_name, parentField, pilotId, override, expectedState) => {
+      const { memory, persistence, commands, records, mergedABCId } = await mergedCaptureFixture();
+      const ledger = "households/house-1/ledgerTransactions/";
+      memory.seed("operations/devicePrivacyPilot", { version: 1, householdId: pilotId });
+      memory.seed("households/house-1", { encryptionVersion: 1, devicePilot: true, lifecycleState: "active", ...override });
+      memory.seed(ledger + mergedABCId, {
+        ...memory.document(ledger + mergedABCId), lifecycleState: "superseded", aggregateVersion: 2,
+      });
+      for (const part of ["part-1", "part-2"]) {
+        memory.seed(ledger + part, {
+          householdId: "house-1", lifecycleState: "active", aggregateVersion: 1,
+          captureLineageId: records.A.captureLineageId, amountInWon: 30_000, [parentField]: mergedABCId,
+        });
+      }
+
+      const cancellation = lineageCancellation(commands.B, "B");
+      const result = await persistence.cancel(cancellation);
+      expect(result.kind).toBe("cancelled");
+      for (const id of [records.B.transactionId, mergedABCId, "part-1", "part-2"]) {
+        expect(memory.document(ledger + id)).toBeUndefined();
+      }
+      for (const label of ["A", "C"] as const) {
+        expect(memory.document(ledger + records[label].transactionId)).toMatchObject({
+          lifecycleState: expectedState, amountInWon: commands[label].branch.amountInWon,
+          aggregateVersion: expectedState === "active" ? 3 : 2,
+        });
+      }
+
+      const beforeReplay = memory.documentsInCollection("households/house-1/ledgerTransactions");
+      const eventCount = memory.paths("outboxEvents/").length;
+      memory.clearTransactionReads();
+      expect(await persistence.cancel(cancellation)).toEqual(result);
+      expect(memory.transactionReads()).not.toContainEqual({ kind: "document", path: "operations/devicePrivacyPilot" });
+      expect(await persistence.recordApproval({ ...commands.B, downstreamKey: "resubmitted-B" }))
+        .toMatchObject({ kind: "duplicate", editable: false });
+      expect(memory.documentsInCollection("households/house-1/ledgerTransactions")).toEqual(beforeReplay);
+      expect(memory.paths("outboxEvents/")).toHaveLength(eventCount);
     },
   );
 

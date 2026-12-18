@@ -33,7 +33,7 @@ export interface HouseholdQueryPayloads {
     instrumentCodes: string[];
   };
   'access.list-asset-owner-profiles.v1': { includeArchived?: boolean };
-  'privacy.open-fields.v1': { items: Array<{ path: string; fields: Record<string, string> }> };
+  'privacy.open-fields.v1': { deviceKeyId?: string; items: Array<{ path: string; fields: Record<string, string> }> };
 }
 
 export type PortfolioQueryMarket =
@@ -142,7 +142,8 @@ export interface HouseholdQueryResults {
   'portfolio.get-dividend-projection.v1': PortfolioDividendProjectionQueryResult;
   'portfolio.get-dividend-projections.v1': { items: PortfolioDividendProjectionQueryResult[] };
   'access.list-asset-owner-profiles.v1': { profiles: AssetOwnerProfileWireView[] };
-  'privacy.open-fields.v1': { items: Array<Record<string, unknown>> };
+  'privacy.open-fields.v1': { items: Array<Record<string, unknown>>; sealedKeys?: never } |
+    { sealedKeys: import('@/platform/privacy/deviceKeys').SealedPayload; items?: never };
 }
 
 export type HouseholdQueryName = keyof HouseholdQueryPayloads & keyof HouseholdQueryResults;

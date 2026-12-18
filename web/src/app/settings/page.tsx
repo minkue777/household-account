@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { House, LogOut } from 'lucide-react';
 import WinterPageHeader from '@/components/WinterPageHeader';
 import { useCategoryContext } from '@/contexts/CategoryContext';
@@ -17,6 +17,8 @@ import {
   ShortcutSettings,
 } from '@/components/settings';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
+
+const DevicePrivacySettings = lazy(() => import('@/components/settings/DevicePrivacySettings'));
 
 function LogoutButton() {
   const { logout, sessionError } = useHousehold();
@@ -53,7 +55,7 @@ function LogoutButton() {
 
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
-  const { currentMember, household } = useHousehold();
+  const { currentMember, household, adminHouseholdView, isSessionVerified } = useHousehold();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -117,6 +119,12 @@ export default function SettingsPage() {
               memberName={currentMember?.name}
             />
           </div>
+
+          {isSessionVerified && !adminHouseholdView && household?.devicePilot && currentMember && (
+            <Suspense fallback={null}>
+              <DevicePrivacySettings householdId={household.id} memberId={currentMember.id} />
+            </Suspense>
+          )}
 
           {appVersionLabel && (
             <div className="px-1 pb-2 pt-1 text-center text-xs text-slate-500">

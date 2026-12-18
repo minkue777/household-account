@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { measureCurrentInteractiveLatency } from "../../../observability/interactiveLatency";
+import { matchesDevicePilot, parseDevicePublicKey } from "./devicePilot";
+import { memberCapabilities } from "../access/firebaseAccessPersistence";
 
 export interface KeyService {
   wrap(householdId: string, key: Buffer): Promise<string>;
@@ -59,11 +61,13 @@ export class HouseholdKeys {
     return this.createMetadata(id);
   }
 
-  async forMember(id: string, uid: string, memberId: string, includeCatalog = false) {
+  async forMember(id: string, uid: string, memberId: string, includeCatalog = false, deviceKeyId?: string) {
     // 매 요청에서 가구와 회원을 함께 확인합니다. 여기서 읽은 키 메타데이터는 서버 안에서만 씁니다.
     const root = this.raw.collection("households").doc(id);
-    const [house, member, catalog] = await this.raw.getAll(root, root.collection("memberships").doc(uid),
-      ...(includeCatalog ? [root.collection("categoryCatalog").doc("current")] : []));
+    const [house, member, ...extra] = await this.raw.getAll(root, root.collection("memberships").doc(uid),
+      ...(includeCatalog ? [root.collection("categoryCatalog").doc("current")] : []),
+      ...(deviceKeyId ? [this.raw.doc("operations/devicePrivacyPilot")] : []));
+    const catalog = includeCatalog ? extra[0] : undefined;
     const record = house.data();
     const membership = member.data();
     if (!record || record.deletedAt != null || (record.lifecycleState ?? "active") !== "active" ||
@@ -73,8 +77,12 @@ export class HouseholdKeys {
       return undefined;
     }
     if (!protectedMetadata(record)) return { kind: "plain" as const, catalog };
+    if (deviceKeyId && (!matchesDevicePilot(id, extra[extra.length - 1]?.data(), record) ||
+        !memberCapabilities(membership).includes("household.read") || record.devicePilotKey?.keyId !== deviceKeyId)) return;
+    const pilot = deviceKeyId ? parseDevicePublicKey(record.devicePilotKey.publicKey) : undefined;
+    if (pilot?.keyId !== deviceKeyId) return;
     // 권한 확인을 마친 뒤에만 같은 가구의 조회와 키 준비를 함께 시작할 수 있습니다.
-    return { kind: "protected" as const, root, key: this.getOrLoad(id, record), catalog };
+    return { kind: "protected" as const, root, key: this.getOrLoad(id, record), catalog, pilot };
   }
 
   get(id: string): Promise<Buffer | undefined> {

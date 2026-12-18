@@ -1,0 +1,111 @@
+import { createDecipheriv, createHash, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
+import type { Firestore } from "firebase-admin/firestore";
+import { describe, expect, it, vi } from "vitest";
+import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
+import { sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
+import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
+import { InMemoryFirestore } from "../../support/in-memory-firestore";
+
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
+const der = publicKey.export({ format: "der", type: "spki" });
+const deviceKeyId = createHash("sha256").update(der).digest("hex");
+const home = "households/alpha";
+const membership = home + "/memberships/uid";
+const path = home + "/ledgerTransactions/txn";
+const pilot = { lifecycleState: "active", encryptionVersion: 1, encryptedHouseholdKey: "wrapped", devicePilot: true,
+  devicePilotKey: { keyId: deviceKeyId, publicKey: der.toString("base64") } };
+
+function setup() {
+  const raw = new InMemoryFirestore();
+  raw.seed(home, pilot);
+  raw.seed(membership, { lifecycleState: "active", householdId: "alpha", memberId: "member" });
+  raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
+  const key = randomBytes(32);
+  const unwrap = vi.fn(async () => key);
+  const handler = privateFieldsQuery(privacyFirestore(raw as unknown as Firestore, { unwrap, wrap: async () => "wrapped" }));
+  const query = (payload: Record<string, unknown>) => handler.execute({
+    principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member", capabilities: ["household.read"] },
+    envelope: { contractVersion: "household-query.v1", queryId: "field-test",
+      query: "privacy.open-fields.v1", householdId: "alpha", payload },
+  });
+  return { raw, key, query, unwrap };
+}
+
+function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
+  const aes = createDecipheriv("aes-256-gcm", key, iv);
+  aes.setAAD(Buffer.from(JSON.stringify(aad)));
+  aes.setAuthTag(value.subarray(-16));
+  return JSON.parse(Buffer.concat([aes.update(value.subarray(0, -16)), aes.final()]).toString("utf8"));
+}
+
+describe("기기에서 여는 구독 필드", () => {
+  it("등록된 기기만 여러 문서의 기존 암호문을 요청 순서대로 열고 다른 필드 키는 거부한다", async () => {
+    const { key, query } = setup();
+    const rows = [
+      { path, values: { amountInWon: 7219, merchant: "테스트 상점" } },
+      { path: "dividend_snapshots/example", values: { monthlyData: [500, 900] } },
+    ];
+    const encrypted = rows.map(row => Object.entries(row.values).map(([name, value]) => ({
+      name, value, bytes: Buffer.from(sealField(key, "alpha", row.path, name, value), "base64"),
+    })));
+    const items = rows.map((row, i) => ({ path: row.path, fields: Object.fromEntries(
+      encrypted[i].map(({ name, bytes }) => [name, bytes.subarray(0, 16).toString("base64")]),
+    ) }));
+    const response = await query({ deviceKeyId, items }) as { sealedKeys: Record<string, string> };
+    expect(response).toEqual({ sealedKeys: { version: 1, keyId: deviceKeyId, wrappedKey: expect.any(String),
+      iv: expect.any(String), ciphertext: expect.any(String) } });
+    const sealed = response.sealedKeys;
+    const aes = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
+    const maps = decrypt(aes, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", "field-keys", deviceKeyId],
+      Buffer.from(sealed.ciphertext, "base64")) as Record<string, string>[];
+    expect(maps).toHaveLength(rows.length);
+    expect(JSON.stringify(maps)).not.toContain(key.toString("base64"));
+    for (const [i, fields] of encrypted.entries()) {
+      expect(Object.keys(maps[i]).sort()).toEqual(Object.keys(rows[i].values).sort());
+      for (const { name, value, bytes } of fields) {
+        const read = (encoded: string) => decrypt(Buffer.from(encoded, "base64"), bytes.subarray(16, 28),
+          ["household-field-v1", "alpha", rows[i].path, name], bytes.subarray(28));
+        expect(read(maps[i][name])).toEqual(value);
+        expect(() => read(i === 0 ? maps[1].monthlyData : maps[0].merchant)).toThrow();
+      }
+    }
+  });
+
+  it("암호문 혼합·비표준 salt·공개 필드·다른 가구·서버 경로는 키 조회 전 거부한다", async () => {
+    const { key, query, unwrap } = setup();
+    const salt = Buffer.alloc(16).toString("base64");
+    const item = { path, fields: { amountInWon: salt } };
+    const full = sealField(key, "alpha", path, "amountInWon", 1000);
+    for (const invalid of [
+      { ...item, path: "households/beta/ledgerTransactions/other" },
+      { ...item, path: home + "/captureRecords/row" },
+      { ...item, fields: {} }, { ...item, fields: { accountingDate: salt } },
+      { ...item, fields: { "amount.nested": salt } }, { ...item, ciphertext: full },
+      ...[full, 1, salt.slice(0, -2), salt.slice(0, 21) + "B==", Buffer.alloc(17).toString("base64")]
+        .map(amountInWon => ({ path, fields: { amountInWon } })),
+    ]) {
+      await expect(query({ deviceKeyId, items: [item, invalid] })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    for (const bad of ["", null, false, "xx", deviceKeyId + "0"]) {
+      await expect(query({ deviceKeyId: bad, items: [item] })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+
+  it("키가 캐시되어도 잘못된 기기, 미등록 키, 파일럿 변경, 탈퇴에 평문을 반환하지 않는다", async () => {
+    const { raw, query } = setup();
+    const payload = { deviceKeyId, items: [{ path, fields: { merchant: randomBytes(16).toString("base64") } }] };
+    await expect(query(payload)).resolves.toHaveProperty("sealedKeys");
+    await expect(query({ ...payload, deviceKeyId: "0".repeat(64) })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed(home, { ...pilot, devicePilotKey: null });
+    await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed(home, pilot);
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "other" });
+    await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
+    raw.seed(membership, { lifecycleState: "active", householdId: "alpha", memberId: "member", capabilities: [] });
+    await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.remove(membership);
+    await expect(query(payload)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+});

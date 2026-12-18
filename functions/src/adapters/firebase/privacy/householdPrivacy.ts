@@ -1,5 +1,5 @@
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
-import { decodeProtectedDocument, openMap, sealField } from "./fieldCipher";
+import { decodeProtectedDocument, openMap, sealField, sealFieldKeys } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
 import { readProtectedAssetStatistics, type AssetStatisticsRequest } from "./assetStatistics";
 import { readProtectedLedgerPage, type LedgerRange } from "./searchPage";
@@ -24,10 +24,10 @@ export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
   return db;
 }
 
-function memberAccess(db: Firestore, id: string, uid: string, memberId: string, includeCatalog = false) {
+function memberAccess(db: Firestore, id: string, uid: string, memberId: string, includeCatalog = false, deviceKeyId?: string) {
   const keys = keyStores.get(db);
   if (!keys) throw new Error("PRIVATE_KEY_MISSING");
-  return keys.forMember(id, uid, memberId, includeCatalog);
+  return keys.forMember(id, uid, memberId, includeCatalog, deviceKeyId);
 }
 
 export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {
@@ -70,13 +70,18 @@ export async function readMemberAssetStatistics(
 
 export async function openMemberFields(
   db: Firestore, id: string, uid: string, memberId: string,
-  items: Array<{ path: string; fields: Record<string, string> }>,
-): Promise<DocumentData[] | undefined> {
-  const access = await memberAccess(db, id, uid, memberId);
+  items: Array<{ path: string; fields: Record<string, string> }>, deviceKeyId?: string,
+) {
+  const access = await memberAccess(db, id, uid, memberId, false, deviceKeyId);
   if (!access) return undefined;
   const key = access.kind === "protected" && await access.key;
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
-  return items.map(({ path, fields }) => openMap(key, id, path, fields, true));
+  if (deviceKeyId !== undefined) {
+    const pilot = access.pilot;
+    if (pilot?.keyId !== deviceKeyId) return undefined;
+    return { sealedKeys: sealFieldKeys(key, id, pilot, items) };
+  }
+  return { items: items.map(({ path, fields }) => openMap(key, id, path, fields, true)) };
 }
 
 export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {

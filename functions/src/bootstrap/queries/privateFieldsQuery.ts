@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { validFieldSalts } from "../../adapters/firebase/privacy/fieldCipher";
 import { webReadablePrivatePath } from "../../adapters/firebase/privacy/fieldPolicy";
 import { openMemberFields } from "../../adapters/firebase/privacy/householdPrivacy";
 import { requireHouseholdQueryActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
@@ -12,10 +13,15 @@ function memberReadPath(path: string, householdId: string): boolean {
 export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
   return {
     async execute(context) {
-      const { householdId, actingMemberId } = requireHouseholdQueryActor(context);
-      const { items } = context.envelope.payload;
+      const { householdId, actingMemberId, capabilities } = requireHouseholdQueryActor(context);
+      const { items, deviceKeyId } = context.envelope.payload;
+      if (deviceKeyId !== undefined && !capabilities.includes("household.read")) {
+        throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
+      }
       if (householdId !== context.envelope.householdId || !Array.isArray(items) ||
-          items.length < 1 || items.length > 100 || Object.keys(context.envelope.payload).length !== 1) {
+          items.length < 1 || items.length > 100 ||
+          Object.keys(context.envelope.payload).length !== (deviceKeyId === undefined ? 1 : 2) ||
+          (deviceKeyId !== undefined && (typeof deviceKeyId !== "string" || !/^[0-9a-f]{64}$/.test(deviceKeyId)))) {
         throw new HouseholdQueryRejection("INVALID_PAYLOAD");
       }
       let size = 0;
@@ -23,17 +29,19 @@ export function privateFieldsQuery(db: Firestore): HouseholdQueryHandler {
         if (!item || typeof item.path !== "string" || !memberReadPath(item.path, householdId) ||
             !item.fields || typeof item.fields !== "object" ||
             Array.isArray(item.fields) || Object.keys(item.fields).length > 128 ||
-            Object.values(item.fields).some(field => typeof field !== "string")) {
+            (deviceKeyId === undefined
+              ? Object.values(item.fields).some(field => typeof field !== "string")
+              : Object.keys(item).length !== 2 || !validFieldSalts(item.path, item.fields))) {
           throw new HouseholdQueryRejection("INVALID_PAYLOAD");
         }
         size += Buffer.byteLength(JSON.stringify(item));
         if (size > 8_000_000) throw new HouseholdQueryRejection("INVALID_PAYLOAD");
       }
-      const opened = await openMemberFields(db, householdId, context.principalUid, actingMemberId, items).catch(() => {
+      const opened = await openMemberFields(db, householdId, context.principalUid, actingMemberId, items, deviceKeyId).catch(() => {
         throw new HouseholdQueryRejection("PRIVATE_DATA_UNAVAILABLE", true);
       });
       if (!opened) throw new HouseholdQueryRejection("HOUSEHOLD_FORBIDDEN");
-      return { items: opened };
+      return opened;
     },
   };
 }

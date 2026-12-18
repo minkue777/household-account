@@ -1,0 +1,87 @@
+/** @jest-environment node */
+import { randomBytes } from 'node:crypto';
+import { openDeviceFields } from '@/platform/privacy/deviceFields';
+import { createDeviceKey, type DeviceBackup, type SealedPayload } from '@/platform/privacy/deviceKeys';
+
+// 웹 단독 CI에는 Admin SDK가 없으므로 동일한 시각 형식의 웹 SDK를 사용합니다.
+jest.mock('firebase-admin/firestore', () => ({
+  Timestamp: jest.requireActual('firebase/firestore/lite').Timestamp,
+}), { virtual: true });
+jest.mock('../../../../functions/src/observability/interactiveLatency', () => ({}));
+
+type Fields = { path: string; fields: Record<string, string> };
+const { sealField, sealFieldKeys } = jest.requireActual<{
+  sealField(master: Buffer, id: string, path: string, name: string, value: unknown): string;
+  sealFieldKeys(master: Buffer, id: string, device: DeviceBackup, items: Fields[]): SealedPayload;
+}>('../../../../functions/src/adapters/firebase/privacy/fieldCipher');
+const { sealDevicePayload } = jest.requireActual<{
+  sealDevicePayload(device: DeviceBackup, id: string, purpose: string, value: unknown): SealedPayload;
+}>('../../../../functions/src/adapters/firebase/privacy/devicePilot');
+
+const householdId = 'alpha';
+const master = randomBytes(32);
+let device: { key: CryptoKey; keyId: string };
+let backup: DeviceBackup;
+beforeAll(async () => {
+  const generated = await createDeviceKey(householdId);
+  backup = generated.backup;
+  device = { key: generated.key, keyId: backup.keyId };
+}, 30_000);
+
+function item(path: string, data: Record<string, unknown>): Fields {
+  return { path, fields: Object.fromEntries(Object.entries(data).map(([name, value]) =>
+    [name, sealField(master, householdId, path, name, value)])) };
+}
+const first = item('households/alpha/ledgerTransactions/1', { amountInWon: 9100 });
+const second = item('households/alpha/ledgerTransactions/2', { amountInWon: 3000 });
+const keys = async (salts: Fields[]) => sealFieldKeys(master, householdId, backup, salts);
+
+it('서버에 경로와 필드별 salt만 전달하고 가구·레거시 문서의 JSON과 시각을 요청 순서로 복원한다', async () => {
+  const when = new Date('2026-12-18T00:00:00.125Z');
+  const values = [
+    first, item('households/alpha/assets/account/positions/gold', { quantity: 2.5, memo: '가계부 📘' }),
+    item('recurring_expenses/plan', { tags: ['카페', false, null], updatedAt: when }),
+  ];
+  const fetchKeys = jest.fn(keys);
+  const opened = await openDeviceFields(householdId, device, values, fetchKeys);
+  expect(fetchKeys).toHaveBeenCalledTimes(1);
+  expect(fetchKeys.mock.calls[0][0]).toEqual(values.map(({ path, fields }) => ({
+    path, fields: Object.fromEntries(Object.entries(fields).map(([name, encrypted]) =>
+      [name, Buffer.from(encrypted, 'base64').subarray(0, 16).toString('base64')])),
+  })));
+  expect(opened).toEqual({ items: [
+    { amountInWon: 9100 }, { quantity: 2.5, memo: '가계부 📘' },
+    { tags: ['카페', false, null], updatedAt: { __privateTimestamp: [Math.floor(when.getTime() / 1000), 125000000] } },
+  ] });
+});
+
+it('가구가 다른 경로, 잘못된 필드와 짧거나 비표준인 암호문은 서버로 보내지 않는다', async () => {
+  const fetchKeys = jest.fn(keys);
+  for (const value of [
+    { ...first, path: 'households/other/ledgerTransactions/1' },
+    { ...first, path: 'households/alpha/ledgerTransactions/..' },
+    { ...first, fields: {} }, { ...first, fields: { 'not.a.field': first.fields.amountInWon } },
+    { ...first, fields: { memo: 'YWJj' } }, { ...first, fields: { memo: first.fields.amountInWon + '\n' } },
+  ]) {
+    await expect(openDeviceFields(householdId, device, [value], fetchKeys)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
+  }
+  expect(fetchKeys).not.toHaveBeenCalled();
+});
+
+it('필드 바꿔치기, 순서·키 세대·가구·용도 불일치, 손상된 키는 같은 오류로 전체 요청을 거부한다', async () => {
+  const open = (fetch: Parameters<typeof openDeviceFields>[3]) =>
+    openDeviceFields(householdId, device, [first, second], fetch);
+  const responses: Parameters<typeof openDeviceFields>[3][] = [
+    async () => undefined,
+    async () => { throw new Error('sensitive network detail'); },
+    async salts => keys(salts.reverse()),
+    async salts => keys(salts.slice(0, 1)),
+    async salts => ({ ...await keys(salts), keyId: '0'.repeat(64) }),
+    async salts => sealFieldKeys(master, 'another', backup, salts),
+    async salts => sealDevicePayload(backup, householdId, 'other-purpose', salts),
+    async () => sealDevicePayload(backup, householdId, 'field-keys', [{ amountInWon: 'bad' }, {}]),
+  ];
+  for (const response of responses) await expect(open(response)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
+  const swapped = { ...first, fields: { memo: first.fields.amountInWon } };
+  await expect(openDeviceFields(householdId, device, [swapped], keys)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
+});

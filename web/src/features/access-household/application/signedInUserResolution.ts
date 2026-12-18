@@ -63,6 +63,9 @@ function decodeHousehold(
     name: value.name,
     createdAt: value.createdAt,
     ...(typeof value.protectedHome === 'boolean' ? { protectedHome: value.protectedHome } : {}),
+    ...(isRecord(value.devicePilot) && value.protectedHome === true &&
+      (value.devicePilot.keyId === null || (typeof value.devicePilot.keyId === 'string' && /^[a-f0-9]{64}$/.test(value.devicePilot.keyId)))
+      ? { devicePilot: { keyId: value.devicePilot.keyId } } : {}),
     ...(typeof value.defaultCategoryKey === 'string'
       ? { defaultCategoryKey: value.defaultCategoryKey }
       : {}),

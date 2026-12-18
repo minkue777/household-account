@@ -16,6 +16,7 @@ export interface CaptureLineageCancellationPlan {
 export function planCaptureLineageCancellation(input: {
   readonly captureLineageId: string;
   readonly transactions: readonly CaptureLineageCancellationNode[];
+  readonly restoreSplitMergeLeaves?: boolean;
 }): CaptureLineageCancellationPlan {
   const byId = new Map(
     input.transactions.map((transaction) => [
@@ -47,15 +48,19 @@ export function planCaptureLineageCancellation(input: {
     }
   }
 
+  const sources = new Set(input.transactions.filter(transaction =>
+    transaction.lifecycleState === "active" && affected.has(transaction.transactionId),
+  ));
   const restorable = new Set<string>();
   let invalidGraph = false;
-  for (const transactionId of affected) {
-    const transaction = byId.get(transactionId);
-    if (
-      transaction === undefined ||
-      transaction.lifecycleState !== "active"
-    ) {
-      continue;
+  for (const transaction of sources) {
+    // 분리된 병합 원본은 superseded입니다. 활성 거래에서 역으로 닿는 경로만 따라가
+    // 해제된 과거 병합이나 삭제된 항목을 복원 근거로 쓰지 않습니다.
+    if (input.restoreSplitMergeLeaves) {
+      for (const id of [...transaction.parentTransactionIds, ...transaction.mergeLeafIds]) {
+        const parent = byId.get(id);
+        if (parent?.lifecycleState === "superseded" && affected.has(id)) sources.add(parent);
+      }
     }
     if (
       (transaction.legacyMergeSnapshotPresent === true &&
@@ -68,6 +73,7 @@ export function planCaptureLineageCancellation(input: {
     }
     for (const leafId of transaction.mergeLeafIds) {
       const leaf = byId.get(leafId);
+      if (input.restoreSplitMergeLeaves && leaf?.lifecycleState === "deleted") continue;
       if (leaf !== undefined && leaf.mergeLeafIds.length > 0) {
         invalidGraph = true;
       }

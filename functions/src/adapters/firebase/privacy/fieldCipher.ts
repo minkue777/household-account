@@ -1,9 +1,11 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
+import { sealDevicePayload, type DevicePilotKey } from "./devicePilot";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
 
 const timestamp = "__privateTimestamp";
+const fieldName = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 
 export function serializePrivateValue(value: unknown): unknown {
   if (value instanceof Date) return serializePrivateValue(Timestamp.fromDate(value));
@@ -33,6 +35,28 @@ function fieldContext(key: Buffer, salt: Buffer, householdId: string, path: stri
   return { aad, derived: Buffer.from(hkdfSync("sha256", key, salt, aad, 32)) };
 }
 
+export function validFieldSalts(path: string, fields: DocumentData): boolean {
+  const entries = Object.entries(fields);
+  return entries.length > 0 && privateFieldNames(path, fields).length === entries.length &&
+    entries.every(([name, value]) => {
+      if (!fieldName.test(name) || typeof value !== "string" || value.length !== 24) return false;
+      const salt = Buffer.from(value, "base64");
+      return salt.length === 16 && salt.toString("base64") === value;
+    });
+}
+
+export function sealFieldKeys(key: Buffer, id: string, pilot: DevicePilotKey,
+  items: Array<{ path: string; fields: Record<string, string> }>) {
+  // 가구 키는 서버에만 두고 기존 필드 암호문과 동일한 경로·필드·salt로 파생합니다.
+  const maps = items.map(({ path, fields }) => Object.fromEntries(Object.entries(fields).map(([name, salt]) => {
+    const { derived } = fieldContext(key, Buffer.from(salt, "base64"), id, path, name);
+    const encoded = derived.toString("base64");
+    derived.fill(0);
+    return [name, encoded];
+  })));
+  return sealDevicePayload(pilot, id, "field-keys", maps);
+}
+
 export function sealField(key: Buffer, householdId: string, path: string, name: string, value: unknown): string {
   const salt = randomBytes(16);
   const iv = randomBytes(12);
@@ -57,7 +81,7 @@ export function openField(key: Buffer, householdId: string, path: string, name: 
 export function openMap(key: Buffer, id: string, path: string, fields: DocumentData, wire = false) {
   if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("PRIVATE_FIELDS_INVALID");
   return measurePrivateFieldWork("privacy-field-open", () => Object.fromEntries(Object.entries(fields).map(([name, value]) => {
-    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || typeof value !== "string") {
+    if (!fieldName.test(name) || typeof value !== "string") {
       throw new Error("PRIVATE_FIELD_INVALID");
     }
     return [name, openField(key, id, path, name, value, wire)];

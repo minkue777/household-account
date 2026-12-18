@@ -29,11 +29,11 @@ export function createAssetSnapshotProjectionFixture(input: {
         stored !== undefined &&
         JSON.stringify(stored) === JSON.stringify(snapshot)
       ) {
-        return "replayed";
+        return { kind: "replayed", snapshot: stored };
       }
       stored = structuredClone(snapshot);
       writeCount += 1;
-      return "projected";
+      return { kind: "projected", snapshot };
     },
   };
   return {

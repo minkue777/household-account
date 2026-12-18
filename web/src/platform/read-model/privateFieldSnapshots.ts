@@ -1,5 +1,6 @@
 import { getClientSessionMarker, getClientSessionScope } from '@/composition/clientSessionScope';
 import { MAX_BYTES, MAX_ITEMS, requestPrivateFields } from './privateFieldRequests';
+import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
 import type { HouseholdQueryPayloads } from '@/platform/functions-api/householdQueryContract';
 import type { FirestoreError, SnapshotOptions } from './firestoreReadModel';
 
@@ -59,6 +60,20 @@ function assertPrivateDocumentScope(doc: ReadDocument) {
 async function openFields(items: Item[], opened: Opened, current: () => boolean) {
   const scope = getClientSessionScope();
   if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
+  // 긴 검색에서 키 요청을 한 묶음씩 직렬로 대기하지 않습니다. 기존 호출당 제한은 그대로 적용합니다.
+  if (deviceBindings.has(scope) && items.length > MAX_ITEMS) {
+    let next = 0;
+    const readBatch = async () => {
+      while (next < items.length) {
+        if (!current()) throw new Error('SESSION_CHANGED');
+        const start = next;
+        next += MAX_ITEMS;
+        await openFields(items.slice(start, next), opened, current);
+      }
+    };
+    await Promise.all([readBatch(), readBatch(), readBatch()]);
+    return;
+  }
 
   const utf8 = new TextEncoder();
   let index = 0;
@@ -205,8 +220,20 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
     }
     const opened: Opened = changes ? new Map(previous) : new Map();
     const items: Item[] = [];
+    const member = getClientSessionScope();
+    const device = member && (deviceBindings.has(member) || preparingDevice(member));
     const inspect = (doc: ReadDocument) => {
       const fields = doc.get ? doc.get('privateFieldsV1') : (doc.data() as Fields | undefined)?.privateFieldsV1;
+      if (device) {
+        const data = doc.data() as Fields | undefined;
+        if (data && isRecord(fields) && Object.keys(fields).some(name => Object.hasOwn(data, name))) {
+          throw readError('data-loss');
+        }
+        const path = doc.ref.path;
+        if (data && /\/(ledgerTransactions|assets|positions|assetSnapshots|recurringPlans|categoryCatalog|dividendAnnualViews)\/[^/]+$/.test(path)
+            && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'quantity', 'averagePrice', 'total', 'categories', 'monthlyData', 'memo']
+              .some(name => Object.hasOwn(data, name))) throw readError('data-loss');
+      }
       if (fields === undefined || (isRecord(fields) && !Object.keys(fields).length)) {
         if (opened.size) opened.delete(doc.ref.path);
         return;
@@ -249,7 +276,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
       return result;
     };
     if (!items.length) return finish();
-    const request = initial && 'rows' in initial
+    const request = !device && initial && 'rows' in initial
       ? openInitialLedger(items, opened, current, initial.rows, initial.expiresAt)
       : openFields(items, opened, current);
     return request.then(finish);

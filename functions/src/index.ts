@@ -2,6 +2,7 @@
 // 전용 codebase인 결제 수집과 Android WebView 세션은 여기서 공개하지 않습니다.
 const target = process.env.FUNCTION_TARGET || process.env.FUNCTION_NAME;
 const handlers = {
+  syncDevicePrivacy: () => require("./bootstrap/firebaseDevicePrivacy").syncDevicePrivacy,
   assetAutomationDaily: () => require("./bootstrap/firebaseAssetAutomationScheduledJob").assetAutomationDaily,
   assetValuationDaily: () => require("./bootstrap/firebaseAssetValuationScheduledJob").assetValuationDaily,
   billingCostRefresh: () => require("./bootstrap/firebaseBillingCostScheduledJob").billingCostRefresh,

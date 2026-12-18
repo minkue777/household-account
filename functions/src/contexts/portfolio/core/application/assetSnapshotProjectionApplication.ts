@@ -68,10 +68,7 @@ export function createAssetSnapshotProjectionApplication(dependencies: {
           }),
           sourceCheckpoint: input.sourceCheckpoint,
         };
-        const kind = await dependencies.store.upsert(snapshot);
-        return kind === "projected"
-          ? { kind: "projected", snapshot }
-          : { kind: "replayed", snapshot };
+        return await dependencies.store.upsert(snapshot, source);
       } catch {
         return {
           kind: "retryable-failure",

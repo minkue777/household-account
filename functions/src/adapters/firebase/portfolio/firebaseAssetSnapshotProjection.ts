@@ -3,13 +3,16 @@ import { FieldPath, FieldValue } from "firebase-admin/firestore";
 
 import type {
   AssetSnapshotProjectionView,
+  AssetSnapshotSourceView,
   PreviousAssetSnapshotView,
 } from "../../../contexts/portfolio/core/public";
 import type {
   AssetSnapshotProjectionStorePort,
   AssetSnapshotProjectionSourcePort,
+  AssetSnapshotWrite,
 } from "../../../contexts/portfolio/core/application/ports/out/assetSnapshotProjectionPorts";
 import type { PortfolioRuntimeStorePort } from "../../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
+import { getDevicePilot, sealDevicePayload } from "../privacy/devicePilot";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -75,9 +78,7 @@ function previousSnapshot(
   };
 }
 
-function canonicalComparable(
-  snapshot: AssetSnapshotProjectionView,
-): Readonly<Record<string, unknown>> {
+function canonicalProjection(snapshot: AssetSnapshotProjectionView | firestore.DocumentData): AssetSnapshotProjectionView {
   return {
     schemaVersion: snapshot.schemaVersion,
     householdId: snapshot.householdId,
@@ -145,48 +146,41 @@ export class FirebaseAssetSnapshotProjectionStore
 
   async upsert(
     snapshot: AssetSnapshotProjectionView,
-  ): Promise<"projected" | "replayed"> {
-    const canonicalReference = this.database
-      .collection("households")
-      .doc(snapshot.householdId)
-      .collection("assetSnapshots")
-      .doc(snapshot.localDate);
-    return this.database.runTransaction(async (transaction) => {
-      const canonical = await transaction.get(canonicalReference);
-      const existing = canonical.data();
-      if (
-        canonical.exists &&
-        stable(canonicalComparable(snapshot)) ===
-          stable({
-            schemaVersion: existing?.schemaVersion,
-            householdId: existing?.householdId,
-            localDate: existing?.localDate,
-            total: existing?.total,
-            financial: existing?.financial,
-            byType: existing?.byType,
-            byOwnerRefKey: existing?.byOwnerRefKey,
-            ownerDisplayNames: existing?.ownerDisplayNames,
-            sourceAssetVersions: existing?.sourceAssetVersions,
-            sourceCheckpoint: existing?.sourceCheckpoint,
-            calculatedAt: existing?.calculatedAt,
-          })
-      ) {
-        return "replayed" as const;
+    source: AssetSnapshotSourceView,
+  ): Promise<AssetSnapshotWrite> {
+    const { householdId, localDate, calculatedAt, sourceCheckpoint } = snapshot;
+    const household = this.database.collection("households").doc(householdId);
+    const canonical = household.collection("assetSnapshots").doc(localDate);
+    const closing = household.collection("deviceAssetClosings").doc(localDate);
+    return this.database.runTransaction(async transaction => {
+      const existing = (await transaction.get(canonical)).data();
+      if (existing) {
+        const stored = canonicalProjection(existing);
+        // 기기와 한 쌍으로 마감한 날은 이후 잔액이 달라져도 최초 확정값을 반환합니다.
+        if (stable(stored) === stable(snapshot) || (await transaction.get(closing)).exists) {
+          return { kind: "replayed", snapshot: stored };
+        }
+      } else {
+        const pilot = await getDevicePilot(this.database, householdId, { transaction, calculatedAt });
+        if (pilot) {
+          const sealed = sealDevicePayload(pilot, householdId, `asset-closing:${localDate}`, {
+            localDate, calculatedAt, sourceCheckpoint,
+            assets: source.assets.filter(asset => asset.lifecycleState === "active"),
+            // 직전 마감 한 건만 열어도 사라진 명의와 유형의 0원을 이어갈 수 있습니다.
+            ownerDisplayNames: snapshot.ownerDisplayNames,
+            typeKeys: Object.keys(snapshot.byType),
+          });
+          transaction.create(closing, { localDate, keyId: pilot.keyId, sealed });
+        }
       }
 
-      transaction.set(
-        canonicalReference,
-        {
-          ...canonicalComparable(snapshot),
-          createdAt: canonical.exists
-            ? existing?.createdAt ?? FieldValue.serverTimestamp()
-            : FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-          freshness: "fresh",
-        },
-        { merge: true },
-      );
-      return "projected" as const;
+      transaction.set(canonical, {
+        ...canonicalProjection(snapshot),
+        createdAt: existing?.createdAt ?? FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        freshness: "fresh",
+      }, { merge: true });
+      return { kind: "projected", snapshot };
     });
   }
 }

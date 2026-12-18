@@ -38,6 +38,8 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
   return {
     id: docSnap.id,
     protectedHome: data.encryptionVersion === 1,
+    ...(data.devicePilot === true && data.encryptionVersion === 1
+      ? { devicePilot: { keyId: data.devicePilotKey?.keyId ?? null } } : {}),
     name: data.name,
     createdAt: timestampToDate(data.createdAt) || new Date(),
     defaultCategoryKey: data.defaultCategoryKey,

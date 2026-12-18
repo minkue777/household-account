@@ -127,11 +127,21 @@ function mapReceipt(
 export class FirebaseRecurringFinanceUnitOfWork
   implements RecurringFinanceUnitOfWork
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly onlyHouseholdId?: string,
+  ) {}
 
   async readPlanPage(input: { readonly afterPlanId?: string; readonly limit: number }) {
-    let canonicalQuery = this.database.collectionGroup("recurringPlans").orderBy("planId").limit(input.limit);
-    let legacyQuery = this.database.collection("recurring_expenses").orderBy("__name__").limit(input.limit);
+    const plans = this.onlyHouseholdId === undefined
+      ? this.database.collectionGroup("recurringPlans")
+      : this.database.collection("households").doc(this.onlyHouseholdId).collection("recurringPlans");
+    const legacyPlans = this.database.collection("recurring_expenses");
+    let canonicalQuery = plans.orderBy("planId").limit(input.limit);
+    let legacyQuery = (this.onlyHouseholdId === undefined
+      ? legacyPlans
+      : legacyPlans.where("householdId", "==", this.onlyHouseholdId)
+    ).orderBy("__name__").limit(input.limit);
     if (input.afterPlanId !== undefined) {
       canonicalQuery = canonicalQuery.startAfter(input.afterPlanId);
       legacyQuery = legacyQuery.startAfter(input.afterPlanId);
@@ -167,6 +177,9 @@ export class FirebaseRecurringFinanceUnitOfWork
     { householdId, planId, targetMonth }: RecurringTarget,
     decide: (state: RecurringProcessingState) => RecurringProcessingDecision,
   ) {
+    if (this.onlyHouseholdId !== undefined && this.onlyHouseholdId !== householdId) {
+      return { kind: "retryable-failure" as const, planId, targetMonth, code: "RECURRING_PLAN_SCOPE_MISMATCH" };
+    }
     if (!planId || !/^\d{4}-\d{2}$/u.test(targetMonth)) {
       return { kind: "retryable-failure" as const, planId, targetMonth, code: "INVALID_RECURRING_EXECUTION_KEY" };
     }
@@ -189,10 +202,11 @@ export class FirebaseRecurringFinanceUnitOfWork
         if (!data || (data.lifecycleState ?? "active") !== "active" || data.deletedAt != null) {
           return { kind: "no-data" as const, planId, targetMonth, reason: "INACTIVE_HOUSEHOLD" as const };
         }
-        if (legacySnapshot.exists && legacySnapshot.get("householdId") !== householdId) {
+        const plan = canonicalSnapshot.exists ? mapPlan(canonicalSnapshot) : mapPlan(legacySnapshot);
+        if ((plan !== undefined && plan.householdId !== householdId) ||
+            (legacySnapshot.exists && legacySnapshot.get("householdId") !== householdId)) {
           return { kind: "retryable-failure" as const, planId, targetMonth, code: "RECURRING_PLAN_SCOPE_MISMATCH" };
         }
-        const plan = canonicalSnapshot.exists ? mapPlan(canonicalSnapshot) : mapPlan(legacySnapshot);
         const priorExecution = mapExecution(executionSnapshot);
         const priorReceipt = mapReceipt(receiptSnapshot);
         const state: RecurringProcessingState = {

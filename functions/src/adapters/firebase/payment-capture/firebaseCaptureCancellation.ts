@@ -1,4 +1,5 @@
 import type * as firestore from "firebase-admin/firestore";
+import { matchesDevicePilot } from "../privacy/devicePilot";
 import { isProtectedHousehold } from "../privacy/householdPrivacy";
 import { FieldValue } from "firebase-admin/firestore";
 
@@ -242,16 +243,27 @@ export async function writeCaptureCancellation(
     return { kind: "notFound", resource: "cancellationTarget" };
   }
 
+  const transactions = [...all].map(([transactionId, data]) => ({
+    transactionId,
+    lifecycleState: transactionLifecycleState(data),
+    captureLineageIds: lineageIds(data),
+    parentTransactionIds: derivedParents(data),
+    mergeLeafIds: mergeLeafIds(data),
+    legacyMergeSnapshotPresent: hasLegacyMergeSnapshot(data),
+  }));
+  const splitParents = new Set(transactions.flatMap(node =>
+    node.lifecycleState === "deleted" ? [] : node.parentTransactionIds,
+  ));
+  let restoreSplitMergeLeaves = false;
+  if (transactions.some(node => node.lifecycleState === "superseded" && splitParents.has(node.transactionId) &&
+      (node.mergeLeafIds.length > 0 || node.legacyMergeSnapshotPresent))) {
+    const [configuration, house] = await transaction.getAll(database.doc("operations/devicePrivacyPilot"), household);
+    restoreSplitMergeLeaves = matchesDevicePilot(householdId, configuration.data(), house.data());
+  }
   const { affectedTransactionIds, restorableLeafIds, invalidGraph } = planCaptureLineageCancellation({
     captureLineageId,
-    transactions: [...all].map(([transactionId, data]) => ({
-      transactionId,
-      lifecycleState: transactionLifecycleState(data),
-      captureLineageIds: lineageIds(data),
-      parentTransactionIds: derivedParents(data),
-      mergeLeafIds: mergeLeafIds(data),
-      legacyMergeSnapshotPresent: hasLegacyMergeSnapshot(data),
-    })),
+    transactions,
+    restoreSplitMergeLeaves,
   });
   if (invalidGraph || restorableLeafIds.some((transactionId) => !all.has(transactionId))) {
     return { kind: "rejected", code: "RESTORATION_SNAPSHOT_INCOMPLETE" };
