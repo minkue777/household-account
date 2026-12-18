@@ -17,6 +17,37 @@ import {
   ShortcutSettings,
 } from '@/components/settings';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
+import { useDeviceMemberSession } from '@/components/settings/useDeviceMemberSession';
+import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+
+const checkMessages = {
+  checking: '저장된 정보를 확인하고 있습니다…',
+  verified: '저장된 정보로 카테고리를 열었습니다.',
+  new: '이번에 새로 연결됐습니다. 앱을 완전히 종료한 뒤 다시 확인해 주세요.',
+  missing: '이 휴대폰에 저장된 연결 정보가 없습니다.',
+  failed: '확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+};
+
+function VersionCheck({ scope, label }: { scope: ClientSessionScope; label: string }) {
+  const [status, setStatus] = useState<keyof typeof checkMessages>();
+  async function check() {
+    setStatus('checking');
+    try {
+      const { checkStoredConnection } = await import('@/platform/privacy/recoverySession');
+      const result = await checkStoredConnection(scope);
+      if (getClientSessionScope() === scope) setStatus(result);
+    } catch {
+      if (getClientSessionScope() === scope) setStatus('failed');
+    }
+  }
+  return (
+    <>
+      <button type="button" className="min-h-11 px-4" onClick={check} disabled={status === 'checking'}
+        aria-label={label + ', 저장된 연결 확인'}>{label}</button>
+      {status && <p role="status" className="text-sm text-slate-700">{checkMessages[status]}</p>}
+    </>
+  );
+}
 
 function LogoutButton() {
   const { logout, sessionError } = useHousehold();
@@ -54,6 +85,7 @@ function LogoutButton() {
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
   const { currentMember, household } = useHousehold();
+  const scope = useDeviceMemberSession();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -120,7 +152,7 @@ export default function SettingsPage() {
 
           {appVersionLabel && (
             <div className="px-1 pb-2 pt-1 text-center text-xs text-slate-500">
-              {appVersionLabel}
+              {scope ? <VersionCheck key={scope.sessionGeneration} scope={scope} label={appVersionLabel} /> : appVersionLabel}
             </div>
           )}
         </div>

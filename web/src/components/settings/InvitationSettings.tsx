@@ -6,6 +6,7 @@ import { Copy, UserPlus } from 'lucide-react';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { householdCommands } from '@/features/access-household/application/householdCommands';
+import { useDeviceMemberSession } from './useDeviceMemberSession';
 
 const ExistingMemberInvitation = dynamic(() => import('./DeviceInvitation').then(module => module.ExistingMemberInvitation),
   { ssr: false });
@@ -16,11 +17,8 @@ interface InvitationView {
 }
 
 export default function InvitationSettings() {
-  const { householdKey, household, currentMember, isAuthenticated, isSessionVerified, adminHouseholdView } = useHousehold();
-  const session = getClientSessionScope();
-  const scope = household?.devicePilot && isAuthenticated && isSessionVerified && !adminHouseholdView
-    && session?.accessMode === 'member' && !isClientSessionWriteBlocked(session)
-    && session.householdId === household.id && session.memberId === currentMember?.id ? session : undefined;
+  const { householdKey, household } = useHousehold();
+  const scope = useDeviceMemberSession();
   return <InvitationPanel key={JSON.stringify([householdKey, scope?.sessionGeneration])}
     householdKey={household?.devicePilot && !scope ? undefined : householdKey} scope={scope} />;
 }

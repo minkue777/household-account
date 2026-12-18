@@ -7,7 +7,7 @@ import { createSessionKey } from '@/platform/privacy/deviceKeys';
 import { recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { unwrapEnrollmentKey, wrapForInvitedDevice } from '@/platform/privacy/householdRecovery';
 import {
-  activeRecoveryKey, forgetRecovery, hasRecoveryKey, installRecoveryKey, keyScope, readLocalFields,
+  activeRecoveryKey, checkStoredConnection, forgetRecovery, hasRecoveryKey, installRecoveryKey, keyScope, readLocalFields,
 } from '@/platform/privacy/recoverySession';
 
 const mockCall = jest.fn();
@@ -101,6 +101,20 @@ afterEach(clearClientSessionScope);
 afterAll(() => {
   Reflect.deleteProperty(globalThis, 'indexedDB');
   Reflect.deleteProperty(globalThis, 'window');
+});
+
+it('저장 정보가 없거나 이번에 자동 등록했다면 이전 실행에서 저장한 것으로 판정하지 않는다', async () => {
+  const scope = login();
+  await expect(checkStoredConnection(scope)).resolves.toBe('missing');
+  expect(mockCall).not.toHaveBeenCalled();
+  expect(keys.size).toBe(0);
+  await ensureAutomaticRecovery(scope);
+  mockCall.mockClear();
+  mockChallenge.mockClear();
+  await expect(checkStoredConnection(scope)).resolves.toBe('new');
+  await expect(checkStoredConnection(login(next))).resolves.toBe('new');
+  expect(mockCall).not.toHaveBeenCalled();
+  expect(mockChallenge).not.toHaveBeenCalled();
 });
 
 it('동시 로그인 처리에서 한 번만 등록하고 다음 로그인에서도 기존 키로 읽는다', async () => {

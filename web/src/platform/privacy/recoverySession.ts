@@ -6,7 +6,7 @@ import {
 import { readRecoveryChallenge } from '@/platform/read-model/firestoreReadModel';
 import { markRecovery, recoveryEnabled } from './recoveryMarker';
 import {
-  importRecoveryKey, openLocalFields, readRecoveryKey, removeRecoveryKey, saveRecoveryKey,
+  importRecoveryKey, openLocalFields, readRecoveryKey, removeRecoveryKey, savedDuringCurrentPage, saveRecoveryKey,
 } from './householdRecovery';
 
 export function getRecoverySession(householdId: string, memberId: string) {
@@ -33,6 +33,17 @@ async function challenge(scope: ClientSessionScope, key: CryptoKey) {
   const result = await openLocalFields(key, scope.householdId, [item]);
   checkDeviceSession(scope);
   if (!Array.isArray(result.items[0]?.categories)) throw new Error('RECOVERY_CHALLENGE_INVALID');
+}
+
+// 일반 조회의 서버 복호화 경로와 분리합니다. 자동 연결이나 상태 갱신도 하지 않습니다.
+export async function checkStoredConnection(scope: ClientSessionScope) {
+  const owner = keyScope(scope);
+  const key = await readRecoveryKey(owner);
+  checkDeviceSession(scope);
+  if (!key) return 'missing';
+  if (savedDuringCurrentPage(owner)) return 'new';
+  await challenge(scope, key);
+  return 'verified';
 }
 
 export async function registerRecovery(

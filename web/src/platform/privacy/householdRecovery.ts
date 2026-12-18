@@ -187,6 +187,12 @@ export async function openLocalFields(key: CryptoKey, householdId: string, items
 }
 
 const STORE = 'keys';
+// 같은 화면에서 세션을 다시 만들더라도 방금 발급받은 키를 이전 실행의 증거로 쓰지 않습니다.
+const savedThisPage = new Set<string>();
+export function savedDuringCurrentPage(scope: RecoveryScope) {
+  return savedThisPage.has(storageId(scope));
+}
+
 async function accessKey(scope: RecoveryScope, action: 'read' | 'save' | 'remove', key?: CryptoKey, current?: () => boolean) {
   try {
     const id = storageId(scope);
@@ -222,7 +228,10 @@ async function accessKey(scope: RecoveryScope, action: 'read' | 'save' | 'remove
           tx.abort();
         };
         tx.onabort = tx.onerror = () => reject();
-        tx.oncomplete = () => resolve(action === 'read' ? request.result : undefined);
+        tx.oncomplete = () => {
+          if (action === 'save') savedThisPage.add(id);
+          resolve(action === 'read' ? request.result : undefined);
+        };
       });
       if (!active()) throw new Error();
       if (record !== undefined) {

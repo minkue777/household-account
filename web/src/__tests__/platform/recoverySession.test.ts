@@ -5,7 +5,7 @@ import {
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
 import {
-  forgetRecovery, getRecoverySession, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
+  checkStoredConnection, forgetRecovery, getRecoverySession, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 import { markRecovery, recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { randomBytes } from 'node:crypto';
@@ -26,7 +26,7 @@ jest.mock('@/platform/read-model/firestoreReadModel', () => ({ readRecoveryChall
 jest.mock('@/platform/privacy/householdRecovery', () => ({
   importRecoveryKey: async () => 'imported', openLocalFields: (...args: unknown[]) => mockOpen(...args),
   readRecoveryKey: () => mockRead(), saveRecoveryKey: (...args: unknown[]) => mockSave(...args),
-  removeRecoveryKey: () => mockRemove(),
+  removeRecoveryKey: () => mockRemove(), savedDuringCurrentPage: () => false,
 }));
 
 const session = { sessionGeneration: 1, principalUid: 'user', householdId: 'home', memberId: 'member', accessMode: 'member' as const };
@@ -57,6 +57,33 @@ beforeEach(() => {
 });
 afterEach(clearClientSessionScope);
 afterAll(() => { Reflect.deleteProperty(globalThis, 'window'); });
+
+it('저장 확인은 매번 서버의 암호문과 기기의 저장 정보를 다시 읽고 권한 확인만 요청한다', async () => {
+  const scope = requireClientSessionScope();
+  await expect(checkStoredConnection(scope)).resolves.toBe('verified');
+  mockOpen.mockRejectedValueOnce(new Error('invalid'));
+  await expect(checkStoredConnection(scope)).rejects.toThrow();
+  expect(mockCall.mock.calls).toEqual([[expected], [expected]]);
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  expect(mockChallenge.mock.calls).toEqual([['home'], ['home']]);
+  expect(mockOpen).toHaveBeenCalledWith('reloaded', 'home', [
+    { path: 'households/home/categoryCatalog/current', fields: { categories: 'stored' } },
+  ]);
+  expect(mockQuery).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(mockRemove).not.toHaveBeenCalled();
+  expect(flags.size).toBe(0);
+});
+
+it('권한이 바뀌면 검사 결과를 내거나 자동 연결하지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  mockChallenge.mockImplementationOnce(() => { clearClientSessionScope(); });
+  await expect(checkStoredConnection(scope)).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  expect(mockCall.mock.calls).toEqual([[expected]]);
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(mockQuery).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
+});
 
 it('등록 여부를 읽을 수 없으면 저장소 오류를 감추고 서버 키 조회도 시작하지 않는다', async () => {
   const scope = requireClientSessionScope();
