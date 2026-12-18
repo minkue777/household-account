@@ -235,8 +235,19 @@ export class FirebaseDividendEventRuntimeRepository
   implements DividendEventRuntimeRepository
 {
   constructor(private readonly database: firestore.Firestore, private readonly visit?: {
-    householdId: string; asOfDate: string; sources: ReadonlySet<string>;
+    householdId: string; asOfDate: string; progress: firestore.DocumentReference; revision?: number;
   }) {}
+
+  // 최초 조회 후 새 취소·정정이 수집됐다면 해당 공시를 적용한 뒤 다시 지급합니다.
+  async sameRevision(transaction: firestore.Transaction) {
+    return !this.visit || (await transaction.get(this.visit.progress)).get("revision") === this.visit.revision;
+  }
+
+  // 접속 정산은 다음 시도에 이미 지급된 이벤트를 다시 읽지 않습니다.
+  // 원천 변경과 같은 트랜잭션에 기록해 합계 저장 중 연결이 끊겨도 재구축합니다.
+  private markProjection(transaction: firestore.Transaction) {
+    if (this.visit) transaction.set(this.visit.progress, { projectionDirty: true }, { merge: true });
+  }
 
   private async matchingAnnouncement(
     input: { readonly target: DividendHoldingTargetView; readonly disclosure: KindDividendDisclosure },
@@ -306,6 +317,7 @@ export class FirebaseDividendEventRuntimeRepository
       const [receiptSnapshot, currentSnapshot] = await transaction.getAll(receipt, reference);
       const replay = resultFromReceipt<DividendAnnouncementUpsertResult>(receiptSnapshot);
       if (replay !== undefined) return replay;
+      if (!await this.sameRevision(transaction)) return { kind: "retryable-failure", code: "DIVIDEND_VERSION_CONFLICT" };
       const current = currentSnapshot.exists ? currentSnapshot.data() : undefined;
       const currentEventId = text(current?.eventId) ?? canonicalEventId;
       if (input.expectedEventId !== undefined &&
@@ -348,6 +360,7 @@ export class FirebaseDividendEventRuntimeRepository
           eventId: currentEventId,
         };
         transaction.delete(reference);
+        this.markProjection(transaction);
         outbox.append(transaction, {
           eventId: hash(`${input.idempotencyKey}\u0000removed`),
           eventType: "DividendEventRemoved.v1",
@@ -414,6 +427,7 @@ export class FirebaseDividendEventRuntimeRepository
           };
       if (!unchanged) {
         transaction.set(reference, candidate, { merge: true });
+        this.markProjection(transaction);
         outbox.append(transaction, {
           eventId: hash(`${input.idempotencyKey}\u0000changed`),
           eventType: "DividendEventChanged.v1",
@@ -447,12 +461,8 @@ export class FirebaseDividendEventRuntimeRepository
       const status = doc.get("status");
       if (status === "paid") return false;
       if (!visit) return !isDeviceOnlyHousehold(doc.get("householdId"));
-      return visit.sources.has(doc.get("sourceDisclosureId")) ||
-        doc.get(status === "fixed" ? "paymentDate" : "recordDate") <= visit.asOfDate;
+      return doc.get(status === "fixed" ? "paymentDate" : "recordDate") <= visit.asOfDate;
     });
-    // 이번 묶음의 정정·철회 공시를 우선 확인한 뒤 지급일이 지난 항목을 처리합니다.
-    if (visit) due.sort((a, b) => Number(visit.sources.has(b.get("sourceDisclosureId"))) -
-      Number(visit.sources.has(a.get("sourceDisclosureId"))));
     const pending = due.slice(0, input.limit);
     const documents = pending.length ? await this.database.getAll(...pending.map(doc => doc.ref), {
       fieldMask: scheduledEventFields,
@@ -491,6 +501,7 @@ export class FirebaseDividendEventRuntimeRepository
       const [receiptSnapshot, currentSnapshot] = await transaction.getAll(receipt, reference);
       const replay = resultFromReceipt<DividendTransitionResult>(receiptSnapshot);
       if (replay !== undefined) return replay;
+      if (!await this.sameRevision(transaction)) return { kind: "unchanged", code: "DIVIDEND_VERSION_CONFLICT" };
       if (!currentSnapshot.exists) {
         return { kind: "unchanged", code: "DIVIDEND_EVENT_NOT_FOUND" };
       }
@@ -574,6 +585,7 @@ export class FirebaseDividendEventRuntimeRepository
       }
       if (update !== undefined && result.kind === "changed") {
         transaction.update(reference, { ...update, householdId: input.event.householdId });
+        this.markProjection(transaction);
         outbox.append(transaction, {
           eventId: hash(`${input.idempotencyKey}\u0000changed`),
           eventType: "DividendEventChanged.v1",
@@ -599,11 +611,23 @@ export class FirebaseDividendEventRuntimeRepository
     readonly sourceCheckpoint: string;
     readonly observedAt: string;
   }): Promise<{ readonly projectionCount: number }> {
+    const visit = this.visit;
+    if (!visit) return this.rebuild(input);
+    // 두 기기가 함께 열려도 과거 원천에서 계산한 합계로 최신 합계를 덮어쓰지 않습니다.
+    return this.database.runTransaction(async tx => {
+      if (!(await tx.get(visit.progress)).get("projectionDirty")) return { projectionCount: 0 };
+      const result = await this.rebuild(input, tx);
+      tx.set(visit.progress, { projectionDirty: false }, { merge: true });
+      return result;
+    });
+  }
+
+  private async rebuild(input: { sourceCheckpoint: string; observedAt: string }, tx?: firestore.Transaction) {
     const scope = async (collection: string, fields: string[]) => {
       const all = this.database.collection(collection);
       const excluded = process.env.DEVICE_ONLY_HOUSEHOLD_ID;
-      const queries = this.visit ? [all.where("householdId", "==", this.visit.householdId)] :
-        excluded ? [all.where("householdId", "<", excluded), all.where("householdId", ">", excluded)] : [all];
+      if (this.visit && tx) return (await tx.get(all.where("householdId", "==", this.visit.householdId).select(...fields))).docs;
+      const queries = excluded ? [all.where("householdId", "<", excluded), all.where("householdId", ">", excluded)] : [all];
       return (await Promise.all(queries.map(query => query.select(...fields).get()))).flatMap(result => result.docs);
     };
     const [eventSnapshot, projectionSnapshot] = await Promise.all([
@@ -669,7 +693,7 @@ export class FirebaseDividendEventRuntimeRepository
     }
 
     if (!grouped.size) return { projectionCount: 0 };
-    const writer = this.database.bulkWriter();
+    const writer = tx ? undefined : this.database.bulkWriter();
     const writes: Promise<firestore.WriteResult>[] = [];
     for (const value of grouped.values()) {
       const monthlyData = Array.from({ length: 12 }, () => 0);
@@ -682,29 +706,27 @@ export class FirebaseDividendEventRuntimeRepository
       }
       const sortedEventIds = Object.keys(value.events).sort();
       const amounts = monthlyData.map(Math.round);
-      writes.push(writer.set(
-        this.database
-          .collection(PROJECTIONS)
-          .doc(`${value.householdId}_${value.year}`),
-        {
-          schemaVersion: 1,
-          householdId: value.householdId,
-          year: value.year,
-          monthlyData: amounts,
-          monthlyAmounts: amounts,
-          events: value.events,
-          sourceCheckpoint: input.sourceCheckpoint,
-          ...(sortedEventIds.length === 0
-            ? {}
-            : { lastEventId: sortedEventIds[sortedEventIds.length - 1] }),
-          freshness: "fresh",
-          updatedAt: input.observedAt,
-          persistedAt: FieldValue.serverTimestamp(),
-        },
-      ));
+      const reference = this.database.collection(PROJECTIONS).doc(`${value.householdId}_${value.year}`);
+      const data = {
+        schemaVersion: 1,
+        householdId: value.householdId,
+        year: value.year,
+        monthlyData: amounts,
+        monthlyAmounts: amounts,
+        events: value.events,
+        sourceCheckpoint: input.sourceCheckpoint,
+        ...(sortedEventIds.length === 0
+          ? {}
+          : { lastEventId: sortedEventIds[sortedEventIds.length - 1] }),
+        freshness: "fresh",
+        updatedAt: input.observedAt,
+        persistedAt: FieldValue.serverTimestamp(),
+      };
+      if (tx) tx.set(reference, data);
+      else writes.push(writer!.set(reference, data));
     }
     // BulkWriter.close()는 개별 문서 실패가 있어도 정상 완료됩니다.
-    const results = await Promise.allSettled([...writes, writer.close()]);
+    const results = await Promise.allSettled([...writes, writer?.close()]);
     const failed = results.find(result => result.status === "rejected");
     if (failed) throw failed.reason;
     return { projectionCount: grouped.size };

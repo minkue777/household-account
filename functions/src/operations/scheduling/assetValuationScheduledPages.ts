@@ -22,6 +22,7 @@ import { createPortfolioRuntimeApplication } from "../../contexts/portfolio/core
 import type {
   PortfolioCommandMetadata,
   PortfolioCommandResult,
+  PortfolioProviderHealthPort,
 } from "../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
 import type {
   ScheduledFeaturePagePort,
@@ -121,6 +122,7 @@ function refreshOutcome(
       },
     };
   }
+  if (result.value.skippedReason === "HOUSEHOLD_NOT_ACTIVE") return inactiveOutcome("refresh", householdId);
   if (result.value.skippedReason === "MARKET_REFRESH_IN_PROGRESS") {
     return {
       targetId: targetId("refresh", householdId),
@@ -175,9 +177,11 @@ export function createAssetValuationScheduledPages(
     readonly refresh?: AssetValuationRefreshWorkflow;
     readonly snapshots?: AssetSnapshotProjectionInputPort;
     readonly deviceQuotes?: Pick<FirebasePortfolioMarketData, "getQuote">;
+    readonly providerHealth?: PortfolioProviderHealthPort;
   } = {},
 ): ScheduledFeaturePagePort {
   const portfolioStore = new FirebasePortfolioRuntimeStore(input.database);
+  const providerHealth = overrides.providerHealth ?? new FirebasePortfolioProviderHealthStore(input.database);
   const marketQuotes = new FirebasePortfolioMarketData(undefined, new FirebasePortfolioQuoteObservations(input.database));
   const households =
     overrides.households ?? new FirebaseActivePortfolioHouseholdReader(input.database);
@@ -186,7 +190,7 @@ export function createAssetValuationScheduledPages(
     createPortfolioRuntimeApplication({
       store: portfolioStore,
       marketQuotes,
-      providerHealth: new FirebasePortfolioProviderHealthStore(input.database),
+      providerHealth,
     });
   const snapshots =
     overrides.snapshots ??
@@ -194,6 +198,10 @@ export function createAssetValuationScheduledPages(
       source: new FirebaseAssetSnapshotProjectionSource(input.database),
       store: new FirebaseAssetSnapshotProjectionStore(input.database),
     });
+  const refreshHousehold = async (householdId: string) => refreshOutcome(householdId, await refresh.refreshMarketValues({
+    metadata: refreshMetadata({ ...input, householdId }),
+    assetClass: "all",
+  }));
 
   return {
     async nextPage(rawCheckpoint, skipTarget, targetResult) {
@@ -257,20 +265,21 @@ export function createAssetValuationScheduledPages(
         if (isDeviceOnlyHousehold(household.householdId)) {
           const target = targetId("refresh", household.householdId);
           const outcome: ScheduledTargetOutcome = await recordDeviceMarketClosing(input.database, household.householdId,
-            input.asOfDate, input.scheduledFor, overrides.deviceQuotes ?? marketQuotes)
-            .then(() => ({ targetId: target, outcome: { kind: "SUCCEEDED" as const, receipt: "PUBLIC_QUOTES_RECORDED" } }),
-              () => ({ targetId: target, outcome: { kind: "FAILED" as const, code: "DEVICE_MARKET_CLOSE_FAILED", retryable: true } }));
+            input.asOfDate, input.scheduledFor, overrides.deviceQuotes ?? marketQuotes, {
+              store: providerHealth,
+              metadata: refreshMetadata({ ...input, householdId: household.householdId }),
+            })
+            .then(result => result === "inactive" ? inactiveOutcome("refresh", household.householdId)
+              : { targetId: target, outcome: { kind: "SUCCEEDED" as const, receipt: "PUBLIC_QUOTES_RECORDED" } },
+            (error: unknown) => {
+              const code = error instanceof Error && /^DEVICE_MARKET_[A-Z_]+$/.test(error.message)
+                ? error.message : "DEVICE_MARKET_CLOSE_FAILED";
+              return { targetId: target, outcome: { kind: "FAILED" as const, code,
+                retryable: code === "DEVICE_MARKET_CLOSE_FAILED" || code === "DEVICE_MARKET_PRICE_MISSING" } };
+            });
           return { checkpointBefore: rawCheckpoint, checkpointAfter, targets: [outcome] };
         }
-        const result = await refresh.refreshMarketValues({
-          metadata: refreshMetadata({
-            householdId: household.householdId,
-            executionKey: input.executionKey,
-            scheduledFor: input.scheduledFor,
-          }),
-          assetClass: "all",
-        });
-        const outcome = refreshOutcome(household.householdId, result);
+        const outcome = await refreshHousehold(household.householdId);
         return {
           ...(rawCheckpoint === undefined
             ? {}
@@ -280,11 +289,19 @@ export function createAssetValuationScheduledPages(
         };
       }
 
-      const refreshResult = targetResult?.(targetId("refresh", household.householdId));
-      if (refreshResult === undefined || refreshResult.kind === "FAILED") return {
+      const prior = targetResult?.(targetId("refresh", household.householdId));
+      // 이미 진행 중인 다른 갱신은 완료 영수증이 아닙니다. 예약 명령이 성공해야 당일 잔액을 확정합니다.
+      const refreshResult = prior?.kind === "SKIPPED" && prior.receipt === "MARKET_REFRESH_IN_PROGRESS"
+        ? (await refreshHousehold(household.householdId)).outcome : prior;
+      if (refreshResult?.kind === "SKIPPED" && refreshResult.receipt === "HOUSEHOLD_NOT_ACTIVE") return {
+        checkpointBefore: rawCheckpoint, checkpointAfter, targets: [inactiveOutcome("snapshot", household.householdId)],
+      };
+      if (refreshResult === undefined || refreshResult.kind === "FAILED" ||
+          (refreshResult.kind === "SKIPPED" && refreshResult.receipt === "MARKET_REFRESH_IN_PROGRESS")) return {
         ...(rawCheckpoint === undefined ? {} : { checkpointBefore: rawCheckpoint }), checkpointAfter,
         targets: [{ targetId: targetId("snapshot", household.householdId), outcome: {
-          kind: "FAILED", code: "VALUATION_REFRESH_INCOMPLETE", retryable: refreshResult?.retryable ?? true,
+          kind: "FAILED", code: "VALUATION_REFRESH_INCOMPLETE",
+          retryable: refreshResult?.kind !== "FAILED" || refreshResult.retryable !== false,
         } }],
       };
       if (isDeviceOnlyHousehold(household.householdId)) return {

@@ -413,11 +413,19 @@ describeWithFirestoreEmulator("Firebase dividend hourly vertical slice", () => {
     expect(announced.data().status).toBe("announced");
     await runtime.runLifecyclePage({ limit: 50, executionKey: "before-record-date", asOfDate: "2026-07-09", observedAt: "2026-07-09T09:00:00+09:00" });
     expect((await announced.ref.get()).data()).toEqual(announced.data());
-    const fixedPage = await runtime.runLifecyclePage({
+    const morning = await runtime.runLifecyclePage({
       limit: 50,
       executionKey: "dividend-hourly:2026-07-10T09",
       asOfDate: "2026-07-10",
       observedAt: "2026-07-10T09:00:00+09:00",
+    });
+    expect(morning.items).toEqual([expect.objectContaining({ kind: "skipped", receipt: "RECORD_DATE_NOT_REACHED" })]);
+    expect((await announced.ref.get()).data()).toEqual(announced.data());
+    const fixedPage = await runtime.runLifecyclePage({
+      limit: 50,
+      executionKey: "dividend-hourly:2026-07-10T19",
+      asOfDate: "2026-07-10",
+      observedAt: "2026-07-10T19:00:00+09:00",
     });
     expect(fixedPage.items).toEqual([
       expect.objectContaining({ kind: "succeeded", receipt: "fixed:v2" }),

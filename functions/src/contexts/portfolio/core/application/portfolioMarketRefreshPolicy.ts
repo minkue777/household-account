@@ -1,6 +1,5 @@
 import type {
   PortfolioCommandMetadata,
-  PortfolioMarketQuotePort,
   PortfolioMarketQuoteResult,
   PortfolioMarketTarget,
   PortfolioProviderResultKind,
@@ -96,9 +95,9 @@ export async function withConcurrency<T, R>(
   return results;
 }
 
-export async function quoteWithRetries(
-  quotes: PortfolioMarketQuotePort,
-  target: PortfolioMarketTarget,
+export async function quoteWithRetries<T extends Pick<PortfolioMarketTarget, "market" | "instrumentCode" | "instrumentType">>(
+  quotes: { getQuote(target: T): Promise<PortfolioMarketQuoteResult> },
+  target: T,
   retry: { readonly sleep: (milliseconds: number) => Promise<void>; readonly random: () => number } = {
     sleep: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
     random: Math.random,
@@ -131,7 +130,7 @@ export async function quoteWithRetries(
   return { result: last, attempts };
 }
 
-function providerRoutes(target: PortfolioMarketTarget): readonly {
+function providerRoutes(target: Pick<PortfolioMarketTarget, "market" | "instrumentCode">): readonly {
   readonly provider: string;
   readonly operation: string;
 }[] {
@@ -174,7 +173,7 @@ export function providerObservations(input: {
   readonly metadata: PortfolioCommandMetadata;
   readonly scopeKey: string;
   readonly executions: readonly {
-    readonly target: PortfolioMarketTarget;
+    readonly target: Pick<PortfolioMarketTarget, "market" | "instrumentCode">;
     readonly result: PortfolioMarketQuoteResult;
     readonly attempts: readonly {
       readonly result: PortfolioMarketQuoteResult;

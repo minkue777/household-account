@@ -91,9 +91,15 @@ function incompleteFixedEvidence(event: ScheduledDividendEvent, sourceAssetIds =
     sourceAssetIds.some(assetId => !event.eligibilityAssetIds!.includes(assetId));
 }
 
+export function recordDateClosed(recordDate: string, observedAt: string) {
+  return Date.parse(observedAt) >= Date.parse(recordDate + "T19:00:00+09:00");
+}
+
 export function createDividendScheduledRuntimeApplication(
   dependencies: DividendScheduledRuntimeDependencies,
 ) {
+  // 앞 단계에서 확인한 정정을 반영하지 못했다면 재조회가 비어 있어도 이전 수량으로 지급하지 않습니다.
+  const pendingCorrections = new Map<string, string>();
   // Discovery and persisted-event rechecks share correction evidence and upsert policy.
   async function applyAnnouncement(
     target: DividendHoldingTargetView,
@@ -111,6 +117,9 @@ export function createDividendScheduledRuntimeApplication(
     if (existing?.status === "fixed" && disclosure.disclosureState === "active" &&
         (existing.recordDate !== disclosure.recordDate || existing.perShareAmount !== disclosure.perShareAmount ||
           incompleteFixedEvidence(existing, sourceAssetIds))) {
+      if (!recordDateClosed(disclosure.recordDate, observedAt)) {
+        return { kind: "retryable-failure", code: "RECORD_DATE_NOT_REACHED", heldEventId: existing.eventId };
+      }
       try {
         const observations = await dependencies.holdings.listPositionHistory({
           householdId: target.householdId,
@@ -120,14 +129,14 @@ export function createDividendScheduledRuntimeApplication(
         const selected = selectNearestPositionSnapshots({ instrumentCode: disclosure.instrumentCode, recordDate: disclosure.recordDate,
           snapshots: observations.filter(item => item.householdId === target.householdId && sourceAssetIds.includes(item.assetId)) });
         const failure = positionHistoryFailure(sourceAssetIds, selected);
-        if (failure !== undefined) return { kind: "retryable-failure", code: failure };
+        if (failure !== undefined) return { kind: "retryable-failure", code: failure, heldEventId: existing.eventId };
         correction = {
           expectedVersion: existing.aggregateVersion,
           eligibleQuantity: selected.reduce((sum, item) => sum + item.quantity, 0),
           evidence: selected.map((item): DividendLifecycleEvidence => ({ ...item, selectionKind: item.snapshotDate === disclosure.recordDate ? "exact" : "nearest" })),
         };
       } catch {
-        return { kind: "retryable-failure", code: "POSITION_HISTORY_READ_FAILED" };
+        return { kind: "retryable-failure", code: "POSITION_HISTORY_READ_FAILED", heldEventId: existing.eventId };
       }
     }
     return dependencies.events.upsertAnnouncement({
@@ -155,6 +164,8 @@ export function createDividendScheduledRuntimeApplication(
   }
 
   return {
+    applyAnnouncement,
+    recordProviderResult,
     async runDiscoveryPage(input: {
       readonly skipTarget?: (targetId: string) => boolean;
       readonly cursor?: string;
@@ -196,10 +207,16 @@ export function createDividendScheduledRuntimeApplication(
           if (result.kind !== "success") return providerOutcome(target.targetId, result);
 
           const changedEventIds: string[] = [];
+          let failure: DividendScheduledTargetOutcome | undefined;
           for (const disclosure of result.disclosures) {
             const upsert = await applyAnnouncement(target, disclosure, input.observedAt,
               `${input.executionKey}:discovery:${target.targetId}:${disclosure.sourceDisclosureId}`);
-            if (upsert.kind === "retryable-failure") return { targetId: target.targetId, kind: "failed", code: upsert.code, retryable: true };
+            if (upsert.kind === "retryable-failure") {
+              if (upsert.heldEventId) pendingCorrections.set(upsert.heldEventId, upsert.code);
+              failure = { targetId: target.targetId, kind: "failed", code: upsert.code, retryable: true };
+              continue;
+            }
+            pendingCorrections.delete(upsert.eventId);
             if (
               upsert.kind === "created" ||
               upsert.kind === "changed" ||
@@ -208,7 +225,7 @@ export function createDividendScheduledRuntimeApplication(
               changedEventIds.push(upsert.eventId);
             }
           }
-          return providerOutcome(target.targetId, result, changedEventIds);
+          return failure ?? providerOutcome(target.targetId, result, changedEventIds);
         },
       );
       return {
@@ -234,6 +251,11 @@ export function createDividendScheduledRuntimeApplication(
       for (const persisted of page.items) {
         let event = persisted;
         if (input.skipTarget?.(`event:${event.eventId}`) === true) continue;
+        const correctionFailure = pendingCorrections.get(event.eventId);
+        if (correctionFailure) {
+          items.push({ targetId: `event:${event.eventId}`, kind: "failed", code: correctionFailure, retryable: true });
+          continue;
+        }
         const recheck = await dependencies.disclosures.recheck({
           sourceDisclosureId: event.sourceDisclosureId,
           instrumentCode: event.instrumentCode,
@@ -301,7 +323,8 @@ export function createDividendScheduledRuntimeApplication(
           );
           continue;
         }
-        if (input.asOfDate < event.recordDate) {
+        // 접속 정산은 새벽에도 실행됩니다. 기준일 보유량은 서울 19시까지 변동될 수 있습니다.
+        if (input.asOfDate < event.recordDate || !recordDateClosed(event.recordDate, input.observedAt)) {
           items.push({
             targetId: `event:${event.eventId}`,
             kind: "skipped",

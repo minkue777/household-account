@@ -18,7 +18,7 @@
 | 매일 00:00 | `recurring-daily` | Household Finance / Recurring | `ProcessDueRecurringPlans` | 실행일이 도래한 정기지출과 과거 누락 월을 월별 한 건으로 생성 |
 | 매일 00:00 | `asset-automation-daily` | Portfolio / Asset Automation | `ProcessDueAssetAutomation` | 적금 납입·대출 상환의 due 월을 오래된 순서로 반영 |
 | 매일 06:00 | `instrument-catalog-daily` | Portfolio / Holdings·Market Data | `PublishInstrumentCatalog` | 국내·미국 주식·ETF·ETN 검색 snapshot 발행 |
-| 매일 09:00~20:00 매시 정각 | `dividend-hourly` | Portfolio / Dividends | `RefreshDividendEvents` | KRX ETF 공시 discovery와 기존 Event lifecycle sweep |
+| 평일 19:00 | `dividend-hourly` | Portfolio / Dividends | `RefreshDividendEvents` | KRX ETF 공시 discovery와 기존 Event lifecycle sweep |
 | 매일 23:55 | `asset-valuation-daily` | Portfolio / Holdings·Market Data | `RunDailyAssetValuation` | 전체 시세 갱신·평가 후 당일 자산 Snapshot 요청 |
 | 6시간마다 | `billing-cost-refresh` | Supporting Platform / External Operations | `RefreshBillingCostSummary` | Standard Billing Export의 이번 달 누적·월말 추정·서비스별 비용 최신 Snapshot |
 | 매시간 정각 | `scheduled-job-monitor` | Supporting Platform / External Operations | `DetectMissingOrOverdueRuns` | 미시작 `Missing`, 정체 `Overdue`, 복구 감지와 경보 |
@@ -33,7 +33,7 @@
 00:00  recurring-daily ───────────────┐
        asset-automation-daily ────────┤ 서로 독립적으로 실행
 06:00  instrument-catalog-daily       │
-09~20  dividend-hourly (매시 정각)   │
+19:00  dividend-hourly (월~금)        │
 23:55  asset-valuation-daily ── 모든 page terminal ── AssetSnapshot 요청
 00/06/12/18 billing-cost-refresh ── Billing Export 집계·최신 성공 Snapshot 교체
 
@@ -151,11 +151,13 @@ Plan만 조회하며 legacy Asset 전체 scan을 backfill 수단으로 사용하
 8. 기기 cache가 있으면 원격 확인을 기다리지 않고 검색하며 Storage 갱신 실패에도 마지막 성공본을 사용합니다. 최초 기기 cold cache에서 Storage를 읽지 못한 경우만 명시적 실패입니다.
 9. `stocks.json`은 fallback으로 사용하지 않으며 목표 전환 완료 후 reader와 파일을 함께 제거합니다.
 
-### 4.4 `dividend-hourly` — 매일 09:00~20:00 매시 정각
+### 4.4 `dividend-hourly` — 평일 19:00
 
 근거: [배당 요구사항 DIV-003~006·JOB-DIV-001~002](../requirements/contexts/portfolio/modules/dividends/requirements.md), [상세 설계](../requirements/contexts/portfolio/modules/dividends/design.md)
 
-cron은 `0 9-20 * * *`이며 하루 12회 실행합니다. 각 시간 occurrence는 `scheduledFor`를 포함한 별도 runId를 사용하고, 같은 occurrence 아래 두 phase를 별도 checkpoint로 실행합니다. 17:30 공시는 18:00에 수집하며 20:00 이후 공시는 다음 날 09:00에 수집합니다.
+서울 시각 기준 월요일부터 금요일까지 `0 19 * * 1-5`로 실행합니다. 각 실행은 `scheduledFor`를 포함한 별도 runId를 사용하고 두 단계의 진행 상황을 각각 기록합니다. 금요일 19시 이후와 주말에 나온 공시는 월요일 19시에 수집합니다.
+
+기기 키 가구는 예약 작업에서 공개 공시를 저장하고 정산 신호를 보냅니다. 연결된 기기가 정정·취소를 포함한 대기 공시를 모두 반영한 뒤 수량 확정과 지급을 진행합니다. 기준일 당일 19시 전에는 수량을 확정하지 않습니다. 미확정 건이 남아도 다음 묶음으로 진행하며 연간 합계 쓰기에 실패하면 다음 정산에서 복구합니다.
 
 #### Phase A — `DISCOVERY`
 
@@ -191,7 +193,9 @@ Provider Health는 instrument 응답마다 바꾸지 않습니다. target receip
 7. 모든 page가 terminal 상태가 된 뒤에만 `AssetSnapshotProjectorInput`으로 해당 `asOfDate`의 Snapshot을 요청합니다.
 8. Snapshot은 총자산·금융자산·소유자·유형 scope를 결정적으로 upsert합니다. 현재와 직전 scope의 합집합을 사용해 사라진 scope와 자산이 없는 가구도 0원으로 기록합니다.
 9. 같은 날짜 재실행은 같은 Snapshot ID로 수렴하고 최초 `createdAt`을 보존합니다.
-10. 일부 Quote가 실패해도 성공 범위를 되돌리지 않고 마지막 성공 Quote가 반영된 현재 Canonical Portfolio로 Snapshot을 계산합니다.
+10. 일반 가구는 일부 시세 조회에 실패해도 마지막 성공 시세를 반영한 원장으로 마감합니다. 같은 가구의 시세 갱신이 진행 중이면 완료 전에 마감하지 않고 재시도합니다.
+
+기기 키 가구는 해당 날짜의 시세와 보유 상태를 대조할 해시를 저장하고 접속 시 합계를 확정합니다. 시세 수집 전후의 보유 상태가 다르거나 당일 시세가 빠지면 사유와 수집한 시세를 보존합니다. 누락된 시세를 다른 날의 값으로 채우지 않습니다. [접속 정산과 마감](../operations/device-privacy-pilot.md#정산과-마감)
 
 개별 자산 수동 갱신과 자산 메인 페이지 진입 시 가구 전체 갱신은 같은 평가 Workflow를 재사용하지만 Cloud 예약 작업 수에는 포함하지 않습니다.
 
@@ -310,7 +314,7 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 1. `JobRunStore`, execution claim, heartbeat, lease, checkpoint와 `RunScheduledJob`을 구현합니다.
 2. `scheduled-job-monitor`와 Cloud Monitoring의 monitor-absence 경보를 먼저 연결합니다.
 3. 현재 23:55 자산 job을 `RunDailyAssetValuation`으로 전환해 page·부분 실패·Provider Health·Snapshot 후행 조건을 검증합니다.
-4. 현재 17:00 하루 1회 배당 job을 09:00~20:00 매시 정각 schedule로 바꾸고 `DISCOVERY`와 `LIFECYCLE_SWEEP`으로 분리합니다.
+4. 배당 작업은 서울 시각 평일 19:00에 실행하고 `DISCOVERY`와 `LIFECYCLE_SWEEP`으로 분리합니다.
 5. 00:00 정기지출 job을 추가하고 화면 방문 자동 처리를 제거합니다.
 6. 00:00 자산 자동화 job을 추가하고 화면 방문 자동 처리를 제거합니다.
 7. 06:00 종목 카탈로그 발행을 추가하고 shadow 검증 뒤 `stocks.json` reader와 파일을 제거합니다.

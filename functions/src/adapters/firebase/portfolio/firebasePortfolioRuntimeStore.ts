@@ -17,6 +17,7 @@ import {
 import { FirebasePortfolioRefreshLease } from "./firebasePortfolioRefreshLease";
 import { FirebasePortfolioRuntimeMutationWriter } from "./firebasePortfolioRuntimeMutationWriter";
 import { FirebasePortfolioRuntimeStateLoader } from "./firebasePortfolioRuntimeStateLoader";
+import { activePortfolioHousehold } from "./firebasePortfolioRuntimeValues";
 import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 /** Firebase composition root for the portfolio runtime persistence port. */
@@ -50,6 +51,12 @@ export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort 
           } as const;
         }
         const refresh = metadata.commandName === "portfolio.refresh-market-values.v1";
+        if (refresh && metadata.principalUid === "system:asset-valuation-daily") {
+          const house = await transaction.get(this.database.collection("households").doc(metadata.householdId));
+          if (!activePortfolioHousehold(house.data())) return {
+            kind: "committed", value: { kind: "success", value: { skippedReason: "HOUSEHOLD_NOT_ACTIVE" } },
+          } as const;
+        }
         // 미처리 마감은 아직 이 가구의 원본 수량과 잔액을 참조합니다. 시세만 갱신하는 경우는 허용합니다.
         if (!refresh && isDeviceOnlyHousehold(metadata.householdId)) {
           const pending = await transaction.get(this.database.collection("households").doc(metadata.householdId)

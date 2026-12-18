@@ -218,9 +218,32 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     await expect(otherRef.set({ householdId: "other", keyword: "약국", publicRuleVersion: 1 })).rejects.toThrow();
   });
 
+  it("기기 키 가구의 시세 수집 실패도 공급자 상태에 포함하고 보유 정보는 전달하지 않는다", async () => {
+    const { db, reads, kms } = await fixture();
+    const scheduledFor = "2026-03-17T14:55:00.000Z";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(scheduledFor));
+    const recordRun = vi.fn(async () => {});
+    const pages = createAssetValuationScheduledPages({ database: db, executionKey: "test", scheduledFor, asOfDate: "2026-03-17" }, {
+      deviceQuotes: { async getQuote() { return { kind: "failure", code: "INVALID_PROVIDER_DATA", retryable: false }; } },
+      providerHealth: { recordRun },
+    });
+    const refresh = await pages.nextPage();
+    expect(refresh?.targets[0].outcome).toMatchObject({ kind: "FAILED", code: "DEVICE_MARKET_PRICE_MISSING" });
+    expect(recordRun).toHaveBeenCalledTimes(1);
+    expect(recordRun).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "naver-domestic", observedAt: scheduledFor, finalResult: { kind: "INVALID_DATA", code: "INVALID_PROVIDER_DATA" },
+    }));
+    expect(JSON.stringify(recordRun.mock.calls)).not.toMatch(/102110|quantity|사용자 지정|98765|averagePrice/);
+    expect(reads).not.toHaveBeenCalled();
+    expect(kms).not.toHaveBeenCalled();
+  });
+
   it("예약 실행은 시장 가격만 보존하고 날짜가 다른 시세로 과거 자산을 만들지 않는다", async () => {
     const { raw, db, kms, reads, writes, visit, read, close } = await fixture();
     const original = raw.document(position);
+    const signal = root + "/deviceSignals/captures";
+    raw.seed(signal, { changedAt: "prior", notificationRetry: "existing" });
     const scheduledFor = "2026-03-17T14:55:00.000Z";
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(scheduledFor));
@@ -231,6 +254,9 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     });
     const refresh = await pages.nextPage();
     expect(refresh?.targets[0].outcome.kind).toBe("SUCCEEDED");
+    expect(raw.document(signal)).toMatchObject({
+      changedAt: "prior", notificationRetry: "existing", settlementRevision: expect.anything(),
+    });
     const snapshot = await pages.nextPage("asset-valuation:snapshot", undefined, targetId =>
       refresh ? { targetIdHash: targetId, ...refresh.targets[0].outcome } : undefined);
     expect(snapshot?.targets[0].outcome).toMatchObject({ kind: "SKIPPED", receipt: "DEVICE_VISIT_REQUIRED" });
@@ -239,7 +265,10 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     await expect(close("2026-03-18", 123, "2026-03-19")).rejects.toThrow("DEVICE_MARKET_PRICE_MISSING");
     await close("2026-03-19", 13000);
     expect(raw.paths(snapshots)).toHaveLength(0);
-    expect(raw.paths(observations)).toHaveLength(2);
+    expect(raw.paths(observations)).toHaveLength(3);
+    expect(raw.document(observations + "2026-03-18")).toMatchObject({
+      status: "review-required", reason: "DEVICE_MARKET_PRICE_MISSING",
+    });
     expect(JSON.stringify(raw.document(observations + "2026-03-17"))).not.toMatch(/quantity|사용자 지정|98765|averagePrice/);
     expect(reads).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
@@ -350,8 +379,10 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     await device(() => db.doc(stock + "/positionHistory/history").set({ householdId: id, positionId: "etf", assetId: "stock",
       instrument: { market: "KRX", instrumentType: "ETF", code: "102110" }, snapshotDate: "2026-03-10", quantity: 5,
       observedAt: "2026-03-10T14:55:00Z", sourceVersion: 1, operation: "update" }));
+    const signal = root + "/deviceSignals/captures";
+    raw.seed(signal, { changedAt: "prior", notificationRetry: "existing" });
     const pages = createDividendScheduledPages({ ...clock, database: db, executionKey: "test", periodFrom: "2025-03-20",
-      periodTo: "2026-03-20", observedAt: now.toISOString(), resolveKrxEtfNames: async () => new Map([["102110", "정식 이름"]]),
+      periodTo: "2026-03-20", observedAt: "2026-03-20T10:00:00Z", resolveKrxEtfNames: async () => new Map([["102110", "정식 이름"]]),
       disclosures: {
         async discover({ instrumentName, instrumentCode }) {
           return { kind: "success", attempts: 1, disclosures: [{
@@ -366,6 +397,9 @@ describe("기기 전용 가구 예약과 접속 정산", () => {
     const result = await pages.nextPage();
     expect(result?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect(raw.paths("dividend_events/")).toHaveLength(0);
+    expect(raw.document(signal)).toMatchObject({
+      changedAt: "prior", notificationRetry: "existing", settlementRevision: expect.anything(),
+    });
     const stored = raw.document(raw.paths(root + "/deviceDividendDisclosures/")[0]);
     expect(stored).toMatchObject({ disclosure: { instrumentName: "정식 이름" } });
     expect(JSON.stringify(stored)).not.toMatch(/quantity|사용자 지정/);

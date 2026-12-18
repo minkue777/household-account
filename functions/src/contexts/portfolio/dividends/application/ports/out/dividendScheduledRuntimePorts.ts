@@ -73,7 +73,7 @@ export interface ScheduledDividendEvent {
 }
 
 export type DividendAnnouncementUpsertResult =
-  | { readonly kind: "retryable-failure"; readonly code: string }
+  | { readonly kind: "retryable-failure"; readonly code: string; readonly heldEventId?: string }
   | {
       readonly kind: "created" | "changed";
       readonly eventId: string;

@@ -4,6 +4,10 @@ export function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+export function activePortfolioHousehold(data: FirebaseFirestore.DocumentData | undefined) {
+  return !!data && (data.lifecycleState ?? "active") === "active" && data.deletedAt == null;
+}
+
 // 시세만 연속해서 갱신된 경우 마지막 실질 변경의 버전을 유지합니다.
 // 매매·수량 수정 등으로 버전이 하나라도 건너뛰면 이전 범위는 자동으로 무효가 됩니다.
 export function holdingVersion(data: FirebaseFirestore.DocumentData) {

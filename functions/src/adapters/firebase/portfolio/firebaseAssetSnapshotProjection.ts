@@ -11,6 +11,7 @@ import type {
   AssetSnapshotWrite,
 } from "../../../contexts/portfolio/core/application/ports/out/assetSnapshotProjectionPorts";
 import { mapAsset, mapOwnerProfiles } from "./firebasePortfolioRuntimeMappers";
+import { activePortfolioHousehold } from "./firebasePortfolioRuntimeValues";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -135,7 +136,10 @@ export class FirebaseAssetSnapshotProjectionSource
 export class FirebaseAssetSnapshotProjectionStore
   implements AssetSnapshotProjectionStorePort
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly closing?: firestore.DocumentReference,
+  ) {}
 
   async latestBefore(input: {
     householdId: string;
@@ -159,17 +163,29 @@ export class FirebaseAssetSnapshotProjectionStore
     const legacyClosing = household.collection("deviceAssetClosings").doc(localDate);
     return this.database.runTransaction(async transaction => {
       // 마감 기록과 참여 상태를 한 번에 확인합니다. 참여하지 않은 가구에는 설정 조회가 필요 없습니다.
-      const [current, house] = await transaction.getAll(canonical, household);
+      const { closing } = this;
+      const [current, house, pending] = await transaction.getAll(canonical, household, ...(closing ? [closing] : []));
+      if (!activePortfolioHousehold(house.data())) throw new Error("HOUSEHOLD_NOT_ACTIVE");
       const existing = current.data();
+      if (closing) {
+        if (closing.path !== household.path + "/deviceMarketClosings/" + localDate) throw new Error("DEVICE_MARKET_SCOPE_INVALID");
+        if (pending.get("status") === "settled" && existing) return { kind: "replayed", snapshot: canonicalProjection(existing) };
+        if (pending.get("status") !== "pending") throw new Error("DEVICE_MARKET_NOT_PENDING");
+      }
+      // 통계와 대기 해제를 함께 커밋합니다. 이미 확정된 통계는 덮어쓰지 않습니다.
+      const replay = (stored: AssetSnapshotProjectionView): AssetSnapshotWrite => {
+        if (closing) transaction.update(closing, { status: "settled" });
+        return { kind: "replayed", snapshot: stored };
+      };
       let finalized = false;
       if (existing) {
         const stored = canonicalProjection(existing);
         if (existing.finalized === true || stable(stored) === stable(snapshot)) {
-          return { kind: "replayed", snapshot: stored };
+          return replay(stored);
         }
         // 참여를 해제한 가구도 이전에 확정한 날의 마감을 덮어쓰지 않습니다.
         const [legacy] = await transaction.getAll(legacyClosing, { fieldMask: ["localDate"] });
-        if (legacy.exists) return { kind: "replayed", snapshot: stored };
+        if (legacy.exists) return replay(stored);
       } else if (house.get("devicePilot") === true) {
         const [configuration, legacy] = await transaction.getAll(
           this.database.doc("operations/devicePrivacyPilot"), legacyClosing,
@@ -188,6 +204,7 @@ export class FirebaseAssetSnapshotProjectionStore
         updatedAt: FieldValue.serverTimestamp(),
         freshness: "fresh",
       }, { merge: true });
+      if (closing) transaction.update(closing, { status: "settled" });
       return { kind: "projected", snapshot };
     });
   }
@@ -216,13 +233,9 @@ export class FirebaseActivePortfolioHouseholdReader {
     if (result.empty) return undefined;
     const snapshot = result.docs[0];
     const data = snapshot.data();
-    const lifecycle =
-      typeof data.lifecycleState === "string" ? data.lifecycleState : undefined;
     return {
       householdId: snapshot.id,
-      active:
-        lifecycle === "active" ||
-        (lifecycle === undefined && data.deletedAt === undefined),
+      active: activePortfolioHousehold(data),
     };
   }
 }

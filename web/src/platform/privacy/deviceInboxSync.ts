@@ -10,8 +10,12 @@ import { activeRecoveryKey } from './recoverySession';
 
 type ReceiptIssue = 'missing' | 'unsupported' | 'retry';
 export type DeviceInboxIssue = ReceiptIssue | 'settlement';
-const settled = new WeakMap<ClientSessionScope, { day: string; retry?: string }>();
+const settled = new WeakMap<ClientSessionScope, { day: string; revision?: string; retry?: string }>();
 const delays = [5000, 30000, 120000];
+
+function timestampId(stamp?: { seconds: number; nanoseconds: number }) {
+  return stamp ? stamp.seconds + '/' + stamp.nanoseconds : undefined;
+}
 
 // 신호에는 결제 데이터가 없습니다. 최초 구독과 화면 복귀 때는 신호 유무와 무관하게
 // 서버에 남은 봉투를 오래된 순서로 가져오며, 다른 기기가 처리한 건도 소비된 것으로 봅니다.
@@ -20,6 +24,7 @@ export function startDeviceInboxSync(
 ) {
   let generation = 0;
   let active = false;
+  let deviceReady = false;
   let running = false;
   let pending = false;
   let retries = 0;
@@ -31,7 +36,8 @@ export function startDeviceInboxSync(
   let inboxIssue: ReceiptIssue | undefined;
   let settlementFailed = false;
   let signalVersion: string | undefined;
-  let notificationRetry: string | undefined;
+  let settlementRevision = settled.get(scope)?.revision;
+  let notificationRetry = settled.get(scope)?.retry;
   let syncedVersion: string | undefined;
   let offered: string[] = [];
 
@@ -60,6 +66,7 @@ export function startDeviceInboxSync(
     const key = await activeRecoveryKey(scope);
     if (!current(id)) return;
     if (!key) throw new Error('RECOVERY_KEY_MISSING');
+    deviceReady = true;
     let receiver: Awaited<ReturnType<typeof createInboxReceiver>> | undefined;
     const seen = new Set<string>();
     const edits: string[] = [];
@@ -98,34 +105,42 @@ export function startDeviceInboxSync(
 
   // 장기간 미접속분은 여러 번에 나눠 마감합니다. 그동안 새 결제 신호는 별도로 처리합니다.
   async function settle(id: number) {
+    if (!current(id) || !deviceReady || settling === id) return;
     const day = getTodayLocalDate();
     const previous = settled.get(scope);
+    const revision = settlementRevision;
     const retry = notificationRetry;
-    const notificationsOnly = previous?.day === day;
-    if (!current(id) || settling === id || (notificationsOnly && (!retry || previous.retry === retry))) return;
+    const notificationsOnly = previous?.day === day && previous.revision === revision;
+    if (notificationsOnly && (!retry || previous.retry === retry)) return;
     settling = id;
     window.clearTimeout(settlementTimer);
+    let done = false;
     try {
       for (let page = 0; page < 10; page++) {
-        const done = await settleDeviceInbox(scope, notificationsOnly);
+        done = await settleDeviceInbox(scope, notificationsOnly);
         if (!current(id)) return;
-        if (done) {
-          settled.set(scope, { day, retry });
-          settlementRetries = 0;
-          if (settlementFailed) {
-            settlementFailed = false;
-            reportStatus();
-          }
-          return;
-        }
+        if (done) break;
       }
     } catch {
       if (!current(id)) return;
       settlementFailed = true;
     } finally {
       if (settling === id) settling = undefined;
-      if (current(id) && retry !== notificationRetry && notificationRetry) void settle(id);
     }
+    if (done) {
+      settled.set(scope, { day, revision, retry });
+      settlementRetries = 0;
+      if (settlementFailed) {
+        settlementFailed = false;
+        reportStatus();
+      }
+    }
+    // 처리 도중 넘어간 자정과 새 마감·공시·알림 신호를 최신 상태로 한 번 더 확인합니다.
+    if (day !== getTodayLocalDate() || revision !== settlementRevision || (notificationRetry && retry !== notificationRetry)) {
+      settlementRetries = 0;
+      return void settle(id);
+    }
+    if (done) return;
     if (settlementRetries < delays.length) {
       settlementTimer = window.setTimeout(() => void settle(id), delays[settlementRetries++]);
     } else settlementFailed = true;
@@ -146,16 +161,18 @@ export function startDeviceInboxSync(
         inboxIssue = undefined;
         reportStatus();
       }
-      if (!settlementRetries) void settle(id);
     } catch (error) {
       if (!current(id)) return;
       const code = error instanceof Error ? error.message : '';
       if (code === 'RECOVERY_KEY_MISSING') inboxIssue = 'missing';
       else if (code === 'DEVICE_INBOX_UNSUPPORTED') inboxIssue = 'unsupported';
       else return retry();
+      deviceReady = false;
       reportStatus();
     } finally {
       running = false;
+      // 결제 봉투 하나가 실패해도 연결된 기기의 별도 정산은 계속합니다.
+      if (!settlementRetries) void settle(id);
       if (pending) { pending = false; void refresh(); }
     }
   }
@@ -173,14 +190,18 @@ export function startDeviceInboxSync(
     unsubscribe = onDocumentSnapshot(signal, { includeMetadataChanges: true }, snapshot => {
       if (!current(id) || snapshot.metadata.fromCache) return;
       const data = snapshot.data();
-      const stamp = data?.changedAt;
-      const version = stamp ? String(stamp.seconds) + '/' + String(stamp.nanoseconds) : 'empty';
+      const version = timestampId(data?.changedAt) ?? 'empty';
+      const revision = timestampId(data?.settlementRevision);
       const retry = typeof data?.notificationRetry === 'string' ? data.notificationRetry : undefined;
-      if (!initial && signalVersion === version && notificationRetry === retry) return;
+      const readInbox = initial || signalVersion !== version;
+      if (revision !== settlementRevision || retry !== notificationRetry) settlementRetries = 0;
+      else if (!readInbox) return;
       initial = false;
+      settlementRevision = revision;
       notificationRetry = retry;
       signalVersion = version;
-      void refresh();
+      if (readInbox) void refresh();
+      else if (!running) void settle(id);
     }, () => {
       if (!current(id)) return;
       unsubscribe = undefined;
@@ -210,7 +231,7 @@ export function startDeviceInboxSync(
   }
   function pause() {
     generation++;
-    active = pending = false;
+    active = pending = deviceReady = false;
     window.clearTimeout(timer);
     window.clearTimeout(settlementTimer);
     unsubscribe?.();

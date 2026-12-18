@@ -49,9 +49,10 @@ const response = (rows: ReturnType<typeof row>[], quickEditIds?: unknown) => ({ 
 const actions = (name: string) => mockCall.mock.calls.map(([request]) => request).filter(data => data.action === name);
 const flush = () => jest.advanceTimersByTimeAsync(0);
 let visits: ReturnType<typeof startDeviceVisits>;
-function signal(seconds: number, fromCache = false, notificationRetry?: string) {
+function signal(seconds: number, fromCache = false, notificationRetry?: string, revision?: number) {
   mockSubscribe.mock.calls.at(-1)![2]({ metadata: { fromCache }, data: () => ({
     changedAt: { seconds, nanoseconds: 0 }, notificationRetry,
+    settlementRevision: revision === undefined ? undefined : { seconds: 5, nanoseconds: revision },
   }) });
 }
 async function start() {
@@ -180,6 +181,92 @@ it('오늘 정산한 뒤에는 미발송 신호마다 알림만 한 번 재시�
   expect(mockOpen).not.toHaveBeenCalled();
 });
 
+it('당일 새 마감과 배당 공시만 다시 정산하고 같은 신호·캐시·일반 결제는 추가 정산하지 않는다', async () => {
+  await start();
+  signal(1, false, undefined, 1);
+  await flush();
+  signal(1, true, undefined, 2);
+  signal(1, false, undefined, 1);
+  await flush();
+  expect(actions('settle')).toHaveLength(1);
+  signal(1, false, undefined, 2);
+  signal(1, false, undefined, 2);
+  await flush();
+  signal(1, false, 'retry', 3);
+  await flush();
+  expect(actions('inbox')).toHaveLength(1);
+  signal(2, false, 'retry', 3);
+  await flush();
+  expect(actions('inbox')).toHaveLength(2);
+  expect(actions('settle')).toEqual(Array(3).fill({ action: 'settle', ...identity }));
+  expect(actions('apply')).toHaveLength(0);
+});
+
+it('알림 재시도 중 마감 신호가 여러 번 도착하면 최신 신호로 한 번만 전체 정산한다', async () => {
+  await start();
+  signal(1);
+  await flush();
+  let finish!: () => void;
+  mockCall.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: { action: 'settle', settled: true } });
+  }));
+  signal(1, false, 'retry');
+  await flush();
+  signal(1, false, 'retry', 1);
+  signal(1, false, 'retry', 2);
+  await flush();
+  expect(actions('settle')).toHaveLength(2);
+  finish();
+  await flush();
+  signal(1, false, 'retry', 2);
+  await flush();
+  expect(actions('settle')).toEqual([
+    { action: 'settle', ...identity },
+    { action: 'settle', ...identity, notificationsOnly: true },
+    { action: 'settle', ...identity },
+  ]);
+  expect(actions('inbox')).toHaveLength(1);
+});
+
+it('서울 자정에 전날 정산이 진행 중이면 완료 직후 새 날짜도 한 번 정산한다', async () => {
+  jest.setSystemTime(new Date('2026-12-18T14:59:59Z'));
+  await start();
+  let finish!: () => void;
+  mockCall.mockResolvedValueOnce(response([])).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: { action: 'settle', settled: true } });
+  }));
+  signal(1);
+  await jest.advanceTimersByTimeAsync(3000);
+  expect(actions('visit')).toHaveLength(2);
+  expect(actions('settle')).toHaveLength(1);
+  finish();
+  await flush();
+  window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+  await flush();
+  expect(actions('settle')).toEqual(Array(2).fill({ action: 'settle', ...identity }));
+});
+
+it('정산 실패와 새 마감·결제가 겹치면 최신 정산만 재개하고 이전 재시도는 남기지 않는다', async () => {
+  await start();
+  let fail!: () => void;
+  mockCall.mockResolvedValueOnce(response([]))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')); }))
+    .mockResolvedValueOnce(response([row(1)]));
+  signal(1, false, undefined, 1);
+  await flush();
+  signal(2, false, undefined, 2);
+  await flush();
+  expect(actions('settle')).toHaveLength(1);
+  expect(edits).toHaveBeenCalledWith(['new-event']);
+  fail();
+  await flush();
+  expect(actions('settle')).toHaveLength(2);
+  await jest.advanceTimersByTimeAsync(156000);
+  expect(actions('settle')).toHaveLength(2);
+  expect(actions('apply')).toHaveLength(1);
+  expect(issue).toHaveBeenLastCalledWith();
+});
+
 it('한 번에 10건까지만 읽고 남은 페이지까지 처리한 뒤 정산한다', async () => {
   await start();
   mockCall.mockResolvedValueOnce(response(Array.from({ length: 10 }, (_, i) => row(i))));
@@ -247,12 +334,14 @@ it('편집 요청이 거부되면 편집 대상을 누락하지 않고 같은 �
   mockAndroid.mockReturnValue(true);
   await start();
   mockCall.mockRejectedValueOnce({ code: 'functions/invalid-argument' })
+    .mockResolvedValueOnce({ data: { action: 'settle', settled: true } })
     .mockResolvedValueOnce(response([row(1)]));
   signal(1);
   await flush();
   expect(issue).toHaveBeenLastCalledWith('retry');
   expect(edits).not.toHaveBeenCalled();
   expect(actions('inbox')).toHaveLength(1);
+  expect(actions('settle')).toHaveLength(1);
   await jest.advanceTimersByTimeAsync(5000);
   expect(actions('inbox')).toEqual([
     { action: 'inbox', ...identity, quickEdit: true }, { action: 'inbox', ...identity, quickEdit: true },
@@ -321,6 +410,8 @@ it('복구키 미등록·분실 상태에서는 조회와 정산을 멈추고 �
   signal(2);
   await flush();
   expect(issue).toHaveBeenLastCalledWith('missing');
+  signal(2, false, 'retry', 1);
+  await flush();
   expect(mockCall).toHaveBeenCalledTimes(1);
   window.dispatchEvent(new Event(RECOVERY_CHANGE_EVENT));
   signal(2);
@@ -329,23 +420,58 @@ it('복구키 미등록·분실 상태에서는 조회와 정산을 멈추고 �
   expect(issue).toHaveBeenLastCalledWith();
 });
 
+it('기기 암호화가 지원되지 않으면 새 마감 신호가 와도 적용과 정산을 진행하지 않는다', async () => {
+  mockReceiver.mockRejectedValueOnce(new Error('DEVICE_INBOX_UNSUPPORTED'));
+  await start();
+  mockCall.mockResolvedValueOnce(response([row(1)]));
+  signal(1);
+  await flush();
+  signal(1, false, undefined, 1);
+  await jest.advanceTimersByTimeAsync(156000);
+  expect(issue).toHaveBeenLastCalledWith('unsupported');
+  expect(actions('apply')).toHaveLength(0);
+  expect(actions('settle')).toHaveLength(0);
+});
+
 it('수신함과 정산 실패를 재처리하고 성공한 날만 기억한다', async () => {
   await start();
   mockCall.mockResolvedValueOnce(response([row(1)]))
     .mockRejectedValueOnce(new Error('private'))
+    .mockResolvedValueOnce({ data: { action: 'settle', settled: false } })
+    .mockResolvedValueOnce({ data: { action: 'settle', settled: true } })
     .mockResolvedValueOnce(response([row(1)]))
-    .mockResolvedValueOnce({ data: { action: 'apply', applied: true } })
-    .mockResolvedValueOnce({ data: { action: 'settle', settled: false } });
+    .mockResolvedValueOnce({ data: { action: 'apply', applied: true } });
   signal(1);
   await flush();
   expect(issue).toHaveBeenLastCalledWith('retry');
-  expect(actions('settle')).toHaveLength(0);
+  expect(actions('settle')).toHaveLength(2);
   await jest.advanceTimersByTimeAsync(5000);
   expect(actions('apply')).toHaveLength(2);
   expect(actions('settle')).toHaveLength(2);
   await jest.advanceTimersByTimeAsync(3600000);
   expect(actions('visit')).toHaveLength(2);
   expect(actions('settle')).toHaveLength(3);
+});
+
+it.each(['open', 'apply'])('결제 한 건이 계속 실패해도 정산과 새 마감은 처리하고 수신 오류는 유지한다 (%s)', async stage => {
+  if (stage === 'open') mockOpen.mockRejectedValue(new Error('invalid'));
+  const normal = mockCall.getMockImplementation()!;
+  mockCall.mockImplementation(async request => {
+    if (request.action === 'inbox') return response([row(1)]);
+    if (request.action === 'apply') throw new Error('retry');
+    return normal(request);
+  });
+  await start();
+  signal(1);
+  await jest.advanceTimersByTimeAsync(156000);
+  expect(actions('inbox')).toHaveLength(4);
+  expect(actions('apply')).toHaveLength(stage === 'apply' ? 4 : 0);
+  expect(actions('settle')).toHaveLength(1);
+  signal(1, false, undefined, 1);
+  await flush();
+  expect(actions('settle')).toHaveLength(2);
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  expect(edits).not.toHaveBeenCalled();
 });
 
 it('정산 미완료가 10회 이어지면 쉬었다가 이어서 처리하고 성공 후 중지한다', async () => {
@@ -485,5 +611,31 @@ it('오프라인 동안 구독을 해제하고 온라인·네이티브 복귀 �
     expect(actions('settle')).toHaveLength(1);
     visits.stop();
     expect(mockUnsubscribe).toHaveBeenCalledTimes(2);
+  } finally { online.mockRestore(); }
+});
+
+it('오프라인 중 발생한 마감은 복귀한 첫 서버 신호로 정산하고 늦은 옛 구독은 무시한다', async () => {
+  const online = jest.spyOn(window.navigator, 'onLine', 'get');
+  try {
+    await start();
+    signal(1, false, undefined, 1);
+    await flush();
+    const oldSignal = mockSubscribe.mock.calls.at(-1)![2];
+    online.mockReturnValue(false);
+    window.dispatchEvent(new Event('offline'));
+    signal(1, false, undefined, 2);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    signal(1, true, undefined, 2);
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(actions('settle')).toHaveLength(1);
+    signal(1, false, undefined, 2);
+    await flush();
+    oldSignal({ metadata: { fromCache: false }, data: () => ({ settlementRevision: { seconds: 4, nanoseconds: 1 } }) });
+    window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+    await flush();
+    expect(actions('settle')).toEqual(Array(2).fill({ action: 'settle', ...identity }));
+    expect(actions('visit')).toHaveLength(1);
   } finally { online.mockRestore(); }
 });

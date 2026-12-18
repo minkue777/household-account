@@ -45,6 +45,16 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보유 키로 미�
       await initial.doc(base + "/recurringPlans/phone").set({ householdId, creatorMemberId: "member",
         planId: "phone", merchant: "통신비", categoryId: "fixed", amountInWon: 28000, dayOfMonth: 18,
         active: true, firstApplicableMonth: "2026-02" });
+      await initial.doc(base + "/assets/sold/positionHistory/record").set({
+        householdId, assetId: "sold", positionId: "etf", instrument: { market: "KRX", code: "102110" },
+        snapshotDate: "2026-03-16", quantity: 5, observedAt: "2026-03-16T06:00:00Z", sourceVersion: 1, operation: "update",
+      });
+      await raw.doc(base + "/deviceDividendDisclosures/etf").set({
+        status: "pending", observedAt: "2026-03-17T10:00:00Z", sourceAssetIds: ["sold"],
+        disclosure: { source: "KIND", sourceDisclosureId: "20260310000123", disclosureState: "active",
+          instrumentCode: "102110", instrumentName: "ETF", perShareAmount: 120, recordDate: "2026-03-16",
+          paymentDate: "2026-03-18", disclosedAt: "2026-03-10", sourceReferenceHash: "test" },
+      });
       vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
       const now = new Date("2026-03-21T08:00:00Z");
       const job = createRecurringScheduledPages({
@@ -52,6 +62,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보유 키로 미�
       });
       const page = await job.nextPage();
       expect(page?.targets).toEqual([]);
+      const signal = raw.doc(base + "/deviceSignals/captures");
+      const changedAt = Timestamp.fromMillis(1000);
+      await signal.set({ changedAt, notificationRetry: "existing" });
       for (const date of [17, 18, 19]) {
         const local = "2026-03-" + date;
         const observedAt = local + "T14:55:00.000Z";
@@ -63,12 +76,31 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보유 키로 미�
         vi.useRealTimers();
       }
       expect(seen.size).toBe(0);
+      const revision = (await signal.get()).get("settlementRevision");
+      expect(revision).toBeInstanceOf(Timestamp);
       const settle = () => runDeviceWork(db, subject, () => settleDeviceVisit(db, householdId, now));
       await settle();
       await settle();
+      const projection = "dividend_snapshots/" + householdId + "_2026";
+      expect((await raw.doc(projection).get()).get("monthlyAmounts")).toBeUndefined();
+      const march = await runDeviceWork(db, subject, async () => (await db.doc(projection).get()).get("monthlyAmounts")[2]);
+      expect(march).toBe(600);
+      expect((await raw.doc(base + "/deviceSignals/dividends").get()).get("projectionDirty")).toBe(false);
+      expect((await signal.get()).data()).toMatchObject({
+        changedAt, notificationRetry: "existing", settlementRevision: revision,
+      });
+      const observedAt = "2026-03-21T14:55:00.000Z";
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(observedAt));
+      await recordDeviceMarketClosing(db, householdId, "2026-03-21", observedAt, {
+        async getQuote() { return { kind: "success", quote: { priceInWon: 21000, observedAt, provider: "fixture" } }; },
+      });
+      vi.useRealTimers();
+      expect((await signal.get()).get("settlementRevision")).not.toEqual(revision);
+      await runDeviceWork(db, subject, () => settleDeviceVisit(db, householdId, new Date(observedAt)));
       const totals = await runDeviceWork(db, subject, async () =>
         (await db.collection(base + "/assetSnapshots").orderBy("localDate").get()).docs.map(doc => doc.get("total")));
-      expect(totals).toEqual([34000, 36000, 38000]);
+      expect(totals).toEqual([34000, 36000, 38000, 42000]);
       expect((await raw.collection(base + "/ledgerTransactions").get()).size).toBe(2);
       for (const doc of (await raw.collection(base + "/assetSnapshots").get()).docs) {
         expect(doc.get("total")).toBeUndefined();

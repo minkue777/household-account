@@ -150,7 +150,7 @@ export function createDividendScheduledPages(input: {
   });
 
   return {
-    async nextPage(rawCheckpoint, skipTarget) {
+    async nextPage(rawCheckpoint, skipTarget, targetResult) {
       if (rawCheckpoint === COMPLETE) return undefined;
       const current = parseCheckpoint(rawCheckpoint);
       if (current.phase === DISCOVERY) {
@@ -159,9 +159,14 @@ export function createDividendScheduledPages(input: {
         const device: ScheduledTargetOutcome[] = [];
         if (!current.cursor && selected && !skipTarget?.(targetId)) {
           try {
-            await recordDeviceDisclosures(input.database, selected, disclosures, resolveNames,
-              input.observedAt, input.periodFrom, input.periodTo);
-            device.push({ targetId, outcome: { kind: "SUCCEEDED", receipt: "PUBLIC_DISCLOSURES_CHECKED" } });
+            const outcome = await recordDeviceDisclosures(input.database, selected, disclosures, resolveNames,
+              input.observedAt, input.periodFrom, input.periodTo,
+              (target, result) => application.recordProviderResult(target, result, {
+                executionKey: input.executionKey, observedAt: input.observedAt,
+              }));
+            device.push({ targetId, outcome: outcome === "inactive"
+              ? { kind: "SKIPPED", receipt: "HOUSEHOLD_NOT_ACTIVE" }
+              : { kind: "SUCCEEDED", receipt: "PUBLIC_DISCLOSURES_CHECKED" } });
           } catch {
             device.push({ targetId, outcome: { kind: "FAILED", code: "DEVICE_DISCLOSURE_UNAVAILABLE", retryable: true } });
           }
@@ -201,11 +206,14 @@ export function createDividendScheduledPages(input: {
           targets: result.items.map(outcome),
         };
       }
+      // 실패한 종목만 재수집한 경우에도 새로 지급·정정된 이벤트를 합계에 포함합니다.
+      // 이전 성공과 별도 작업으로 기록해야 재집계 실패도 재시도 대상에 남습니다.
+      const base = "dividend:annual-projections";
+      let projectionTarget = base;
+      for (let attempt = 1; targetResult?.(projectionTarget)?.kind === "SUCCEEDED"; attempt++) {
+        projectionTarget = base + ":" + attempt;
+      }
       try {
-        if (skipTarget?.("dividend:annual-projections")) return {
-          checkpointBefore: rawCheckpoint, checkpointAfter: COMPLETE, terminal: true,
-          targets: result.items.map(outcome),
-        };
         const projection = await events.rebuildAllAnnualProjections({
           sourceCheckpoint: input.executionKey,
           observedAt: input.observedAt,
@@ -217,7 +225,7 @@ export function createDividendScheduledPages(input: {
           targets: [
             ...result.items.map(outcome),
             {
-              targetId: "dividend:annual-projections",
+              targetId: projectionTarget,
               outcome: {
                 kind: "SUCCEEDED" as const,
                 receipt: `replaced:${projection.projectionCount}`,
@@ -233,7 +241,7 @@ export function createDividendScheduledPages(input: {
           targets: [
             ...result.items.map(outcome),
             {
-              targetId: "dividend:annual-projections",
+              targetId: projectionTarget,
               outcome: {
                 kind: "FAILED" as const,
                 code: "DIVIDEND_PROJECTION_REBUILD_FAILED",
