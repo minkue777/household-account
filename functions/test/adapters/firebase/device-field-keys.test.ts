@@ -1,4 +1,5 @@
 import { createDecipheriv, createHash, generateKeyPairSync, privateDecrypt, randomBytes } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { FieldPath, type Firestore } from "firebase-admin/firestore";
 import { describe, expect, it, vi } from "vitest";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
@@ -36,11 +37,15 @@ function setup() {
   return { db, raw, key, query, unwrap };
 }
 
-function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
+function decryptBytes(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
   const aes = createDecipheriv("aes-256-gcm", key, iv);
   aes.setAAD(Buffer.from(JSON.stringify(aad)));
   aes.setAuthTag(value.subarray(-16));
-  return JSON.parse(Buffer.concat([aes.update(value.subarray(0, -16)), aes.final()]).toString("utf8"));
+  return Buffer.concat([aes.update(value.subarray(0, -16)), aes.final()]);
+}
+
+function decrypt(key: Buffer, iv: Buffer, aad: string[], value: Buffer) {
+  return JSON.parse(decryptBytes(key, iv, aad, value).toString("utf8"));
 }
 
 function openKeys(sealed: Record<string, string>) {
@@ -158,19 +163,169 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
   function ledger() {
     vi.spyOn(FieldPath, "documentId").mockReturnValue("__name__" as unknown as FieldPath);
     const fixture = setup();
-    const page = (mode: "search" | "range", payload: Record<string, unknown> = {}) =>
+    const request = (mode: "search" | "range", payload: Record<string, unknown>) =>
       searchPageQuery(fixture.db, mode).execute({
         principalUid: "uid", actor: { principalUid: "uid", householdId: "alpha", actingMemberId: "member",
           capabilities: ["household.read"] },
         envelope: { contractVersion: "household-query.v1", queryId: "ledger-device",
           query: "ledger.get-" + mode + "-page.v1", householdId: "alpha",
           payload: { transactionType: "expense", devicePublicKey, ...(mode === "range" ? bounds : {}), ...payload } },
-      }) as Promise<{
-        transactions: Array<{ id: string; fields: Record<string, string> }>;
+      });
+    const page = (mode: "search" | "range", payload: Record<string, unknown> = {}) =>
+      request(mode, payload) as Promise<{
+        transactions: Array<{ id: string; data: Record<string, unknown>; fields: Record<string, string> }>;
         sealedKeys: Record<string, string>; nextAfterId: string | null;
       }>;
-    return { ...fixture, page };
+    const compact = (mode: "search" | "range", payload: Record<string, unknown> = {}) =>
+      request(mode, { deviceFormat: "compact-v1", ...payload }) as Promise<CompactPage>;
+    return { ...fixture, page, compact };
   }
+
+  type CompactPage = {
+    scanned: number; nextAfterId: string | null; nextAfterDate?: string | null;
+    months: Record<string, string>; reusedMonths: string[]; sealedRows: Record<string, string>;
+  };
+
+  function readCompactBody(page: CompactPage, query: Record<string, unknown> = {}) {
+    const sealed = page.sealedRows;
+    const purpose = JSON.stringify(["ledger-compact-v1", query.transactionType ?? "expense", query.startDate ?? null,
+      query.endDate ?? null, query.afterId ?? null, query.afterDate ?? null, page.scanned, page.nextAfterId,
+      page.nextAfterDate ?? null, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
+    const key = privateDecrypt({ key: privateKey, oaepHash: "sha256" }, Buffer.from(sealed.wrappedKey, "base64"));
+    return decryptBytes(key, Buffer.from(sealed.iv, "base64"), ["device-payload-v1", "alpha", purpose, deviceKeyId],
+      Buffer.from(sealed.ciphertext, "base64"));
+  }
+
+  function openCompact(page: CompactPage, query: Record<string, unknown> = {}) {
+    const body = readCompactBody(page, query);
+    let offset = 4 + body.readUInt32BE();
+    const encoded = body.subarray(4, offset);
+    const header: { names: string[]; rows: [string, Record<string, unknown>, [number, number][]][] } =
+      JSON.parse((encoded.readUInt16BE() === 0x1f8b ? gunzipSync(encoded) : encoded).toString("utf8"));
+    const opened = header.rows.map(([id, data, fields]) => {
+      for (const [index, length] of fields) {
+        const name = header.names[index];
+        const derived = body.subarray(offset, offset + 32);
+        const value = body.subarray(offset + 32, offset + 32 + length);
+        data[name] = decrypt(derived, value.subarray(0, 12),
+          ["household-field-v1", "alpha", home + "/ledgerTransactions/" + id, name], value.subarray(12));
+        offset += 32 + length;
+      }
+      return { id, data };
+    });
+    expect(offset).toBe(body.length);
+    return opened;
+  }
+
+  it("압축을 요청한 큰 헤더만 줄이며 원장 키·암호문과 월별 해시, 소형 헤더는 그대로 둔다", async () => {
+    const { db, compact, page } = ledger();
+    for (const gzipHeader of [null, 1, false, "true"]) {
+      await expect(compact("search", { gzipHeader })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    await expect(page("range", { gzipHeader: true })).rejects.toThrow("INVALID_PAYLOAD");
+    for (let i = 0; i < 80; i++) await db.doc(path + i).set({ ...expense, merchant: "상점", amountInWon: i + 1 });
+    const plain = await compact("range");
+    const packed = await compact("range", { gzipHeader: true });
+    const before = readCompactBody(plain, bounds);
+    const after = readCompactBody(packed, bounds);
+    expect(after.readUInt16BE(4)).toBe(0x1f8b);
+    expect(after.length).toBeLessThan(before.length);
+    expect(gunzipSync(after.subarray(4, 4 + after.readUInt32BE())).equals(before.subarray(4, 4 + before.readUInt32BE()))).toBe(true);
+    expect(after.subarray(4 + after.readUInt32BE()).equals(before.subarray(4 + before.readUInt32BE()))).toBe(true);
+    expect(openCompact(packed, bounds)).toEqual(openCompact(plain, bounds));
+    expect(packed.months).toEqual(plain.months);
+    const small = await compact("search", { gzipHeader: true, knownMonths: plain.months });
+    expect(readCompactBody(small).readUInt8(4)).toBe("{".charCodeAt(0));
+    expect(openCompact(small)).toEqual([]);
+  });
+
+  it("기기의 표시용 필드와 원본을 작은 한 묶음으로 열고, 검색과 통계 순서가 달라도 같은 달을 재사용한다", async () => {
+    const { db, raw, page, compact } = ledger();
+    const entries = [];
+    for (let i = 10; i < 30; i++) {
+      const data = { ...expense, accountingDate: "2026-12-" + (40 - i), amountInWon: i,
+        merchant: "가게" + i, memo: "한글 메모", tags: ["태그"], mergeLeafIds: ["원본"] };
+      await db.doc(path + i).set({ ...data, rawText: "제외", captureId: "제외" });
+      entries.push({ id: "txn" + i, data });
+    }
+    raw.seed(path + "removed", { ...expense, deletedAt: 123 });
+    raw.seed(path + "superseded", { ...expense, lifecycleState: "superseded" });
+    raw.seed(path + "foreign", { ...expense, householdId: "other" });
+    raw.seed(path + "income", { ...expense, transactionType: "income" });
+    const old = await page("search");
+    const first = await compact("search");
+    const digest = createHash("sha256").update(JSON.stringify(old.transactions.map(row =>
+      [row.id, row.data, row.fields]))).digest("hex");
+    expect(first).toMatchObject({ kind: "compact", scanned: 23, months: { "2026-12": digest }, reusedMonths: [] });
+    expect(JSON.stringify(first).length).toBeLessThan(JSON.stringify(old).length);
+    expect(openCompact(first)).toEqual(entries);
+    expect(openCompact(await compact("range"), bounds)).toEqual([...entries].reverse());
+    const reused = await compact("range", { knownMonths: first.months });
+    expect(reused.reusedMonths).toEqual(["2026-12"]);
+    expect(openCompact(reused, bounds)).toEqual([]);
+    for (const tampered of [{ scanned: 0 }, { nextAfterId: "x" }, { nextAfterDate: "2026-12-05" },
+      { months: {} }, { reusedMonths: [] }]) {
+      expect(() => openCompact({ ...reused, ...tampered }, bounds)).toThrow();
+    }
+    expect(() => openCompact(reused)).toThrow();
+    expect(() => openCompact(reused, { ...bounds, transactionType: "income" })).toThrow();
+  });
+
+  it("재사용 요청도 매번 조회하여 수정·추가·삭제된 달만 다시 보내고 모두 지운 달은 제거한다", async () => {
+    const { db, raw, compact } = ledger();
+    const other = { ...expense, accountingDate: "2026-11-30", amountInWon: 200 };
+    await db.doc(path + "a").set(other);
+    await db.doc(path + "b").set({ ...expense, amountInWon: 100 });
+    let previous = await compact("search");
+    for (const [action, amounts] of [
+      [() => db.doc(path + "b").update({ amountInWon: 101 }), [101]],
+      [() => db.doc(path + "c").set({ ...expense, amountInWon: 30 }), [101, 30]],
+      [() => db.doc(path + "b").update({ lifecycleState: "deleted" }), [30]],
+      [() => raw.remove(path + "c"), []],
+    ] as const) {
+      await action();
+      const next = await compact("search", { knownMonths: previous.months });
+      expect(next.reusedMonths).toEqual(["2026-11"]);
+      expect(next.months["2026-12"]).not.toBe(previous.months["2026-12"]);
+      expect(openCompact(next).map(row => row.data.amountInWon)).toEqual(amounts);
+      previous = next;
+    }
+    expect(Object.keys(previous.months)).toEqual(["2026-11"]);
+  });
+
+  it("모드·가구·회원·공개키와 월 해시 형식을 확인하고 잘못된 요청에는 대체 응답을 보내지 않는다", async () => {
+    const { compact, page, raw, unwrap } = ledger();
+    const hash = "a".repeat(64);
+    const knownMonths = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [String(1900 + i) + "-01", hash]));
+    for (const payload of [{ deviceFormat: "unknown" }, { devicePublicKey: undefined }, { devicePublicKey: "bad" },
+      { transactionType: "all" }, ...[null, [], "x", { "0000-01": hash }, { "2026-13": hash }, { "2026-12": "0" },
+        { "2026-12": hash.toUpperCase() }, { ...knownMonths, "2026-12": hash }].map(knownMonths => ({ knownMonths }))]) {
+      await expect(compact("range", payload)).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    await expect(page("search", { knownMonths })).rejects.toThrow("INVALID_PAYLOAD");
+    expect(unwrap).not.toHaveBeenCalled();
+    await expect(compact("search", { knownMonths })).resolves.toMatchObject({ kind: "compact", scanned: 0 });
+    raw.seed(path, { ...expense, amountInWon: 100 });
+    await expect(compact("range", { knownMonths })).rejects.toThrow("PRIVATE_DATA_UNAVAILABLE");
+    raw.seed(home, { ...pilot, devicePilot: false });
+    await expect(compact("search", { knownMonths })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed(home, pilot);
+    raw.remove(membership);
+    await expect(compact("search", { knownMonths })).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+  });
+
+  it("5천 건을 모두 건너뛰어도 기간 조회 커서와 다음 페이지를 인증한다", async () => {
+    const { raw, db, compact } = ledger();
+    for (let i = 0; i < 5000; i++) raw.seed(path + String(i).padStart(4, "0"), { ...expense, lifecycleState: "deleted" });
+    await db.doc(path + "z").set({ ...expense, amountInWon: 42 });
+    const first = await compact("range");
+    expect(first).toMatchObject({ scanned: 5000, nextAfterId: "txn4999", nextAfterDate: bounds.startDate });
+    expect(openCompact(first, bounds)).toEqual([]);
+    const cursor = { afterId: first.nextAfterId, afterDate: first.nextAfterDate };
+    const last = await compact("range", cursor);
+    expect(openCompact(last, { ...bounds, ...cursor })).toEqual([{ id: "txnz", data: { ...expense, amountInWon: 42 } }]);
+    expect(() => openCompact(last, bounds)).toThrow();
+  });
 
   it("표시 필드 암호문과 그 순서의 키만 반환하며 검색과 기간 정렬이 달라도 기기에서 열린다", async () => {
     const { raw, db, page, key } = ledger();
@@ -235,7 +390,7 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
   });
 
   it("봉인한 키까지 8MB 안에 들어오는 원장 문서 단위로 이어 읽는다", async () => {
-    const { page, db } = ledger();
+    const { page, db, compact } = ledger();
     const memo = "가".repeat(180_000);
     for (let i = 10; i < 22; i++) await db.doc(path + i).set({ ...expense, amountInWon: i, memo });
     const first = await page("search");
@@ -245,5 +400,14 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
     const last = await page("search", { afterId: first.nextAfterId });
     expect(last).toMatchObject({ nextAfterId: null, scanned: 1, transactions: [{ id: "txn21" }] });
     expect(openKeys(last.sealedKeys)).toHaveLength(1);
+    const firstPacked = await compact("search");
+    expect(firstPacked).toMatchObject({ nextAfterId: "txn20", scanned: 11 });
+    expect(Buffer.byteLength(JSON.stringify(firstPacked))).toBeLessThanOrEqual(8_000_000);
+    const samePage = await compact("search", { knownMonths: firstPacked.months });
+    expect(samePage).toMatchObject({ nextAfterId: "txn20", scanned: 11, reusedMonths: ["2026-12"] });
+    const cursor = { afterId: firstPacked.nextAfterId };
+    const tail = await compact("search", { ...cursor, knownMonths: firstPacked.months });
+    expect(tail).toMatchObject({ scanned: 1, nextAfterId: null, reusedMonths: [] });
+    expect(openCompact(tail, cursor)).toEqual([{ id: "txn21", data: { ...expense, amountInWon: 21, memo } }]);
   });
 });

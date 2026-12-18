@@ -29,7 +29,7 @@ export function restorePrivateValue(_key: string, value: unknown): unknown {
   return value;
 }
 
-function fieldContext(key: Buffer, salt: Buffer, householdId: string, path: string, name: string) {
+export function fieldContext(key: Buffer, salt: Buffer, householdId: string, path: string, name: string) {
   if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");
   const aad = Buffer.from(JSON.stringify(["household-field-v1", householdId, path, name]));
   return { aad, derived: Buffer.from(hkdfSync("sha256", key, salt, aad, 32)) };

@@ -33,13 +33,22 @@ export function parseDevicePublicKey(value: unknown): DevicePilotKey {
 }
 
 export function sealDevicePayload(pilot: DevicePilotKey, householdId: string, purpose: string, value: unknown) {
+  const bytes = Buffer.from(JSON.stringify(value), "utf8");
+  try {
+    return sealDeviceBytes(pilot, householdId, purpose, bytes);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+export function sealDeviceBytes(pilot: DevicePilotKey, householdId: string, purpose: string, bytes: Buffer) {
   const key = randomBytes(32);
   try {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(Buffer.from(JSON.stringify(["device-payload-v1", householdId, purpose, pilot.keyId])));
     const ciphertext = Buffer.concat([
-      cipher.update(JSON.stringify(value), "utf8"), cipher.final(), cipher.getAuthTag(),
+      cipher.update(bytes), cipher.final(), cipher.getAuthTag(),
     ]);
     const wrappedKey = publicEncrypt({
       key: pilot.publicKey,

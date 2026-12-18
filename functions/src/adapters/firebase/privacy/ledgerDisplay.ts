@@ -41,14 +41,14 @@ function displayedFields(data: DocumentData) {
 export function deviceTransaction(householdId: string, path: string, stored: DocumentData) {
   const encrypted = protectedFields(householdId, path, stored);
   const fields: Record<string, string> = {};
-  const salts: Record<string, string> = {};
+  const bytes: Record<string, Buffer> = {};
   for (const name of [...transactionFields, "mergedFrom"]) {
     if (!Object.prototype.hasOwnProperty.call(encrypted, name)) continue;
-    salts[name] = fieldBytes(encrypted[name]).subarray(0, 16).toString("base64");
+    bytes[name] = fieldBytes(encrypted[name]);
     fields[name] = encrypted[name];
   }
   if (!fields.amountInWon && !fields.amount) throw new Error("PRIVATE_AMOUNT_INVALID");
-  return { data: displayedFields(stored), fields, salts };
+  return { data: displayedFields(stored), fields, bytes };
 }
 
 export function transactionData(data: DocumentData) {

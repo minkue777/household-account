@@ -1,5 +1,6 @@
 import { FieldPath, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
 import type { DevicePilotKey } from "./devicePilot";
+import { CompactLedger } from "./compactLedger";
 import { decodeProtectedDocument, sealFieldKeys } from "./fieldCipher";
 import { deviceTransaction, ledgerDigest, transactionData } from "./ledgerDisplay";
 
@@ -18,7 +19,10 @@ export interface LedgerRange {
 export async function readProtectedLedgerPage(
   root: DocumentReference, pendingKey: Promise<Buffer | undefined>,
   transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, pilot?: DevicePilotKey,
+  knownMonths?: Record<string, string>, gzipHeader = false,
 ) {
+  if (knownMonths && (!pilot || transactionType === "all")) throw new Error("PRIVATE_DEVICE_REQUIRED");
+  const compact = knownMonths && new CompactLedger(gzipHeader);
   let query = root.collection("ledgerTransactions").where("householdId", "==", root.id);
   // transactionType이 없는 이전 지출도 포함해야 합니다.
   if (transactionType === "income") query = query.where("transactionType", "==", "income");
@@ -26,7 +30,7 @@ export async function readProtectedLedgerPage(
     .where("accountingDate", "<=", range.endDate).orderBy("accountingDate");
   query = query.orderBy(FieldPath.documentId());
   if (afterId !== undefined) query = range ? query.startAfter(range.afterDate, afterId) : query.startAfter(afterId);
-  const limit = pilot ? DEVICE_PAGE_SIZE : PAGE_SIZE;
+  const limit = pilot && !compact ? DEVICE_PAGE_SIZE : PAGE_SIZE;
   const [key, snapshot] = await Promise.all([pendingKey, query.limit(limit).get()]);
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
 
@@ -42,6 +46,14 @@ export async function readProtectedLedgerPage(
       nextAfterId: last?.id ?? null,
       ...(range ? { nextAfterDate: last?.get("accountingDate") ?? null, scanned: count } : {}),
     };
+    if (compact && pilot && knownMonths) {
+      if (range && last && (typeof cursor.nextAfterDate !== "string" || cursor.nextAfterDate.length !== 10)) {
+        throw new Error("PRIVATE_DATE_INVALID");
+      }
+      const purpose = ["ledger-compact-v1", transactionType, range?.startDate ?? null, range?.endDate ?? null,
+        afterId ?? null, range?.afterDate ?? null, count, cursor.nextAfterId, cursor.nextAfterDate ?? null];
+      return { kind: "compact" as const, ...cursor, scanned: count, ...compact.seal(key, root.id, pilot, purpose, knownMonths) };
+    }
     if (pilot) return {
       kind: "device" as const, transactions, ...cursor, scanned: count, sealedKeys: sealFieldKeys(key, root.id, pilot, items),
     };
@@ -53,6 +65,11 @@ export async function readProtectedLedgerPage(
         (transactionType !== "all" && (stored.transactionType || "expense") !== transactionType) || typeof stored.accountingDate !== "string" ||
         stored.accountingDate < "0001-01-01" || stored.accountingDate > "9999-12-31") continue;
     const path = doc.ref.path;
+    if (compact) {
+      if (compact.append(doc.id, path, deviceTransaction(root.id, path, stored), MAX_ROW_BYTES)) continue;
+      if (!index) throw new Error("SEARCH_ROW_TOO_LARGE");
+      return result(index, true);
+    }
     const device = pilot && deviceTransaction(root.id, path, stored);
     const row = device ? { id: doc.id, data: device.data, fields: device.fields } : {
       id: doc.id, data: transactionData(decodeProtectedDocument(key, root.id, path, stored)),
@@ -60,13 +77,15 @@ export async function readProtectedLedgerPage(
     };
     bytes += Buffer.byteLength(JSON.stringify(row)) + 1;
     // 16바이트 salt의 base64(24자)가 32바이트 키(44자)로 바뀐 뒤 봉투 전체가 다시 base64가 됩니다.
-    if (device) keyBytes += JSON.stringify(device.salts).length + 20 * Object.keys(device.salts).length + 1;
+    const salts = device && Object.fromEntries(Object.entries(device.bytes).map(([name, value]) =>
+      [name, value.subarray(0, 16).toString("base64")]));
+    if (salts) keyBytes += JSON.stringify(salts).length + 20 * Object.keys(salts).length + 1;
     if (bytes + (pilot ? 4 * Math.ceil(keyBytes / 3) : 0) > MAX_ROW_BYTES) {
       if (index === 0) throw new Error("SEARCH_ROW_TOO_LARGE");
       return result(index, true);
     }
     transactions.push(row);
-    if (device) items.push({ path, fields: device.salts });
+    if (salts) items.push({ path, fields: salts });
   }
   return result(docs.length, docs.length === limit);
 }
