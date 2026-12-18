@@ -353,6 +353,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "devicePairings",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "notification_debug_logs",
       "fieldPath": "privacyExpiresAt",
       "ttl": true,

@@ -7,6 +7,40 @@ export function checkDeviceSession(scope: ClientSessionScope) {
       || scope.accessMode !== 'member') throw new Error('DEVICE_SESSION_CHANGED');
 }
 
+export async function requestDeviceEnrollment(
+  scope: ClientSessionScope, device: { publicKey: string; keyId: string },
+) {
+  checkDeviceSession(scope);
+  const { householdId, memberId, principalUid } = scope;
+  const call = httpsCallable<unknown, Record<string, unknown>>(
+    getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 20000 }
+  );
+  const { data } = await call({ action: 'enroll', householdId, memberId, devicePublicKey: device.publicKey });
+  checkDeviceSession(scope);
+  if (data?.action !== 'enroll' || data.householdId !== householdId || data.memberId !== memberId ||
+      data.principalUid !== principalUid || data.keyId !== device.keyId ||
+      typeof data.wrappedKey !== 'string' || data.wrappedKey.length !== 512) throw new Error('DEVICE_ENROLL_INVALID');
+  return data.wrappedKey;
+}
+
+type PairRequest =
+  | { step: 'issue' }
+  | { step: 'claim'; code: string; devicePublicKey: string }
+  | { step: 'poll' | 'cancel'; code: string }
+  | { step: 'send'; code: string; keyId: string; wrappedKey: string }
+  | { step: 'receive'; code: string; keyId: string };
+
+export async function requestDevicePair(scope: ClientSessionScope, request: PairRequest) {
+  checkDeviceSession(scope);
+  const call = httpsCallable<unknown, Record<string, unknown>>(
+    getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 20000 }
+  );
+  const { data } = await call({ action: 'pair', householdId: scope.householdId, memberId: scope.memberId, ...request });
+  checkDeviceSession(scope);
+  if (data?.action !== 'pair' || data.step !== request.step) throw new Error('DEVICE_PAIR_INVALID');
+  return data;
+}
+
 export async function authorizeDeviceRead(scope: ClientSessionScope): Promise<void> {
   checkDeviceSession(scope);
   const { householdId, memberId, principalUid } = scope;
@@ -48,16 +82,16 @@ export async function confirmInboxPreparation(scope: ClientSessionScope, message
   if (data?.action !== 'confirm' || data.ready !== true) throw new Error('DEVICE_PREPARE_INCOMPLETE');
 }
 
-export async function settleDeviceVisit(scope: ClientSessionScope): Promise<boolean> {
+export async function settleDeviceVisit(scope: ClientSessionScope) {
   checkDeviceSession(scope);
-  const call = httpsCallable<unknown, { action: string; settled?: boolean; deviceInbox?: boolean }>(
+  const call = httpsCallable<unknown, { action: string; settled?: boolean; deviceInbox?: boolean; autoEnroll?: boolean }>(
     getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 95000 }
   );
   const { data } = await call({ action: 'visit', householdId: scope.householdId, memberId: scope.memberId });
   checkDeviceSession(scope);
-  if (data?.action === 'visit' && data.deviceInbox === true) return true;
+  if (data?.action === 'visit' && data.deviceInbox === true) return 'inbox' as const;
   if (data?.action !== 'visit' || data.settled !== true) throw new Error('DEVICE_VISIT_INCOMPLETE');
-  return false;
+  return data.autoEnroll === true ? 'enroll' as const : 'session' as const;
 }
 
 export async function readDeviceInbox(scope: ClientSessionScope) {

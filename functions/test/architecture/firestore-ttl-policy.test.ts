@@ -7,6 +7,7 @@ const REQUIRED_TTL_COLLECTION_GROUPS = [
   "shortcutIngressCounters",
   "shortcutHttpReceipts",
   "receipts",
+  "devicePairings",
   "recurringCommandReceipts",
   "captureSubmissionReceipts",
   "instrumentCatalogReceipts",

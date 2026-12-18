@@ -1,4 +1,6 @@
+import { constants, publicEncrypt } from "node:crypto";
 import { FieldValue, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import type { DevicePilotKey } from "./devicePilot";
 import { decodeProtectedDocument, openMap, sealField, sealFieldKeys } from "./fieldCipher";
 import { readProtectedHomeMonth } from "./homeMonth";
 import { readProtectedAssetStatistics, type AssetStatisticsRequest } from "./assetStatistics";
@@ -30,6 +32,18 @@ function memberAccess(db: Firestore, id: string, uid: string, memberId: string, 
   const keys = keyStores.get(db);
   if (!keys) throw new Error("PRIVATE_KEY_MISSING");
   return keys.forMember(id, uid, memberId, includeCatalog, devicePublicKey);
+}
+
+/** 등록 권한을 검사한 요청에서만 호출합니다. 가구 키는 저장소 안에서 세션 공개키로 바로 감쌉니다. */
+export async function wrapDeviceEnrollmentKey(
+  db: Firestore, id: string, uid: string, memberId: string, device: DevicePilotKey,
+) {
+  const key = await keyStores.get(db)?.get(id);
+  if (!key || key.length !== 32) throw new Error("PRIVATE_KEY_MISSING");
+  return publicEncrypt({
+    key: device.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256",
+    oaepLabel: Buffer.from(JSON.stringify(["household-enroll-v1", id, uid, memberId, device.keyId])),
+  }, key).toString("base64");
 }
 
 export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {

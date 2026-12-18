@@ -1,3 +1,4 @@
+import { getAuth } from "firebase-admin/auth";
 import * as functions from "firebase-functions/v1";
 import { db, REGION } from "../config";
 import { accessDevicePilot, DeviceRequestError } from "../adapters/firebase/privacy/devicePilotStore";
@@ -10,6 +11,16 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "LOGIN_REQUIRED");
     try {
       const uid = context.auth.uid;
+      if (data?.action === "enroll" || data?.action === "pair") {
+        // 장기 보관할 키를 내릴 때만 로그인 취소와 계정 사용 중지를 추가로 확인합니다.
+        const token = context.auth.rawToken;
+        const verified = token && await getAuth().verifyIdToken(token, true).catch(() => undefined);
+        if (!verified || verified.uid !== uid || verified.firebase.sign_in_provider === "anonymous") {
+          throw new DeviceRequestError("permission-denied");
+        }
+        // 기기 작업용 추가 필드도 허용하지 않도록 원래 요청을 그대로 검사합니다.
+        return await accessDevicePilot(db, uid, data);
+      }
       if (data?.action === "answer") return await receiveDeviceAnswer(db, uid, data);
       return await withDeviceOperation(db, uid, data, async request => {
         const result = await accessDevicePilot(db, uid, request);
@@ -31,7 +42,7 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
         if (isDeviceOnlyHousehold(result.householdId)) return { action: result.action, deviceInbox: true, settled: false };
         const settled = await settleRecurringOnDeviceVisit(db, result.householdId)
           .then(() => true, () => false);
-        return { action: result.action, settled };
+        return { action: result.action, settled, ...(result.autoEnroll ? { autoEnroll: true } : {}) };
       });
     } catch (error) {
       const code = error instanceof DeviceRequestError ? error.code : "internal";

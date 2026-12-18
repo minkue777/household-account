@@ -74,6 +74,76 @@ function read(db: Firestore, query: string, payload: Record<string, unknown>) {
   });
 }
 
+describe("로그인한 기기에 기존 가구 키를 처음 전달할 때", () => {
+  const request = { action: "enroll", householdId, memberId: "member", devicePublicKey };
+
+  it("취소·비활성·다른 로그인과 기기 작업 옵션을 거절하고 로그인해도 가입 시점을 확인할 수 없으면 전달하지 않는다", async () => {
+    const { db, kms, snapshot } = await pilot();
+    const before = snapshot();
+    const unwrap = vi.spyOn(kms, "unwrap");
+    const token = { uid: "user", firebase: { sign_in_provider: "google.com" } };
+    const verifyIdToken = vi.fn().mockResolvedValue(token);
+    vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3" }));
+    vi.doMock("firebase-admin/auth", () => ({ getAuth: () => ({ verifyIdToken }) }));
+    try {
+      const { syncDevicePrivacy } = await import("../../src/bootstrap/firebaseDevicePrivacy");
+      type Context = Parameters<typeof syncDevicePrivacy.run>[1];
+      const context = { auth: { uid: "user", rawToken: "session" } } as Context;
+      const denied = { code: "permission-denied", message: "DEVICE_PRIVACY_UNAVAILABLE" };
+      await expect(syncDevicePrivacy.run(request, {} as Context)).rejects.toMatchObject({ code: "unauthenticated" });
+      await expect(syncDevicePrivacy.run(request, { auth: { uid: "user" } } as Context)).rejects.toMatchObject(denied);
+      for (const error of ["auth/id-token-revoked", "auth/user-disabled"]) {
+        verifyIdToken.mockRejectedValueOnce(new Error(error));
+        await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject(denied);
+      }
+      for (const step of ["issue", "claim", "poll", "send", "receive", "cancel"]) {
+        const pair = { action: "pair", householdId, memberId: "member", step };
+        verifyIdToken.mockRejectedValueOnce(new Error("auth/id-token-revoked"));
+        await expect(syncDevicePrivacy.run(pair, context)).rejects.toMatchObject(denied);
+        expect(verifyIdToken).toHaveBeenLastCalledWith("session", true);
+      }
+      verifyIdToken.mockResolvedValueOnce({ ...token, uid: "another" });
+      await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject(denied);
+      verifyIdToken.mockResolvedValueOnce({ ...token, firebase: { sign_in_provider: "anonymous" } });
+      await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject(denied);
+      const deviceOperation = { memberId: "member", session: "a".repeat(64) };
+      await expect(syncDevicePrivacy.run({ ...request, deviceOperation }, context)).rejects.toMatchObject({ code: "invalid-argument" });
+      await expect(syncDevicePrivacy.run(request, context)).rejects.toMatchObject({ code: "failed-precondition" });
+      expect(verifyIdToken).toHaveBeenLastCalledWith("session", true);
+      expect(unwrap).not.toHaveBeenCalled();
+      expect(snapshot()).toEqual(before);
+    } finally {
+      vi.doUnmock("firebase-admin/auth");
+      vi.doUnmock("../../src/config");
+    }
+  });
+
+  it("파일럿·계정·쓰기 권한·전송 키 검사를 통과하기 전에는 가구 키를 열지 않는다", async () => {
+    const { db, kms, raw } = await pilot();
+    const unwrap = vi.spyOn(kms, "unwrap");
+    const run = () => accessDevicePilot(db, "user", request);
+    const claim = new FirebaseHouseholdCommandMembershipAdapter(db).claimReference("user").path;
+    for (const patch of [{ devicePublicKey: "invalid" }, { devicePublicKey: null }, { key: "extra" }]) {
+      await expect(accessDevicePilot(db, "user", { ...request, ...patch })).rejects.toMatchObject({ code: "invalid-argument" });
+    }
+    for (const [path, change] of [
+      ["operations/devicePrivacyPilot", { householdId: "other" }],
+      [root, { lifecycleState: "deleted" }], [root, { devicePilot: false }],
+      [claim, { principalUid: "former" }], [claim, { capabilities: ["household.read"] }],
+      [root + "/memberships/user", { capabilities: ["household.read"] }],
+      [root + "/members/member", { linkedPrincipalUid: "former" }],
+    ] as const) {
+      const prior = raw.document(path)!;
+      raw.seed(path, { ...prior, ...change });
+      await expect(run()).rejects.toMatchObject({ code: "permission-denied" });
+      raw.seed(path, prior);
+    }
+    raw.remove(claim);
+    await expect(run()).rejects.toMatchObject({ code: "permission-denied" });
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+});
+
 describe("KMS로만 포장한 기존 가구 키에 접근할 수 없을 때", () => {
   it("기기 전용 가구는 이미 열린 키도 재사용하지 않고 다른 가구에 영향을 주지 않는다", async () => {
     const { db, connect, kms, snapshot } = await pilot();

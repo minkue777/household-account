@@ -1,42 +1,31 @@
 import { createHash, randomBytes } from "node:crypto";
 import { FieldPath, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
-import { memberCapabilities } from "../access/firebaseAccessPersistence";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
 import { isDeviceOnlyHousehold, probeInbox, seal } from "./deviceOnly";
+import { wrapDeviceEnrollmentKey } from "./householdPrivacy";
+import { checkDeviceMember, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
+import { pairDevice, pairingFields } from "./devicePairing";
+
+export { DeviceRequestError } from "./devicePilotAccess";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-
-export class DeviceRequestError extends Error {
-  constructor(readonly code: "invalid-argument" | "permission-denied" | "failed-precondition") {
-    super(code);
-  }
-}
-
-function invalid(): never { throw new DeviceRequestError("invalid-argument"); }
-
-function object(value: unknown, keys: string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).length !== keys.length || keys.some(key => !Object.prototype.hasOwnProperty.call(value, key))) invalid();
-  return value as Record<string, unknown>;
-}
 
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
   if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe" &&
       action !== "inbox" && action !== "apply" && action !== "settle" &&
-      action !== "prepare" && action !== "confirm") invalid();
-  const request = object(input, ["action", "householdId", "memberId",
+      action !== "prepare" && action !== "confirm" && action !== "enroll" && action !== "pair") invalid();
+  const request = deviceRequest(input, ["action", "householdId", "memberId",
+    ...(action === "pair" ? pairingFields((input as { step?: unknown }).step) : []),
+    ...(action === "enroll" ? ["devicePublicKey"] : []),
     ...(action === "apply" ? ["messageId", "body"] : []),
     ...(action === "probe" || action === "prepare" ? ["publicKey"] : []),
     ...(action === "confirm" ? ["messageId", "proof"] : []),
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
   const { householdId, memberId, after } = request;
-  for (const part of [uid, householdId, memberId]) {
-    if (typeof part !== "string" || !part.trim() || part.length > 256 || /[/\x00]/.test(part) || part === "." || part === "..") invalid();
-  }
-  if (typeof householdId !== "string" || typeof memberId !== "string") invalid();
+  if (!validDeviceId(uid) || !validDeviceId(householdId) || !validDeviceId(memberId)) invalid();
   if (action === "page" && (typeof after !== "string" || (after && parseLocalDate(after).kind !== "success"))) invalid();
 
   const adapter = new FirebaseHouseholdCommandMembershipAdapter(db);
@@ -45,24 +34,29 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     const [config, house, binding, profile, claim] = await transaction.getAll(
       db.doc("operations/devicePrivacyPilot"), root, root.collection("memberships").doc(uid),
       root.collection("members").doc(memberId), adapter.claimReference(uid));
-    const member = binding.data();
-    const person = profile.data();
     const data = house.data();
-    const actor = await adapter.resolveActor({ principalUid: uid, householdId }, { transaction, claim });
-    const write = action === "visit" || action === "apply" || action === "settle" || action === "inbox";
-    const canAccess = (capabilities: readonly string[]) => capabilities.includes("household.read") &&
-      (!write || capabilities.includes("household.write"));
-    if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId ||
-        actor.kind !== "active" || actor.actor.actingMemberId !== memberId ||
-        !canAccess(actor.actor.capabilities) || !canAccess(memberCapabilities(member)) ||
-        member?.lifecycleState !== "active" || member.status !== "active" || member.principalUid !== uid ||
-        member.householdId !== householdId || member.memberId !== memberId ||
-        person?.lifecycleState !== "active" || person.linkedPrincipalUid !== uid ||
-        person.householdId !== householdId || person.memberId !== memberId) {
+    if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId) {
       throw new DeviceRequestError("permission-denied");
     }
+    const caller = await checkDeviceMember(adapter, transaction, householdId, uid, memberId, action, binding, profile, claim);
+    if (action === "pair") return pairDevice(transaction, root, adapter, caller!, request);
     // 등록 기기는 매 묶음의 읽기 권한만 확인한다. 키 조회와 정산을 실행하지 않는다.
     if (action === "authorize") return { action, householdId, memberId, principalUid: uid } as const;
+    if (action === "visit" || action === "enroll") {
+      // 가입 시각은 회원이 입력한 날짜 대신 Firestore의 문서 생성 시각을 사용합니다.
+      // 전환 준비가 끝나면 이전 인스턴스에서도 캐시와 KMS 접근 전에 최초 전달을 닫습니다.
+      const { enabledAt, inboxReady } = config.data()!;
+      const canEnroll = claim.exists && !isDeviceOnlyHousehold(householdId) &&
+        (inboxReady === undefined || inboxReady === false) &&
+        enabledAt instanceof Timestamp && enabledAt <= config.readTime &&
+        binding.createTime instanceof Timestamp && binding.createTime <= enabledAt;
+      if (action === "visit") return { action, householdId, ...(canEnroll ? { autoEnroll: true } : {}) } as const;
+      let device;
+      try { device = parseDevicePublicKey(request.devicePublicKey); } catch { return invalid(); }
+      if (!canEnroll) throw new DeviceRequestError("failed-precondition");
+      const wrappedKey = await wrapDeviceEnrollmentKey(db, householdId, uid, memberId, device);
+      return { action, householdId, memberId, principalUid: uid, keyId: device.keyId, wrappedKey } as const;
+    }
     if (action === "prepare" || action === "confirm") {
       // 확인 기록은 본인 계정의 준비 여부만 나타낸다. 수신 공개키와 전환 설정은 여기서 바꾸지 않는다.
       const readiness = root.collection("deviceReadiness").doc(uid);
@@ -96,7 +90,6 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
       try { return { action, ...probeInbox(request.publicKey, householdId) } as const; }
       catch { return invalid(); }
     }
-    if (action === "visit") return { action, householdId } as const;
     if (action === "inbox" || action === "apply" || action === "settle") {
       const settings = config.data();
       if (!isDeviceOnlyHousehold(householdId) || settings?.inboxReady !== true ||
@@ -140,5 +133,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
       return { localDate: doc.id, sealed: sealDevicePayload(pilot, householdId, "asset-closing:" + doc.id, closing) };
     });
     return { action, rows } as const;
-  }, action === "prepare" || action === "confirm" ? { readOnly: false } : { readOnly: true });
+  // 최초 전달은 문서를 쓰지 않지만 키를 감쌀 때까지 전환 설정과 회원 권한의 읽기 잠금을 유지합니다.
+  }, action === "prepare" || action === "confirm" || action === "enroll" || action === "pair"
+    ? { readOnly: false } : { readOnly: true });
 }

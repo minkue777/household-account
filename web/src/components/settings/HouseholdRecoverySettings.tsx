@@ -1,23 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileUp, ShieldCheck } from 'lucide-react';
+import { FileUp, Smartphone } from 'lucide-react';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import {
-  forgetRecovery, getRecoverySession, hasRecoveryKey, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
+  forgetRecovery, getRecoverySession, hasRecoveryKey, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery,
 } from '@/platform/privacy/recoverySession';
+import { RECOVERY_CHANGE_EVENT } from '@/platform/privacy/recoveryMarker';
+import { DeviceInvitationForm, InviteDevice } from './DeviceInvitation';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
 
 const errors = {
-  status: '이 기기의 저장 상태를 확인하지 못했습니다. 설정을 다시 열어 주세요.',
-  file: '복구 파일을 읽지 못했습니다. device.gk1 파일을 선택해 주세요.',
-  register: '등록하지 못했습니다. 복구 파일과 코드를 확인한 뒤 다시 시도해 주세요.',
-  verify: '저장된 키로 카테고리를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
-  probe: '알림 암호화를 확인하지 못했습니다. 복구 키를 다시 확인한 뒤 시도해 주세요.',
-  prepare: '이 기기의 전환 준비를 확인하지 못했습니다. 복구 키를 확인한 뒤 다시 시도해 주세요.',
-  remove: '이 기기에서 복구 키를 삭제하지 못했습니다.',
+  status: '이 기기의 연결 상태를 확인하지 못했습니다. 설정을 다시 열어 주세요.',
+  connect: '가계부에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  file: '복구 파일을 읽지 못했습니다. 선택한 파일을 확인해 주세요.',
+  register: '가계부에 연결하지 못했습니다. 복구 파일과 코드를 확인해 주세요.',
+  verify: '이 기기의 연결을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  remove: '이 기기의 연결을 해제하지 못했습니다.',
 };
 type Step = keyof typeof errors;
 type Props = { householdId: string; memberId: string };
@@ -35,7 +36,7 @@ export default function HouseholdRecoverySettings(props: Props) {
   const scope = expanded && sessionFor(props);
   return (
     <div>
-      <SettingsSectionButton icon={ShieldCheck} title="기기 복구 키" summary="등록 및 확인"
+      <SettingsSectionButton icon={Smartphone} title="이 기기 관리" summary="가계부 연결"
         expanded={expanded} onClick={() => setExpanded(!expanded)} />
       {expanded && (scope
         ? <RecoveryPanel key={scope.sessionGeneration} scope={scope} />
@@ -54,15 +55,17 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
   const { showConfirm } = useAppDialog();
   const envelope = useRef<HTMLInputElement>(null);
   const code = useRef<HTMLInputElement>(null);
-  const operation = useRef<object | null>(null);
+  const operation = useRef<{ step: Step } | null>(null);
   const [busy, setBusy] = useState<Step | null>(null);
   const [registered, setRegistered] = useState<boolean>();
+  const [manual, setManual] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   const run = useCallback(async (step: Step, action: (current: () => boolean) => Promise<void>) => {
     if (operation.current || sessionFor(scope) !== scope) return;
-    const token = {};
+    const token = { step };
     operation.current = token;
     const current = () => operation.current === token && sessionFor(scope) === scope;
     setBusy(step);
@@ -71,16 +74,16 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
     try {
       await action(current);
     } catch (error) {
-      if (step === 'register' && current()) {
+      if ((step === 'register' || step === 'connect') && current()) {
         // 저장 후 서버에서 확인하는 단계만 실패했을 수도 있습니다.
         const saved = await hasRecoveryKey(scope).catch(() => undefined);
         if (current()) {
           setRegistered(saved);
-          setError(saved === undefined ? errors.status : saved ? errors.verify : errors.register);
+          setError(saved === undefined ? errors.status : saved ? errors.verify : errors[step]);
         }
       } else if (current()) {
-        setError((step === 'probe' || step === 'prepare') && error instanceof Error && error.message === 'DEVICE_INBOX_UNSUPPORTED'
-          ? '이 브라우저는 새 알림 암호화 방식을 지원하지 않습니다.' : errors[step]);
+        setError(step === 'verify' && error instanceof Error && error.message === 'DEVICE_INBOX_UNSUPPORTED'
+          ? '이 브라우저는 결제 알림 확인을 지원하지 않습니다.' : errors[step]);
       }
     } finally {
       if (operation.current === token) {
@@ -91,12 +94,48 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
   }, [scope]);
 
   useEffect(() => {
-    void run('status', async current => {
-      const saved = await hasRecoveryKey(scope);
-      if (current()) setRegistered(saved);
-    });
-    return () => { operation.current = null; };
+    function refresh() {
+      // 첫 조회 도중 자동 연결이 끝나면 최신 상태만 반영합니다.
+      if (operation.current?.step === 'status') operation.current = null;
+      void run('status', async current => {
+        const saved = await hasRecoveryKey(scope);
+        if (current()) {
+          setRegistered(saved);
+          if (saved) setManual(false);
+          else setInviting(false);
+        }
+      });
+    }
+    window.addEventListener(RECOVERY_CHANGE_EVENT, refresh);
+    refresh();
+    return () => {
+      window.removeEventListener(RECOVERY_CHANGE_EVENT, refresh);
+      operation.current = null;
+    };
   }, [run, scope]);
+
+  function connect() {
+    void run('connect', async current => {
+      const { ensureAutomaticRecovery } = await import('@/platform/privacy/automaticRecovery');
+      if (!current()) return;
+      await ensureAutomaticRecovery(scope, true);
+      if (!current()) return;
+      const saved = await hasRecoveryKey(scope);
+      if (!current()) return;
+      if (saved) setRegistered(true);
+      else setError(errors.connect);
+    });
+  }
+
+  function verify() {
+    void run('verify', async current => {
+      // 준비 과정에서 가계부 읽기도 함께 검증합니다.
+      await prepareRecoveryInbox(scope, current);
+      if (!current()) return;
+      await probeRecoveryInbox(scope, current);
+      if (current()) setNotice('가계부와 결제 알림 연결을 확인했습니다. 알림 설정은 그대로입니다.');
+    });
+  }
 
   function readFile(input: HTMLInputElement) {
     const file = input.files?.[0];
@@ -129,7 +168,7 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
       await registerRecovery(scope, value, secret, current);
       if (current()) {
         setRegistered(true);
-        setNotice('이 기기에 복구 키를 등록했습니다.');
+        setManual(false);
       }
     });
   }
@@ -137,24 +176,36 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
   function remove() {
     void run('remove', async current => {
       const confirmed = await showConfirm({
-        title: '기기 복구 키 삭제',
-        message: '이 기기에서만 복구 키를 삭제합니다. 다시 등록하려면 복구 파일과 코드가 필요합니다.',
-        confirmLabel: '삭제', variant: 'danger',
+        title: '이 기기 연결 해제',
+        message: '이 기기에서만 가계부 연결 정보를 삭제합니다. 다시 로그인해도 자동으로 연결되지 않습니다. 다시 연결할 때 다른 가구원의 초대 코드가 필요할 수 있습니다.',
+        confirmLabel: '연결 해제', variant: 'danger',
       });
       if (!confirmed || !current()) return;
       await forgetRecovery(scope);
       if (current()) {
         setRegistered(false);
-        setNotice('이 기기에서 복구 키를 삭제했습니다.');
+        setManual(false);
+        setNotice('이 기기의 연결을 해제했습니다.');
       }
     });
   }
 
   return (
     <div className="space-y-3 p-4 text-sm text-slate-800">
-      <p className="break-keep leading-5 text-slate-600">서버 키는 아직 유지됩니다. 로그아웃해도 키가 남으므로 개인 기기에서만 등록하세요. 복구 파일과 코드는 따로 보관하세요.</p>
-      {busy === 'status' && <p role="status">등록 상태 확인 중…</p>}
-      {registered === false && (
+      {busy === 'status' && <p role="status">연결 상태 확인 중…</p>}
+      {registered === false && !manual && (
+        <DeviceInvitationForm scope={scope} disabled={!!busy}
+          onConnected={() => { setRegistered(true); setNotice(''); setError(''); }}>
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" className="min-h-11 font-medium text-emerald-800" onClick={connect}>
+              {busy === 'connect' ? '연결 중…' : '자동 연결 재시도'}
+            </button>
+            <button type="button" className="min-h-11 font-medium text-slate-600"
+              onClick={() => { setError(''); setNotice(''); setManual(true); }}>복구 파일로 연결</button>
+          </div>
+        </DeviceInvitationForm>
+      )}
+      {registered === false && manual && (
         <fieldset disabled={!!busy} className="min-w-0 space-y-3">
           <div className="flex items-end gap-2">
             <label className="min-w-0 flex-1 font-medium">
@@ -170,39 +221,32 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
             복구 코드
             <input {...passwordInput} ref={code} placeholder="43자 입력" />
           </label>
-          <button type="button" className={primary + ' w-full'} onClick={register}>
-            {busy === 'register' ? '등록 중…' : '이 기기에 등록'}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="min-h-11 rounded-xl bg-slate-100 font-semibold text-slate-700"
+              onClick={() => { setManual(false); setError(''); setNotice(''); }}>취소</button>
+            <button type="button" className={primary} onClick={register}>
+              {busy === 'register' ? '연결 중…' : '연결하기'}
+            </button>
+          </div>
         </fieldset>
       )}
-      {registered && (
+      {registered && inviting && (
+        <InviteDevice scope={scope} onClose={() => setInviting(false)} onSent={() => {
+          setInviting(false);
+          setNotice('새 기기에 연결 승인을 보냈습니다.');
+        }} />
+      )}
+      {registered && !inviting && (
         <div className="space-y-3">
-          {!notice && <p>이 기기에 복구 키가 등록되어 있습니다.</p>}
+          {!notice && <p>이 기기가 가계부에 연결되어 있습니다.</p>}
+          <button type="button" disabled={!!busy} className={primary + ' w-full'}
+            onClick={() => { setError(''); setNotice(''); setInviting(true); }}>새 기기 초대</button>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" disabled={!!busy} className={primary} onClick={() => void run('verify', async current => {
-              await verifyRecovery(scope);
-              if (current()) setNotice('저장된 키로 현재 카테고리를 열어 확인했습니다.');
-            })}>{busy === 'verify' ? '확인 중…' : '다시 확인'}</button>
+            <button type="button" disabled={!!busy} className="min-h-11 rounded-xl bg-emerald-50 font-semibold text-emerald-800 disabled:opacity-50" onClick={verify}>
+              {busy === 'verify' ? '확인 중…' : '연결 확인'}
+            </button>
             <button type="button" disabled={!!busy} onClick={remove}
-              className="min-h-11 rounded-xl bg-rose-50 font-semibold text-rose-800 disabled:opacity-50">기기에서 삭제</button>
-          </div>
-          <div className="space-y-2 border-t border-slate-100 pt-3">
-            <p className="break-keep text-[13px] text-slate-600">실제 알림을 보내거나 설정을 바꾸지 않고 테스트 문구로 확인합니다.</p>
-            <button type="button" disabled={!!busy} onClick={() => void run('probe', async current => {
-              await probeRecoveryInbox(scope, current);
-              if (current()) setNotice('이 기기에서 암호화된 테스트 문구를 열었습니다. 알림 설정은 그대로입니다.');
-            })} className="min-h-11 w-full rounded-xl border border-emerald-700/30 font-semibold text-[#126047] disabled:opacity-50">
-              {busy === 'probe' ? '알림 암호화 확인 중…' : '알림 암호화 확인'}
-            </button>
-          </div>
-          <div className="space-y-2 border-t border-slate-100 pt-3">
-            <p className="break-keep text-[13px] text-slate-600">저장된 키로 결제를 처리할 수 있는지 확인합니다. 확인 기록은 7일간 유효하며 자동으로 전환되지 않습니다.</p>
-            <button type="button" disabled={!!busy} onClick={() => void run('prepare', async current => {
-              await prepareRecoveryInbox(scope, current);
-              if (current()) setNotice('이 기기의 전환 준비를 확인했습니다. 현재 처리 방식은 그대로입니다.');
-            })} className={primary + ' w-full'}>
-              {busy === 'prepare' ? '기기 확인 중…' : '이 기기 전환 준비'}
-            </button>
+              className="min-h-11 rounded-xl bg-rose-50 font-semibold text-rose-800 disabled:opacity-50">연결 해제</button>
           </div>
         </div>
       )}

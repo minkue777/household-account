@@ -14,21 +14,26 @@ function marker(scope: ClientSessionScope) {
   return name;
 }
 
-export async function recoveryEnabled(scope: ClientSessionScope) {
-  if (typeof window === 'undefined') return false;
+export async function recoveryStatus(scope: ClientSessionScope) {
+  if (typeof window === 'undefined') return 'absent';
   // 저장소가 차단되거나 표시가 손상되면 등록 여부를 단정하지 않습니다.
   try {
     const value = window.localStorage.getItem(await marker(scope));
-    if (value == null) return false;
-    if (value === '1') return true;
+    if (value == null) return 'absent';
+    if (value === '1') return 'enabled';
+    if (value === 'removed') return 'removed';
   } catch { /* 저장소 오류의 상세 내용은 전달하지 않습니다. */ }
   throw new Error('RECOVERY_STORAGE_UNAVAILABLE');
+}
+
+export async function recoveryEnabled(scope: ClientSessionScope) {
+  return await recoveryStatus(scope) === 'enabled';
 }
 
 export async function markRecovery(scope: ClientSessionScope, enabled: boolean) {
   const name = await marker(scope);
   const previous = window.localStorage.getItem(name);
-  if (enabled) window.localStorage.setItem(name, '1');
-  else window.localStorage.removeItem(name);
+  // 사용자가 직접 연결을 해제한 기기는 다음 로그인 때도 자동으로 연결하지 않습니다.
+  window.localStorage.setItem(name, enabled ? '1' : 'removed');
   if ((previous === '1') !== enabled) window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
 }

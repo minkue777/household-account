@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
@@ -66,6 +66,157 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
   });
 
   const run = (request: unknown) => accessDevicePilot(db, uid, request);
+  describe("기기 간 5분 연결", () => {
+    const connect = (step: string, args: Record<string, unknown> = {}, side = "a") =>
+      accessDevicePilot(db, "account-" + side, { action: "pair", householdId, memberId: "member-" + side, step, ...args });
+    const pairs = () => raw.collection(root + "/devicePairings");
+    const issue = async () => {
+      const result = await connect("issue");
+      if (result.action !== "pair" || result.step !== "issue") throw new Error();
+      expect(result.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+      const [doc] = (await pairs().get()).docs;
+      const data = doc.data();
+      expect(JSON.stringify(data)).not.toContain(result.code);
+      expect(data.expiresAt.toMillis() - data.issuedAt.toMillis()).toBe(300000);
+      expect(result.expiresAt).toBe(data.expiresAt.toDate().toISOString());
+      return result.code;
+    };
+    beforeEach(() => {
+      vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+      const noKey = async () => { throw new Error("KMS_MUST_NOT_RUN"); };
+      db = privacyFirestore(raw, { wrap: noKey, unwrap: noKey });
+    });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each(["a", "b"])("기존 기기에서 회원 %s의 최초 공개키로 보낸 봉투만 한 번 중계한다", async side => {
+      const code = await issue();
+      const target = { principalUid: "account-" + side, memberId: "member-" + side,
+        devicePublicKey: second.publicKey, keyId: second.keyId };
+      const receive = { code, keyId: second.keyId };
+      const send = { ...receive, wrappedKey: randomBytes(384).toString("base64") };
+      await expect(connect("poll", { code })).resolves.toEqual({ action: "pair", step: "poll", target: null });
+      await expect(connect("claim", { code, devicePublicKey: target.devicePublicKey }, side))
+        .resolves.toEqual({ action: "pair", step: "claim" });
+      await expect(connect("claim", { code, devicePublicKey: first.publicKey }, side)).rejects.toThrow();
+      await expect(connect("poll", { code })).resolves.toEqual({ action: "pair", step: "poll", target });
+      await expect(connect("receive", receive, side)).resolves.toEqual({ action: "pair", step: "receive", wrappedKey: null });
+      await expect(connect("send", { ...send, keyId: first.keyId })).rejects.toThrow();
+      await expect(connect("send", send)).resolves.toEqual({ action: "pair", step: "send" });
+      await expect(connect("send", send)).rejects.toThrow();
+      await expect(connect("receive", { code, keyId: first.keyId }, side)).rejects.toThrow();
+      expect(JSON.stringify((await pairs().get()).docs[0].data())).not.toContain(code);
+      await expect(connect("receive", receive, side)).resolves.toEqual({ action: "pair", step: "receive", wrappedKey: send.wrappedKey });
+      expect((await pairs().get()).empty).toBe(true);
+      await expect(connect("receive", receive, side)).rejects.toThrow();
+    });
+
+    it("다른 가구와 역할, 바꿔친 키 및 추가 필드를 거부한다", async () => {
+      const code = await issue();
+      const request = { code, devicePublicKey: first.publicKey };
+      const send = { code, keyId: first.keyId, wrappedKey: randomBytes(384).toString("base64") };
+      await expect(connect("claim", { ...request, householdId: "other" }, "b")).rejects.toThrow();
+      await expect(connect("claim", { ...request, memberId }, "b")).rejects.toThrow();
+      await expect(connect("claim", { ...request, devicePublicKey: "invalid" })).rejects.toThrow();
+      await expect(connect("claim", { ...request, backup: "extra" })).rejects.toThrow();
+      await connect("claim", request, "b");
+      await expect(connect("poll", { code }, "b")).rejects.toThrow();
+      await expect(connect("cancel", { code }, "b")).rejects.toThrow();
+      await expect(connect("send", send, "b")).rejects.toThrow();
+      await expect(connect("send", { ...send, wrappedKey: randomBytes(32).toString("base64") })).rejects.toThrow();
+      await connect("send", send);
+      await expect(connect("receive", { code, keyId: first.keyId })).rejects.toThrow();
+      await expect(connect("cancel", { code })).resolves.toEqual({ action: "pair", step: "cancel" });
+      expect((await pairs().get()).empty).toBe(true);
+    });
+
+    it("재발급 직후 이전 코드를 거부하며 TTL 삭제 전에도 5분을 넘긴 봉투는 회수할 수 없다", async () => {
+      const old = await issue();
+      const code = await issue();
+      expect((await pairs().get()).size).toBe(1);
+      await expect(connect("claim", { code: old, devicePublicKey: first.publicKey }, "b")).rejects.toThrow();
+      await connect("claim", { code, devicePublicKey: first.publicKey }, "b");
+      await connect("send", { code, keyId: first.keyId, wrappedKey: randomBytes(384).toString("base64") });
+      const now = Date.now();
+      await (await pairs().get()).docs[0].ref.update({
+        issuedAt: Timestamp.fromMillis(now - 300000), expiresAt: Timestamp.fromMillis(now),
+      });
+      await expect(connect("receive", { code, keyId: first.keyId }, "b")).rejects.toMatchObject({ code: "failed-precondition" });
+    });
+
+    it("상대가 나가거나 같은 ID로 재가입한 뒤에는 보내거나 수령할 수 없다", async () => {
+      const code = await issue();
+      await connect("claim", { code, devicePublicKey: second.publicKey }, "b");
+      const peer = raw.doc(root + "/memberships/account-b");
+      await peer.update({ capabilities: ["household.read"] });
+      const send = { code, keyId: second.keyId, wrappedKey: randomBytes(384).toString("base64") };
+      await expect(connect("poll", { code })).rejects.toMatchObject({ code: "permission-denied" });
+      await expect(connect("send", send)).rejects.toMatchObject({ code: "permission-denied" });
+      await peer.update({ capabilities });
+      await connect("send", send);
+      const sender = raw.doc(claim);
+      const prior = (await sender.get()).data()!;
+      await sender.delete();
+      const receive = { code, keyId: second.keyId };
+      await expect(connect("receive", receive, "b")).rejects.toMatchObject({ code: "permission-denied" });
+      await sender.create(prior);
+      await expect(connect("receive", receive, "b")).rejects.toMatchObject({ code: "permission-denied" });
+    });
+  });
+  it("처음 전달한 키는 같은 가구원과 로그인 세션에서만 열리며 기존 알림 공개키를 재현한다", async () => {
+    const original = (await raw.doc(root).get()).data();
+    await raw.doc("operations/devicePrivacyPilot").update({ enabledAt: (await raw.doc(binding).get()).createTime! });
+    await expect(run(visit)).resolves.toEqual({ action: "visit", householdId, autoEnroll: true });
+    const result = await run({ action: "enroll", householdId, memberId, devicePublicKey: first.publicKey });
+    if (result.action !== "enroll") throw new Error();
+    expect(result).toEqual({ action: "enroll", householdId, memberId, principalUid: uid, keyId: first.keyId,
+      wrappedKey: expect.any(String) });
+    const open = (device = first, login = uid, member = memberId, house = householdId) => {
+      const label = new TextEncoder().encode(JSON.stringify(["household-enroll-v1", house, login, member, first.keyId]));
+      return crypto.subtle.unwrapKey("raw", Buffer.from(result.wrappedKey, "base64"), device.key,
+        { name: "RSA-OAEP", label }, "HKDF", false, ["deriveKey"]);
+    };
+    const enrolled = await open();
+    const expected = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(1), "HKDF", false, ["deriveKey"]);
+    expect((await createInboxReceiver(enrolled, householdId)).publicKey)
+      .toEqual((await createInboxReceiver(expected, householdId)).publicKey);
+    await expect(open(second)).rejects.toThrow();
+    await expect(open(first, "account-b")).rejects.toThrow();
+    await expect(open(first, uid, "member-b")).rejects.toThrow();
+    await expect(open(first, uid, memberId, "other")).rejects.toThrow();
+    expect((await raw.doc(root).get()).data()).toEqual(original);
+    expect((await raw.collection(root + "/deviceReadiness").get()).empty).toBe(true);
+  });
+
+  it("이전 회원만 등록하며 전환 준비 후에는 초기·캐시 인스턴스 모두 최초 전달을 차단한다", async () => {
+    const config = raw.doc("operations/devicePrivacyPilot");
+    const enroll = { action: "enroll", householdId, memberId, devicePublicKey: first.publicKey };
+    const unwrap = vi.fn(async () => Buffer.alloc(32, 1));
+    const cold = privacyFirestore(raw, { unwrap, wrap: async () => { throw new Error(); } });
+    async function denied() {
+      await expect(run(visit)).resolves.toEqual({ action: "visit", householdId });
+      await rejected(enroll, "failed-precondition");
+      await expect(accessDevicePilot(cold, uid, enroll)).rejects.toMatchObject({ code: "failed-precondition" });
+      expect(unwrap).not.toHaveBeenCalled();
+    }
+    await denied();
+    const enabledAt = (await raw.doc(binding).get()).createTime!;
+    for (const date of ["2026-01-01", Timestamp.fromMillis(enabledAt.toMillis() - 1), Timestamp.fromMillis(Date.now() + 86400000)]) {
+      await config.update({ enabledAt: date });
+      await denied();
+    }
+    await config.update({ enabledAt });
+    await expect(run(enroll)).resolves.toMatchObject({ action: "enroll" });
+    await config.update({ inboxReady: true });
+    await denied();
+    await config.update({ inboxReady: false });
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    try { await denied(); } finally { vi.unstubAllEnvs(); }
+    const prior = (await raw.doc(binding).get()).data()!;
+    await raw.doc(binding).delete();
+    await raw.doc(binding).create(prior);
+    await denied();
+  });
+
   it("전환 준비는 본인의 확인 문구만 한 번 받아 지문만 기록하고 전환 설정은 바꾸지 않는다", async () => {
     const key = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(1), "HKDF", false, ["deriveKey"]);
     const receiver = await createInboxReceiver(key, householdId);
@@ -216,17 +367,30 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       ownerDisplayNames: { household: "가구" }, typeKeys: ["stock"] };
   }
 
-  it("방문 시 등록 없이 정기지출 처리 결과만 표시하고 실패를 숨기지 않는다", async () => {
+  it("방문 시 등록 없이 정산 결과와 등록 가능 여부만 안내하고 별도 등록 요청에서만 키를 감싼다", async () => {
     vi.doMock("../../../src/config", () => ({ db, REGION: "asia-northeast3" }));
+    const verifyIdToken = vi.fn().mockResolvedValue({ uid, firebase: { sign_in_provider: "custom" } });
+    vi.doMock("firebase-admin/auth", () => ({ getAuth: () => ({ verifyIdToken }) }));
     try {
       const { syncDevicePrivacy } = await import("../../../src/bootstrap/firebaseDevicePrivacy");
       const recurring = await import("../../../src/operations/scheduling/recurringScheduledPages");
-      const context = { auth: { uid } } as Parameters<typeof syncDevicePrivacy.run>[1];
+      const context = { auth: { uid, rawToken: "session" } } as Parameters<typeof syncDevicePrivacy.run>[1];
       await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: true });
       vi.spyOn(recurring, "settleRecurringOnDeviceVisit").mockRejectedValueOnce(new Error("INTERRUPTED"));
       await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: false });
       await expect(syncDevicePrivacy.run(page(), context)).resolves.toEqual({ action: "page", rows: [] });
-    } finally { vi.doUnmock("../../../src/config"); }
+      await raw.doc("operations/devicePrivacyPilot").update({ enabledAt: (await raw.doc(binding).get()).createTime! });
+      await expect(syncDevicePrivacy.run(visit, context)).resolves.toEqual({ action: "visit", settled: true, autoEnroll: true });
+      expect(verifyIdToken).not.toHaveBeenCalled();
+      const enroll = { action: "enroll", householdId, memberId, devicePublicKey: first.publicKey };
+      await expect(syncDevicePrivacy.run(enroll, context)).resolves.toMatchObject({
+        action: "enroll", wrappedKey: expect.stringMatching(/^[A-Za-z0-9+/]{512}$/),
+      });
+      expect(verifyIdToken).toHaveBeenCalledWith("session", true);
+    } finally {
+      vi.doUnmock("../../../src/config");
+      vi.doUnmock("firebase-admin/auth");
+    }
   });
 
   it("기기 읽기 권한만 확인할 때는 KMS, 정산, 이전 마감 조회를 실행하지 않는다", async () => {

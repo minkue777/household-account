@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import DeviceVisitStatus from '@/components/DeviceVisitStatus';
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
-import type { DeviceInboxIssue } from '@/platform/privacy/deviceInboxSync';
+import type { DeviceVisitIssue } from '@/platform/privacy/deviceSession';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 const mockEnabled = jest.fn();
@@ -22,7 +22,7 @@ jest.mock('@/platform/privacy/deviceSession', () => ({
 }));
 
 const session = { sessionGeneration: 1, householdId: 'home', principalUid: 'user', memberId: 'member', accessMode: 'member' as const };
-function report(issue: DeviceInboxIssue | undefined) {
+function report(issue: DeviceVisitIssue | undefined) {
   act(() => mockStart.mock.calls[0][1](issue));
 }
 async function receive(...ids: string[]) {
@@ -49,8 +49,13 @@ afterEach(() => clearClientSessionScope());
 it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', () => {
   const view = mount();
   report('missing');
-  expect(screen.getByRole('status')).toHaveTextContent('기기 복구 키를 등록');
+  expect(screen.getByRole('status')).toHaveTextContent('이 기기 관리');
+  expect(screen.getByRole('status')).not.toHaveTextContent('복구 키');
   expect(screen.getByRole('link', { name: '설정 열기' })).toHaveAttribute('href', '/settings');
+  expect(screen.getByRole('button', { name: '초대 코드 입력' })).toBeVisible();
+  report('connect');
+  expect(screen.getByRole('status')).toHaveTextContent('자동으로 연결하지 못했습니다');
+  expect(screen.getByRole('status')).not.toHaveTextContent('결제 내역을 동기화');
   report('unsupported');
   expect(screen.getByRole('status')).toHaveTextContent('다른 등록 기기');
   report('retry');

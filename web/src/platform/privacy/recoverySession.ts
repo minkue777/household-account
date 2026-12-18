@@ -16,7 +16,7 @@ export function getRecoverySession(householdId: string, memberId: string) {
   return scope;
 }
 
-function keyScope(scope: ClientSessionScope) {
+export function keyScope(scope: ClientSessionScope) {
   checkDeviceSession(scope);
   const { householdId, memberId, principalUid } = scope;
   return { projectId: firebaseConfig.projectId, householdId, memberId, principalUid };
@@ -38,8 +38,12 @@ async function challenge(scope: ClientSessionScope, key: CryptoKey) {
 export async function registerRecovery(
   scope: ClientSessionScope, envelope: string, code: string, current: () => boolean,
 ) {
+  const key = await importRecoveryKey(keyScope(scope), envelope, code);
+  await installRecoveryKey(scope, key, current);
+}
+
+export async function installRecoveryKey(scope: ClientSessionScope, key: CryptoKey, current: () => boolean) {
   const owner = keyScope(scope);
-  const key = await importRecoveryKey(owner, envelope, code);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
   await challenge(scope, key);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
