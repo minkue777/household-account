@@ -12,6 +12,7 @@ import type { HouseholdCommandResult } from "./commands/householdCommand";
 import { createHouseholdCommandRouter } from "./commands/householdCommandRouter";
 import { verifiedSystemAdministrator } from "./verifiedSystemAdministrator";
 import { startInteractiveLatencyInvocation } from "../observability/interactiveLatency";
+import { withDeviceOperation } from "./deviceOperation";
 
 export interface HouseholdCommandWireResponse {
   readonly contractVersion: "household-command-response.v1";
@@ -90,15 +91,15 @@ export const executeHouseholdCommand = functions
     );
     return latency.run(async () => {
       try {
-        const result = await router.execute({
+        const result = await withDeviceOperation(db, context.auth?.uid, data, request => router.execute({
           principalUid: context.auth?.uid,
           administrator: verifiedSystemAdministrator(
             context.auth?.uid,
             context.auth?.token,
           ),
-          request: data,
+          request,
           requestedAt: new Date().toISOString(),
-        });
+        }));
         const response = toHouseholdCommandWireResponse(data, result);
         latency.complete(
           result.kind === "success" ? "succeeded" : "rejected",

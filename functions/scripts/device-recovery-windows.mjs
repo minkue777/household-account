@@ -35,7 +35,7 @@ async function run() {
     console.log("DPAPI_OK");
     return;
   }
-  if (!arg || process.argv.length !== 4 || !["prepare", "verify"].includes(action)) throw new Error();
+  if (!arg || process.argv.length !== 4 || !["prepare", "verify", "stage-inbox"].includes(action)) throw new Error();
   const id = action === "prepare" ? randomUUID() : arg;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) throw new Error();
   const base = join(await realpath(process.env.LOCALAPPDATA), "Household-account");
@@ -43,7 +43,7 @@ async function run() {
   const directory = join(root, id);
   const keys = join(base, "private");
   const secretPath = join(keys, id + ".dpapi");
-  const { prepareRecovery, verifyRecovery } = await import("./device-recovery.mjs");
+  const { prepareRecovery, verifyRecovery, stageDeviceInbox } = await import("./device-recovery.mjs");
   const prepare = action === "prepare";
   if (prepare) {
     for (const dir of [base, root, keys, directory]) {
@@ -65,6 +65,11 @@ async function run() {
   try {
     const result = await verifyRecovery({ directory, code });
     if (result.verified !== true || !result.counts.categoryCatalog) throw new Error("RECOVERY_CATALOG_REQUIRED");
+    if (action === "stage-inbox") {
+      const { projectId } = readProjectConfig();
+      console.log(JSON.stringify(await stageDeviceInbox({ projectId, directory, code })));
+      return;
+    }
     if (prepare) {
       const ui = await readFile(new URL("show-recovery.ps1", import.meta.url), "utf8");
       await writeFile(join(directory, "show-recovery.ps1"), "\uFEFF" + ui.replace(/^\uFEFF/, ""), { flag: "wx" });

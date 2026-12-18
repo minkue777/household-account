@@ -7,6 +7,7 @@ import type {
 import type { CaptureTransactionBranchResult } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureBranchSubmissionInputPort";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { ledgerAmountAndScheduleFields } from "../ledger/ledgerDocumentMapping";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import { approvalFingerprint, deterministicIds, FINGERPRINT_VERSION, hash } from "./captureLedgerIdentity";
 
 function digits(value: string | undefined): string {
@@ -60,6 +61,7 @@ function appendDuplicateEvent(
       transactionId: existingTransactionId,
       creatorMemberId: command.branch.creatorMemberId,
       originChannel: command.branch.originChannel,
+      ...(isDeviceOnlyHousehold(command.householdId) ? { deviceDelivery: true } : {}),
     },
     status: "pending",
     schemaVersion: 1,
@@ -222,9 +224,7 @@ export function writeCaptureApproval(
     createdAt: FieldValue.serverTimestamp(),
   });
   new FirebaseTransactionalOutbox(database).append(transaction, {
-    eventId: hash(
-      `${householdId}\u0000${command.downstreamKey}\u0000TransactionRecorded.v1`,
-    ),
+    eventId: recordedEventId(householdId, command.downstreamKey),
     eventType: "TransactionRecorded.v1",
     householdId,
     aggregateId: ids.transactionId,
@@ -236,6 +236,8 @@ export function writeCaptureApproval(
       transactionId: ids.transactionId,
       creatorMemberId: branch.creatorMemberId,
       originChannel: branch.originChannel,
+      ...(isDeviceOnlyHousehold(householdId) && (branch.originChannel === "ios-shortcut" || cardRecipientMemberId)
+        ? { deviceDelivery: true } : {}),
       ...(cardRecipientMemberId === undefined ? {} : { cardRecipientMemberId }),
       creatorDelivery:
         branch.originChannel === "android-notification"
@@ -264,4 +266,8 @@ export function writeCaptureApproval(
       aggregateVersion: 1,
     },
   };
+}
+
+export function recordedEventId(householdId: string, downstreamKey: string) {
+  return hash(`${householdId}\u0000${downstreamKey}\u0000TransactionRecorded.v1`);
 }

@@ -99,9 +99,9 @@ describe("기기 전용 가구의 결제 수신", () => {
     snapshot.createTime = Timestamp.fromMillis(1000);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        await expect(submitAndroidRawNotification.run(raw, context)).resolves.toMatchObject({
-          result: { completion: "terminal", deviceProcessing: "queued" },
-        });
+        const { result } = await submitAndroidRawNotification.run(raw, context);
+        expect(result).toMatchObject({ completion: "terminal", deviceProcessing: "queued" });
+        expect(result.quickEditPending).toBe(attempt === 0 ? true : undefined);
         await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
       }
     } finally {
@@ -144,7 +144,7 @@ describe("기기 전용 가구의 결제 수신", () => {
     const reads = vi.spyOn(memory, "document");
     await expect(submitAndroidRawNotification.run(raw, context)).resolves.toEqual({
       contractVersion: "capture-submission-response.v1",
-      result: { observationId: raw.observationId, completion: "terminal", deviceProcessing: "queued" },
+      result: { observationId: raw.observationId, completion: "terminal", deviceProcessing: "queued", quickEditPending: true },
     });
     expect(enqueue.mock.calls[0][1]).toMatchObject({
       actor: { householdId: id, actingMemberId: "member" }, rootIdempotencyKey: raw.observationId,
@@ -173,6 +173,18 @@ describe("기기 전용 가구의 결제 수신", () => {
     enqueue.mockRejectedValueOnce(new Error("DEVICE_INBOX_UNAVAILABLE")).mockResolvedValueOnce("conflict");
     await expect(submitAndroidRawNotification.run(raw, context)).rejects.toMatchObject({ code: "internal" });
     await expect(submitAndroidRawNotification.run(raw, context)).rejects.toMatchObject({ code: "already-exists" });
+  });
+
+  it("취소 또는 결제 중복으로 잔액만 저장한 경우에는 대기 편집창을 열지 않는다", async () => {
+    const { enqueue, context, submitAndroidRawNotification, submitCaptureEnvelope } = await setup();
+    const cancel = { ...typed, paymentObservation: { ...typed.paymentObservation, observationType: "cancellation" } };
+    const cancelled = await submitCaptureEnvelope.run(cancel, context);
+    expect(cancelled.result.deviceProcessing).toBe("queued");
+    expect(cancelled.result.quickEditPending).toBeUndefined();
+    enqueue.mockResolvedValueOnce("balance-only");
+    const duplicate = await submitAndroidRawNotification.run(raw, context);
+    expect(duplicate.result.deviceProcessing).toBe("queued");
+    expect(duplicate.result.quickEditPending).toBeUndefined();
   });
 
   it("단축어 승인과 중복은 완료 본문 없이 응답하고 동일 키의 다른 입력은 거절한다", async () => {

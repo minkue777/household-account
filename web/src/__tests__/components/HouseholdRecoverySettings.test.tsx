@@ -3,12 +3,12 @@ import SettingsPage from '@/app/settings/page';
 import HouseholdRecoverySettings from '@/components/settings/HouseholdRecoverySettings';
 import { AppDialogProvider } from '@/contexts/AppDialogContext';
 import {
-  forgetRecovery, getRecoverySession, hasRecoveryKey, probeRecoveryInbox, registerRecovery, verifyRecovery,
+  forgetRecovery, getRecoverySession, hasRecoveryKey, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 
 jest.mock('@/platform/privacy/recoverySession', () => ({
   forgetRecovery: jest.fn(), getRecoverySession: jest.fn(), hasRecoveryKey: jest.fn(),
-  probeRecoveryInbox: jest.fn(), registerRecovery: jest.fn(), verifyRecovery: jest.fn(),
+  prepareRecoveryInbox: jest.fn(), probeRecoveryInbox: jest.fn(), registerRecovery: jest.fn(), verifyRecovery: jest.fn(),
 }));
 const mockHousehold = jest.fn();
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockHousehold() }));
@@ -33,6 +33,7 @@ beforeEach(() => {
   jest.mocked(getRecoverySession).mockReturnValue(scope);
   jest.mocked(hasRecoveryKey).mockResolvedValue(false);
   jest.mocked(registerRecovery).mockResolvedValue(undefined);
+  jest.mocked(prepareRecoveryInbox).mockResolvedValue(undefined);
   jest.mocked(probeRecoveryInbox).mockResolvedValue(undefined);
   jest.mocked(verifyRecovery).mockResolvedValue(undefined);
   jest.mocked(forgetRecovery).mockResolvedValue(undefined);
@@ -101,7 +102,25 @@ it('등록된 기기에서 명시적으로 누를 때 한 번만 시험하고 �
   expect(await screen.findByRole('status')).toHaveTextContent('암호화된 테스트 문구를 열었습니다. 알림 설정은 그대로입니다.');
   expect(registerRecovery).not.toHaveBeenCalled();
   expect(verifyRecovery).not.toHaveBeenCalled();
+  expect(prepareRecoveryInbox).not.toHaveBeenCalled();
   expect(forgetRecovery).not.toHaveBeenCalled();
+});
+
+it('기기 전환 준비는 별도 버튼에서 한 번만 시작하고 확인 유효 기간과 전환 여부를 구분한다', async () => {
+  await open(true);
+  const button = screen.getByRole('button', { name: '이 기기 전환 준비' });
+  expect(screen.getByText(/7일간 유효하며 자동으로 전환되지 않습니다/)).toBeVisible();
+  expect(prepareRecoveryInbox).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(prepareRecoveryInbox).toHaveBeenCalledTimes(1);
+  expect(probeRecoveryInbox).not.toHaveBeenCalled();
+  expect(await screen.findByRole('status')).toHaveTextContent('현재 처리 방식은 그대로입니다.');
+  jest.mocked(prepareRecoveryInbox).mockRejectedValueOnce(new Error('private-confirm-error'));
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('전환 준비를 확인하지 못했습니다');
+  expect(document.body.innerHTML).not.toContain('private-confirm-error');
 });
 
 it('알림 암호화 미지원과 확인 실패를 구분하고 비밀값이나 응답을 노출하지 않는다', async () => {

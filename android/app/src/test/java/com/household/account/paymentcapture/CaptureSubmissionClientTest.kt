@@ -8,6 +8,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureSubmissionClientTest {
+    @Test fun `서버가 접수한 새 원문 승인만 기기 편집을 요청한다`() = runTest {
+        val raw = rawEnvelope()
+        val receipt = mapOf(
+            "observationId" to raw.observationId, "completion" to "terminal",
+            "deviceProcessing" to "queued", "quickEditPending" to true
+        )
+        suspend fun pending(result: Map<String, Any?>) =
+            CallableCaptureSubmissionClient(gateway(mapOf("result" to result))).submit(raw).quickEditPending
+        assertTrue(pending(receipt))
+        for (other in listOf(
+            receipt - "quickEditPending", receipt + ("quickEditPending" to "true"), receipt - "deviceProcessing",
+            receipt + ("deviceProcessing" to "duplicate"), receipt + ("completion" to "partial-retryable"),
+            receipt + ("transactionResult" to mapOf("kind" to "duplicate")),
+            receipt + ("balanceResult" to mapOf("kind" to "recorded"))
+        )) assertEquals(false, pending(other))
+    }
+
     @Test fun `원문 큐는 알 수 없는 응답을 보존하고 구형 branch 또는 명시적 완료만 접수한다`() = runTest {
         val scope = CaptureSessionScope("house", "member", 1)
         val raw = rawEnvelope()

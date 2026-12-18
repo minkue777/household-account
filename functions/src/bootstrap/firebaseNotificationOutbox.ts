@@ -1,6 +1,7 @@
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { db, messaging, REGION } from "../config";
+import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { createDeliveryAssuranceApplication } from "../contexts/notifications/application/deliveryAssuranceApplication";
 import { createNotificationOutboxDispatchApplication } from "../contexts/notifications/application/notificationOutboxDispatchApplication";
 import { createNotificationTargetPlanner } from "../contexts/notifications/public";
@@ -28,6 +29,38 @@ const dispatcher = createNotificationOutboxDispatchApplication({
   legacyShortcut: new FirebaseLegacyShortcutNotificationGuard(db),
 });
 
+type NotificationEnvelope = Parameters<typeof dispatcher.consume>[0];
+
+async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: NotificationEnvelope) {
+  const result = await dispatcher.consume(event);
+  if (result.kind === "Ignored") return;
+  const terminalAt = new Date().toISOString();
+  await snapshot.ref.update({
+    notificationConsumerStatus: result.kind,
+    ...("code" in result ? { notificationConsumerCode: result.code } : {}),
+    notificationConsumerProcessedAt: terminalAt, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
+  }, { lastUpdateTime: snapshot.updateTime! });
+  return result.status;
+}
+
+/** 기기에서 연 원장 필드를 사용할 수 있는 동안만 미리보기를 포함한 알림을 발송한다. */
+export async function dispatchDeviceNotification(householdId: string, eventId: string, expenseId: string) {
+  if (!deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
+  const snapshot = await db.collection("outboxEvents").doc(eventId).get();
+  const data = snapshot.data();
+  if (!data || notificationOutboxConsumerAlreadyTerminal(data)) return;
+  const payload = record(data.payload);
+  if (payload.deviceDelivery !== true) return;
+  if (data.householdId !== householdId || data.eventId !== eventId || data.aggregateId !== expenseId ||
+      payload.transactionId !== expenseId || data.eventVersion !== 1 ||
+      !["TransactionRecorded", "CaptureDuplicateObserved", "HouseholdNotificationRequested"].includes(data.eventType) ||
+      !Number.isFinite(Date.parse(data.occurredAt))) throw new Error("OUTBOX_EVENT_ENVELOPE_INVALID");
+  // 'sending' 선점 전에 기기 응답을 확인한다. 끊기면 원장 영수증부터 다시 시도한다.
+  await new FirebaseDeliveryAssuranceStore(db).readExpensePreview(householdId, expenseId, true);
+  await dispatch(snapshot, { householdId, eventId, eventType: data.eventType + ".v1",
+    occurredAt: data.occurredAt, aggregateId: expenseId, payload });
+}
+
 export const reconcileNotificationDeliveries = onSchedule({ schedule: "every 5 minutes", region: REGION, timeoutSeconds: 120 }, async () => {
   await reconcileInterruptedNotificationDeliveries(db, new Date().toISOString());
 });
@@ -42,6 +75,7 @@ export const consumeNotificationOutbox = onDocumentCreated({
   if (eventName === undefined || !Number.isSafeInteger(data.eventVersion)) throw new Error("OUTBOX_EVENT_TYPE_INVALID");
   const eventType = `${eventName}.v${String(data.eventVersion)}`;
   if (!["HouseholdNotificationRequested.v1", "TransactionRecorded.v1", "CaptureDuplicateObserved.v1", "HouseholdMemberRemoved.v1"].includes(eventType)) return;
+  if (eventType !== "HouseholdMemberRemoved.v1" && record(data.payload).deviceDelivery === true) return;
   const latest = await snapshot.ref.get();
   if (!latest.exists || !latest.createTime?.isEqual(snapshot.createTime) ||
       notificationOutboxConsumerAlreadyTerminal(record(latest.data()))) return;
@@ -57,15 +91,8 @@ export const consumeNotificationOutbox = onDocumentCreated({
       const householdId = text(data.householdId);
       const occurredAt = text(data.occurredAt);
       if (householdId === undefined || occurredAt === undefined || !Number.isFinite(Date.parse(occurredAt))) throw new Error("OUTBOX_EVENT_ENVELOPE_INVALID");
-      const result = await dispatcher.consume({ eventId, eventType, householdId, occurredAt, aggregateId: text(data.aggregateId), payload: record(data.payload) });
-      if (result.kind === "Ignored") return;
-      const terminalAt = new Date().toISOString();
-      await snapshot.ref.update({
-        notificationConsumerStatus: result.kind,
-        ...("code" in result ? { notificationConsumerCode: result.code } : {}),
-        notificationConsumerProcessedAt: terminalAt, terminalAt, expiresAt: firestoreTtlAfter(terminalAt),
-      }, { lastUpdateTime: latest.updateTime });
-      latency.complete(result.status);
+      const status = await dispatch(latest, { eventId, eventType, householdId, occurredAt, aggregateId: text(data.aggregateId), payload: record(data.payload) });
+      if (status) latency.complete(status);
     } catch (error) {
       latency.complete("failed");
       throw error;

@@ -1,0 +1,104 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import DeviceVisitStatus from '@/components/DeviceVisitStatus';
+import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
+import type { DeviceInboxIssue } from '@/platform/privacy/deviceInboxSync';
+
+const mockRouter = { push: jest.fn(), replace: jest.fn() };
+const mockEnabled = jest.fn();
+const mockAvailable = jest.fn();
+const mockStart = jest.fn();
+const mockRetry = jest.fn();
+const mockStop = jest.fn();
+const mockAfterPaint = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => window.location.pathname }));
+jest.mock('@/platform/performance/webStartupPerformance', () => ({
+  scheduleAfterWebFirstHomeCompletePaint: (...args: unknown[]) => mockAfterPaint(...args),
+}));
+jest.mock('@/lib/bridges/androidBridge', () => ({
+  AndroidBridge: { isAvailable: () => mockAvailable(), isQuickEditOverlayEnabled: () => mockEnabled() },
+}));
+jest.mock('@/platform/privacy/deviceSession', () => ({
+  startDeviceVisits: (...args: unknown[]) => mockStart(...args),
+}));
+
+const session = { sessionGeneration: 1, householdId: 'home', principalUid: 'user', memberId: 'member', accessMode: 'member' as const };
+function report(issue: DeviceInboxIssue | undefined) {
+  act(() => mockStart.mock.calls[0][1](issue));
+}
+async function receive(...ids: string[]) {
+  await act(async () => { mockStart.mock.calls[0][2](ids); });
+}
+function mount() {
+  const result = render(<DeviceVisitStatus scope={requireClientSessionScope()} />);
+  expect(mockStart).not.toHaveBeenCalled();
+  act(() => mockAfterPaint.mock.calls[0][0]());
+  return result;
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  setClientSessionScope(session);
+  mockStart.mockReturnValue({ stop: mockStop, retry: mockRetry });
+  mockAfterPaint.mockReturnValue(jest.fn());
+  mockAvailable.mockReturnValue(true);
+  mockEnabled.mockResolvedValue(true);
+  window.history.replaceState({}, '', '/');
+});
+afterEach(() => clearClientSessionScope());
+
+it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', () => {
+  const view = mount();
+  report('missing');
+  expect(screen.getByRole('status')).toHaveTextContent('기기 복구 키를 등록');
+  expect(screen.getByRole('link', { name: '설정 열기' })).toHaveAttribute('href', '/settings');
+  report('unsupported');
+  expect(screen.getByRole('status')).toHaveTextContent('다른 등록 기기');
+  report('retry');
+  fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(mockRetry).toHaveBeenCalled();
+  report(undefined);
+  expect(screen.queryByRole('status')).toBeNull();
+  view.unmount();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+});
+
+it('여러 결제를 받으면 가장 최근 한 건만 자동으로 열고 이전 것은 직접 열 수 있다', async () => {
+  mount();
+  await receive('earlier', 'later');
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  expect(mockRouter.replace).toHaveBeenCalledWith('/?edit=later', { scroll: false });
+  fireEvent.click(screen.getByRole('button', { name: '새 결제 1건 편집' }));
+  expect(mockRouter.push).toHaveBeenCalledWith('/?edit=earlier', { scroll: false });
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('기존 입력이나 다른 화면을 자동 전환하지 않는다', async () => {
+  window.history.replaceState({}, '', '/assets');
+  const view = mount();
+  await receive('first');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  window.history.replaceState({}, '', '/');
+  view.rerender(<><DeviceVisitStatus scope={requireClientSessionScope()} /><div role="dialog" aria-modal="true" /></>);
+  await receive('second');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '새 결제 1건 편집' }));
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+it('다른 운영체제, 자동 편집 해제, 회원 교체 후에는 편집을 열지 않는다', async () => {
+  mount();
+  mockAvailable.mockReturnValueOnce(false);
+  await receive('one');
+  expect(mockEnabled).not.toHaveBeenCalled();
+  mockEnabled.mockResolvedValueOnce(false);
+  await receive('two');
+  mockEnabled.mockImplementationOnce(async () => {
+    setClientSessionScope({ ...session, principalUid: 'other' });
+    return true;
+  });
+  await receive('three');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+  expect(screen.queryByRole('status')).toBeNull();
+});

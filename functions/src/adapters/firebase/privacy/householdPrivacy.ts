@@ -7,6 +7,7 @@ import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
 import { protectedFirestore, wasEncryptedField, type FirestoreCodec } from "./protectedFirestore";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
+import { bindDeviceWork, deviceWorkFor } from "./deviceWork";
 
 const keyStores = new WeakMap<Firestore, HouseholdKeys>();
 const root = /^households\/([^/]+)$/;
@@ -20,6 +21,7 @@ export async function isProtectedHousehold(db: Firestore, id: string): Promise<b
 export function privacyFirestore(raw: Firestore, kms: KeyService): Firestore {
   const keys = new HouseholdKeys(raw, kms);
   const db = protectedFirestore(raw, createHouseholdCodec(keys));
+  bindDeviceWork(db, raw);
   keyStores.set(db, keys);
   return db;
 }
@@ -111,8 +113,9 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
       if (!names.length && !repair) return data;
       const id = privacyHouseholdId(path, data);
       if (!id) throw new Error("PRIVATE_OWNER_MISSING");
-      const key = await keys.get(id);
-      if (!key) return data;
+      const work = deviceWorkFor(id);
+      const key = work ? undefined : await keys.get(id);
+      if (!key && !work) return data;
       if (repair) {
         if (mode !== "update" || repair.snapshot.ref.path !== path || privacyHouseholdId(path, repair.original) !== id) {
           throw new Error("PRIVACY_HOUSEHOLD_MISMATCH");
@@ -124,13 +127,20 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
       const output = { ...data };
       const fields: DocumentData = {};
       const partial = mode === "update" || mode === "merge";
+      const originalValue = (name: string) => repair && !Object.prototype.hasOwnProperty.call(data, name)
+        ? repair.original[name] : data[name];
+      const toSeal: DocumentData = {};
       for (const name of names) {
-        if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error("PRIVATE_FIELD_NAME_INVALID");
-        const value = repair && !Object.prototype.hasOwnProperty.call(data, name) ? repair.original[name] : data[name];
-        const remove = value instanceof FieldValue && value.isEqual(FieldValue.delete());
+        if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name) || name in Object.prototype) throw new Error("PRIVATE_FIELD_NAME_INVALID");
+        const value = originalValue(name);
+        if (!(value instanceof FieldValue && value.isEqual(FieldValue.delete()))) toSeal[name] = value;
+      }
+      const sealed = work && Object.keys(toSeal).length ? await work.write(path, toSeal) : undefined;
+      for (const name of names) {
+        const remove = !Object.prototype.hasOwnProperty.call(toSeal, name);
         if (!partial && remove) throw new Error("PRIVATE_INVALID_TRANSFORM");
-        const encrypted = remove ? FieldValue.delete()
-          : measurePrivateFieldWork("privacy-field-seal", () => sealField(key, id, path, name, value));
+        const encrypted = remove ? FieldValue.delete() : sealed ? sealed[name]
+          : measurePrivateFieldWork("privacy-field-seal", () => sealField(key!, id, path, name, toSeal[name]));
         // 평문 문서의 필드만 삭제하면 Firestore는 빈 암호문 map을 만들지 않습니다.
         // 이때 소유자 표시만 새로 생기면 이후 복호화할 수 없습니다.
         if (!remove && !path.startsWith("households/")) output.privateHouseholdIdV1 = id;
@@ -160,9 +170,10 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         if (privateFieldNames(path, clear).length) throw new Error("PRIVATE_FIELD_CONFLICT");
         return clear;
       }
-      const key = await keys.get(id);
-      if (!key) throw new Error("PRIVATE_KEY_MISSING");
-      const values = openMap(key, id, path, privateFieldsV1);
+      const work = deviceWorkFor(id);
+      const key = work ? undefined : await keys.get(id);
+      if (!key && !work) throw new Error("PRIVATE_KEY_MISSING");
+      const values = work ? await work.read(path, privateFieldsV1) : openMap(key!, id, path, privateFieldsV1);
       if (Object.keys(values).some(name => Object.prototype.hasOwnProperty.call(clear, name))) throw new Error("PRIVATE_FIELD_CONFLICT");
       return { ...clear, ...values };
     },

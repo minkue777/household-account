@@ -17,6 +17,7 @@ import {
 import { FirebasePortfolioRefreshLease } from "./firebasePortfolioRefreshLease";
 import { FirebasePortfolioRuntimeMutationWriter } from "./firebasePortfolioRuntimeMutationWriter";
 import { FirebasePortfolioRuntimeStateLoader } from "./firebasePortfolioRuntimeStateLoader";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 /** Firebase composition root for the portfolio runtime persistence port. */
 export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort {
@@ -48,9 +49,16 @@ export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort 
             value: recorded.result as PortfolioCommandResult,
           } as const;
         }
-        const loaded = await this.loader.load(
-          transaction, metadata.householdId, scope, metadata.commandName === "portfolio.refresh-market-values.v1",
-        );
+        const refresh = metadata.commandName === "portfolio.refresh-market-values.v1";
+        // 미처리 마감은 아직 이 가구의 원본 수량과 잔액을 참조합니다. 시세만 갱신하는 경우는 허용합니다.
+        if (!refresh && isDeviceOnlyHousehold(metadata.householdId)) {
+          const pending = await transaction.get(this.database.collection("households").doc(metadata.householdId)
+            .collection("deviceMarketClosings").where("status", "==", "pending").limit(1).select("localDate"));
+          if (!pending.empty) return {
+            kind: "committed", value: { kind: "error", code: "DEVICE_SETTLEMENT_REQUIRED", retryable: true },
+          } as const;
+        }
+        const loaded = await this.loader.load(transaction, metadata.householdId, scope, refresh);
         const mutation = decide(loaded.state);
         this.writer.writeMutation(transaction, metadata, loaded, mutation);
         const pending = mutation.value.kind === "error" ? mutation.value.retryable === true

@@ -29,6 +29,22 @@ class CaptureDeliveryQueueTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
 
+    @Test fun `웹 편집 요청은 로컬 완료 후에만 반환하며 네이티브 편집에 넣지 않는다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store)
+        val batch = listOf(rawEnvelope(".approved"), rawEnvelope(".cancelled"))
+        queue.enqueueAll(scope, batch)
+        val client = object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope) =
+                CaptureSubmissionReceipt("terminal", null, null, quickEditPending = envelope == batch.first())
+        }
+        val outcome = queue.flush(scope, client)
+        assertEquals(setOf(batch.first().observationId), outcome.pendingWebEdits)
+        assertTrue(outcome.followUps.isEmpty())
+        assertTrue(store.entries.isEmpty())
+        assertTrue(queue.flush(scope, client).pendingWebEdits.isEmpty())
+    }
+
     @Test fun `일괄 제출은 완료 시 최신 목록을 보존하고 바뀌지 않은 재시도는 다시 쓰지 않는다`() = runTest {
         val store = MemoryStore()
         val queue = CaptureDeliveryQueue(store)

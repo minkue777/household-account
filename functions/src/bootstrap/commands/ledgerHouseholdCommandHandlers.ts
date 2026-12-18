@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import type * as firestore from "firebase-admin/firestore";
 
-import { FirebaseLedgerCommandRepository, manualLedgerTransactionId } from "../../adapters/firebase/ledger/firebaseLedgerCommandRepository";
+import { FirebaseLedgerCommandRepository, ledgerCommandEventId, manualLedgerTransactionId } from "../../adapters/firebase/ledger/firebaseLedgerCommandRepository";
+import { isDeviceOnlyHousehold } from "../../adapters/firebase/privacy/deviceOnly";
 import { readUsableCategoryIds } from "../../adapters/firebase/categories/firebaseCategoryReferenceReader";
 import { createFirebaseRememberMerchantRuleParticipant } from "../../adapters/firebase/payment-configuration/firebaseRememberMerchantRuleParticipant";
 import { createBasicLedgerCommands } from "../../contexts/household-finance/ledger/application/commands/basicLedgerService";
@@ -197,14 +198,20 @@ export function createLedgerHouseholdCommandHandlers(
         async execute(context) {
           const payload = record(context.envelope.payload);
           const { commands, actor } = commandsFor(database, context);
-          return resultValue(
+          const transactionId = stringValue(payload, "transactionId");
+          const result = resultValue(
             await commands.requestNotification({
               commandId: context.envelope.commandId,
               actor,
-              transactionId: stringValue(payload, "transactionId"),
+              transactionId,
               expectedVersion: numberValue(payload, "expectedVersion"),
             }),
           );
+          if (isDeviceOnlyHousehold(actor.householdId)) {
+            const { dispatchDeviceNotification } = await import("../firebaseNotificationOutbox");
+            await dispatchDeviceNotification(actor.householdId, ledgerCommandEventId(actor.householdId, context.envelope.commandId), transactionId);
+          }
+          return result;
         },
       },
     ],

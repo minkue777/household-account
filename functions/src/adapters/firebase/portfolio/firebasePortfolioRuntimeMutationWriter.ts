@@ -13,7 +13,8 @@ import {
   canonicalPositionDocument,
   planDocument,
 } from "./firebasePortfolioRuntimeDocuments";
-import { hash, stable } from "./firebasePortfolioRuntimeValues";
+import { hash, holdingVersion, stable } from "./firebasePortfolioRuntimeValues";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import type { LoadedState } from "./firebasePortfolioRuntimeStateLoader";
 
 export class FirebasePortfolioRuntimeMutationWriter {
@@ -26,6 +27,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
     mutation: PortfolioRuntimeMutation,
   ): void {
     if (!mutation.writes) return;
+    const deviceOnly = isDeviceOnlyHousehold(metadata.householdId);
     const household = this.database
       .collection("households")
       .doc(metadata.householdId);
@@ -50,6 +52,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
           ...(asset.currentBalance === previous.currentBalance ? {} : { currentBalance: asset.currentBalance }),
           ...(asset.costBasis === previous.costBasis ? {} : { costBasis: asset.costBasis ?? FieldValue.delete() }),
           aggregateVersion: asset.aggregateVersion,
+          ...(deviceOnly ? { quoteVersionRange: { from: holdingVersion(refresh.original), to: asset.aggregateVersion } } : {}),
           updatedAt: FieldValue.serverTimestamp(),
         });
       } else {
@@ -88,6 +91,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
           }),
           ...(position.quoteAsOf === previous.quoteAsOf ? {} : { quoteAsOf: position.quoteAsOf ?? FieldValue.delete() }),
           aggregateVersion: position.aggregateVersion,
+          ...(deviceOnly ? { quoteVersionRange: { from: holdingVersion(refresh.original), to: position.aggregateVersion } } : {}),
           updatedAt: FieldValue.serverTimestamp(),
         });
       } else {

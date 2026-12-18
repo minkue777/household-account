@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ import { parseLocalDate } from "../lib/platform/shared-kernel/seoulDateTime.js";
 // 명령 접수증, 발송 대기열, 운영 설정과 캐시는 백업에 복사하지 않습니다.
 const householdCollections = [
   "ledgerTransactions", "ledgerDedupKeys", "captureRecords", "recurringPlans", "recurringExecutions",
-  "deviceCaptureInbox", "deviceCaptureDedup",
+  "deviceCaptureInbox", "deviceCaptureDedup", "deviceMarketClosings", "deviceDividendDisclosures",
   "categories", "categorySettings", "categoryCatalog", "homePreferences", "localCurrencyBalances",
   "registeredCards", "merchantRules", "paymentConfigurationMeta", "assetOwnerProfiles", "assets",
   "assetSnapshots", "deviceAssetClosings", "assetAutomationPlans", "assetAutomationPlanRevisions",
@@ -278,6 +278,69 @@ export async function prepareRecovery({ projectId, householdName, directory, cod
 
 export async function verifyRecovery({ directory, code }) {
   return guarded("RECOVERY_VERIFY_FAILED", async () => inspect(await paths(directory, code, "verify"), code));
+}
+
+function inboxPublicKey(key, id) {
+  const info = Buffer.from(JSON.stringify(["device-inbox-private-v1", id]));
+  const seed = Buffer.from(hkdfSync("sha256", key, Buffer.alloc(32), info, 32));
+  const der = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), seed]);
+  try {
+    const privateKey = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+    return createPublicKey(privateKey).export({ format: "jwk" }).x;
+  } finally { seed.fill(0); der.fill(0); }
+}
+
+// 별도 운영 명령에서만 실행합니다. 등록 기기의 공개키를 그대로 신뢰하거나 기존 키를 덮어쓰지 않습니다.
+export async function stageDeviceInbox({ directory, code, projectId }) {
+  return guarded("RECOVERY_STAGE_FAILED", async () => {
+    const files = await paths(directory, code, "verify");
+    const data = unpack(code, await readFile(files.backup));
+    const { householdId, device } = data;
+    check(projectId === data.projectId && !projectId.startsWith("demo-") &&
+      typeof householdId === "string" && householdId && !householdId.includes("/") &&
+      data.version === 1 && /^gk1\.[A-Za-z0-9_-]{80}$/.test(device) &&
+      device === await readFile(files.device, "utf8"), "RECOVERY_DEVICE_MISMATCH");
+    await guarded("RECOVERY_PROJECT_MISMATCH", () => requireOperationsProject(projectId));
+    const key = unseal(code, context(data), Buffer.from(device.slice(4), "base64url"));
+    try {
+      check(validateRows(data, key).counts.categoryCatalog, "RECOVERY_CATALOG_REQUIRED");
+      const publicKey = inboxPublicKey(key, householdId);
+      const keyHash = createHash("sha256").update(publicKey).digest("hex");
+      const app = initializeApp({ projectId, credential: applicationDefault() }, "stage-" + randomUUID());
+      try {
+        const db = getFirestore(app);
+        return await db.runTransaction(async tx => {
+          const target = db.doc("operations/devicePrivacyPilot");
+          const cfg = (await tx.get(target)).data();
+          const home = db.doc("households/" + householdId);
+          const house = (await tx.get(home)).data();
+          check(house?.householdId === householdId && matchesDevicePilot(householdId, cfg, house) &&
+            protectedMetadata(house) && cfg.enabledAt instanceof Timestamp, "RECOVERY_PILOT_REQUIRED");
+          check(cfg.inboxPublicKey === undefined || cfg.inboxPublicKey === publicKey, "RECOVERY_KEY_MISMATCH");
+          const catalog = home.path + "/categoryCatalog/current";
+          const current = (await tx.get(db.doc(catalog))).data();
+          check(current?.privateFieldsV1?.categories &&
+            Array.isArray(decodeProtectedDocument(key, householdId, catalog, current).categories), "RECOVERY_CATALOG_REQUIRED");
+          const members = await tx.get(home.collection("memberships").where("lifecycleState", "==", "active"));
+          check(members.size > 0, "RECOVERY_NO_ACTIVE_MEMBERS");
+          const now = members.readTime.toMillis();
+          for (const member of members.docs) {
+            const link = member.data();
+            const receipt = (await tx.get(db.doc(home.path + "/deviceReadiness/" + member.id))).data();
+            check(link.householdId === householdId && link.principalUid === member.id && link.status === "active" &&
+              typeof link.memberId === "string" && receipt?.memberId === link.memberId && receipt.keyHash === keyHash &&
+              receipt.confirmedAt instanceof Timestamp && receipt.confirmedAt.toMillis() <= now &&
+              receipt.expiresAt instanceof Timestamp && receipt.expiresAt.toMillis() > now &&
+              receipt.expiresAt.toMillis() - receipt.confirmedAt.toMillis() === 7 * 86400_000, "RECOVERY_DEVICE_NOT_READY");
+          }
+          if (cfg.inboxReady !== true || cfg.inboxPublicKey !== publicKey) {
+            tx.update(target, { inboxReady: true, inboxPublicKey: publicKey });
+          }
+          return { staged: true, accounts: members.size };
+        });
+      } finally { await deleteApp(app); }
+    } finally { key.fill(0); }
+  });
 }
 
 export async function withRecovery({ directory, code }, callback) {

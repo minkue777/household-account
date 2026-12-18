@@ -53,7 +53,8 @@ data class CaptureQuickEditSnapshot(
 
 data class CaptureFlushOutcome(
     val followUps: List<CaptureDeliveryFollowUp>,
-    val retainedCount: Int
+    val retainedCount: Int,
+    val pendingWebEdits: Set<String> = emptySet()
 )
 
 internal sealed interface CaptureBatchEnqueueResult {
@@ -199,6 +200,7 @@ class CaptureDeliveryQueue(
             (if (canDeliver) retained else emptyList()) to purgeSequence
         }
         val followUps = mutableListOf<CaptureDeliveryFollowUp>()
+        val pendingWebEdits = mutableSetOf<String>()
         for (entry in pending) {
             val canSubmit = mutex.withLock {
                 // 다른 flush는 직렬화되고 새 입력은 미만료 항목을 지우지 않습니다.
@@ -226,6 +228,7 @@ class CaptureDeliveryQueue(
                         })
                     }
                     followUps += decision.followUps
+                    if (decision.completed && receipt.quickEditPending) pendingWebEdits += entry.envelope.observationId
                     if (!decision.completed) {
                         onFailure(CaptureDeliveryFailure(
                             entry.envelope.observationId,
@@ -241,7 +244,7 @@ class CaptureDeliveryQueue(
                 onFailure(CaptureDeliveryFailure.from(entry.envelope.observationId, stage, error))
             }
         }
-        mutex.withLock { CaptureFlushOutcome(followUps, store.load().size) }
+        mutex.withLock { CaptureFlushOutcome(followUps, store.load().size, pendingWebEdits) }
     }
 
     suspend fun purgeForSessionTransition(previousScope: CaptureSessionScope? = null) = mutex.withLock {

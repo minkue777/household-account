@@ -114,23 +114,24 @@ export function createRecurringScheduledPages(input: {
 
 /** 자정 예약과 같은 월별 실행 키를 사용합니다. 중단되면 다음 접속이나 자정에 미처리 월부터 이어집니다. */
 export async function settleRecurringOnDeviceVisit(
-  database: firestore.Firestore, householdId: string, now = new Date(),
+  database: firestore.Firestore, householdId: string, now = new Date(), maxCreated = Infinity,
 ): Promise<number> {
   if (!await isDevicePilot(database, householdId)) return 0;
   const processedAt = now.toISOString();
   const { localDate } = resolveSeoulMonthBoundary({ instant: processedAt, zoneId: "Asia/Seoul" });
   const { pageSize, maxPagesPerOccurrence } = scheduledJobDefinition("recurring-daily");
-  const pages = createRecurringScheduledPages({ database, householdId, asOfDate: localDate, processedAt, pageSize });
   let created = 0;
   let checkpoint: string | undefined;
   for (let i = 0; i < maxPagesPerOccurrence; i++) {
+    const pages = createRecurringScheduledPages({ database, householdId, asOfDate: localDate, processedAt,
+      pageSize: Math.min(pageSize, maxCreated - created) });
     const page = await pages.nextPage(checkpoint);
     if (!page) return created;
     for (const { outcome } of page.targets) {
       if (outcome.kind === "FAILED") throw new Error(outcome.code);
       if (outcome.kind === "SUCCEEDED") created++;
     }
-    if (page.terminal) return created;
+    if (page.terminal || created >= maxCreated) return created;
     if (!page.checkpointAfter || page.checkpointAfter === checkpoint) break;
     checkpoint = page.checkpointAfter;
   }

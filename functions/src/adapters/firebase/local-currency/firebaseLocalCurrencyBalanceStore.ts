@@ -98,7 +98,10 @@ function legacyState(
 export class FirebaseLocalCurrencyBalanceStore
   implements LocalCurrencyBalanceStore
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly checkAccess?: (transaction: firestore.Transaction) => Promise<unknown>,
+  ) {}
 
   async runInHouseholdTransaction<T>(
     householdId: string,
@@ -106,6 +109,7 @@ export class FirebaseLocalCurrencyBalanceStore
   ): Promise<T> {
     const household = this.database.collection("households").doc(householdId);
     return this.database.runTransaction(async (unitOfWork) => {
+      if (this.checkAccess) await this.checkAccess(unitOfWork);
       const adapter: LocalCurrencyBalanceTransaction = {
         readBalance: async (scope, localCurrencyType) => {
           if (scope !== householdId) return null;

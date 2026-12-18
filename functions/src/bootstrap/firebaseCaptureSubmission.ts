@@ -2,7 +2,10 @@ import { PaymentExchangeRateReader } from "../adapters/http/paymentExchangeRateR
 import * as functions from "firebase-functions/v1";
 
 import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
+import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
+import { recordedEventId } from "../adapters/firebase/payment-capture/firebaseCaptureApproval";
 import { enqueueDeviceCapture } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
+import { applyDeviceCapture, DeviceReplayAccess, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
 import {
   CoalescingCaptureConfigurationQuery,
   FirebaseCaptureConfigurationQuery,
@@ -266,15 +269,12 @@ function createFirebaseCaptureConfigurationQuery(): CoalescingCaptureConfigurati
   );
 }
 
-export function createFirebaseCaptureSubmissionPort(
-  configuration: CaptureConfigurationQueryPort =
-    createFirebaseCaptureConfigurationQuery(),
-): CaptureSubmissionInputPort {
+function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?: FirebaseCaptureWriteAccess) {
   const localCurrencyBalances = createLocalCurrencyBalanceApplication(
-    new FirebaseLocalCurrencyBalanceStore(db),
+    new FirebaseLocalCurrencyBalanceStore(db, access instanceof DeviceReplayAccess ? transaction => access.check(transaction) : undefined),
     { now: () => new Date().toISOString() },
   );
-  const submissions = (access?: FirebaseCaptureWriteAccess) => createCaptureSubmissionApplication({
+  return createCaptureSubmissionApplication({
     branches: createCaptureBranchSubmissionApplication({
       receipts: withCaptureReceiptLatency(
         new FirebaseCaptureSubmissionReceiptStore(db, undefined, access),
@@ -291,6 +291,37 @@ export function createFirebaseCaptureSubmissionPort(
       }),
     }),
   });
+}
+
+// 기기 동반 요청에서만 호출한다. 기기가 돌려준 입력은 수신함과 대조한 뒤 기존 원장에 제출한다.
+export function replayDeviceCapture(actor: DeviceReplayActor, input: DeviceReplayInput) {
+  const session = deviceWorkFor(actor.householdId);
+  if (!session || session.subject.uid !== actor.principalUid || session.subject.memberId !== actor.actingMemberId) {
+    throw new CaptureMembershipLost();
+  }
+  return applyDeviceCapture(db, actor, input, async (command, access) => {
+    const port = ledgerSubmissions(createFirebaseCaptureConfigurationQuery(), access);
+    const outcome = await port.submit(command);
+    const result = outcome.kind === "success" && outcome.value.completion === "terminal" ? outcome.value.transactionResult : undefined;
+    const { paymentObservation, originChannel, balanceObservation } = command.envelope;
+    if (paymentObservation && result?.kind === "created" &&
+        (originChannel === "ios-shortcut" || /^\d{4}$/.test(paymentObservation.cardEvidence?.maskedToken ?? ""))) {
+      const downstreamKey = originChannel === "android-notification" && !balanceObservation
+        ? command.rootIdempotencyKey : paymentObservation.branchId;
+      const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
+      await dispatchDeviceNotification(actor.householdId, recordedEventId(actor.householdId, downstreamKey), result.transactionId);
+    } else if (result?.kind === "duplicate" && result.followUp.kind === "outboxQueued") {
+      const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
+      await dispatchDeviceNotification(actor.householdId, result.followUp.eventId, result.existingTransactionId);
+    }
+    return outcome;
+  });
+}
+
+export function createFirebaseCaptureSubmissionPort(
+  configuration: CaptureConfigurationQueryPort =
+    createFirebaseCaptureConfigurationQuery(),
+): CaptureSubmissionInputPort {
   return {
     async submit(command, credentialId) {
       const { actor, envelope } = command;
@@ -298,12 +329,12 @@ export function createFirebaseCaptureSubmissionPort(
         return saveDeviceCapture(command, credentialId);
       }
       if (envelope.originChannel !== "android-notification" || !envelope.paymentObservation) {
-        return submissions().submit(command);
+        return ledgerSubmissions(configuration).submit(command);
       }
       if (!actor) return { kind: "Unauthenticated", code: "AUTH_REQUIRED" };
       try {
         const access = new FirebaseCaptureWriteAccess(captureMemberships, actor);
-        const submit = () => submissions(access).submit(command);
+        const submit = () => ledgerSubmissions(configuration, access).submit(command);
         return envelope.paymentObservation.observationType === "approval"
           ? await withQuickEditCategories(db, actor, submit)
           : await submit();
@@ -318,9 +349,10 @@ export function createFirebaseCaptureSubmissionPort(
 const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, credentialId) => {
   const validation = validateCaptureSubmission(command);
   if (validation.kind !== "Authorized") return validation;
+  let saved;
   try {
-    const status = await enqueueDeviceCapture(db, command, credentialId);
-    if (status === "conflict") return { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+    saved = await enqueueDeviceCapture(db, command, credentialId);
+    if (saved === "conflict") return { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
   } catch (error) {
     if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
     throw error;
@@ -332,6 +364,8 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
   const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;
   return { kind: "success", value: {
     observationId: envelope.observationId, completion: "terminal", deviceProcessing: "queued",
+    ...(saved === "queued" && envelope.originChannel === "android-notification" &&
+        envelope.paymentObservation?.observationType === "approval" ? { quickEditPending: true } : {}),
     ...(typed && envelope.paymentObservation ? { transactionResult: deferred } : {}),
     ...(typed && envelope.balanceObservation ? { balanceResult: deferred } : {}),
   } };

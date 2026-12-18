@@ -31,11 +31,13 @@ const category = except(
 const merchantRule = except("ruleId", "matchType", "priority", "active", "isActive");
 const balance = except("balanceId", "type", "currencyType", "localCurrencyType", "balanceVersion", "lastObservationId");
 const asset = except(
+  "quoteVersionRange",
   "assetId", "type", "subType", "currency", "stockCode", "ownerRef", "ownerDisplayName", "order", "icon", "color",
 );
 // 수동 보유·예수금은 수량을 1로 고정하고 사용자가 입력한 평가총액을 현재가로 저장합니다.
 // 종목 종류를 바꿔도 같은 필드를 덮어쓰도록 가구별 시세 사본과 직접 입력 가능한 이름은 항상 보호합니다.
 const position = except(
+  "quoteVersionRange",
   "assetId", "positionId", "positionKind", "holdingType", "instrumentCode", "instrumentType", "stockCode",
   "marketCode", "market", "exchange", "currency", "priceScale", "quoteAsOf",
 );

@@ -140,7 +140,9 @@ class CardNotificationListenerService : NotificationListenerService() {
                 deliveries.forEach { (candidate, envelope) ->
                     val failure = failures[envelope.observationId]
                     if (failure == null && envelope.observationId !in journaled) return@forEach
-                    if (outcome.canSkipPaymentDiagnostic(candidate, envelope, failure)) {
+                    if (failure == null && outcome?.pendingWebEdits?.contains(envelope.observationId) == true) {
+                        trace?.update("기기에서 결제 확인 대기")
+                    } else if (outcome.canSkipPaymentDiagnostic(candidate, envelope, failure)) {
                         trace?.update("지출 등록 완료")
                     } else {
                         saveDiagnostic(receivedBy.diagnosticSession(), packageName, candidate, failure, trace)

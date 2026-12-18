@@ -2,6 +2,8 @@ import type * as firestore from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 
 import { FirebaseDividendEventRuntimeRepository } from "../../adapters/firebase/dividends/firebaseDividendEventRuntimeRepository";
+import { recordDeviceDisclosures } from "../../adapters/firebase/dividends/deviceDisclosures";
+import type { KindDividendDisclosurePort } from "../../contexts/portfolio/dividends/application/ports/out/dividendScheduledRuntimePorts";
 import { FirebaseDividendProviderObservation } from "../../adapters/firebase/dividends/firebaseDividendProviderObservation";
 import {
   FirebaseInstrumentCatalogStorage,
@@ -84,12 +86,14 @@ export function createDividendScheduledPages(input: {
   readonly observedAt: string;
   readonly pageSize: number;
   readonly resolveKrxEtfCodes?: () => Promise<ReadonlySet<string>>;
+  readonly resolveKrxEtfNames?: () => Promise<ReadonlyMap<string, string>>;
+  readonly disclosures?: KindDividendDisclosurePort;
 }): ScheduledFeaturePagePort {
   const events = new FirebaseDividendEventRuntimeRepository(input.database);
-  const resolveKrxEtfCodes =
-    input.resolveKrxEtfCodes ??
+  const resolveNames =
+    input.resolveKrxEtfNames ??
     (() => {
-      let cached: Promise<ReadonlySet<string>> | undefined;
+      let cached: Promise<ReadonlyMap<string, string>> | undefined;
       return () => {
         cached ??= (async () => {
           const bucket = getStorage().bucket();
@@ -107,21 +111,20 @@ export function createDividendScheduledPages(input: {
           if (result.kind !== "success") {
             throw new Error("DIVIDEND_ETF_CATALOG_UNAVAILABLE");
           }
-          return new Set(
+          return new Map(
             result.snapshot.items
               .filter(
                 ({ market, instrumentType }) =>
                   market === "KRX" && instrumentType === "ETF",
               )
-              .map(({ code }) => code.toLocaleUpperCase("en-US")),
+              .map(({ code, name }) => [code.toLocaleUpperCase("en-US"), name]),
           );
         })();
         return cached;
       };
     })();
-  const application = createDividendScheduledRuntimeApplication({
-    holdings: new FirebaseDividendHoldingQuery(input.database, resolveKrxEtfCodes),
-    disclosures: new KindEtfDividendDisclosureSource(
+  const resolveKrxEtfCodes = input.resolveKrxEtfCodes ?? (async () => new Set((await resolveNames()).keys()));
+  const disclosures = input.disclosures ?? new KindEtfDividendDisclosureSource(
       createSafeExternalTextHttpApplication({
         policy: {
           providers: [
@@ -138,7 +141,10 @@ export function createDividendScheduledPages(input: {
         },
         transport: new NodeExternalTextHttpTransport(),
       }),
-    ),
+    );
+  const application = createDividendScheduledRuntimeApplication({
+    holdings: new FirebaseDividendHoldingQuery(input.database, resolveKrxEtfCodes),
+    disclosures,
     events,
     providerObservations: new FirebaseDividendProviderObservation(input.database),
   });
@@ -148,6 +154,18 @@ export function createDividendScheduledPages(input: {
       if (rawCheckpoint === COMPLETE) return undefined;
       const current = parseCheckpoint(rawCheckpoint);
       if (current.phase === DISCOVERY) {
+        const selected = process.env.DEVICE_ONLY_HOUSEHOLD_ID;
+        const targetId = "dividend:public-disclosures";
+        const device: ScheduledTargetOutcome[] = [];
+        if (!current.cursor && selected && !skipTarget?.(targetId)) {
+          try {
+            await recordDeviceDisclosures(input.database, selected, disclosures, resolveNames,
+              input.observedAt, input.periodFrom, input.periodTo);
+            device.push({ targetId, outcome: { kind: "SUCCEEDED", receipt: "PUBLIC_DISCLOSURES_CHECKED" } });
+          } catch {
+            device.push({ targetId, outcome: { kind: "FAILED", code: "DEVICE_DISCLOSURE_UNAVAILABLE", retryable: true } });
+          }
+        }
         const result = await application.runDiscoveryPage({
           skipTarget,
           ...(current.cursor === undefined ? {} : { cursor: current.cursor }),
@@ -164,7 +182,7 @@ export function createDividendScheduledPages(input: {
             result.nextCursor === undefined
               ? SWEEP
               : checkpoint(DISCOVERY, result.nextCursor),
-          targets: result.items.map(outcome),
+          targets: [...device, ...result.items.map(outcome)],
         };
       }
 

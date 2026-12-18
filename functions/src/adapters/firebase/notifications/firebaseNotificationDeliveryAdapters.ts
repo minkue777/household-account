@@ -136,13 +136,16 @@ export class FirebaseDeliveryMembershipQuery
 export class FirebaseDeliveryAssuranceStore implements DeliveryAssuranceStore {
   constructor(private readonly database: firestore.Firestore) {}
 
-  async readExpensePreview(householdId: string, expenseId: string): Promise<ExpenseNotificationPreview | null> {
+  async readExpensePreview(householdId: string, expenseId: string, requireDevice = false): Promise<ExpenseNotificationPreview | null> {
     if (!householdId || !expenseId || householdId.includes("/") || expenseId.includes("/")) return null;
     const ref = this.database.collection("households").doc(householdId)
       .collection("ledgerTransactions").doc(expenseId);
     const [expense] = await this.database.getAll(ref, {
       fieldMask: ["householdId", "transactionType", "lifecycleState", "deletedAt", "merchant", "amountInWon", "amount"],
-    }).catch(() => []);
+    }).catch(error => {
+      if (requireDevice) throw error;
+      return [];
+    });
     const data = expense?.data();
     if (!data || data.householdId !== householdId || data.transactionType !== "expense" ||
         data.lifecycleState !== "active" || data.deletedAt !== undefined) return null;

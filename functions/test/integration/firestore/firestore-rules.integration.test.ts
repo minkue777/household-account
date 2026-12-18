@@ -159,6 +159,49 @@ describeWithFirestoreEmulator("서버 권위형 Firestore Rules", () => {
     await assertFails(getDoc(doc(member, `${path}/ledgerTransactions/t`)));
   });
 
+  it("활성 가구원만 결제 변경 신호 한 건을 읽고 수신함·중복 키·쓰기에는 직접 접근할 수 없다", async () => {
+    const home = "households/signals";
+    const signal = home + "/deviceSignals/captures";
+    const sessions = home + "/deviceWork/" + MEMBER_UID + "/sessions";
+    const work = sessions + "/" + "a".repeat(64);
+    await environment.withSecurityRulesDisabled(async context => {
+      const raw = context.firestore();
+      await setDoc(doc(raw, home), { lifecycleState: "active", devicePilot: true, encryptionVersion: 1 });
+      await setDoc(doc(raw, home + "/memberships/" + MEMBER_UID), { lifecycleState: "active" });
+      await setDoc(doc(raw, signal), { changedAt: new Date() });
+      await setDoc(doc(raw, work), { packet: "encrypted" });
+    });
+    const member = environment.authenticatedContext(MEMBER_UID).firestore();
+    await assertSucceeds(getDoc(doc(member, signal)));
+    await assertFails(getDoc(doc(environment.authenticatedContext(OTHER_UID).firestore(), signal)));
+    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), signal)));
+    await assertFails(getDocs(collection(member, home + "/deviceSignals")));
+    await assertFails(setDoc(doc(member, signal), { changedAt: new Date() }));
+    await assertSucceeds(getDoc(doc(member, work)));
+    await assertFails(getDoc(doc(member, sessions + "/invalid")));
+    await assertFails(getDocs(collection(member, sessions)));
+    await assertFails(updateDoc(doc(member, work), { answer: "forged" }));
+    await environment.withSecurityRulesDisabled(context =>
+      setDoc(doc(context.firestore(), home + "/memberships/" + OTHER_UID), { lifecycleState: "active" }));
+    const otherMember = environment.authenticatedContext(OTHER_UID).firestore();
+    await assertSucceeds(getDoc(doc(otherMember, signal)));
+    await assertFails(getDoc(doc(otherMember, work)));
+    await environment.withSecurityRulesDisabled(context =>
+      updateDoc(doc(context.firestore(), home + "/memberships/" + MEMBER_UID), { lifecycleState: "removed" }));
+    await assertFails(getDoc(doc(member, work)));
+    await environment.withSecurityRulesDisabled(context =>
+      updateDoc(doc(context.firestore(), home + "/memberships/" + MEMBER_UID), { lifecycleState: "active" }));
+    for (const collectionId of ["deviceCaptureInbox", "deviceCaptureDedup", "deviceSignals"]) {
+      const path = home + "/" + collectionId + "/other";
+      await assertFails(getDoc(doc(member, path)));
+      await assertFails(setDoc(doc(member, path), { status: "applied" }));
+    }
+    await environment.withSecurityRulesDisabled(context =>
+      updateDoc(doc(context.firestore(), home), { devicePilot: false }));
+    await assertFails(getDoc(doc(member, signal)));
+    await assertFails(getDoc(doc(member, work)));
+  });
+
   it("[T-HH-RULES-001][T-SEC-001][SYS-001] 단일 카테고리 원본은 자기 가구와 검증된 관리자만 읽으며 다른 문서는 공개하지 않는다", async () => {
     const member = environment.authenticatedContext(MEMBER_UID).firestore();
     const other = environment.authenticatedContext(OTHER_UID).firestore();

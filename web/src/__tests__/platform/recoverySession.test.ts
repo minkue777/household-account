@@ -4,7 +4,9 @@ import {
 } from '@/composition/clientSessionScope';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
-import { forgetRecovery, getRecoverySession, probeRecoveryInbox, registerRecovery, verifyRecovery } from '@/platform/privacy/recoverySession';
+import {
+  forgetRecovery, getRecoverySession, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
+} from '@/platform/privacy/recoverySession';
 import { markRecovery, recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { randomBytes } from 'node:crypto';
 
@@ -32,8 +34,9 @@ const expected = { action: 'authorize', householdId: 'home', memberId: 'member' 
 const response = { data: { ...expected, principalUid: 'user' } };
 const items = [{ path: 'households/home/assets/item', fields: { balance: 'ciphertext' } }];
 const flags = new Map<string, string>();
-const { probeInbox, sealInboxMessage } = jest.requireActual<{
+const { probeInbox, seal, sealInboxMessage } = jest.requireActual<{
   probeInbox(key: string, id: string): { messageId: string; packet: object };
+  seal(key: string, id: string, messageId: string, text: string): { packet: object };
   sealInboxMessage(key: string, id: string, messageId: string, data: object): { packet: object };
 }>('../../../../functions/src/adapters/firebase/privacy/deviceOnly');
 beforeAll(() => {
@@ -87,6 +90,79 @@ it('안내 문구만 기기에서 복호화하며 서버에는 공개키와 조�
   expect(mockRemove).not.toHaveBeenCalled();
   expect(mockChallenge).not.toHaveBeenCalled();
   expect(mockQuery).not.toHaveBeenCalled();
+});
+
+it('전환 준비는 저장된 키를 다시 검증하고 같은 가구의 일회용 응답만 확인한다', async () => {
+  const scope = requireClientSessionScope();
+  const messageId = randomBytes(32).toString('hex');
+  const proof = randomBytes(32).toString('hex');
+  mockRead.mockResolvedValue(await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']));
+  mockCall.mockImplementation(({ action, publicKey, householdId }) => {
+    if (action === 'authorize') return response;
+    if (action === 'prepare') {
+      expect(mockOpen).toHaveBeenCalledTimes(1);
+      const text = JSON.stringify(['device-prepare-v1', householdId, messageId, proof]);
+      return { data: { action, messageId, ...seal(publicKey, householdId, messageId, text) } };
+    }
+    return { data: { action: 'confirm', ready: true } };
+  });
+  await prepareRecoveryInbox(scope, () => true);
+  expect(mockCall.mock.calls).toEqual([
+    [expected],
+    [{ ...expected, action: 'prepare', publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }],
+    [{ ...expected, action: 'confirm', messageId, proof }],
+  ]);
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(mockRemove).not.toHaveBeenCalled();
+  expect(Array.from(flags.values())).toEqual(['1']);
+});
+
+it('다른 가구·다른 요청·잘못된 증명·화면 이탈 때는 전환 준비를 확인하지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  const messageId = 'a'.repeat(64);
+  const proof = 'b'.repeat(64);
+  const prepare = () => prepareRecoveryInbox(scope, () => true);
+  mockRead.mockResolvedValueOnce(undefined);
+  await expect(prepare()).rejects.toThrow('RECOVERY_KEY_MISSING');
+  expect(mockCall).not.toHaveBeenCalled();
+  mockRead.mockResolvedValue(await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']));
+  for (const body of [
+    ['device-check-v1', 'home', messageId, proof], ['device-prepare-v1', 'other', messageId, proof],
+    ['device-prepare-v1', 'home', proof, proof], ['device-prepare-v1', 'home', messageId, 'not-hex'],
+    ['device-prepare-v1', 'home', messageId, proof, 'extra'], null,
+  ]) {
+    mockCall.mockResolvedValueOnce(response).mockImplementationOnce(({ publicKey }) => ({
+      data: { action: 'prepare', messageId, ...seal(publicKey, 'home', messageId, body ? JSON.stringify(body) : 'private') },
+    }));
+    await expect(prepare()).rejects.toEqual(new Error('DEVICE_PREPARE_INVALID'));
+  }
+  let active = true;
+  mockCall.mockResolvedValueOnce(response).mockImplementationOnce(({ publicKey }) => {
+    active = false;
+    const text = JSON.stringify(['device-prepare-v1', 'home', messageId, proof]);
+    return { data: { action: 'prepare', messageId, ...seal(publicKey, 'home', messageId, text) } };
+  });
+  await expect(prepareRecoveryInbox(scope, () => active)).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  expect(mockCall.mock.calls.some(([request]) => request.action === 'confirm')).toBe(false);
+});
+
+it('준비 확인 응답이 미완료이거나 다른 회원으로 바뀌면 성공으로 표시하지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  const messageId = 'a'.repeat(64);
+  mockRead.mockResolvedValue(await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']));
+  let switched = false;
+  mockCall.mockImplementation(({ action, publicKey }) => {
+    if (action === 'authorize') return response;
+    if (action === 'prepare') {
+      const text = JSON.stringify(['device-prepare-v1', 'home', messageId, 'b'.repeat(64)]);
+      return { data: { action, messageId, ...seal(publicKey, 'home', messageId, text) } };
+    }
+    if (switched) setClientSessionScope({ ...session, principalUid: 'other' });
+    return { data: { action, ready: switched } };
+  });
+  await expect(prepareRecoveryInbox(scope, () => true)).rejects.toThrow('DEVICE_PREPARE_INCOMPLETE');
+  switched = true;
+  await expect(prepareRecoveryInbox(scope, () => true)).rejects.toThrow('DEVICE_SESSION_CHANGED');
 });
 
 it('등록 전·화면 이탈·다른 문구·세션 교체에서는 알림 암호화 확인에 성공하지 않는다', async () => {

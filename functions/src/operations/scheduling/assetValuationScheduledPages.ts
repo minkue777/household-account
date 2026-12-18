@@ -9,6 +9,8 @@ import {
   type ActivePortfolioHouseholdPage,
 } from "../../adapters/firebase/portfolio/firebaseAssetSnapshotProjection";
 import { FirebasePortfolioMarketData } from "../../adapters/firebase/portfolio/firebasePortfolioMarketData";
+import { recordDeviceMarketClosing } from "../../adapters/firebase/portfolio/deviceMarketClosings";
+import { isDeviceOnlyHousehold } from "../../adapters/firebase/privacy/deviceOnly";
 import { FirebasePortfolioQuoteObservations } from "../../adapters/firebase/portfolio/firebasePortfolioQuoteObservations";
 import { FirebasePortfolioProviderHealthStore } from "../../adapters/firebase/portfolio/firebasePortfolioProviderHealthStore";
 import { FirebasePortfolioRuntimeStore } from "../../adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
@@ -172,16 +174,18 @@ export function createAssetValuationScheduledPages(
     readonly households?: AssetValuationHouseholdPageReader;
     readonly refresh?: AssetValuationRefreshWorkflow;
     readonly snapshots?: AssetSnapshotProjectionInputPort;
+    readonly deviceQuotes?: Pick<FirebasePortfolioMarketData, "getQuote">;
   } = {},
 ): ScheduledFeaturePagePort {
   const portfolioStore = new FirebasePortfolioRuntimeStore(input.database);
+  const marketQuotes = new FirebasePortfolioMarketData(undefined, new FirebasePortfolioQuoteObservations(input.database));
   const households =
     overrides.households ?? new FirebaseActivePortfolioHouseholdReader(input.database);
   const refresh =
     overrides.refresh ??
     createPortfolioRuntimeApplication({
       store: portfolioStore,
-      marketQuotes: new FirebasePortfolioMarketData(undefined, new FirebasePortfolioQuoteObservations(input.database)),
+      marketQuotes,
       providerHealth: new FirebasePortfolioProviderHealthStore(input.database),
     });
   const snapshots =
@@ -250,6 +254,14 @@ export function createAssetValuationScheduledPages(
       }
 
       if (current.phase === REFRESH_PHASE) {
+        if (isDeviceOnlyHousehold(household.householdId)) {
+          const target = targetId("refresh", household.householdId);
+          const outcome: ScheduledTargetOutcome = await recordDeviceMarketClosing(input.database, household.householdId,
+            input.asOfDate, input.scheduledFor, overrides.deviceQuotes ?? marketQuotes)
+            .then(() => ({ targetId: target, outcome: { kind: "SUCCEEDED" as const, receipt: "PUBLIC_QUOTES_RECORDED" } }),
+              () => ({ targetId: target, outcome: { kind: "FAILED" as const, code: "DEVICE_MARKET_CLOSE_FAILED", retryable: true } }));
+          return { checkpointBefore: rawCheckpoint, checkpointAfter, targets: [outcome] };
+        }
         const result = await refresh.refreshMarketValues({
           metadata: refreshMetadata({
             householdId: household.householdId,
@@ -273,6 +285,12 @@ export function createAssetValuationScheduledPages(
         ...(rawCheckpoint === undefined ? {} : { checkpointBefore: rawCheckpoint }), checkpointAfter,
         targets: [{ targetId: targetId("snapshot", household.householdId), outcome: {
           kind: "FAILED", code: "VALUATION_REFRESH_INCOMPLETE", retryable: refreshResult?.retryable ?? true,
+        } }],
+      };
+      if (isDeviceOnlyHousehold(household.householdId)) return {
+        checkpointBefore: rawCheckpoint, checkpointAfter,
+        targets: [{ targetId: targetId("snapshot", household.householdId), outcome: {
+          kind: "SKIPPED", receipt: "DEVICE_VISIT_REQUIRED",
         } }],
       };
       const result = await snapshots.project({

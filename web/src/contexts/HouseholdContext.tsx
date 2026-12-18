@@ -1,6 +1,7 @@
 'use client';
 
 import { clearDeviceLedgerCache } from '@/platform/privacy/deviceLedgerCache';
+import dynamic from 'next/dynamic';
 import {
   createContext,
   useCallback,
@@ -774,17 +775,6 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
 
   const deviceSession = household?.devicePilot && isSessionVerified && !adminHouseholdView
     ? getClientSessionScope() : undefined;
-  useEffect(() => {
-    const scope = deviceSession;
-    if (!scope || scope.accessMode !== 'member' || scope.householdId !== household?.id ||
-        scope.memberId !== currentMember?.id) return;
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    void import('@/platform/privacy/deviceSession').then(({ startDeviceVisits }) => {
-      if (!disposed && getClientSessionScope() === scope) stop = startDeviceVisits(scope);
-    }).catch(() => { /* 가계부 로딩은 유지하고 다음 접속 때 마감 조회를 재개합니다. */ });
-    return () => { disposed = true; stop?.(); };
-  }, [deviceSession, household?.id, currentMember?.id]);
 
   return (
     <HouseholdContext.Provider value={{
@@ -809,10 +799,16 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       logout,
       renameMember,
     }}>
+      {deviceSession?.accessMode === 'member' && deviceSession.householdId === household?.id &&
+        deviceSession.memberId === currentMember?.id && (
+          <DeviceVisitStatus key={deviceSession.sessionGeneration} scope={deviceSession} />
+        )}
       {children}
     </HouseholdContext.Provider>
   );
 }
+
+const DeviceVisitStatus = dynamic(() => import('@/components/DeviceVisitStatus'), { ssr: false });
 
 export function useHousehold() {
   const context = useContext(HouseholdContext);

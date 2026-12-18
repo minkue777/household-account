@@ -14,6 +14,7 @@ import type {
 import type { DividendHoldingTargetView } from "../../../contexts/portfolio/holdings/public";
 import { positionHistoryFailure } from "../../../contexts/portfolio/dividends/domain/policies/dividendEligibilityPolicy";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 const EVENTS = "dividend_events";
 const PROJECTIONS = "dividend_snapshots";
@@ -233,7 +234,9 @@ function scheduledEvent(
 export class FirebaseDividendEventRuntimeRepository
   implements DividendEventRuntimeRepository
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(private readonly database: firestore.Firestore, private readonly visit?: {
+    householdId: string; asOfDate: string; sources: ReadonlySet<string>;
+  }) {}
 
   private async matchingAnnouncement(
     input: { readonly target: DividendHoldingTargetView; readonly disclosure: KindDividendDisclosure },
@@ -253,13 +256,17 @@ export class FirebaseDividendEventRuntimeRepository
     const [bySource, byAlias] = await Promise.all([
       events.where("householdId", "==", target.householdId)
         .where("sourceDisclosureId", "==", disclosure.sourceDisclosureId).select(...fieldMask).get(),
-      events.where("disclosureAliases", "array-contains", disclosure.sourceDisclosureId).select(...fieldMask).get(),
+      events.where("disclosureAliases", "array-contains", disclosure.sourceDisclosureId).select(...announcementIdentity).get(),
     ]);
     const matching = [...bySource.docs, ...byAlias.docs]
       .filter(document => document.data().householdId === target.householdId
         && currentSourceMatches(document.data(), disclosure.sourceDisclosureId, disclosure.instrumentCode))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0];
-    if (matching !== undefined) return matching;
+    if (matching !== undefined) {
+      if (fieldMask === announcementIdentity || bySource.docs.includes(matching)) return matching;
+      const [event] = await this.database.getAll(matching.ref, { fieldMask });
+      return event;
+    }
 
     // Records predating source IDs are identified by the original disclosure facts.
     const legacy = await events.where("householdId", "==", target.householdId)
@@ -429,11 +436,24 @@ export class FirebaseDividendEventRuntimeRepository
   }
 
   async listNonterminal(input: { readonly cursor?: string; readonly limit: number }) {
-    let query = this.database.collection(EVENTS).orderBy("__name__").limit(input.limit);
+    const visit = this.visit;
+    const events = this.database.collection(EVENTS);
+    let query = visit ? events.where("householdId", "==", visit.householdId).orderBy("__name__") :
+      events.orderBy("__name__").limit(input.limit);
     if (input.cursor !== undefined) query = query.startAfter(input.cursor);
     // 지급 완료 건은 상태만 읽습니다. status가 없는 구형 문서도 있어 커서는 전체 페이지 기준입니다.
-    const snapshot = await query.select("householdId", "status").get();
-    const pending = snapshot.docs.filter(doc => doc.get("status") !== "paid");
+    const snapshot = await query.select("householdId", "status", "recordDate", "paymentDate", "sourceDisclosureId").get();
+    const due = snapshot.docs.filter(doc => {
+      const status = doc.get("status");
+      if (status === "paid") return false;
+      if (!visit) return !isDeviceOnlyHousehold(doc.get("householdId"));
+      return visit.sources.has(doc.get("sourceDisclosureId")) ||
+        doc.get(status === "fixed" ? "paymentDate" : "recordDate") <= visit.asOfDate;
+    });
+    // 이번 묶음의 정정·철회 공시를 우선 확인한 뒤 지급일이 지난 항목을 처리합니다.
+    if (visit) due.sort((a, b) => Number(visit.sources.has(b.get("sourceDisclosureId"))) -
+      Number(visit.sources.has(a.get("sourceDisclosureId"))));
+    const pending = due.slice(0, input.limit);
     const documents = pending.length ? await this.database.getAll(...pending.map(doc => doc.ref), {
       fieldMask: scheduledEventFields,
     }) : [];
@@ -443,8 +463,8 @@ export class FirebaseDividendEventRuntimeRepository
     });
     return {
       items,
-      ...(snapshot.size === input.limit
-        ? { nextCursor: snapshot.docs.at(-1)!.id }
+      ...((visit ? due.length > input.limit : snapshot.size === input.limit)
+        ? { nextCursor: (visit ? pending : snapshot.docs).at(-1)!.id }
         : {}),
     };
   }
@@ -579,9 +599,15 @@ export class FirebaseDividendEventRuntimeRepository
     readonly sourceCheckpoint: string;
     readonly observedAt: string;
   }): Promise<{ readonly projectionCount: number }> {
+    const scope = async (collection: string, fields: string[]) => {
+      const all = this.database.collection(collection);
+      const excluded = process.env.DEVICE_ONLY_HOUSEHOLD_ID;
+      const queries = this.visit ? [all.where("householdId", "==", this.visit.householdId)] :
+        excluded ? [all.where("householdId", "<", excluded), all.where("householdId", ">", excluded)] : [all];
+      return (await Promise.all(queries.map(query => query.select(...fields).get()))).flatMap(result => result.docs);
+    };
     const [eventSnapshot, projectionSnapshot] = await Promise.all([
-      this.database.collection(EVENTS).select(...annualEventFields).get(),
-      this.database.collection(PROJECTIONS).select("householdId", "year").get(),
+      scope(EVENTS, annualEventFields), scope(PROJECTIONS, ["householdId", "year"]),
     ]);
     const grouped = new Map<
       string,
@@ -591,7 +617,7 @@ export class FirebaseDividendEventRuntimeRepository
         events: Record<string, Record<string, unknown>>;
       }
     >();
-    for (const document of eventSnapshot.docs) {
+    for (const document of eventSnapshot) {
       const data = document.data();
       const status = storedStatus(data);
       const householdId = text(data.householdId);
@@ -631,7 +657,7 @@ export class FirebaseDividendEventRuntimeRepository
       };
       grouped.set(key, current);
     }
-    for (const projection of projectionSnapshot.docs) {
+    for (const projection of projectionSnapshot) {
       const data = projection.data();
       const householdId = text(data.householdId);
       const year = number(data.year);
@@ -642,6 +668,7 @@ export class FirebaseDividendEventRuntimeRepository
       }
     }
 
+    if (!grouped.size) return { projectionCount: 0 };
     const writer = this.database.bulkWriter();
     const writes: Promise<firestore.WriteResult>[] = [];
     for (const value of grouped.values()) {

@@ -1,0 +1,254 @@
+import {
+  clearClientSessionScope, requireClientSessionScope, setClientSessionScope, setClientSessionWriteBlocked,
+} from '@/composition/clientSessionScope';
+import { startDeviceVisits } from '@/platform/privacy/deviceSession';
+import { RECOVERY_CHANGE_EVENT } from '@/platform/privacy/recoveryMarker';
+import { getExpenseStatisticsRevision } from '@/platform/reporting/expenseStatisticsInvalidation';
+import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
+
+const mockCall = jest.fn();
+const mockKey = jest.fn();
+const mockOpen = jest.fn();
+const mockReceiver = jest.fn();
+const mockSubscribe = jest.fn();
+const mockUnsubscribe = jest.fn();
+const mockOperation = jest.fn();
+jest.mock('firebase/functions', () => ({ httpsCallable: () => mockCall }));
+jest.mock('@/platform/functions-api/fidSafeFirebaseFunctions', () => ({ getFidSafeFirebaseFunctions: () => ({}) }));
+jest.mock('@/platform/privacy/recoverySession', () => ({ activeRecoveryKey: () => mockKey() }));
+jest.mock('@/platform/privacy/deviceInbox', () => ({ createInboxReceiver: (...args: unknown[]) => mockReceiver(...args) }));
+jest.mock('@/platform/privacy/deviceOperation', () => ({
+  withDeviceOperation: (...args: unknown[]) => mockOperation(...args),
+}));
+jest.mock('@/platform/read-model/firestoreReadModel', () => ({
+  db: {}, doc: (_db: unknown, ...path: string[]) => path.join('/'),
+  onDocumentSnapshot: (...args: unknown[]) => mockSubscribe(...args),
+}));
+
+const identity = { householdId: 'home', memberId: 'me' };
+const session = { ...identity, principalUid: 'user', accessMode: 'member' as const, sessionGeneration: 1 };
+const issue = jest.fn();
+const edits = jest.fn();
+const row = (n: number) => ({ messageId: n.toString(16).padStart(64, '0'), packet: { ephemeral: 'a', iv: 'b', ciphertext: 'c' } });
+const response = (rows: ReturnType<typeof row>[]) => ({ data: { action: 'inbox', rows } });
+const actions = (name: string) => mockCall.mock.calls.map(([request]) => request).filter(data => data.action === name);
+const flush = () => jest.advanceTimersByTimeAsync(0);
+let visits: ReturnType<typeof startDeviceVisits>;
+function signal(seconds: number, fromCache = false) {
+  mockSubscribe.mock.calls.at(-1)![2]({ metadata: { fromCache }, data: () => ({
+    changedAt: { seconds, nanoseconds: 0 },
+  }) });
+}
+async function start() {
+  visits = startDeviceVisits(requireClientSessionScope(), issue, edits);
+  await flush();
+}
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: new Date('2026-12-18T14:00:00Z') });
+  jest.resetAllMocks();
+  setClientSessionScope(session);
+  mockSubscribe.mockReturnValue(mockUnsubscribe);
+  mockKey.mockResolvedValue('local-key');
+  mockReceiver.mockResolvedValue({ open: mockOpen });
+  mockOpen.mockResolvedValue(' {"test":true} ');
+  mockOperation.mockImplementation((_scope, request, send) => send(request));
+  mockCall.mockImplementation(async ({ action }) => {
+    if (action === 'visit') return { data: { action, deviceInbox: true } };
+    if (action === 'inbox') return response([]);
+    if (action === 'apply') return { data: { action, applied: true, transactionId: 'new-event' } };
+    return { data: { action, settled: true } };
+  });
+});
+afterEach(() => {
+  visits?.stop();
+  clearClientSessionScope();
+  jest.useRealTimers();
+});
+
+it('일반 가구는 visit 한 번으로 끝나고 별도 구독이나 기기 키 조회가 없다', async () => {
+  mockCall.mockResolvedValue({ data: { action: 'visit', settled: true } });
+  await start();
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(mockSubscribe).not.toHaveBeenCalled();
+  expect(mockKey).not.toHaveBeenCalled();
+  expect(mockCall).toHaveBeenCalledTimes(1);
+});
+
+it('신호로 누락분을 순서대로 처리하고 다른 기기의 선반영은 편집에서 제외한다', async () => {
+  const revision = getExpenseStatisticsRevision();
+  await start();
+  expect(mockSubscribe.mock.calls[0][0]).toBe('households/home/deviceSignals/captures');
+  signal(1, true);
+  expect(mockKey).not.toHaveBeenCalled();
+  mockCall.mockResolvedValueOnce(response([row(1), row(2)]))
+    .mockResolvedValueOnce({ data: { action: 'apply', applied: false, transactionId: 'already' } });
+  signal(1);
+  signal(1);
+  await flush();
+  expect(mockReceiver).toHaveBeenCalledWith('local-key', 'home');
+  expect(mockOpen).toHaveBeenCalledTimes(2);
+  expect(mockCall.mock.calls.map(([request]) => request)).toEqual([
+    { action: 'visit', ...identity }, { action: 'inbox', ...identity },
+    ...[1, 2].map(id => ({ action: 'apply', ...identity, messageId: row(id).messageId, body: ' {"test":true} ' })),
+    { action: 'settle', ...identity },
+  ]);
+  expect(mockOperation.mock.calls.map(([, request]) => request.action)).toEqual(['apply', 'apply', 'settle']);
+  expect(edits).toHaveBeenCalledWith(['new-event']);
+  expect(getExpenseStatisticsRevision()).toBe(revision + 1);
+  signal(2);
+  await flush();
+  expect(actions('settle')).toHaveLength(1);
+  expect(actions('inbox')).toHaveLength(2);
+});
+
+it('한 번에 10건까지만 읽고 남은 페이지까지 처리한 뒤 정산한다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response(Array.from({ length: 10 }, (_, i) => row(i))));
+  for (let i = 0; i < 10; i++) mockCall.mockResolvedValueOnce({ data: { action: 'apply', applied: false } });
+  mockCall.mockResolvedValueOnce(response([row(10)]));
+  signal(1);
+  await flush();
+  expect(actions('inbox')).toHaveLength(2);
+  expect(actions('apply')).toHaveLength(11);
+  expect(mockCall.mock.calls.at(-1)?.[0].action).toBe('settle');
+});
+
+it('복호화 도중 신호가 여러 번 와도 한 번 더 조회하며 동시에 처리하지 않는다', async () => {
+  let complete!: (text: string) => void;
+  mockOpen.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  await start();
+  mockCall.mockResolvedValueOnce(response([row(1)]));
+  signal(1);
+  await flush();
+  signal(2);
+  signal(3);
+  expect(actions('inbox')).toHaveLength(1);
+  complete('body');
+  await flush();
+  expect(actions('inbox')).toHaveLength(2);
+  expect(actions('apply')).toHaveLength(1);
+});
+
+it('복구키 미등록·분실 상태에서는 조회와 정산을 멈추고 등록 즉시 다시 시작한다', async () => {
+  mockKey.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('RECOVERY_KEY_MISSING'));
+  await start();
+  signal(1);
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith('missing');
+  signal(2);
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith('missing');
+  expect(mockCall).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event(RECOVERY_CHANGE_EVENT));
+  signal(2);
+  await flush();
+  expect(actions('settle')).toHaveLength(1);
+  expect(issue).toHaveBeenLastCalledWith();
+});
+
+it('수신함과 정산 실패를 재처리하고 성공한 날만 기억한다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([row(1)]))
+    .mockRejectedValueOnce(new Error('private'))
+    .mockResolvedValueOnce(response([row(1)]))
+    .mockResolvedValueOnce({ data: { action: 'apply', applied: true } })
+    .mockResolvedValueOnce({ data: { action: 'settle', settled: false } });
+  signal(1);
+  await flush();
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  expect(actions('settle')).toHaveLength(0);
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(actions('apply')).toHaveLength(2);
+  expect(actions('settle')).toHaveLength(2);
+  await jest.advanceTimersByTimeAsync(3600000);
+  expect(actions('visit')).toHaveLength(2);
+  expect(actions('settle')).toHaveLength(3);
+});
+
+it('정산 미완료가 10회 이어지면 쉬었다가 이어서 처리하고 성공 후 중지한다', async () => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([]));
+  for (let i = 0; i < 10; i++) mockCall.mockResolvedValueOnce({ data: { action: 'settle', settled: false } });
+  signal(1);
+  await flush();
+  expect(actions('settle')).toHaveLength(10);
+  expect(actions('inbox')).toHaveLength(1);
+  await jest.advanceTimersByTimeAsync(5000);
+  expect(actions('settle')).toHaveLength(11);
+  signal(2);
+  await flush();
+  expect(actions('settle')).toHaveLength(11);
+});
+
+it('긴 정산 응답을 기다리는 동안 새 결제를 먼저 반영하고 실패한 정산만 재시도한다', async () => {
+  await start();
+  let fail!: () => void;
+  mockCall.mockResolvedValueOnce(response([]))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce(response([row(1)]));
+  signal(1);
+  await flush();
+  signal(2);
+  await flush();
+  expect(actions('apply')).toHaveLength(1);
+  expect(actions('settle')).toHaveLength(1);
+  fail();
+  await jest.advanceTimersByTimeAsync(5001);
+  expect(actions('settle')).toHaveLength(2);
+  expect(actions('inbox')).toHaveLength(2);
+});
+
+it('서버 신호가 늦어도 누락분을 읽고 잘못된 응답에는 제한된 횟수만 재시도한다', async () => {
+  await start();
+  mockCall.mockResolvedValue(response([row(1), row(1)]));
+  await jest.advanceTimersByTimeAsync(300000);
+  expect(actions('inbox')).toHaveLength(4);
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(issue).toHaveBeenLastCalledWith('retry');
+  visits.retry();
+  await flush();
+  expect(actions('inbox')).toHaveLength(5);
+});
+
+it.each(['stop', 'other', 'blocked'])('복호화 중 세션이 바뀌면 적용하지 않는다 (%s)', async change => {
+  await start();
+  mockCall.mockResolvedValueOnce(response([row(1)]));
+  mockOpen.mockImplementation(async () => {
+    if (change === 'other') setClientSessionScope({ ...session, householdId: 'other' });
+    if (change === 'blocked') setClientSessionWriteBlocked(requireClientSessionScope(), true);
+    if (change === 'stop') visits.stop();
+    return 'body';
+  });
+  signal(1);
+  await jest.advanceTimersByTimeAsync(50000);
+  expect(actions('apply')).toHaveLength(0);
+  expect(actions('settle')).toHaveLength(0);
+  expect(edits).not.toHaveBeenCalled();
+});
+
+it('오프라인 동안 구독을 해제하고 온라인·네이티브 복귀 때 기존 신호라도 다시 확인한다', async () => {
+  const online = jest.spyOn(window.navigator, 'onLine', 'get');
+  try {
+    await start();
+    signal(1);
+    await flush();
+    online.mockReturnValue(false);
+    window.dispatchEvent(new Event('offline'));
+    expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    signal(2);
+    await flush();
+    expect(actions('inbox')).toHaveLength(1);
+    online.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    signal(1);
+    await flush();
+    window.dispatchEvent(new Event(ANDROID_NATIVE_RESUME_EVENT));
+    await flush();
+    expect(actions('inbox')).toHaveLength(3);
+    expect(actions('settle')).toHaveLength(1);
+    visits.stop();
+    expect(mockUnsubscribe).toHaveBeenCalledTimes(2);
+  } finally { online.mockRestore(); }
+});

@@ -7,6 +7,7 @@ import type {
   DividendPositionHistoryView,
 } from "../../../contexts/portfolio/holdings/public";
 import { createMigratedPositionHistoryReader } from "./firebaseMigratedPositionHistoryReader";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 const positionFields = [
   "householdId", "assetId", "instrumentCode", "instrumentType", "instrumentName", "market",
@@ -33,10 +34,11 @@ function iso(value: unknown): string {
 }
 
 function explicitKrxEtfPosition(
-  snapshot: firestore.QueryDocumentSnapshot,
+  snapshot: firestore.DocumentSnapshot,
   catalogEtfCodes?: ReadonlySet<string>,
 ): DividendHoldingPositionView | undefined {
   const data = snapshot.data();
+  if (!data) return;
   const instrumentCode = text(data.instrumentCode);
   const normalizedCode = instrumentCode?.toLocaleUpperCase("en-US");
   if (
@@ -82,11 +84,11 @@ function explicitKrxEtfPosition(
 }
 
 function needsCatalogClassification(
-  snapshot: firestore.QueryDocumentSnapshot,
+  snapshot: firestore.DocumentSnapshot,
 ): boolean {
   const data = snapshot.data();
   return (
-    data.market === "KRX" &&
+    data?.market === "KRX" &&
     data.lifecycleState === "active" &&
     data.instrumentType !== "etf" &&
     text(data.instrumentCode) !== undefined
@@ -181,6 +183,7 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
   constructor(
     private readonly database: firestore.Firestore,
     private readonly resolveKrxEtfCodes?: () => Promise<ReadonlySet<string>>,
+    private readonly visitHouseholdId?: string,
   ) {
     this.readMigratedPositionHistory = createMigratedPositionHistoryReader(database);
   }
@@ -197,15 +200,24 @@ export class FirebaseDividendHoldingQuery implements DividendHoldingQuery {
       if (separator < 1) throw new Error("INVALID_DIVIDEND_CURSOR");
       query = query.startAfter(input.cursor.slice(0, separator), input.cursor.slice(separator + 1));
     }
-    const snapshot = await query.limit(input.limit).select(...positionFields).get();
+    const split = !!process.env.DEVICE_ONLY_HOUSEHOLD_ID || !!this.visitHouseholdId;
+    const fields = split ? ["householdId", "instrumentCode"] : positionFields;
+    const snapshot = await query.limit(input.limit).select(...fields).get();
     const last = snapshot.docs.at(-1)?.data();
     // A target is a household/instrument group. Complete the boundary group so
     // its quantity evidence never loses positions at a database page boundary.
     const boundary = last === undefined || snapshot.size < input.limit ? [] : (await this.database.collectionGroup("positions")
       .where("market", "==", "KRX").where("lifecycleState", "==", "active")
       .where("householdId", "==", last.householdId)
-      .where("instrumentCode", "==", last.instrumentCode).select(...positionFields).get()).docs;
-    const documents = [...new Map([...snapshot.docs, ...boundary].map(document => [document.ref.path, document])).values()];
+      .where("instrumentCode", "==", last.instrumentCode).select(...fields).get()).docs;
+    const candidates = [...new Map([...snapshot.docs, ...boundary].map(document => [document.ref.path, document])).values()];
+    const refs = candidates.filter(doc => {
+      const id = doc.get("householdId");
+      return doc.ref.path.startsWith("households/" + id + "/assets/") &&
+        (this.visitHouseholdId ? id === this.visitHouseholdId : !isDeviceOnlyHousehold(id));
+    }).map(doc => doc.ref);
+    const documents = !split ? candidates : refs.length
+      ? await this.database.getAll(...refs, { fieldMask: positionFields }) : [];
     const catalogEtfCodes =
       this.resolveKrxEtfCodes !== undefined &&
       documents.some(needsCatalogClassification)

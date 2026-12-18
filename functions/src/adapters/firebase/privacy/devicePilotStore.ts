@@ -1,9 +1,12 @@
-import { FieldPath, type Firestore } from "firebase-admin/firestore";
+import { createHash, randomBytes } from "node:crypto";
+import { FieldPath, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
 import { memberCapabilities } from "../access/firebaseAccessPersistence";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
-import { probeInbox } from "./deviceOnly";
+import { isDeviceOnlyHousehold, probeInbox, seal } from "./deviceOnly";
+
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
 export class DeviceRequestError extends Error {
   constructor(readonly code: "invalid-argument" | "permission-denied" | "failed-precondition") {
@@ -21,9 +24,13 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
-  if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe") invalid();
+  if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe" &&
+      action !== "inbox" && action !== "apply" && action !== "settle" &&
+      action !== "prepare" && action !== "confirm") invalid();
   const request = object(input, ["action", "householdId", "memberId",
-    ...(action === "probe" ? ["publicKey"] : []),
+    ...(action === "apply" ? ["messageId", "body"] : []),
+    ...(action === "probe" || action === "prepare" ? ["publicKey"] : []),
+    ...(action === "confirm" ? ["messageId", "proof"] : []),
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
   const { householdId, memberId, after } = request;
   for (const part of [uid, householdId, memberId]) {
@@ -42,8 +49,9 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     const person = profile.data();
     const data = house.data();
     const actor = await adapter.resolveActor({ principalUid: uid, householdId }, { transaction, claim });
+    const write = action === "visit" || action === "apply" || action === "settle" || action === "inbox";
     const canAccess = (capabilities: readonly string[]) => capabilities.includes("household.read") &&
-      (action !== "visit" || capabilities.includes("household.write"));
+      (!write || capabilities.includes("household.write"));
     if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId ||
         actor.kind !== "active" || actor.actor.actingMemberId !== memberId ||
         !canAccess(actor.actor.capabilities) || !canAccess(memberCapabilities(member)) ||
@@ -55,12 +63,65 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     }
     // 등록 기기는 매 묶음의 읽기 권한만 확인한다. 키 조회와 정산을 실행하지 않는다.
     if (action === "authorize") return { action, householdId, memberId, principalUid: uid } as const;
+    if (action === "prepare" || action === "confirm") {
+      // 확인 기록은 본인 계정의 준비 여부만 나타낸다. 수신 공개키와 전환 설정은 여기서 바꾸지 않는다.
+      const readiness = root.collection("deviceReadiness").doc(uid);
+      const now = Date.now();
+      if (action === "prepare") {
+        if (typeof request.publicKey !== "string") invalid();
+        const messageId = randomBytes(32).toString("hex");
+        const proof = randomBytes(32).toString("hex");
+        const body = JSON.stringify(["device-prepare-v1", householdId, messageId, proof]);
+        let packet;
+        try { packet = seal(request.publicKey, householdId, messageId, body).packet; }
+        catch { return invalid(); }
+        transaction.set(readiness, { memberId, messageId, proofHash: digest(proof),
+          keyHash: digest(request.publicKey), expiresAt: Timestamp.fromMillis(now + 120_000) });
+        return { action, messageId, packet } as const;
+      }
+      const { messageId, proof } = request;
+      if (typeof messageId !== "string" || !/^[0-9a-f]{64}$/.test(messageId) ||
+          typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof)) invalid();
+      const prior = (await transaction.get(readiness)).data();
+      if (prior?.memberId !== memberId || prior.messageId !== messageId || prior.proofHash !== digest(proof) ||
+          !(prior.expiresAt instanceof Timestamp) || prior.expiresAt.toMillis() <= now) {
+        throw new DeviceRequestError("failed-precondition");
+      }
+      transaction.set(readiness, { memberId, keyHash: prior.keyHash, confirmedAt: Timestamp.fromMillis(now),
+        expiresAt: Timestamp.fromMillis(now + 7 * 86400_000) });
+      return { action, ready: true } as const;
+    }
     if (action === "probe") {
       if (typeof request.publicKey !== "string") invalid();
       try { return { action, ...probeInbox(request.publicKey, householdId) } as const; }
       catch { return invalid(); }
     }
     if (action === "visit") return { action, householdId } as const;
+    if (action === "inbox" || action === "apply" || action === "settle") {
+      const settings = config.data();
+      if (!isDeviceOnlyHousehold(householdId) || settings?.inboxReady !== true ||
+          typeof settings.inboxPublicKey !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(settings.inboxPublicKey)) {
+        throw new DeviceRequestError("failed-precondition");
+      }
+      if (action === "inbox") {
+        const page = await transaction.get(root.collection("deviceCaptureInbox")
+          .where("status", "==", "stored").orderBy("createdAt", "asc").limit(10));
+        const rows = page.docs.map(doc => {
+          const entry = doc.data();
+          if (entry.householdId !== householdId || entry.messageId !== doc.id || !/^[a-f0-9]{64}$/.test(doc.id) ||
+              !entry.packet || typeof entry.packet.ciphertext !== "string" || typeof entry.packet.iv !== "string" ||
+              typeof entry.packet.ephemeral !== "string") throw new DeviceRequestError("failed-precondition");
+          const { ephemeral, iv, ciphertext } = entry.packet;
+          return { messageId: doc.id, packet: { ephemeral, iv, ciphertext } };
+        });
+        return { action, rows } as const;
+      }
+      if (action === "settle") return { action, householdId, memberId } as const;
+      const { messageId, body } = request;
+      if (typeof messageId !== "string" || !/^[a-f0-9]{64}$/.test(messageId) ||
+          typeof body !== "string" || !body || Buffer.byteLength(body) > 750_000) invalid();
+      return { action, householdId, memberId, messageId, body } as const;
+    }
     let pilot;
     try { pilot = parseDevicePublicKey(request.devicePublicKey); } catch { return invalid(); }
     // 날짜가 누락되거나 손상된 마감도 건너뛰지 않도록 문서 ID를 기준으로 넘깁니다.
@@ -79,5 +140,5 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
       return { localDate: doc.id, sealed: sealDevicePayload(pilot, householdId, "asset-closing:" + doc.id, closing) };
     });
     return { action, rows } as const;
-  }, { readOnly: true });
+  }, action === "prepare" || action === "confirm" ? { readOnly: false } : { readOnly: true });
 }

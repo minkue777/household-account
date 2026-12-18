@@ -3,6 +3,7 @@ import type { ClientSessionScope } from '@/composition/clientSessionScope';
 // 아직 등록하지 않은 사용자의 첫 화면에서는 복구 모듈과 IndexedDB를 열지 않습니다.
 // 표시는 조회 최적화에만 사용하며 매번 실제 키와 서버 권한을 별도로 검사합니다.
 const names = new WeakMap<ClientSessionScope, Promise<string>>();
+export const RECOVERY_CHANGE_EVENT = 'household:recovery-changed';
 function marker(scope: ClientSessionScope) {
   const prior = names.get(scope);
   if (prior) return prior;
@@ -26,6 +27,8 @@ export async function recoveryEnabled(scope: ClientSessionScope) {
 
 export async function markRecovery(scope: ClientSessionScope, enabled: boolean) {
   const name = await marker(scope);
+  const previous = window.localStorage.getItem(name);
   if (enabled) window.localStorage.setItem(name, '1');
   else window.localStorage.removeItem(name);
+  if ((previous === '1') !== enabled) window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
 }

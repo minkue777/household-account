@@ -177,12 +177,12 @@ object QuickEditCommandDelivery {
         if (pending.failureNotificationPendingCount == 0) return pending
         var changed = false
         pending.failuresAwaitingNotification.forEach { entry ->
-            if (QuickEditCommandFailureNotifier.show(context, entry)) {
+            if (QuickEditNotifications.show(context, entry)) {
                 box.markFailureNotificationDelivered(entry.envelope.commandId)
                 changed = true
             }
         }
-        if (box.hasUnrecoverableLossNotificationPending() && QuickEditCommandFailureNotifier.showUnrecoverableLoss(context)) {
+        if (box.hasUnrecoverableLossNotificationPending() && QuickEditNotifications.showUnrecoverableLoss(context)) {
             box.acknowledgeUnrecoverableLossNotification()
             changed = true
         }
@@ -230,9 +230,20 @@ class QuickEditCommandDeliveryWorker(
     }
 }
 
-private object QuickEditCommandFailureNotifier {
+internal object QuickEditNotifications {
     private const val CHANNEL_ID = "quick_edit_command_failures"
     private const val CHANNEL_NAME = "빠른 편집 처리 오류"
+    private const val PENDING_WEB_ID = 0x51454F43
+
+    fun showPendingWebEdit(context: Context, intent: Intent) = showNotification(
+        context, PENDING_WEB_ID, "확인할 결제가 있습니다", "가계부를 열어 새 결제를 반영해 주세요.",
+        channelId = "quick_edit_device_pending", channelName = "기기 결제 확인",
+        intent = intent
+    )
+
+    fun clearPendingWebEdit(context: Context) {
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(PENDING_WEB_ID) }
+    }
 
     fun show(context: Context, entry: QuickEditCommandOutboxEntry): Boolean =
         showNotification(
@@ -253,7 +264,12 @@ private object QuickEditCommandFailureNotifier {
         context: Context,
         notificationId: Int,
         title: String,
-        text: String
+        text: String,
+        channelId: String = CHANNEL_ID,
+        channelName: String = CHANNEL_NAME,
+        intent: Intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
     ): Boolean = runCatching {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -271,13 +287,13 @@ private object QuickEditCommandFailureNotifier {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
+                channelId,
+                channelName,
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
         if (
-            manager.getNotificationChannel(CHANNEL_ID)?.importance ==
+            manager.getNotificationChannel(channelId)?.importance ==
             NotificationManager.IMPORTANCE_NONE
         ) {
             return@runCatching false
@@ -286,12 +302,10 @@ private object QuickEditCommandFailureNotifier {
         val pendingIntent = PendingIntent.getActivity(
             context,
             notificationId,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(text)

@@ -10,6 +10,7 @@ import { getClientSessionScope } from '@/composition/clientSessionScope';
 import { assertSessionCommandAllowed, type HouseholdCommandTransport } from './householdCommandClient';
 import { getFidSafeFirebaseFunctions } from './fidSafeFirebaseFunctions';
 import { withFirebaseCallableRecovery } from './firebaseCallableRecovery';
+import { sendWithDevice } from './deviceTransport';
 
 const ENDPOINT = 'executeHouseholdCommand';
 
@@ -18,12 +19,12 @@ export class FirebaseCallableCommandTransport implements HouseholdCommandTranspo
     envelope: HouseholdCommandEnvelope<Name>
   ): Promise<HouseholdCommandOutcome<HouseholdCommandResults[Name]>> {
     const callable = httpsCallable<
-      HouseholdCommandEnvelope<Name>,
+      unknown,
       unknown
     >(getFidSafeFirebaseFunctions(), ENDPOINT);
     const response = await withFirebaseCallableRecovery(() => {
       assertSessionCommandAllowed(envelope.command, getClientSessionScope());
-      return callable(envelope);
+      return sendWithDevice(envelope, payload => callable(payload));
     });
     return parseHouseholdCommandWireResponse<HouseholdCommandResults[Name]>(
       response.data,

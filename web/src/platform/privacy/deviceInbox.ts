@@ -32,7 +32,7 @@ async function exchange(key: CryptoKey, peer: Uint8Array<ArrayBuffer>) {
 
 async function openPacket(key: CryptoKey, householdId: string, publicKey: string, messageId: string, packet: InboxPacket) {
   if (typeof messageId !== 'string' || !/^[a-f0-9]{64}$/.test(messageId) || Object.keys(packet).length !== 3
-    || !['ephemeral', 'iv', 'ciphertext'].every(name => Object.hasOwn(packet, name))) throw new Error();
+    || !['ephemeral', 'iv', 'ciphertext'].every(name => Object.prototype.hasOwnProperty.call(packet, name))) throw new Error();
   const { ephemeral, iv: encodedIv, ciphertext } = packet;
   if (ephemeral.length !== 43 || encodedIv.length !== 16 || ciphertext.length > 8_000_000) throw new Error();
   const iv = decode(encodedIv);

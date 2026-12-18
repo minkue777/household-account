@@ -1,11 +1,13 @@
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import { getTodayLocalDate } from '@/lib/utils/date';
+import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
 import { checkDeviceSession, settleDeviceVisit } from '@/platform/functions-api/devicePrivacy';
+import type { DeviceInboxIssue, startDeviceInboxSync } from './deviceInboxSync';
 
 // 진행 중이거나 성공한 정산만 같은 로그인·서울 날짜 안에서 재사용합니다.
-const visits = new WeakMap<ClientSessionScope, { day: string; job: Promise<void> }>();
+const visits = new WeakMap<ClientSessionScope, { day: string; job: Promise<boolean> }>();
 
-export async function visitDevice(scope: ClientSessionScope): Promise<void> {
+export async function visitDevice(scope: ClientSessionScope): Promise<boolean> {
   checkDeviceSession(scope);
   const day = getTodayLocalDate();
   const existing = visits.get(scope);
@@ -18,22 +20,59 @@ export async function visitDevice(scope: ClientSessionScope): Promise<void> {
   return job;
 }
 
-export function startDeviceVisits(scope: ClientSessionScope) {
+export function startDeviceVisits(
+  scope: ClientSessionScope, report: (issue?: DeviceInboxIssue) => void, onNewExpenses: (ids: string[]) => void,
+) {
   let timer: number;
-  function onResume() {
+  let generation = 0;
+  let inbox: ReturnType<typeof startDeviceInboxSync> | undefined;
+  async function resume(attempt: number) {
+    const id = ++generation;
     window.clearTimeout(timer);
-    if (document.visibilityState === 'hidden') return;
-    void visitDevice(scope).catch(() => {
-      // 다음 접속·온라인 복귀·서울 자정에 누락된 정기지출을 다시 확인합니다.
-    });
+    if (document.visibilityState === 'hidden' || !navigator.onLine) {
+      inbox?.pause();
+      return;
+    }
     timer = window.setTimeout(onResume, 86400000 - ((Date.now() + 9 * 3600000) % 86400000) + 1000);
+    try {
+      const selected = await visitDevice(scope);
+      if (id !== generation) return;
+      if (!selected) {
+        inbox?.pause();
+        inbox = undefined;
+        report();
+        return;
+      }
+      if (!inbox) {
+        const { startDeviceInboxSync } = await import('./deviceInboxSync');
+        if (id !== generation) return;
+        checkDeviceSession(scope);
+        inbox = startDeviceInboxSync(scope, report, onNewExpenses);
+      }
+      inbox.resume();
+    } catch {
+      if (id !== generation) return;
+      inbox?.pause();
+      if (attempt < 2) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => void resume(attempt + 1), attempt === 0 ? 5000 : 30000);
+      } else report('retry');
+    }
   }
+  function onResume() { void resume(0); }
   document.addEventListener('visibilitychange', onResume);
   window.addEventListener('online', onResume);
+  window.addEventListener('offline', onResume);
+  window.addEventListener(ANDROID_NATIVE_RESUME_EVENT, onResume);
   onResume();
-  return () => {
+  function stop() {
+    generation++;
     window.clearTimeout(timer);
+    inbox?.pause();
     document.removeEventListener('visibilitychange', onResume);
     window.removeEventListener('online', onResume);
-  };
+    window.removeEventListener('offline', onResume);
+    window.removeEventListener(ANDROID_NATIVE_RESUME_EVENT, onResume);
+  }
+  return { stop, retry: onResume };
 }

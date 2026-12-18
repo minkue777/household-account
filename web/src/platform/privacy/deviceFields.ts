@@ -100,7 +100,7 @@ export async function openDeviceFields(
       }
       const values: Record<string, unknown> = {};
       for (const { name, bytes } of encrypted) {
-        if (!Object.hasOwn(map, name)) throw new Error();
+        if (!Object.prototype.hasOwnProperty.call(map, name)) throw new Error();
         values[name] = await openField(path, name, decodeDeviceBase64(map[name]), bytes.subarray(16));
       }
       return values;

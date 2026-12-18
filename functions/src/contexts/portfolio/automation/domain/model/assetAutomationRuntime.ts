@@ -43,6 +43,7 @@ export type AssetAutomationTargetResult =
       readonly targetId: string;
       readonly code:
         | "HOUSEHOLD_NOT_ACTIVE"
+        | "DEVICE_VISIT_REQUIRED"
         | "ASSET_NOT_ACTIVE"
         | "PLAN_NOT_DUE"
         | "PLAN_NOT_RUNNABLE"

@@ -1,6 +1,8 @@
 import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
-import { authorizeDeviceRead, checkDeviceSession, probeDeviceInbox } from '@/platform/functions-api/devicePrivacy';
+import {
+  authorizeDeviceRead, checkDeviceSession, confirmInboxPreparation, requestInboxChallenge,
+} from '@/platform/functions-api/devicePrivacy';
 import { readRecoveryChallenge } from '@/platform/read-model/firestoreReadModel';
 import { markRecovery, recoveryEnabled } from './recoveryMarker';
 import {
@@ -66,18 +68,38 @@ export async function activeRecoveryKey(scope: ClientSessionScope) {
   return key;
 }
 
-/** 실제 알림과 등록 상태는 건드리지 않고, 새 공개키로 봉인한 확인 문구만 검증합니다. */
-export async function probeRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
+async function openInboxChallenge(scope: ClientSessionScope, action: 'probe' | 'prepare', current: () => boolean) {
   const key = await activeRecoveryKey(scope);
   if (!key) throw new Error('RECOVERY_KEY_MISSING');
   const { createInboxReceiver } = await import('./deviceInbox');
   const receiver = await createInboxReceiver(key, scope.householdId);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
-  const { messageId, packet } = await probeDeviceInbox(scope, receiver.publicKey);
+  const { messageId, packet } = await requestInboxChallenge(scope, action, receiver.publicKey);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
   const text = await receiver.open(messageId, packet);
   checkDeviceSession(scope);
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  return { messageId, text };
+}
+
+/** 실제 알림과 등록 상태는 건드리지 않고, 새 공개키로 봉인한 확인 문구만 검증합니다. */
+export async function probeRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
+  const { messageId, text } = await openInboxChallenge(scope, 'probe', current);
   if (text !== JSON.stringify(['device-check-v1', scope.householdId, messageId])) throw new Error('DEVICE_PROBE_INVALID');
+}
+
+export async function prepareRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  await verifyRecovery(scope);
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  const { messageId, text } = await openInboxChallenge(scope, 'prepare', current);
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { throw new Error('DEVICE_PREPARE_INVALID'); }
+  if (!Array.isArray(body) || body.length !== 4 || body[0] !== 'device-prepare-v1' ||
+    body[1] !== scope.householdId || body[2] !== messageId ||
+    typeof body[3] !== 'string' || !/^[a-f0-9]{64}$/.test(body[3])) throw new Error('DEVICE_PREPARE_INVALID');
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  await confirmInboxPreparation(scope, messageId, body[3]);
 }
 
 export async function readLocalFields(scope: ClientSessionScope, items: Parameters<typeof openLocalFields>[2]) {

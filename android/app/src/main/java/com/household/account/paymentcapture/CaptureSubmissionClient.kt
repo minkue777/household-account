@@ -14,7 +14,8 @@ data class CaptureBranchReceipt(
 data class CaptureSubmissionReceipt(
     val completion: String,
     val transaction: CaptureBranchReceipt?,
-    val balance: CaptureBranchReceipt?
+    val balance: CaptureBranchReceipt?,
+    val quickEditPending: Boolean = false
 )
 
 interface CaptureSubmissionClient {
@@ -61,7 +62,11 @@ class CallableCaptureSubmissionClient(
         return CaptureSubmissionReceipt(
             completion = completion,
             transaction = transaction,
-            balance = balance
+            balance = balance,
+            // 승인은 서버 파서가 판정합니다. 기기에 확정 거래나 원문을 추가로 저장하지 않습니다.
+            quickEditPending = envelope is RawNotificationEnvelopeV1 && completion == "terminal" &&
+                transaction == null && balance == null && result["observationId"] == envelope.observationId &&
+                result["deviceProcessing"] == "queued" && result["quickEditPending"] == true
         )
     }
 

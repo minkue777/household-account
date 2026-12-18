@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, webcrypto } from "node:crypto";
+import { createHash, randomBytes, webcrypto } from "node:crypto";
 import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -41,7 +41,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { prepareRecovery, verifyRecovery, withRecovery } = await import("./device-recovery.mjs");
+const { prepareRecovery, verifyRecovery, withRecovery, stageDeviceInbox } = await import("./device-recovery.mjs");
 hooks.deregister();
 
 test("기존 이관 백업은 가구 키와 별도로 백업용 KMS 권한이 있어야 생성 및 복구할 수 있습니다", async t => {
@@ -103,8 +103,13 @@ function fakeStore(docs, reads) {
   return {
     collection: name => new Query(name), doc: reference,
     runTransaction(action, options) {
-      assert.deepEqual(options, { readOnly: true });
-      return action({ get });
+      if (options) assert.deepEqual(options, { readOnly: true });
+      const update = (target, values) => {
+        assert.equal(options, undefined);
+        assert.equal(target.path, "operations/devicePrivacyPilot");
+        Object.assign(docs.get(target.path), values);
+      };
+      return action({ get, update });
     },
   };
 }
@@ -161,6 +166,39 @@ async function fixture(t) {
   harness.current = f;
   return f;
 }
+
+test("모든 활성 계정의 확인과 백업에서 유도한 공개키가 일치해야만 수신 설정을 준비합니다", async t => {
+  const f = await fixture(t);
+  await prepareRecovery(f.options);
+  const stage = () => stageDeviceInbox(f.options);
+  const master = await webcrypto.subtle.importKey("raw", f.key, "HKDF", false, ["deriveBits"]);
+  const seed = await webcrypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32),
+    info: Buffer.from(JSON.stringify(["device-inbox-private-v1", id])) }, master, 256);
+  const x = await webcrypto.subtle.importKey("pkcs8",
+    Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), Buffer.from(seed)]), "X25519", true, ["deriveBits"]);
+  const { x: publicKey } = await webcrypto.subtle.exportKey("jwk", x);
+  const keyHash = createHash("sha256").update(publicKey).digest("hex");
+  const ready = { confirmedAt: now, expiresAt: Timestamp.fromMillis(now.toMillis() + 7 * 86400_000), keyHash };
+  for (const memberId of ["a", "b"]) {
+    f.docs.set(root + "/memberships/" + memberId, { principalUid: memberId, memberId,
+      householdId: id, status: "active", lifecycleState: "active" });
+  }
+  f.docs.set(root + "/deviceReadiness/a", { ...ready, memberId: "a" });
+  await assert.rejects(stage(), /DEVICE_NOT_READY/);
+  f.docs.set(root + "/deviceReadiness/b", { ...ready, memberId: "b", keyHash: "wrong" });
+  await assert.rejects(stage(), /DEVICE_NOT_READY/);
+  f.docs.set(root + "/deviceReadiness/b", { ...ready, memberId: "b", expiresAt: now });
+  await assert.rejects(stage(), /DEVICE_NOT_READY/);
+  assert.equal(f.config.inboxReady, undefined);
+  f.docs.set(root + "/deviceReadiness/b", { ...ready, memberId: "b" });
+  assert.deepEqual(await stage(), { staged: true, accounts: 2 });
+  assert.equal(f.config.inboxPublicKey, publicKey);
+  assert.equal(f.config.inboxReady, true);
+  f.config.inboxPublicKey = "changed";
+  await assert.rejects(stage(), /KEY_MISMATCH/);
+  assert.equal(f.config.inboxPublicKey, "changed");
+  assert.equal(f.calls, 1);
+});
 
 test("한 번만 키를 열고 두 사본을 대조하며 브라우저에서 기존 키를 복원합니다", async t => {
   const f = await fixture(t);

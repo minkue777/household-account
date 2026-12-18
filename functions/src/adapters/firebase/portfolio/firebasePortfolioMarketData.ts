@@ -263,7 +263,7 @@ export class FirebasePortfolioMarketData implements PortfolioMarketQuotePort {
   }
 
   async getQuote(
-    target: PortfolioMarketTarget,
+    target: Pick<PortfolioMarketTarget, "market" | "instrumentCode" | "instrumentType">,
   ): Promise<PortfolioMarketQuoteResult> {
     switch (target.market) {
       case "KRX":

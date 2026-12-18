@@ -18,7 +18,7 @@ export function probeInbox(publicKey: string, householdId: string) {
   return { messageId, ...seal(publicKey, householdId, messageId, payload) };
 }
 
-function seal(publicKey: string, householdId: string, messageId: string, payload: string) {
+export function seal(publicKey: string, householdId: string, messageId: string, payload: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(publicKey) || Buffer.from(publicKey, "base64url").toString("base64url") !== publicKey ||
       !/^[a-f0-9]{64}$/.test(messageId) || !householdId) {
     throw new Error("DEVICE_INBOX_INVALID");

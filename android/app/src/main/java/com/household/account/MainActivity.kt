@@ -36,6 +36,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.household.account.quickedit.QuickEditCoordinator
+import com.household.account.quickedit.PendingWebQuickEdit
 import com.household.account.quickedit.QuickEditCommandDelivery
 import com.household.account.quickedit.QuickEditUpdateFeedbackBridge
 import com.household.account.util.HouseholdPreferences
@@ -170,6 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        PendingWebQuickEdit.onResume(applicationContext)
         val shouldRefresh = resumeRefreshGate.shouldRefreshContent()
         if (webView == null && rendererRecoveryJob != null) {
             scheduleRendererRecovery()
@@ -185,6 +187,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             QuickEditCoordinator.resumePending(applicationContext)
         }
+    }
+
+    override fun onPause() {
+        PendingWebQuickEdit.onPause()
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

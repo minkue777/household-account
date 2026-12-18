@@ -4,6 +4,15 @@ export function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+// 시세만 연속해서 갱신된 경우 마지막 실질 변경의 버전을 유지합니다.
+// 매매·수량 수정 등으로 버전이 하나라도 건너뛰면 이전 범위는 자동으로 무효가 됩니다.
+export function holdingVersion(data: FirebaseFirestore.DocumentData) {
+  const version = safeVersion(data);
+  const range = data.quoteVersionRange;
+  return range?.to === version && Number.isSafeInteger(range.from) && range.from > 0 && range.from < version
+    ? Number(range.from) : version;
+}
+
 export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value === null || typeof value !== "object") {

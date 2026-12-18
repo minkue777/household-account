@@ -57,6 +57,21 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /deviceSignals/{signal} {
+        allow get: if signal == 'captures' && activeMembership(householdId)
+          && get(/databases/$(database)/documents/households/$(householdId)).data.get('devicePilot', false) == true
+          && get(/databases/$(database)/documents/households/$(householdId)).data.get('encryptionVersion', 0) == 1;
+        allow list, write: if false;
+      }
+
+      match /deviceWork/{principalUid}/sessions/{session} {
+        allow get: if signedIn() && request.auth.uid == principalUid && activeMembership(householdId)
+          && session.matches('[a-f0-9]{64}')
+          && get(/databases/$(database)/documents/households/$(householdId)).data.get('devicePilot', false) == true
+          && get(/databases/$(database)/documents/households/$(householdId)).data.get('encryptionVersion', 0) == 1;
+        allow list, write: if false;
+      }
+
       match /memberships/{principalUid} {
         allow read: if signedIn()
           && request.auth.uid == principalUid

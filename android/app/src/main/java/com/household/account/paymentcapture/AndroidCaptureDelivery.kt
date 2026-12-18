@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.await
 import com.household.account.quickedit.QuickEditCoordinator
+import com.household.account.quickedit.PendingWebQuickEdit
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import com.household.account.session.NativeMembershipResolution
 import com.household.account.session.NativeMembershipResolver
@@ -79,7 +80,7 @@ object AndroidCaptureDelivery {
                     enqueueFollowUps(context, scope, followUps)
                 },
                 onFailure = reportFailure
-            )
+            )?.also { if (it.pendingWebEdits.isNotEmpty()) PendingWebQuickEdit.present(context, recipient) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -103,12 +104,13 @@ object AndroidCaptureDelivery {
                 enqueueFollowUps(context, scope, followUps)
             },
             onFailure = ::logFailure
-        )
+        ).also { if (recipient != null && it.pendingWebEdits.isNotEmpty()) PendingWebQuickEdit.present(context, recipient) }
     }
 
     suspend fun purgeForSessionTransition(context: Context, previousScope: CaptureSessionScope? = currentScope(context)) {
         try {
             queue(context).purgeForSessionTransition(previousScope)
+            PendingWebQuickEdit.clear(context)
             QuickEditCoordinator.purgeForSessionTransition(context, previousScope)
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).await()
         } catch (error: Exception) {

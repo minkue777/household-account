@@ -16,6 +16,7 @@ import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutb
 import { recurringLedgerDocument } from "../ledger/ledgerDocumentMapping";
 import { privateFieldNames } from "../privacy/fieldPolicy";
 import { wasEncryptedField } from "../privacy/protectedFirestore";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -158,8 +159,8 @@ export class FirebaseRecurringFinanceUnitOfWork
       canonicalQuery = canonicalQuery.startAfter(input.afterPlanId);
       legacyQuery = legacyQuery.startAfter(input.afterPlanId);
     }
-    const visit = this.onlyHouseholdId !== undefined;
-    const read = (query: firestore.Query) => (visit ? query.select(...scheduleFields) : query).get();
+    const scheduleOnly = this.onlyHouseholdId !== undefined || !!process.env.DEVICE_ONLY_HOUSEHOLD_ID;
+    const read = (query: firestore.Query) => (scheduleOnly ? query.select(...scheduleFields) : query).get();
     const [canonical, legacy] = await Promise.all([read(canonicalQuery), read(legacyQuery)]);
     const documents = new Map<string, firestore.DocumentSnapshot>();
     for (const doc of canonical.docs) documents.set(text(doc.data(), "planId") ?? doc.id, doc);
@@ -177,7 +178,7 @@ export class FirebaseRecurringFinanceUnitOfWork
       if (householdId) checks.push(this.database.collection("households").doc(householdId).collection("recurringPlans").doc(doc.id));
     }
     if (checks.length) {
-      const originals = visit
+      const originals = scheduleOnly
         ? await this.database.getAll(...checks, { fieldMask: scheduleFields })
         : await this.database.getAll(...checks);
       for (const doc of originals) {
@@ -187,7 +188,9 @@ export class FirebaseRecurringFinanceUnitOfWork
     return {
       plans: page.flatMap(id => {
         const doc = documents.get(id)!;
-        return (visit ? mapSchedule(doc.id, doc.data()) : mapPlan(doc)) ?? [];
+        const owner = doc.get("householdId");
+        if (this.onlyHouseholdId === undefined ? isDeviceOnlyHousehold(owner) : owner !== this.onlyHouseholdId) return [];
+        return (scheduleOnly ? mapSchedule(doc.id, doc.data()) : mapPlan(doc)) ?? [];
       }),
       ...(page.length === input.limit ? { nextCursor: page.at(-1)! } : {}),
     };

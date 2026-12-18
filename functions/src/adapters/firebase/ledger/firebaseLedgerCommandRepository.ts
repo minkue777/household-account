@@ -14,6 +14,7 @@ import type {
   LedgerTransactionView,
 } from "../../../contexts/household-finance/ledger/domain/model/ledgerTransaction";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 import { firestoreTtlAfter } from "../shared/firestoreTtl";
 import { ledgerTransactionDocument as transactionDocument } from "./ledgerDocumentMapping";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
@@ -32,6 +33,10 @@ function receiptId(householdId: string, commandId: string): string {
   return createHash("sha256")
     .update(`${householdId}\u0000${commandId}`, "utf8")
     .digest("hex");
+}
+
+export function ledgerCommandEventId(householdId: string, commandId: string): string {
+  return `${receiptId(householdId, commandId)}-ledger`;
 }
 
 export function manualLedgerTransactionId(commandId: string): string {
@@ -199,7 +204,7 @@ export class FirebaseLedgerCommandRepository extends FirebaseLedgerTransactionRe
       .doc(this.householdId)
       .collection("ledgerTransactions")
       .doc(input.transaction.transactionId);
-    const eventId = `${receiptId(this.householdId, input.commandId)}-ledger`;
+    const eventId = ledgerCommandEventId(this.householdId, input.commandId);
 
     try {
       return await this.database.runTransaction(async (unitOfWork) => {
@@ -283,7 +288,11 @@ export class FirebaseLedgerCommandRepository extends FirebaseLedgerTransactionRe
           occurredAt: input.occurredAt,
           correlationId: input.commandId,
           causationId: input.commandId,
-          payload: { ...input.event },
+          payload: {
+            ...input.event,
+            ...(input.event.type === "HouseholdNotificationRequested.v1" && isDeviceOnlyHousehold(this.householdId)
+              ? { deviceDelivery: true } : {}),
+          },
         });
         unitOfWork.create(receiptReference, {
           householdId: this.householdId,

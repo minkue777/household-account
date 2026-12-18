@@ -5,6 +5,10 @@ import { principalClaimId } from "../../../src/adapters/firebase/access/firebase
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createSessionKey, openDevicePayload } from "../../../../web/src/platform/privacy/deviceKeys";
+import { createInboxReceiver } from "../../../../web/src/platform/privacy/deviceInbox";
+import { processDeviceBatch } from "../../../../web/src/platform/privacy/deviceWorkFields";
+import { receiveDeviceAnswer, withDeviceOperation } from "../../../src/bootstrap/deviceOperation";
+import { createHash, randomBytes } from "node:crypto";
 
 const projectId = "demo-household-device-pilot";
 const householdId = "selected";
@@ -62,10 +66,148 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
   });
 
   const run = (request: unknown) => accessDevicePilot(db, uid, request);
+  it("전환 준비는 본인의 확인 문구만 한 번 받아 지문만 기록하고 전환 설정은 바꾸지 않는다", async () => {
+    const key = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(1), "HKDF", false, ["deriveKey"]);
+    const receiver = await createInboxReceiver(key, householdId);
+    const prepare = { action: "prepare", householdId, memberId, publicKey: receiver.publicKey };
+    const challenge = await run(prepare);
+    if (challenge.action !== "prepare") throw new Error();
+    const { messageId, packet } = challenge;
+    const body = JSON.parse(await receiver.open(messageId, packet));
+    expect(body.slice(0, 3)).toEqual(["device-prepare-v1", householdId, messageId]);
+    const confirm = { action: "confirm", householdId, memberId, messageId, proof: body[3] };
+    await expect(run({ ...confirm, proof: "0".repeat(64) })).rejects.toMatchObject({ code: "failed-precondition" });
+    await expect(accessDevicePilot(db, "account-b", { ...confirm, memberId: "member-b" })).rejects.toThrow();
+    expect(await run(confirm)).toEqual({ action: "confirm", ready: true });
+    await expect(run(confirm)).rejects.toThrow();
+    const doc = (await raw.doc(root + "/deviceReadiness/" + uid).get()).data()!;
+    expect(doc).toEqual({ memberId, keyHash: createHash("sha256").update(receiver.publicKey).digest("hex"),
+      confirmedAt: expect.anything(), expiresAt: expect.anything() });
+    expect(doc.expiresAt.toMillis() - doc.confirmedAt.toMillis()).toBe(7 * 86400_000);
+    expect((await raw.doc("operations/devicePrivacyPilot").get()).data()).toEqual({ version: 1, householdId });
+  });
+  it("세션이 뒤바뀌거나 응답이 훼손되면 기기 요청 전체를 취소하고 교환 문서를 지운다", async () => {
+    const key = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(1), "HKDF", false, ["deriveKey"]);
+    const receiver = await createInboxReceiver(key, householdId);
+    const session = randomBytes(32).toString("hex");
+    const ref = raw.doc(root + "/deviceWork/" + uid + "/sessions/" + session);
+    const path = root + "/ledgerTransactions/unchanged";
+    await db.doc(path).set({ householdId, amountInWon: 2000 });
+    const original = (await raw.doc(path).get()).data();
+    await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: receiver.publicKey });
+    const failures: unknown[] = [];
+    const seen = new Set<string>();
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    const stop = ref.onSnapshot(snap => {
+      const item = snap.data();
+      if (!item || item.answer || seen.has(item.messageId)) return;
+      seen.add(item.messageId);
+      void (async () => {
+        const body = await receiver.open(item.messageId, item.packet);
+        await expect(processDeviceBatch(key, householdId, "wrong-session", body)).rejects.toThrow();
+        const answer = randomBytes(80).toString("base64url");
+        await receiveDeviceAnswer(db, uid, { action: "answer", householdId, memberId, messageId: item.messageId, session, answer });
+      })().catch(error => failures.push(error));
+    });
+    try {
+      await expect(withDeviceOperation(db, uid, { householdId, deviceOperation: { session, memberId } },
+        () => db.doc(path).update({ amountInWon: 4000 }))).rejects.toThrow();
+      expect(seen.size).toBe(1);
+      expect(failures).toEqual([]);
+      expect((await raw.doc(path).get()).data()).toEqual(original);
+      expect((await ref.get()).exists).toBe(false);
+    } finally {
+      stop();
+      vi.unstubAllEnvs();
+    }
+  }, 30000);
+
+  it("가구 키 조회 없이 실제 웹 기기가 기존 지출을 열고 수정 값을 같은 형식으로 저장한다", async () => {
+    const master = new Uint8Array(32).fill(1);
+    const key = await crypto.subtle.importKey("raw", master, "HKDF", false, ["deriveKey"]);
+    const receiver = await createInboxReceiver(key, householdId);
+    const session = randomBytes(32).toString("hex");
+    const path = root + "/ledgerTransactions/entry";
+    const initial = { householdId, amountInWon: 8750, merchant: "기존 가맹점", accountingDate: "2026-12-15" };
+    await db.doc(path).set(initial);
+    await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: receiver.publicKey });
+    const kms = { wrap: vi.fn(async () => { throw new Error("WRAP"); }), unwrap: vi.fn(async () => { throw new Error("UNWRAP"); }) };
+    const active = privacyFirestore(raw, kms);
+    const ref = raw.doc(root + "/deviceWork/" + uid + "/sessions/" + session);
+    const command = { householdId, deviceOperation: { memberId, session } };
+    const handled = new Set<string>();
+    const errors: string[] = [];
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    const stop = ref.onSnapshot(snapshot => {
+      const data = snapshot.data();
+      if (!data || data.answer || handled.has(data.messageId)) return;
+      const { messageId, packet } = data;
+      handled.add(messageId);
+      void (async () => {
+        expect(JSON.stringify(data)).not.toMatch(/8750|수정 가맹점|기존 가맹점/);
+        const body = await receiver.open(messageId, packet);
+        const aad = JSON.stringify(["device-work-v1", householdId, memberId, uid, session, messageId]);
+        const answer = await processDeviceBatch(key, householdId, aad, body);
+        const response = { action: "answer", householdId, memberId, messageId, session, answer };
+        await expect(receiveDeviceAnswer(active, "outsider", response)).rejects.toMatchObject({ code: "permission-denied" });
+        await receiveDeviceAnswer(active, uid, response);
+      })().catch((err: Error) => errors.push(err.message));
+    });
+    try {
+      const entry = active.doc(path);
+      await expect(entry.get()).rejects.toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+      await withDeviceOperation(active, uid, command, async request => {
+        expect(request).toEqual({ householdId });
+        await active.runTransaction(async tx => {
+          const original = (await tx.get(entry)).data()!;
+          expect(original).toEqual(initial);
+          tx.update(entry, { merchant: "수정 가맹점", amountInWon: original.amountInWon + 250 });
+        });
+      });
+      expect(errors).toEqual([]);
+      expect(handled.size).toBe(2);
+      expect((await ref.get()).exists).toBe(false);
+      expect(kms.unwrap).not.toHaveBeenCalled();
+      expect(kms.wrap).not.toHaveBeenCalled();
+      expect((await raw.doc(path).get()).data()).not.toHaveProperty("merchant");
+      await expect(withDeviceOperation(active, "outsider", command, async () => true)).rejects.toMatchObject({ code: "permission-denied" });
+    } finally {
+      stop();
+      vi.unstubAllEnvs();
+    }
+    expect((await db.doc(path).get()).data()).toEqual({ ...initial, merchant: "수정 가맹점", amountInWon: 9000 });
+  }, 40000);
   const page = (after = "", device = first) => ({ ...visit, action: "page", devicePublicKey: device.publicKey, after });
   async function rejected(request: unknown, code: DeviceRequestError["code"]) {
     await expect(run(request)).rejects.toMatchObject({ code });
   }
+
+  it("수신함은 해당 가구의 저장 순서대로 미처리 봉투 10건만 권한을 재검사해서 전달한다", async () => {
+    const request = { ...visit, action: "inbox" };
+    const packet = { ephemeral: "temp", iv: "iv", ciphertext: "sealed" };
+    await raw.doc("operations/devicePrivacyPilot").update({ inboxReady: true, inboxPublicKey: "A".repeat(43) });
+    await rejected(request, "failed-precondition");
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    try {
+      const batch = raw.batch();
+      for (let i = 0; i < 13; i++) {
+        const messageId = String(100 - i).padStart(64, "0");
+        batch.set(raw.doc(root + "/deviceCaptureInbox/" + messageId), {
+          messageId, householdId, packet, createdAt: new Date(i * 1000),
+          status: i === 0 ? "applied" : "stored", fingerprint: "never-return",
+        });
+      }
+      await batch.commit();
+      await expect(run(request)).resolves.toEqual({ action: "inbox", rows: Array.from({ length: 10 }, (_, i) =>
+        ({ messageId: String(99 - i).padStart(64, "0"), packet })) });
+      await rejected({ ...request, memberId: "member-b" }, "permission-denied");
+      await rejected({ ...request, limit: 100 }, "invalid-argument");
+      await raw.doc(binding).update({ capabilities: ["household.read"] });
+      await rejected(request, "permission-denied");
+      await rejected({ ...visit, action: "settle" }, "permission-denied");
+      await rejected({ ...visit, action: "apply", messageId: "0".repeat(64), body: "{}" }, "permission-denied");
+    } finally { vi.unstubAllEnvs(); }
+  });
 
   function closing(localDate: string) {
     return { localDate, calculatedAt: localDate + "T14:55:00.000Z", sourceCheckpoint: "fixture",

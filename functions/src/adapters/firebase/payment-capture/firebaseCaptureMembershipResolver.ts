@@ -189,14 +189,23 @@ export class FirebaseCaptureWriteAccess {
   ) {
     const uid = this.actor.principalId;
     const [claim, ...documents] = await transaction.getAll(this.memberships.claimReference(uid), receipt, ...others);
+    await this.verifySender(transaction, claim, documents[0]);
+    return documents;
+  }
+
+  protected async verifySender(
+    transaction: firestore.Transaction,
+    claim: firestore.DocumentSnapshot,
+    receipt: firestore.DocumentSnapshot,
+  ) {
+    const uid = this.actor.principalId;
     const current = await this.memberships.resolve(uid, undefined, { transaction, claim });
     if (current.kind !== "active" ||
       current.householdId !== this.actor.householdId ||
       current.memberId !== this.actor.actingMemberId ||
       current.membershipGeneration !== this.membershipGeneration ||
-      !receiptMatchesMembership(documents[0], claim, this.membershipGeneration)) {
+      !receiptMatchesMembership(receipt, claim, this.membershipGeneration)) {
       throw new CaptureMembershipLost();
     }
-    return documents;
   }
 }

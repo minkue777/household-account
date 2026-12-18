@@ -10,6 +10,7 @@ import { startInteractiveLatencyInvocation } from "../observability/interactiveL
 import { readDeploymentMarker, type DeploymentMarker } from "./deploymentMarker";
 import { FirebaseExternalQueryQuota } from "../adapters/firebase/operations/firebaseExternalQueryQuota";
 import { isProtectedHousehold } from "../adapters/firebase/privacy/householdPrivacy";
+import { withDeviceOperation } from "./deviceOperation";
 
 export interface HouseholdQueryWireResponse {
   readonly deployment?: DeploymentMarker;
@@ -71,15 +72,15 @@ export const executeHouseholdQuery = functions
     const latency = startInteractiveLatencyInvocation("executeHouseholdQuery");
     return latency.run(async () => {
       try {
-        const result = await router.execute({
+        const result = await withDeviceOperation(db, context.auth?.uid, data, request => router.execute({
           principalUid: context.auth?.uid,
           sourceIp: context.rawRequest.ip,
           administrator: verifiedSystemAdministrator(
             context.auth?.uid,
             context.auth?.token,
           ),
-          request: data,
-        });
+          request,
+        }));
         const response = toHouseholdQueryWireResponse(data, result);
         latency.complete(
           result.kind === "success" ? "succeeded" : "rejected",

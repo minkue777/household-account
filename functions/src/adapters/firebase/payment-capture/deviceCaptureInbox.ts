@@ -14,8 +14,31 @@ export function deviceCaptureMessageId({ actor, envelope, rootIdempotencyKey }: 
     actor.actingMemberId, envelope.originChannel, rootIdempotencyKey]));
 }
 
-function validId(id?: string): id is string {
-  return !!id && id.trim() === id && id !== "." && id !== ".." && !/[/\x00]/.test(id);
+export function validCaptureId(id?: string): id is string {
+  return typeof id === "string" && !!id && id.trim() === id && id !== "." && id !== ".." && !/[/\x00]/.test(id);
+}
+
+// 단말이 전달하는 JSON은 원격 입력이다. 서버 전용 수신함에서 발신 세대와 봉인된 내용이 일치해야 한다.
+export function deviceCaptureProof(
+  householdId: string, messageId: string, generation: string, key: string,
+  packet: { ephemeral: string; iv: string; ciphertext: string }, payload: string,
+) {
+  return sha256(JSON.stringify(["capture-proof-v1", householdId, messageId, generation, key,
+    packet.ephemeral, packet.iv, packet.ciphertext, payload]));
+}
+
+export function requireCaptureMember(
+  householdId: string, principalId: string, actingMemberId: string,
+  membership?: DocumentData, person?: DocumentData,
+) {
+  if (membership?.lifecycleState !== "active" || membership.status !== "active" ||
+      membership.principalUid !== principalId || membership.householdId !== householdId ||
+      membership.memberId !== actingMemberId || !memberCapabilities(membership).includes("household.write") ||
+      membership.deletedAt != null || membership.removedAt != null || person?.lifecycleState !== "active" ||
+      person.linkedPrincipalUid !== principalId || person.householdId !== householdId ||
+      person.memberId !== actingMemberId || person.status === "removed" || person.deletedAt != null || person.removedAt != null) {
+    throw new CaptureMembershipLost();
+  }
 }
 
 function checkCredential(
@@ -38,14 +61,14 @@ function checkCredential(
 
 export async function enqueueDeviceCapture(
   db: Firestore, command: CaptureSubmissionCommand, credentialId?: string,
-): Promise<"queued" | "duplicate" | "conflict"> {
+): Promise<"queued" | "balance-only" | "duplicate" | "conflict"> {
   const { actor, envelope, rootIdempotencyKey, verifiedRawPayloadHash } = command;
   const { householdId, principalId, actingMemberId } = actor;
   const ios = envelope.originChannel === "ios-shortcut";
   const source = envelope.sourceEvidence;
-  if (!validId(householdId) || !isDeviceOnlyHousehold(householdId) ||
-      !validId(principalId) || !validId(actingMemberId) || !actor.capabilities.includes("paymentCapture:submit") ||
-      (ios ? !validId(credentialId) || source.kind !== "ios-shortcut-credential" ||
+  if (!validCaptureId(householdId) || !isDeviceOnlyHousehold(householdId) ||
+      !validCaptureId(principalId) || !validCaptureId(actingMemberId) || !actor.capabilities.includes("paymentCapture:submit") ||
+      (ios ? !validCaptureId(credentialId) || source.kind !== "ios-shortcut-credential" ||
         source.credentialIdHash !== "sha256:" + sha256(credentialId)
         : credentialId !== undefined || source.kind !== "android-registered-package")) {
     throw new CaptureMembershipLost();
@@ -82,16 +105,7 @@ export async function enqueueDeviceCapture(
       transaction, target, db.doc("operations/devicePrivacyPilot"), root,
       root.collection("memberships").doc(principalId), root.collection("members").doc(actingMemberId), ...credentials,
     );
-    const membership = binding.data();
-    const person = profile.data();
-    if (membership?.lifecycleState !== "active" || membership.status !== "active" ||
-        membership.principalUid !== principalId || membership.householdId !== householdId ||
-        membership.memberId !== actingMemberId || !memberCapabilities(membership).includes("household.write") ||
-        membership.deletedAt != null || membership.removedAt != null || person?.lifecycleState !== "active" ||
-        person.linkedPrincipalUid !== principalId || person.householdId !== householdId ||
-        person.memberId !== actingMemberId || person.status === "removed" || person.deletedAt != null || person.removedAt != null) {
-      throw new CaptureMembershipLost();
-    }
+    requireCaptureMember(householdId, principalId, actingMemberId, binding.data(), profile.data());
     if (credentialId) checkCredential(credential.data(), pointer.data(), credentialId, actor);
     const settings = config.data();
     const key = settings?.inboxPublicKey;
@@ -103,7 +117,8 @@ export async function enqueueDeviceCapture(
     const existing = prior.data();
     if (existing) {
       return existing.householdId === householdId && existing.messageId === messageId &&
-        existing.status === "stored" && existing.fingerprint === fingerprint ? "duplicate" : "conflict";
+        ["stored", "applied", "held"].includes(existing.status) && existing.fingerprint === fingerprint
+        ? "duplicate" : "conflict";
     }
     // 전환 전 완료 기록과 기존 승인 키는 보호 필드를 제외하고 조회합니다.
     const [[legacy], claims] = await Promise.all([
@@ -129,8 +144,12 @@ export async function enqueueDeviceCapture(
       message = { actor, rootIdempotencyKey, envelope: balance };
     }
     const { packet } = sealInboxMessage(key, householdId, messageId, message);
+    const membershipGeneration = access.membershipGeneration;
+    const proof = deviceCaptureProof(householdId, messageId, membershipGeneration, key, packet, JSON.stringify(message));
+    const createdAt = Timestamp.now();
     if (dedup && !duplicateApproval) transaction.create(dedup, { messageId });
-    transaction.create(target, { householdId, messageId, status: "stored", createdAt: Timestamp.now(), fingerprint, packet });
-    return "queued";
+    transaction.create(target, { householdId, messageId, status: "stored", createdAt, fingerprint, membershipGeneration, proof, packet });
+    transaction.set(root.collection("deviceSignals").doc("captures"), { changedAt: createdAt });
+    return duplicateApproval ? "balance-only" : "queued";
   });
 }

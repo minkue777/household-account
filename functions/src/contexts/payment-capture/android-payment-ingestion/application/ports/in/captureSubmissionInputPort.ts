@@ -122,6 +122,8 @@ export interface CaptureSubmissionResult {
   readonly observationId: string;
   /** 암호문 저장으로 서버 처리가 끝나며 앱에서 기기 키로 내용을 확인한다. */
   readonly deviceProcessing?: "queued";
+  /** 기기 전용 가구의 Android 신규 승인만 편집 대기를 시작한다. */
+  readonly quickEditPending?: true;
   readonly transactionResult?: CaptureSubmittedTransactionResult;
   readonly balanceResult?: CaptureSubmittedBalanceResult;
   readonly completion: "terminal" | "partial-retryable";

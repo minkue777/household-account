@@ -5,7 +5,7 @@ import { FileUp, ShieldCheck } from 'lucide-react';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import {
-  forgetRecovery, getRecoverySession, hasRecoveryKey, probeRecoveryInbox, registerRecovery, verifyRecovery,
+  forgetRecovery, getRecoverySession, hasRecoveryKey, prepareRecoveryInbox, probeRecoveryInbox, registerRecovery, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
@@ -16,6 +16,7 @@ const errors = {
   register: '등록하지 못했습니다. 복구 파일과 코드를 확인한 뒤 다시 시도해 주세요.',
   verify: '저장된 키로 카테고리를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   probe: '알림 암호화를 확인하지 못했습니다. 복구 키를 다시 확인한 뒤 시도해 주세요.',
+  prepare: '이 기기의 전환 준비를 확인하지 못했습니다. 복구 키를 확인한 뒤 다시 시도해 주세요.',
   remove: '이 기기에서 복구 키를 삭제하지 못했습니다.',
 };
 type Step = keyof typeof errors;
@@ -78,7 +79,7 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
           setError(saved === undefined ? errors.status : saved ? errors.verify : errors.register);
         }
       } else if (current()) {
-        setError(step === 'probe' && error instanceof Error && error.message === 'DEVICE_INBOX_UNSUPPORTED'
+        setError((step === 'probe' || step === 'prepare') && error instanceof Error && error.message === 'DEVICE_INBOX_UNSUPPORTED'
           ? '이 브라우저는 새 알림 암호화 방식을 지원하지 않습니다.' : errors[step]);
       }
     } finally {
@@ -192,6 +193,15 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
               if (current()) setNotice('이 기기에서 암호화된 테스트 문구를 열었습니다. 알림 설정은 그대로입니다.');
             })} className="min-h-11 w-full rounded-xl border border-emerald-700/30 font-semibold text-[#126047] disabled:opacity-50">
               {busy === 'probe' ? '알림 암호화 확인 중…' : '알림 암호화 확인'}
+            </button>
+          </div>
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <p className="break-keep text-[13px] text-slate-600">저장된 키로 결제를 처리할 수 있는지 확인합니다. 확인 기록은 7일간 유효하며 자동으로 전환되지 않습니다.</p>
+            <button type="button" disabled={!!busy} onClick={() => void run('prepare', async current => {
+              await prepareRecoveryInbox(scope, current);
+              if (current()) setNotice('이 기기의 전환 준비를 확인했습니다. 현재 처리 방식은 그대로입니다.');
+            })} className={primary + ' w-full'}>
+              {busy === 'prepare' ? '기기 확인 중…' : '이 기기 전환 준비'}
             </button>
           </div>
         </div>

@@ -20,8 +20,10 @@ import { nextActiveDueDate } from "../../../contexts/portfolio/automation/domain
 import { parseLocalDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
 import { hash, optionalText as text, readAutomationRestorationHistory, record, safeVersion } from "./firebasePortfolioRuntimeValues";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { isDeviceOnlyHousehold } from "../privacy/deviceOnly";
 
 const PLAN_COLLECTION = "assetAutomationPlans";
+const scheduleFields = ["nextDueDate", "assetId", "operation", "status", "aggregateVersion"];
 const COMPLETE_CURSOR_VERSION = 1;
 const PLAN_PATH = /^households\/[^/]+\/assetAutomationPlans\/[^/]+$/u;
 
@@ -178,7 +180,32 @@ function localMidnightMillis(value: string): number {
 export class FirebaseAssetAutomationRuntimeStore
   implements AssetAutomationRuntimeStorePort
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(private readonly database: firestore.Firestore, private readonly visitHouseholdId?: string) {}
+
+  /** 방문한 가구의 미처리 납입·상환만 월별 실행 키로 따라갑니다. */
+  async settleOnVisit(asOfDate: string, processedAt: string) {
+    const id = this.visitHouseholdId;
+    if (!id || !isDeviceOnlyHousehold(id)) throw new Error("DEVICE_VISIT_REQUIRED");
+    const due = await this.database.collection("households").doc(id).collection(PLAN_COLLECTION)
+      .where("nextDueDate", "<=", asOfDate).select(...scheduleFields).get();
+    let applied = 0;
+    for (const doc of due.docs) {
+      if (!["active", "recovering-before-stop"].includes(doc.get("status"))) continue;
+      const plan = duePlan(doc);
+      let nextDueDate = plan.nextDueDate;
+      while (nextDueDate <= asOfDate) {
+        if (applied >= 4) return false;
+        const result = await this.applyNextDue({ plan: { ...plan, nextDueDate }, asOfDate,
+          occurrenceId: "device-visit:" + asOfDate, processedAt });
+        if (result.kind === "retryable-failure") throw new Error(result.code);
+        if (result.kind !== "applied" && result.kind !== "already-processed") break;
+        if (result.nextDueDate <= nextDueDate) throw new Error("AUTOMATION_DATE_NOT_ADVANCED");
+        applied++;
+        nextDueDate = result.nextDueDate;
+      }
+    }
+    return true;
+  }
 
   async listDuePlans(input: {
     readonly asOfDate: string;
@@ -209,7 +236,7 @@ export class FirebaseAssetAutomationRuntimeStore
     // 직전의 유효 위치부터 다시 읽어 제외하고, 복구된 정상 문서는 즉시 처리합니다.
     const ignored = new Set(cursor.skipped);
     // 실행 전 트랜잭션이 원본과 개정 이력을 다시 검증하므로 탐색 시 금액·금리는 열지 않습니다.
-    const snapshot = await query.select("nextDueDate", "assetId", "operation", "status", "aggregateVersion")
+    const snapshot = await query.select(...scheduleFields)
       .limit(input.limit + ignored.size).get();
     const plans: DueAssetAutomationPlan[] = [];
     const skipped: string[] = [];
@@ -235,6 +262,10 @@ export class FirebaseAssetAutomationRuntimeStore
     readonly occurrenceId: string;
     readonly processedAt: string;
   }): Promise<AssetAutomationTargetResult> {
+    if (this.visitHouseholdId !== undefined ? input.plan.householdId !== this.visitHouseholdId :
+        isDeviceOnlyHousehold(input.plan.householdId)) {
+      return { kind: "skipped", targetId: executionTargetId(input.plan), code: "DEVICE_VISIT_REQUIRED" };
+    }
     if (
       !parseLocalDate(input.asOfDate) ||
       !Number.isFinite(Date.parse(input.processedAt)) ||
