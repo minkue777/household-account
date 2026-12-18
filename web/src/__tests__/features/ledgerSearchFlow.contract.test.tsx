@@ -9,6 +9,7 @@ jest.mock('@/contexts/HouseholdContext', () => ({
   useHousehold: () => ({ householdKey: mockHouseholdKey, remoteReadEpoch: mockRemoteReadEpoch }),
 }));
 jest.mock('@/composition/clientSessionScope', () => ({
+  ...jest.requireActual('@/composition/clientSessionScope'),
   requireClientSessionScope: () => ({ householdId: mockHouseholdKey, memberId: 'member-1', principalUid: 'uid', sessionGeneration: mockRemoteReadEpoch + 1 }),
 }));
 jest.mock('@/contexts/CategoryContext', () => ({

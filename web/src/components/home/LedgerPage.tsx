@@ -6,6 +6,8 @@ import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
 import CalendarLights from '@/components/CalendarLights';
 import CategorySummary from '@/components/CategorySummary';
+import CategoryDetailModal from '@/components/CategoryDetailModal';
+import LocalCurrencyModal from '@/components/LocalCurrencyModal';
 import { Expense, Category, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import BalanceCards from '@/components/BalanceCards';
@@ -34,12 +36,6 @@ const ExpenseSplitModal = deferHomeContent(
 );
 const ExpenseDetail = deferHomeContent(
   () => import(/* webpackChunkName: "home-expense-detail" */ '@/components/expense/ExpenseDetail'), '날짜별 내역',
-);
-const CategoryDetailModal = deferHomeContent(
-  () => import(/* webpackChunkName: "home-category-detail" */ '@/components/CategoryDetailModal'), '카테고리 내역',
-);
-const LocalCurrencyModal = deferHomeContent(
-  () => import(/* webpackChunkName: "home-local-currency" */ '@/components/LocalCurrencyModal'), '지역화폐 내역',
 );
 const IncomeSummaryModal = deferHomeContent(
   () => import(/* webpackChunkName: "home-income-summary" */ '@/components/expense/IncomeSummaryModal'), '수입 내역',
@@ -466,18 +462,14 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   );
 }
 
-// 버튼을 누르거나 키보드로 접근할 때만 준비합니다. 실패하면 실제 열 때 다시 요청합니다.
-const prepareCurrency = () => { void LocalCurrencyModal.preload().catch(() => {}); };
-const prepareCategory = () => { void CategoryDetailModal.preload().catch(() => {}); };
-
-// 상세를 열고 닫을 때 달력·날짜별 내역·나머지 홈은 다시 그리지 않습니다.
+// 두 상세는 이미 읽은 월 원장으로 즉시 열고, 선택은 각 요약 안에서만 관리합니다.
 function LedgerBalanceCards({ onExpenseClick, ...props }: ComponentProps<typeof BalanceCards> & {
   onExpenseClick: (expense: Expense) => void;
 }) {
   const [currency, select] = useState<string | null>(null);
   const canOpen = props.transactionType === 'expense';
   return <>
-    <BalanceCards {...props} onLocalCurrencyIntent={prepareCurrency} onLocalCurrencyClick={canOpen ? select : undefined} />
+    <BalanceCards {...props} onLocalCurrencyClick={canOpen ? select : undefined} />
     {canOpen && currency && (
       <LocalCurrencyModal
         currencyType={currency}
@@ -505,7 +497,6 @@ function LedgerCategorySummary({ expenses, currentMonth, loading, failed, onExpe
         <CategorySummary
           expenses={expenses}
           ledgerLoading={loading}
-          onCategoryIntent={prepareCategory}
           onCategoryClick={select}
         />
       ) : (

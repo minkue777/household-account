@@ -1,9 +1,8 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Expense } from '@/types/expense';
 import LedgerPage from '@/components/home/LedgerPage';
 
 const mockCalendar = jest.fn();
-const mockLoad = jest.fn();
 const mockCategories = ['식비', '생활'].map(key => ({ key, label: key, color: '#076554', budget: 20000, isActive: true }));
 const food: Expense = {
   id: 'meal', aggregateVersion: 1, date: '2026-12-01', merchant: '식당', category: '식비',
@@ -37,14 +36,6 @@ jest.mock('@/features/ledger/useLedgerEditLink', () => ({ useLedgerEditLink: jes
 jest.mock('@/components/Calendar', () => ({ __esModule: true, default: () => { mockCalendar(); return null; } }));
 jest.mock('@/components/HomeHeader', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/search/SearchModal', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/CategoryDetailModal', () => {
-  mockLoad('category');
-  return jest.requireActual('@/components/CategoryDetailModal');
-});
-jest.mock('@/components/LocalCurrencyModal', () => {
-  mockLoad('currency');
-  return jest.requireActual('@/components/LocalCurrencyModal');
-});
 jest.mock('@/components/expense/ExpenseDetail', () => ({
   __esModule: true,
   default: ({ date, autoEditExpenseId }: { date: string; autoEditExpenseId: string }) => <p>{date} {autoEditExpenseId}</p>,
@@ -57,25 +48,25 @@ beforeEach(() => {
   mockCurrency = 'gyeonggi';
 });
 
-test('첫 터치·키보드 포커스에서 해당 상세만 준비하고 열기·닫기·다른 카테고리 선택은 달력을 다시 그리지 않는다', async () => {
+test('포인터 준비나 비동기 대기 없이 첫 클릭에 바로 열고 열기·닫기·카테고리 전환도 달력을 다시 그리지 않는다', async () => {
   render(<LedgerPage transactionType="expense" />);
   const currency = screen.getByRole('button', { name: /지역화폐 잔액/ });
   const foodCategory = screen.getByRole('button', { name: /식비/ });
   const calendarRenders = mockCalendar.mock.calls.length;
   expect(calendarRenders).toBeGreaterThan(0);
-  expect(mockLoad).not.toHaveBeenCalled();
-  await act(async () => { fireEvent.pointerDown(currency, { pointerType: 'touch' }); });
-  expect(mockLoad.mock.calls).toEqual([['currency']]);
+  fireEvent.pointerDown(currency, { pointerType: 'touch' });
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(currency);
+  expect(screen.queryByRole('status')).toBeNull();
   const local = screen.getByRole('dialog', { name: '지역화폐 지출내역' });
   expect(local).toHaveTextContent('2건 · 5,000원');
   expect(local).not.toHaveTextContent('카페');
   fireEvent.keyDown(local, { key: 'Escape' });
-  await act(async () => { foodCategory.focus(); });
-  expect(mockLoad.mock.calls).toEqual([['currency'], ['category']]);
+  foodCategory.focus();
+  expect(foodCategory).toHaveFocus();
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(foodCategory);
+  expect(screen.queryByRole('status')).toBeNull();
   const dialog = screen.getByRole('dialog', { name: '식비' });
   expect(dialog).toHaveTextContent('2건');
   expect(dialog).toHaveTextContent('6,000원 / 20,000원 (30%)');
@@ -92,10 +83,10 @@ test('첫 터치·키보드 포커스에서 해당 상세만 준비하고 열기
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('선택한 카테고리는 최신 원장을 따르고 가구가 바뀌면 닫힌다', async () => {
+test('선택한 카테고리는 최신 원장을 따르고 가구가 바뀌면 닫힌다', () => {
   const view = render(<LedgerPage transactionType="expense" />);
   fireEvent.click(screen.getByRole('button', { name: /식비/ }));
-  const dialog = await screen.findByRole('dialog', { name: '식비' });
+  const dialog = screen.getByRole('dialog', { name: '식비' });
   mockExpenses = [{ ...food, amount: 4000, merchant: '변경된 거래' }];
   view.rerender(<LedgerPage transactionType="expense" />);
   expect(dialog).toHaveTextContent('변경된 거래');
@@ -106,12 +97,12 @@ test('선택한 카테고리는 최신 원장을 따르고 가구가 바뀌면 �
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('구형 지역화폐는 문자열이 같아도 미확인 거래를 포함하지 않는다', async () => {
+test('구형 지역화폐는 문자열이 같아도 미확인 거래를 포함하지 않는다', () => {
   mockCurrency = 'legacy-unknown';
   mockExpenses = [{ ...food, localCurrencyType: mockCurrency }];
   render(<LedgerPage transactionType="expense" />);
   fireEvent.click(screen.getByRole('button', { name: /지역화폐 잔액/ }));
-  const dialog = await screen.findByRole('dialog', { name: '지역화폐 지출내역' });
+  const dialog = screen.getByRole('dialog', { name: '지역화폐 지출내역' });
   expect(dialog).toHaveTextContent('이번 달 지역화폐 지출 내역이 없습니다.');
   expect(dialog).not.toHaveTextContent('식당');
 });

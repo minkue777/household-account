@@ -4,6 +4,7 @@ import { decodeDeviceBase64, openDevicePayload, type SealedPayload } from './dev
 export { createSessionKey } from './deviceKeys';
 
 type Fields = { path: string; fields: Record<string, string> };
+const PAGE_BATCH_SIZE = 200;
 
 function prepare(householdId: string, { path, fields }: Fields) {
   const parts = path.split('/');
@@ -34,15 +35,22 @@ export async function openDeviceFields(
     if (!householdId.trim() || /[\/\0]/.test(householdId) || householdId === '.' || householdId === '..'
       || !/^[0-9a-f]{64}$/.test(device.keyId) || device.key.type !== 'private' || device.key.extractable
       || !Array.isArray(items) || (typeof keys === 'function' ? !items.length || items.length > 100 : items.length > 1000)) throw new Error();
-    const prepared = items.map(item => prepare(householdId, item));
-    // 검색·통계 페이지에는 세션 공개키로 보호한 필드 키가 동봉되어 있습니다.
-    const sealed = typeof keys !== 'function' ? keys : await keys(prepared.map(({ path, encrypted }) => ({
-      path, fields: Object.fromEntries(encrypted.map(({ name, bytes }) =>
-        [name, btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))))])),
-    })));
+    // 일반 조회는 서버에 보낼 salt를 먼저 검증합니다. 동봉 키 페이지는 다음 조회를 막지 않도록
+    // 암호문 변환도 아래 복호화 묶음 단위로 진행합니다.
+    let prepared: ReturnType<typeof prepare>[] | undefined;
+    let sealed: SealedPayload | undefined;
+    if (typeof keys === 'function') {
+      prepared = items.map(item => prepare(householdId, item));
+      sealed = await keys(prepared.map(({ path, encrypted }) => ({
+        path, fields: Object.fromEntries(encrypted.map(({ name, bytes }) =>
+          [name, btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))))])),
+      })));
+    } else {
+      sealed = keys;
+    }
     if (sealed?.version !== 1 || sealed.keyId !== device.keyId) throw new Error();
     const maps = await openDevicePayload(device.key, householdId, 'field-keys', sealed);
-    if (!Array.isArray(maps) || maps.length !== prepared.length) throw new Error();
+    if (!Array.isArray(maps) || maps.length !== items.length) throw new Error();
 
     const encoder = new TextEncoder();
     const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -74,10 +82,13 @@ export async function openDeviceFields(
       }
       return values;
     };
-    // 한 번에 수천 개의 WebCrypto 작업을 만들지 않고 입력 순서를 유지합니다.
+    if (prepared) return { items: await Promise.all(prepared.map(open)) };
+    // WebKit에서 짧은 묶음마다 WebCrypto 완료를 기다리는 비용을 줄이고 입력·그리기 시간을 줍니다.
     const opened: Record<string, unknown>[] = [];
-    for (let i = 0; i < prepared.length; i += 100) {
-      opened.push(...await Promise.all(prepared.slice(i, i + 100).map((item, j) => open(item, i + j))));
+    for (let i = 0; i < items.length; i += PAGE_BATCH_SIZE) {
+      if (items.length > PAGE_BATCH_SIZE) await new Promise<void>(resolve => setTimeout(resolve, 0));
+      const batch = items.slice(i, i + PAGE_BATCH_SIZE).map(item => prepare(householdId, item));
+      opened.push(...await Promise.all(batch.map((item, j) => open(item, i + j))));
     }
     return { items: opened };
   } catch (error) {

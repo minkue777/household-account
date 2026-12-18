@@ -3,6 +3,8 @@ import {
   type DocumentData, type Query, type QueryConstraint, type QueryDocumentSnapshot,
 } from '@/platform/read-model/firestoreServerReadModel';
 
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
+
 const PAGE_SIZE = 5_000;
 const MAX_PAGES = 10;
 
@@ -13,6 +15,7 @@ export async function readStatisticsPages(
   assertCurrent: () => void,
   consume: (document: QueryDocumentSnapshot<DocumentData>) => void,
   onReadError?: (error: unknown) => void,
+  timing?: LedgerReadTiming,
 ): Promise<void> {
   const seen = new Set<string>();
   let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
@@ -20,11 +23,12 @@ export async function readStatisticsPages(
     assertCurrent();
     const request = query(source, ...constraints, orderBy(documentId(), 'asc'),
       ...(cursor ? [startAfter(cursor)] : []), limit(PAGE_SIZE));
+    const started = performance.now();
     const { docs } = await getDocsFromServer(request).catch((error: unknown) => {
       assertCurrent();
       onReadError?.(error);
       throw error;
-    });
+    }).finally(() => timing?.page(started));
     assertCurrent();
     for (const document of docs) {
       if (seen.has(document.id)) throw new Error('STATISTICS_CURSOR_REPEATED');

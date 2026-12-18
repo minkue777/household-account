@@ -21,7 +21,6 @@ interface BalanceCardsProps {
   sourceErrors?: Partial<Record<HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome', boolean>>;
   localCurrencyReady?: boolean;
   className?: string;
-  onLocalCurrencyIntent?: () => void;
   onLocalCurrencyClick?: (currencyType: string) => void;
   onMonthlyIncomeClick?: (expenses: Expense[]) => void;
   onYearlyIncomeClick?: () => void;
@@ -48,7 +47,6 @@ export default memo(function BalanceCards({
   sourceErrors = {},
   localCurrencyReady = true,
   className = '',
-  onLocalCurrencyIntent,
   onLocalCurrencyClick,
   onMonthlyIncomeClick,
   onYearlyIncomeClick,
@@ -102,7 +100,6 @@ export default memo(function BalanceCards({
       {cards.some(card => sourceErrors[card.key]) && <p role="status" className="col-span-2 text-xs text-red-600">일부 카드 정보를 불러오지 못했습니다.</p>}
       {cards.map(({ key, label, icon: Icon, value, onClick }, index) => {
         const open = sourceErrors[key] ? undefined : onClick;
-        const prepare = open && key === 'localCurrencyBalance' ? onLocalCurrencyIntent : undefined;
         const Card = open ? 'button' : 'div';
         const display = sourceErrors[key] ? '조회 실패' : value;
         const pending = display === '-';
@@ -114,8 +111,6 @@ export default memo(function BalanceCards({
             className="balance-card-glass"
             data-illustrated={amount !== null || pending}
             disabled={open ? pending : undefined}
-            onPointerDown={prepare}
-            onFocus={prepare}
             onClick={open}
             type={open ? 'button' : undefined}
           >

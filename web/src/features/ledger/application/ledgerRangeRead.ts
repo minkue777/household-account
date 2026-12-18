@@ -4,11 +4,13 @@ import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseC
 import type { ProtectedHomeMonth } from '@/platform/functions-api/householdQueryContract';
 import { getMemberProtectionHint } from '@/platform/read-model/protectedHome';
 import { isVisibleLedgerReadDocument } from './ledgerReadVisibility';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 /** 평문 가구는 동기적으로 기존 구독을 시작합니다. 보호 가구는 마지막 페이지까지 확인한 뒤에만 반환합니다. */
 export function readProtectedLedgerRange(
   scope: ClientSessionScope, startDate: string, endDate: string, transactionType: 'expense' | 'income' | 'all',
   assertCurrent?: () => void,
+  timing?: LedgerReadTiming,
 ): Promise<ProtectedHomeMonth['transactions'] | undefined> | undefined {
   const hint = getMemberProtectionHint(scope);
   if (!hint) return;
@@ -20,6 +22,7 @@ export function readProtectedLedgerRange(
   async function read() {
     if (!await hint) return;
     checkSession();
+    if (timing) timing.source = 'server';
     const { getHouseholdQueryClient } = await import('@/composition/webQueryRuntime');
     const rows: ProtectedHomeMonth['transactions'] = [];
     const seen = new Set<string>();
@@ -28,6 +31,7 @@ export function readProtectedLedgerRange(
     let after: { afterDate: string; afterId: string } | undefined;
     while (true) {
       checkSession();
+      const started = performance.now();
       const page = await getHouseholdQueryClient().execute('ledger.get-range-page.v1',
         { startDate, endDate, transactionType, ...after }, { householdId: scope.householdId }).catch(error => {
         checkSession();
@@ -38,7 +42,7 @@ export function readProtectedLedgerRange(
           requestRemoteSessionRecovery();
         }
         throw error;
-      });
+      }).finally(() => timing?.page(started));
       checkSession();
       if (page.kind === 'fallback' && !after) return;
       if (page.kind !== 'ready' || !Array.isArray(page.transactions) || !Number.isSafeInteger(page.scanned)

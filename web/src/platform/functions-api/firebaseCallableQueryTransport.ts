@@ -18,7 +18,10 @@ export class FirebaseCallableQueryTransport implements HouseholdQueryTransport {
       getFidSafeFirebaseFunctions(),
       'executeHouseholdQuery'
     );
-    const response = await withFirebaseCallableRecovery(() => callable(envelope));
+    // 성능 보고 실패가 앱의 인증 복구나 조회 재시도를 유발하지 않게 합니다.
+    const response = envelope.query === 'ledger.report-read-timing.v1'
+      ? await callable(envelope)
+      : await withFirebaseCallableRecovery(() => callable(envelope));
     return parseHouseholdQueryWireResponse<HouseholdQueryResults[Name]>(
       response.data,
       envelope.queryId

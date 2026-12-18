@@ -5,12 +5,13 @@ import { Search, X } from 'lucide-react';
 import Portal from '../common/Portal';
 import { deferHomeContent } from '../home/deferredHomeContent';
 import type { SearchContentProps } from './SearchContent';
+import { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 const SearchContent = deferHomeContent(
   () => import(/* webpackChunkName: "home-search" */ './SearchContent'), '검색', null,
 );
 
-type OpenSearchProps = Omit<SearchContentProps, 'keyword'> & {
+type OpenSearchProps = Omit<SearchContentProps, 'keyword' | 'timing'> & {
   onClose: () => void;
   initialKeyword?: string;
 };
@@ -21,6 +22,11 @@ export default function SearchModal({ isOpen, ...props }: OpenSearchProps & { is
 
 function OpenSearch({ initialKeyword = '', onClose, ...props }: OpenSearchProps) {
   const [keyword, setKeyword] = useState(initialKeyword);
+  const [timing] = useState(() => {
+    const sample = new LedgerReadTiming('search');
+    if (initialKeyword.trim()) sample.input();
+    return sample;
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const isIncome = props.transactionType === 'income';
   const searchPlaceholder = isIncome ? '수입처명이나 메모를 검색해보세요' : '지출처명, 메모, 카드명, 태그 검색';
@@ -49,7 +55,10 @@ function OpenSearch({ initialKeyword = '', onClose, ...props }: OpenSearchProps)
                 enterKeyHint="search"
                 aria-label="검색어"
                 value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => {
+                  if (event.target.value.trim()) timing.input();
+                  setKeyword(event.target.value);
+                }}
                 placeholder={searchPlaceholder}
                 autoFocus
                 className="h-11 min-w-0 flex-1 rounded-xl bg-transparent px-2 text-base font-medium text-slate-800 placeholder:text-sm placeholder:font-normal placeholder:text-slate-500 focus:outline-none max-[359px]:placeholder:text-xs max-[359px]:placeholder:tracking-tight"
@@ -79,7 +88,7 @@ function OpenSearch({ initialKeyword = '', onClose, ...props }: OpenSearchProps)
               <p className="break-keep">{isIncome ? '수입처명이나 메모를 검색해보세요.' : '지출처명, 메모, 카드명, 태그를 검색해보세요.'}</p>
             </div>
           )}
-          <SearchContent {...props} keyword={keyword} />
+          <SearchContent {...props} keyword={keyword} timing={timing} />
         </div>
       </div>
     </Portal>

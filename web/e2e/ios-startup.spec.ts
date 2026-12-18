@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page, type Request, type Res
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { commitFixture, createHouseholdThroughUi, observeIndexedDbOpens, readExpenseDocuments, readFirestoreCollection, readIndexedDbOpens, resetTestAccount, writeFirestoreFixture } from './emulator';
-import { createFinanceHousehold, addCategoryThroughUi, addExpenseThroughUi, openAddTransaction, seoulDate } from './finance-helpers';
+import { createFinanceHousehold, addCategoryThroughUi, addExpenseThroughUi, documentId, openAddTransaction, seoulDate } from './finance-helpers';
 
 const COMPLETE_PAINT = 'household-account:startup:home:first-complete-paint';
 
@@ -85,12 +85,65 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     expect(reads.map(req => req.postDataJSON().data.payload)).toEqual([{ month: today.slice(0, 7) }]);
   });
 
+  test('[T-WEBVIEW-004][AND-012][BUD-001][BAL-004] 첫 홈 이후 오프라인에서도 지역화폐·카테고리 상세는 첫 탭에 로딩 표시 없이 열린다', async ({ page, context, request }) => {
+    await observeIndexedDbOpens(page, true);
+    const household = await createFinanceHousehold(page, request);
+    const expense = await addExpenseThroughUi(page, request, { merchant: '동네 식당', amount: 3500, category: '식비' });
+    const root = 'households/' + household;
+    await writeFirestoreFixture(request, root + '/ledgerTransactions/' + documentId(expense), {
+      ...expense.fields!, localCurrencyType: { stringValue: 'gyeonggi' },
+    });
+    await writeFirestoreFixture(request, root + '/homePreferences/home', {
+      left: { stringValue: 'MONTHLY_EXPENSE' }, right: { stringValue: 'LOCAL_CURRENCY_BALANCE' },
+      aggregateVersion: { integerValue: '1' }, selectedLocalCurrencyType: { stringValue: 'gyeonggi' },
+    });
+    await writeFirestoreFixture(request, root + '/localCurrencyBalances/gyeonggi', {
+      localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '25000' },
+    });
+    await page.goto('/');
+    const currency = page.getByRole('button', { name: /지역화폐 잔액/ });
+    const food = page.locator('.ledger-category-card').getByRole('button', { name: /식비/ });
+    await expect(currency).toContainText('25,000');
+    await expect(food).toContainText('3,500');
+    await expect.poll(() => page.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const pending = await page.evaluateHandle(() => {
+      const results: string[] = [];
+      new MutationObserver(records => {
+        for (const record of records) for (const node of Array.from(record.addedNodes)) {
+          if (/지역화폐 내역 화면을 불러오는|카테고리 내역 화면을 불러오는/.test(node.textContent ?? '')) {
+            results.push(node.textContent!);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      return results;
+    });
+    await context.setOffline(true);
+    try {
+      for (const [button, name] of [[currency, '지역화폐 지출내역'], [food, '식비']] as const) {
+        await button.tap();
+        const dialog = page.getByRole('dialog', { name, exact: true });
+        await expect(dialog.getByText('동네 식당', { exact: true })).toBeVisible();
+        await expect(dialog).toContainText('3,500원');
+        await dialog.getByRole('button', { name: '닫기' }).tap();
+        await expect(dialog).toHaveCount(0);
+      }
+      expect(await pending.jsonValue()).toEqual([]);
+    } finally {
+      await context.setOffline(false);
+      await pending.dispose();
+    }
+  });
+
   test('[T-WEBVIEW-004][T-SYS-008][AND-012][SYS-008] iPhone은 첫 홈 뒤 날짜별 내역을 준비하고 반복 날짜 선택·추가·검색·편집과 코드 재시도를 지원한다', async ({ page, request }, testInfo) => {
     await observeIndexedDbOpens(page, true);
     // Resolve each feature from this build's dynamic import manifest. File names and
     // how many shared chunks webpack emits are build details, not this contract.
     const manifest = JSON.parse(readFileSync(path.resolve(process.cwd(), '.next/react-loadable-manifest.json'), 'utf8')) as Record<string, { files: string[] }>;
-    const featureImports = ['CategoryDetailModal', 'LocalCurrencyModal', 'expense/AddExpenseModal', 'expense/ExpenseDetail', 'expense/IncomeSummaryModal', 'search/SearchContent'];
+    for (const summary of ['CategoryDetailModal', 'LocalCurrencyModal']) {
+      expect(Object.keys(manifest).some(key => key.endsWith('/' + summary)), summary + ' 첫 탭에서 별도 코드를 요청하면 안 됩니다.').toBe(false);
+    }
+    const featureImports = ['expense/AddExpenseModal', 'expense/ExpenseDetail', 'expense/IncomeSummaryModal', 'search/SearchContent'];
     const featureChunks = Object.fromEntries(featureImports.map(feature => {
       const source = feature === 'search/SearchContent'
         ? 'SearchModal.tsx -> ./SearchContent'

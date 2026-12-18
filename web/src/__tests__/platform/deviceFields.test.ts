@@ -53,6 +53,22 @@ it('동봉된 키로 1,000건을 순서대로 열며 일반 키 요청의 100건
   await expect(openDeviceFields(householdId, device, [], await keys([]))).resolves.toEqual({ items: [] });
 }, 30_000);
 
+it('동봉된 키 페이지의 마지막 일부도 제자리에서 열고 마지막 인증 실패 시 앞 거래까지 반환하지 않는다', async () => {
+  const rows = Array.from({ length: 513 }, (_, i) =>
+    item('households/alpha/ledgerTransactions/' + i, { amountInWon: i + 1, merchant: '거래 ' + i }));
+  const sealed = await keys(rows.map(({ path, fields }) => ({
+    path, fields: Object.fromEntries(Object.entries(fields).map(([name, value]) =>
+      [name, Buffer.from(value, 'base64').subarray(0, 16).toString('base64')])),
+  })));
+  const { items } = await openDeviceFields(householdId, device, rows, sealed);
+  expect(items).toEqual(rows.map((_, i) => ({ amountInWon: i + 1, merchant: '거래 ' + i })));
+  const last = rows[rows.length - 1].fields;
+  const corrupted = Buffer.from(last.merchant, 'base64');
+  corrupted[corrupted.length - 1] ^= 1;
+  last.merchant = corrupted.toString('base64');
+  await expect(openDeviceFields(householdId, device, rows, sealed)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
+}, 30_000);
+
 it('서버에 경로와 필드별 salt만 전달하고 가구·레거시 문서의 JSON과 시각을 요청 순서로 복원한다', async () => {
   const when = new Date('2026-12-18T00:00:00.125Z');
   const values = [

@@ -19,6 +19,7 @@ import { resolveExpenseStatisticsPeriod } from '@/features/reporting/statisticsP
 import { ExpenseUpdates } from '@/lib/utils/expenseForm';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 const DEFAULT_CATEGORY_KEYS = ['food', 'living', 'childcare'];
 
@@ -26,7 +27,9 @@ export default function StatsPage() {
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('1year');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
-  const [readState, setReadState] = useState<{ key: string; expenses?: Expense[]; loading: boolean; error: boolean }>({ key: '', loading: true, error: false });
+  const [readState, setReadState] = useState<{
+    key: string; expenses?: Expense[]; loading: boolean; error: boolean; timing?: LedgerReadTiming;
+  }>({ key: '', loading: true, error: false });
   const firstRead = useRef(true);
   const lastQueryRevision = useRef(0);
   const [queryRevision, setQueryRevision] = useState(0);
@@ -101,14 +104,28 @@ export default function StatsPage() {
     const force = firstRead.current || lastQueryRevision.current !== queryRevision;
     firstRead.current = false;
     lastQueryRevision.current = queryRevision;
-    setReadState({ key: requestKey, expenses: cached, loading: true, error: false });
-    void loadExpenseStatistics(query, force).then(result => {
-      if (active) setReadState({ key: requestKey, expenses: result, loading: false, error: false });
+    const timing = new LedgerReadTiming('statistics');
+    timing.begin();
+    if (cached) {
+      timing.source = 'cache';
+      timing.resolved();
+    }
+    setReadState({ key: requestKey, expenses: cached, loading: true, error: false, timing });
+    void loadExpenseStatistics(query, force, cached ? undefined : timing).then(result => {
+      if (!active) return;
+      if (!cached) timing.resolved();
+      setReadState({ key: requestKey, expenses: result, loading: false, error: false, timing });
     }, () => {
-      if (active) setReadState({ key: requestKey, expenses: cached, loading: false, error: true });
+      if (!active) return;
+      if (!cached) timing.resolved();
+      setReadState({ key: requestKey, expenses: cached, loading: false, error: true, timing });
     });
-    return () => { active = false; };
+    return () => { active = false; timing.cancel(); };
   }, [query, requestKey, queryRevision, cached]);
+
+  useEffect(() => {
+    if (hasResult || readError) return currentRead?.timing?.afterPaint(readError);
+  }, [currentRead?.timing, hasResult, readError]);
 
   useEffect(() => subscribeVisibleResume(() => setQueryRevision(value => value + 1)), []);
 

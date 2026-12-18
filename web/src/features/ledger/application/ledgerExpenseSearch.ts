@@ -6,6 +6,7 @@ import { compareLedgerTransactions } from '../domain/ledgerTransactionOrder';
 import { createExpenseSearchMatcher } from '../domain/expenseSearchMatcher';
 import { mapExpenseReadData } from './ledgerExpenseMapping';
 import { isVisibleLedgerReadDocument } from './ledgerReadVisibility';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 import {
   LEDGER_COLLECTION, DEFAULT_TRANSACTION_TYPE, matchesTransactionType, type ExpenseQueryOptions,
 } from './ledgerExpenseReads';
@@ -76,17 +77,19 @@ function assertActiveExpenseSearchWindow(token: symbol): void {
 }
 
 async function readProtectedSearch(
-  scope: ClientSessionScope, token: symbol, transactionType: TransactionType
+  scope: ClientSessionScope, token: symbol, transactionType: TransactionType, timing?: LedgerReadTiming,
 ): Promise<Expense[] | undefined> {
+  if (timing) timing.source = 'server';
   const { getHouseholdQueryClient } = await import('@/composition/webQueryRuntime');
   const result: Expense[] = [];
   const cursors = new Set<string>();
   let afterId: string | undefined;
   while (true) {
     assertActiveExpenseSearchWindow(token);
-    const page = await getHouseholdQueryClient().execute(
+    const start = performance.now();
+    const page = await Promise.resolve(getHouseholdQueryClient().execute(
       'ledger.get-search-page.v1', afterId ? { transactionType, afterId } : { transactionType }, { householdId: scope.householdId }
-    );
+    )).finally(() => timing?.page(start));
     assertActiveExpenseSearchWindow(token);
     // 보호 표시가 오래된 평문 가구만 첫 페이지에서 기존 조회로 돌아갑니다.
     if (page.kind === 'fallback' && !afterId) return undefined;
@@ -108,7 +111,7 @@ async function readProtectedSearch(
 }
 
 function getExpenseSearchWindow(
-  scope: ClientSessionScope, windowId: string, transactionType?: TransactionType
+  scope: ClientSessionScope, windowId: string, transactionType?: TransactionType, timing?: LedgerReadTiming,
 ): ExpenseSearchWindow {
   const key = searchSourceKey(scope, windowId);
   if (searchWindow?.key === key && (searchWindow.transactionType === transactionType
@@ -117,11 +120,11 @@ function getExpenseSearchWindow(
   const source = (async () => {
     if (transactionType && (deviceBindings.has(scope) || preparingDevice(scope))) {
       const { readDeviceLedger } = await import('./deviceLedgerRead');
-      const rows = await readDeviceLedger(scope, transactionType, () => assertActiveExpenseSearchWindow(token));
+      const rows = await readDeviceLedger(scope, transactionType, () => assertActiveExpenseSearchWindow(token), undefined, timing);
       return rows.sort(compareLedgerTransactions);
     }
     if (transactionType && await getMemberProtectionHint(scope)) {
-      const rows = await readProtectedSearch(scope, token, transactionType);
+      const rows = await readProtectedSearch(scope, token, transactionType, timing);
       if (rows) return rows;
     }
     // Keep the additional SDK outside the first-home bundle. Only explicit
@@ -130,17 +133,19 @@ function getExpenseSearchWindow(
       await import('@/platform/read-model/firestoreServerReadModel');
     // Transport pages bound each request, not the user's search history. Publish
     // only the complete source and reuse it for all inputs in this open window.
+    if (timing) timing.source = 'firestore';
     const result: Expense[] = [];
     const cursors = new Set<string>();
     let cursor: import('@/platform/read-model/firestoreServerReadModel').QueryDocumentSnapshot | undefined;
     while (true) {
       assertActiveExpenseSearchWindow(token);
+      const start = performance.now();
       const snapshot = await getDocsFromServer(query(collection(db, 'households', scope.householdId, LEDGER_COLLECTION),
         where('householdId', '==', scope.householdId),
         ...(transactionType === 'income' ? [where('transactionType', '==', 'income')] : []),
         orderBy(documentId()),
         ...(cursor ? [startAfter(cursor)] : []),
-        limit(SEARCH_SOURCE_PAGE_SIZE)));
+        limit(SEARCH_SOURCE_PAGE_SIZE))).finally(() => timing?.page(start));
       assertActiveExpenseSearchWindow(token);
       const documents = snapshot.docs;
       for (const document of documents) {
@@ -162,6 +167,6 @@ function getExpenseSearchWindow(
 }
 
 /** Only an explicitly opened search prepares its source; ordinary home visits do not read it. */
-export async function prepareExpenseSearchWindow(windowId: string, transactionType?: TransactionType): Promise<void> {
-  await getExpenseSearchWindow(requireClientSessionScope(), windowId, transactionType).source;
+export async function prepareExpenseSearchWindow(windowId: string, transactionType?: TransactionType, timing?: LedgerReadTiming): Promise<void> {
+  await getExpenseSearchWindow(requireClientSessionScope(), windowId, transactionType, timing).source;
 }

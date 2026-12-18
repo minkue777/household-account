@@ -14,8 +14,10 @@ import { useExpenseEditor } from '../expense/hooks/useExpenseEditor';
 import SearchResultList from './SearchResultList';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 export interface SearchContentProps {
+  timing?: LedgerReadTiming;
   keyword: string;
   availableTags?: string[];
   onExpenseUpdate?: (
@@ -41,6 +43,7 @@ interface ExpenseSearchSession {
 }
 
 export default function SearchContent({
+  timing,
   keyword,
   availableTags = [],
   onExpenseUpdate,
@@ -75,16 +78,27 @@ export default function SearchContent({
   useEffect(() => {
     const session: ExpenseSearchSession = { sourceWindow: `search-${Date.now()}-${Math.random()}` };
     searchSessionRef.current = session;
+    timing?.begin();
     void import('@/lib/expenseService').then(async service => {
-      if (searchSessionRef.current === session) await service.prepareExpenseSearchWindow(session.sourceWindow, transactionType);
+      if (searchSessionRef.current !== session) return;
+      try {
+        await service.prepareExpenseSearchWindow(session.sourceWindow, transactionType, timing);
+      } finally {
+        if (searchSessionRef.current === session) timing?.resolved();
+      }
     }).catch(() => { /* The actual search reports a preparation failure. */ });
     return () => {
+      timing?.cancel();
       if (searchSessionRef.current === session) searchSessionRef.current = null;
       const closingWindowId = session.sourceWindow;
       void import('@/lib/expenseService').then(service => service.closeExpenseSearchWindow?.(closingWindowId))
         .catch(() => { /* 모듈이 열리지 않았다면 해제할 검색 원본도 없습니다. */ });
     };
-  }, [householdKey, remoteReadEpoch, transactionType]);
+  }, [householdKey, remoteReadEpoch, transactionType, timing]);
+
+  useLayoutEffect(() => {
+    if (keyword.trim() && !queryChanged && !isSearching) return timing?.afterPaint(!!searchError);
+  }, [keyword, queryChanged, isSearching, searchError, timing]);
 
   useEffect(() => {
     setSelectedExpense(null);

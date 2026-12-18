@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ChartPie, Search, Settings } from 'lucide-react';
 import type { TransactionType } from '@/types/expense';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { markStatisticsNavigation } from '@/platform/performance/ledgerReadTiming';
 import './winter.css';
 
 interface HeaderProps {
@@ -81,7 +82,7 @@ export default function HomeHeader({ onSearchClick, transactionType }: HomeHeade
         <Settings />
         <span className="hidden md:inline">설정</span>
       </Link>
-      <Link href="/stats" aria-label="통계" prefetch={false}>
+      <Link href="/stats" aria-label="통계" prefetch={false} onClick={markStatisticsNavigation}>
         <ChartPie />
         <span className="hidden md:inline">통계</span>
       </Link>

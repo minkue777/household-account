@@ -3,6 +3,7 @@ import { registerClientSessionReset } from '@/composition/clientSessionResetRegi
 import { normalizeStoredCategoryId } from '@/lib/categoryCompatibility';
 import type { Expense } from '@/types/expense';
 import { readExpenseStatistics } from './expenseStatisticsReadModel';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 import { expenseStatisticsActorKey, getExpenseStatisticsRevision, invalidateExpenseStatistics, subscribeExpenseStatisticsInvalidation, type ExpenseStatisticsMutation } from './expenseStatisticsInvalidation';
 
 const MAX_AGE_MS = 60_000;
@@ -88,7 +89,7 @@ export function peekExpenseStatistics(query: ExpenseStatisticsQuery): Expense[] 
   return cached ? select(cached, query) : undefined;
 }
 
-export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force = false): Promise<Expense[]> {
+export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force = false, timing?: LedgerReadTiming): Promise<Expense[]> {
   if (!current(query)) throw new Error('STATISTICS_SESSION_CHANGED');
   const key = identity(query);
   if (activeIdentity !== key) {
@@ -115,7 +116,7 @@ export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force
   const assertCurrent = () => {
     if (request.obsolete || capturedGeneration !== generation || !current(query)) throw new Error('STATISTICS_SESSION_CHANGED');
   };
-  request.promise = readExpenseStatistics(startDate, endDate, { assertCurrent }).then(expenses => {
+  request.promise = readExpenseStatistics(startDate, endDate, { assertCurrent, timing }).then(expenses => {
     assertCurrent();
     // A successful verification still renews freshness. Reuse identical complete
     // data so charts do not restart their animation just because the read finished.

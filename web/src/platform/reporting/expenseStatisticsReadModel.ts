@@ -8,9 +8,12 @@ import { isVisibleLedgerReadDocument } from '@/features/ledger/application/ledge
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
 import type { Expense } from '@/types/expense';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 /** A total is published only after the last page for the captured session. */
-export async function readExpenseStatistics(startDate: string, endDate: string, options: { assertCurrent?: () => void } = {}): Promise<Expense[]> {
+export async function readExpenseStatistics(startDate: string, endDate: string, options: {
+  assertCurrent?: () => void; timing?: LedgerReadTiming;
+} = {}): Promise<Expense[]> {
   if (startDate > endDate) throw new Error('STATISTICS_PERIOD_INVALID');
   const scope = requireClientSessionScope();
   const assertCurrent = () => {
@@ -22,7 +25,7 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
   };
   if (deviceBindings.has(scope) || preparingDevice(scope)) {
     const { readDeviceLedger } = await import('@/features/ledger/application/deviceLedgerRead');
-    return readDeviceLedger(scope, 'expense', assertCurrent, { startDate, endDate });
+    return readDeviceLedger(scope, 'expense', assertCurrent, { startDate, endDate }, options.timing);
   }
   const expenses: Expense[] = [];
   const add = (id: string, data: Record<string, unknown>) => {
@@ -33,7 +36,7 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
     }
     expenses.push(mapExpenseReadData(id, data));
   };
-  const protectedRead = readProtectedLedgerRange(scope, startDate, endDate, 'expense', assertCurrent);
+  const protectedRead = readProtectedLedgerRange(scope, startDate, endDate, 'expense', assertCurrent, options.timing);
   if (protectedRead) {
     const rows = await protectedRead;
     assertCurrent();
@@ -42,6 +45,7 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
       return expenses;
     }
   }
+  if (options.timing) options.timing.source = 'firestore';
   await readStatisticsPages(
     collection(db, 'households', scope.householdId, 'ledgerTransactions'),
     [where('householdId', '==', scope.householdId), where('accountingDate', '>=', startDate),
@@ -51,6 +55,7 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
     error => {
       if (!requestMembershipResolution(error)) requestRemoteSessionRecovery();
     },
+    options.timing,
   );
   assertCurrent();
   return expenses;

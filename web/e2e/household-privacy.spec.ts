@@ -75,16 +75,35 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
     expect(value.transactions[0].data).not.toHaveProperty('amountInWon');
     expect(JSON.stringify(value)).not.toContain('세션 확인 서점');
   };
+  const report = (operation: 'search' | 'statistics') => page.waitForResponse(response => {
+    const req = response.request();
+    if (!req.url().endsWith('/executeHouseholdQuery') || req.method() !== 'POST') return false;
+    const { query, payload } = req.postDataJSON().data;
+    return query === 'ledger.report-read-timing.v1' && payload.operation === operation;
+  });
+  const checkReport = async (response: Awaited<ReturnType<typeof report>>) => {
+    const payload = response.request().postDataJSON().data.payload;
+    expect(payload).toMatchObject({ result: 'success', source: 'device', pages: 1 });
+    expect(payload.totalMs).toBeGreaterThanOrEqual(payload.readMs);
+    expect(payload.totalMs).toBeGreaterThanOrEqual(payload.renderMs);
+    expect(payload.requestMs).toBeGreaterThan(0);
+    expect(JSON.stringify(payload)).not.toContain('서점');
+    expect((await response.json()).result.result.value).toEqual({ recorded: true });
+  };
+  const searchReport = report('search');
   const searchPage = pageResponse('ledger.get-search-page.v1');
   await page.getByRole('button', { name: '검색', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '지출 검색' });
   await dialog.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색').fill('확인 서점');
   await expect(dialog.getByText('1건 · 12,720원', { exact: true })).toBeVisible();
   await checkDevicePage(await searchPage);
+  await checkReport(await searchReport);
+  const statsReport = report('statistics');
   const statsPage = pageResponse('ledger.get-range-page.v1');
   await page.goto('/stats');
   await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
   await checkDevicePage(await statsPage);
+  await checkReport(await statsReport);
   const after = await readHouse();
   expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect(after).not.toHaveProperty('devicePilotKey');

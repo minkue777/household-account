@@ -9,6 +9,7 @@ import { requestAuthoritativeMembershipResolution } from '@/features/access-hous
 import type { Expense, TransactionType } from '@/types/expense';
 import { mapExpenseReadData } from './ledgerExpenseMapping';
 import { isVisibleLedgerReadDocument } from './ledgerReadVisibility';
+import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 
 type Range = { startDate: string; endDate: string };
 const publicFields = new Set([
@@ -19,7 +20,9 @@ const publicFields = new Set([
 /** 검색·지출 통계는 현재 페이지를 기기에서 여는 동안 다음 한 페이지만 받습니다. */
 export async function readDeviceLedger(
   scope: ClientSessionScope, transactionType: TransactionType, assertCurrent: () => void, range?: Range,
+  timing?: LedgerReadTiming,
 ): Promise<Expense[]> {
+  if (timing) timing.source = 'device';
   await preparingDevice(scope);
   const device = deviceBindings.get(scope);
   if (!device) throw new Error('DEVICE_SESSION_CHANGED');
@@ -33,6 +36,8 @@ export async function readDeviceLedger(
   const payload = { transactionType, devicePublicKey: device.publicKey };
   const read = async (afterId?: string, afterDate?: string): Promise<DeviceLedgerPage> => {
     check();
+    const start = performance.now();
+    let encodedBytes = 0;
     try {
       const page = range
         ? await client.execute('ledger.get-range-page.v1', { ...payload, ...range, ...(afterId && { afterId, afterDate }) }, options)
@@ -41,6 +46,13 @@ export async function readDeviceLedger(
       if (page.kind !== 'device' || !Array.isArray(page.transactions) || !page.sealedKeys ||
           !Number.isSafeInteger(page.scanned) || page.scanned < page.transactions.length || page.scanned > 1000) {
         throw new Error('INVALID_LEDGER_PAGE');
+      }
+      // base64 본문 크기만 합산합니다. JSON 전체를 다시 직렬화하지 않습니다.
+      if (timing) {
+        encodedBytes = page.sealedKeys.ciphertext?.length ?? 0;
+        for (const row of page.transactions) {
+          for (const value of Object.values(row.fields)) encodedBytes += value.length;
+        }
       }
       return page;
     } catch (error) {
@@ -51,6 +63,8 @@ export async function readDeviceLedger(
         requestAuthoritativeMembershipResolution();
       }
       throw error;
+    } finally {
+      timing?.page(start, encodedBytes);
     }
   };
 
@@ -82,9 +96,11 @@ export async function readDeviceLedger(
       seen.add(id);
       return { path: 'households/' + scope.householdId + '/ledgerTransactions/' + id, fields };
     });
-    const [opened, next] = await Promise.all([
-      openDeviceFields(scope.householdId, device, items, sealedKeys),
+    // 다음 요청을 먼저 시작하면 현재 페이지의 base64 변환도 전송과 겹칩니다.
+    const decryptStart = performance.now();
+    const [next, opened] = await Promise.all([
       id === null ? undefined : read(id, date ?? undefined),
+      openDeviceFields(scope.householdId, device, items, sealedKeys).finally(() => timing?.decrypted(decryptStart)),
     ]);
     check();
     for (let index = 0; index < transactions.length; index++) {

@@ -4,7 +4,26 @@ export const HOUSEHOLD_QUERY_CONTRACT_VERSION = 'household-query.v1' as const;
 export const HOUSEHOLD_QUERY_RESPONSE_CONTRACT_VERSION =
   'household-query-response.v1' as const;
 
+export interface LedgerReadObservation {
+  operation: 'search' | 'statistics';
+  platform: 'android' | 'ios-pwa' | 'web';
+  result: 'success' | 'failure' | 'cancelled';
+  source: 'device' | 'server' | 'firestore' | 'cache' | 'unknown';
+  totalMs: number;
+  readMs: number;
+  requestMs: number;
+  decryptMs: number;
+  renderMs: number;
+  firstInputMs: number;
+  latestInputMs: number;
+  firstPageMs: number;
+  maxPageMs: number;
+  pages: number;
+  kib: number;
+}
+
 export interface HouseholdQueryPayloads {
+  'ledger.report-read-timing.v1': LedgerReadObservation;
   'ledger.get-home-month.v1': { month: string };
   'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string; devicePublicKey?: string };
   'ledger.get-range-page.v1': {
@@ -97,6 +116,7 @@ export interface DeviceLedgerPage {
 }
 
 export interface HouseholdQueryResults {
+  'ledger.report-read-timing.v1': { recorded: true };
   'ledger.get-home-month.v1': ProtectedHomeMonth | { kind: 'fallback' };
   'ledger.get-search-page.v1': DeviceLedgerPage | {
     kind: 'ready';
