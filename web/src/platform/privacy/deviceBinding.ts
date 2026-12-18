@@ -1,12 +1,42 @@
 import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { Platform } from '@/lib/utils/platform';
 import type { createSessionKey } from './deviceKeys';
 
+type SessionKey = Awaited<ReturnType<typeof createSessionKey>>;
+
 // 키는 로그인 세션과 수명을 같이합니다. 다른 가구·다른 로그인에서는 재사용하지 않습니다.
-export const deviceBindings = new WeakMap<ClientSessionScope, Awaited<ReturnType<typeof createSessionKey>>>();
+export const deviceBindings = new WeakMap<ClientSessionScope, SessionKey>();
 const loading = new WeakMap<ClientSessionScope, Promise<void>>();
 
+async function generateInWorker() {
+  const worker = new Worker(new URL('./sessionKey.worker.ts', import.meta.url));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<SessionKey>((resolve, reject) => {
+      timer = setTimeout(reject, 5000);
+      worker.onerror = worker.onmessageerror = () => reject();
+      worker.onmessage = ({ data }: MessageEvent<SessionKey | null>) => {
+        if (data?.key?.type !== 'private' || data.key.extractable !== false ||
+            data.key.usages?.length !== 1 || data.key.usages[0] !== 'unwrapKey') {
+          reject();
+          return;
+        }
+        resolve(data);
+      };
+    });
+  } finally {
+    clearTimeout(timer);
+    worker.terminate();
+  }
+}
+
 function newKey() {
-  return import('./deviceFields').then(({ createSessionKey }) => createSessionKey());
+  const fields = import('./deviceFields');
+  const local = () => fields.then(({ createSessionKey }) => createSessionKey());
+  // iOS에서 키 생성이 화면 처리를 막지 않도록 합니다. 워커를 쓸 수 없어도 같은 방식으로 새 키를 만듭니다.
+  if (typeof Worker === 'undefined' || !Platform.isIOS()) return local();
+  void fields.catch(() => {}); // 첫 복호화에 필요한 모듈은 워커와 동시에 받습니다.
+  return generateInWorker().catch(local);
 }
 
 export function warmDeviceKey(hint?: Pick<ClientSessionScope, 'principalUid' | 'householdId' | 'memberId'>) {

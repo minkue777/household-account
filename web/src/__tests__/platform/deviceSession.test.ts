@@ -7,6 +7,7 @@ import { deviceBindings, prepareDevice, preparingDevice, warmDeviceKey } from '@
 import { getMemberProtectionHint, setHomeProtectionHint } from '@/platform/read-model/protectedHome';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
 import { createSessionKey } from '@/platform/privacy/deviceKeys';
+import { Platform } from '@/lib/utils/platform';
 
 const mockCall = jest.fn();
 const mockQuery = jest.fn();
@@ -53,6 +54,32 @@ it('재방문 인증 300ms와 키 생성 500ms를 순서대로 800ms 기다리�
   expect(deviceBindings.has(scope)).toBe(true);
   expect(newSession).toHaveBeenCalledTimes(1);
   expect(Date.now()).toBe(500);
+});
+
+it.each(['load-error', 'invalid-key', 'no-response'])('iOS 워커 실패(%s) 시 종료하고 내보낼 수 없는 새 키를 직접 만든다', async failure => {
+  jest.useFakeTimers();
+  const ios = jest.spyOn(Platform, 'isIOS').mockReturnValue(true);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  const terminate = jest.fn();
+  const worker = { terminate, onerror: jest.fn(), onmessage: jest.fn() };
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: jest.fn(() => worker) });
+  try {
+    const scope = requireClientSessionScope();
+    prepareDevice(scope, true);
+    expect(newSession).not.toHaveBeenCalled();
+    if (failure === 'load-error') worker.onerror();
+    if (failure === 'invalid-key') worker.onmessage({ data: { key: { type: 'private', extractable: true } } });
+    await jest.advanceTimersByTimeAsync(failure === 'no-response' ? 5000 : 0);
+    await preparingDevice(scope);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(newSession).toHaveBeenCalledTimes(1);
+    expect(deviceBindings.get(scope)?.key.extractable).toBe(false);
+    expect(mockQuery).not.toHaveBeenCalled();
+  } finally {
+    ios.mockRestore();
+    if (previous) Object.defineProperty(globalThis, 'Worker', previous);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+  }
 });
 
 it.each(['householdId', 'principalUid', 'memberId'])('인증한 %s가 다르면 미리 준비한 키를 버린다', async field => {

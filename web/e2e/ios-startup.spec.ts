@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Request, type Response } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { commitFixture, createHouseholdThroughUi, observeIndexedDbOpens, readExpenseDocuments, readFirestoreCollection, readIndexedDbOpens, resetTestAccount, writeFirestoreFixture } from './emulator';
@@ -10,11 +10,11 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
   // Service Worker precache와 별개로 문서가 실제 요청하는 chunk를 검사합니다.
   test.use({ serviceWorkers: 'block' });
 
-  test('[T-WEBVIEW-004][T-SYS-008] 보호 가구 첫 화면은 월 조회 한 번으로 표시하고 이후 수정도 반영한다', async ({ page, request }) => {
+  async function createProtectedHome(page: Page, request: APIRequestContext) {
     await resetTestAccount();
     await commitFixture(request, [{ path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } }]);
     await observeIndexedDbOpens(page, true);
-    await createHouseholdThroughUi(page);
+    const { householdId } = await createHouseholdThroughUi(page);
     const today = seoulDate();
     const add = await openAddTransaction(page);
     await add.getByPlaceholder('가맹점명을 입력하세요').fill('가상서점');
@@ -25,6 +25,41 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     await expect.poll(() => readExpenseDocuments(request)).toHaveLength(1);
     const [stored] = await readExpenseDocuments(request);
     expect(stored.fields?.privateFieldsV1).toBeDefined();
+    return { householdId, today };
+  }
+
+  test('[T-SYS-008] iPhone은 화면에서 RSA 키를 만들 수 없어도 기기용 암호문을 첫 접속과 재방문에 연다', async ({ page, request }) => {
+    const { householdId, today } = await createProtectedHome(page, request);
+    const house = (await readFirestoreCollection(request, 'households')).find(doc => doc.name.endsWith('/' + householdId))!;
+    await commitFixture(request, [{ path: 'operations/devicePrivacyPilot', value: { version: 1, householdId } }]);
+    await writeFirestoreFixture(request, 'households/' + householdId, { ...house.fields, devicePilot: { booleanValue: true } });
+    await page.evaluate(() => localStorage.removeItem('household-account.signed-in-membership.v1'));
+    await page.addInitScript(() => {
+      const generate = crypto.subtle.generateKey.bind(crypto.subtle);
+      Object.defineProperty(crypto.subtle, 'generateKey', {
+        value: (algorithm: Algorithm, ...args: unknown[]) => {
+          if (algorithm.name === 'RSA-OAEP') throw new Error('MAIN_THREAD_RSA');
+          return Reflect.apply(generate, crypto.subtle, [algorithm, ...args]);
+        },
+      });
+    });
+    for (let visit = 0; visit < 2; visit++) {
+      await page.goto('about:blank');
+      const keys = page.waitForResponse(response => {
+        const req = response.request();
+        if (!req.url().endsWith('/executeHouseholdQuery') || req.method() !== 'POST') return false;
+        const data = req.postDataJSON().data;
+        return data.query === 'privacy.open-fields.v1' && !!data.payload.devicePublicKey;
+      });
+      await page.goto('/');
+      expect((await (await keys).json()).result.result.value.sealedKeys.version).toBe(1);
+      await page.getByTestId('calendar-day-' + today).click();
+      await expect(page.getByTestId('expense-item').filter({ hasText: '가상서점' })).toContainText('20,900원');
+    }
+  });
+
+  test('[T-WEBVIEW-004][T-SYS-008] 보호 가구 첫 화면은 월 조회 한 번으로 표시하고 이후 수정도 반영한다', async ({ page, request }) => {
+    const { today } = await createProtectedHome(page, request);
     await page.goto('about:blank');
     const isHomeRead = (req: Request) => req.url().endsWith('/executeHouseholdQuery')
       && req.method() === 'POST' && req.postDataJSON().data.query === 'ledger.get-home-month.v1';
