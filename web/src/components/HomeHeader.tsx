@@ -15,9 +15,7 @@ interface HeaderProps {
   children: ReactNode;
 }
 
-export function headerMascot(section: HeaderProps['section']) {
-  return section === '지출' ? '/winter/receipt-bear.webp' : '/winter/winking-santa.webp';
-}
+export const ledgerMascot = '/winter/receipt-bear.webp';
 
 function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
   const { household } = useHousehold();
@@ -38,7 +36,7 @@ function HouseholdHeader({ section, onAssetIntent, children }: HeaderProps) {
         onPointerDown={onAssetIntent}
         onFocus={onAssetIntent}
       >
-        <img src={headerMascot(section)} alt={isAssets ? '홈으로 이동' : '자산으로 이동'} />
+        <img src={isAssets ? '/winter/winking-santa.webp' : ledgerMascot} alt={isAssets ? '홈으로 이동' : '자산으로 이동'} />
       </Link>
       <div className="winter-actions">{children}</div>
     </header>
