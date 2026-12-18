@@ -164,7 +164,7 @@ export async function readPublicCaptureConfiguration(
     )),
   ]);
   if (!catalog || rules.docs.some(doc => doc.get("publicRuleVersion") !== 1 || doc.get("householdId") !== householdId)) return;
-  return configuration(householdId, catalog, cards, rules);
+  return { ...configuration(householdId, catalog, cards, rules), categoryOptions: catalog.categories };
 }
 
 export class FirebaseCaptureConfigurationQuery

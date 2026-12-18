@@ -1,5 +1,6 @@
 package com.household.account.quickedit
 
+import com.household.account.data.CategoryData
 import com.household.account.ledger.LedgerTransactionQueryResult
 import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.paymentcapture.CaptureQuickEditSnapshot
@@ -25,6 +26,34 @@ class QuickEditPendingQueueTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `재시작과 연속 결제에서도 현재 세대의 표시 중인 한 건에만 권한과 목록을 돌려준다`() = runTest {
+        val store = MemoryStore()
+        val queue = QuickEditPendingQueue(store)
+        val snapshots = listOf("a", "b").map { id ->
+            snapshot(id).copy(nativeQuickEdit = NativeQuickEditToken.generate(), categories = listOf(
+                CategoryData(id = "etc", key = "etc", label = "기타-$id", color = "#aaaaaa")
+            ))
+        }
+        snapshots.forEach { queue.enqueueAndAcquireIfIdle(scope, it.transactionId, it) }
+        store.state = QuickEditPendingQueueJsonCodec.decode(QuickEditPendingQueueJsonCodec.encode(store.state))
+        val restored = QuickEditPendingQueue(store, needsRecovery = { _, _ -> true })
+        assertNull(restored.activeNativeSnapshot(scope, "b"))
+        assertNull(restored.activeNativeSnapshot(scope.copy(memberId = "other"), "a"))
+        assertNull(restored.activeNativeSnapshot(scope.copy(sessionGeneration = 8L), "a"))
+        for (expected in snapshots) {
+            val id = expected.transactionId
+            recoverQuickEditHead(restored, scope, { error("기기 편집은 재조회하지 않습니다") }) { item, _ ->
+                assertTrue(item.requiresNativeQuickEdit)
+                assertEquals(id, item.transactionId)
+                assertTrue(!item.toString().contains(requireNotNull(expected.nativeQuickEdit).value))
+                true
+            }
+            assertEquals(expected, restored.activeNativeSnapshot(scope, id))
+            restored.complete(scope, id)
+            assertNull(restored.activeNativeSnapshot(scope, id))
+        }
+    }
 
     @Test fun `사라진 창은 선두를 다시 획득하고 열린 창은 한 번만 읽고 그대로 둔다`() = runTest {
         val store = MemoryStore()

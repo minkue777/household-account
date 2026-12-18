@@ -96,6 +96,15 @@ class QuickEditPendingQueue(
         head
     }
 
+    suspend fun activeNativeSnapshot(scope: CaptureSessionScope, transactionId: String): CaptureQuickEditSnapshot? =
+        mutex.withLock {
+            if (!scope.isUsable || scope in purgedScopes) return@withLock null
+            val state = store.load()
+            if (state.activeTransactionId != transactionId) return@withLock null
+            state.entries.singleOrNull { it.scope == scope && it.transactionId == transactionId }
+                ?.snapshot?.takeIf { it.transactionId == transactionId && it.nativeQuickEdit != null }
+        }
+
     suspend fun releaseLease(scope: CaptureSessionScope, transactionId: String) = mutex.withLock {
         if (scope in purgedScopes) return@withLock
         val state = sanitizeScope(store.load(), scope)

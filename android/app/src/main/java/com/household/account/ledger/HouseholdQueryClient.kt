@@ -14,7 +14,8 @@ data class LedgerTransactionSnapshot(
     val merchant: String,
     val categoryId: String,
     val memo: String,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val requiresNativeQuickEdit: Boolean = false
 )
 
 sealed interface LedgerTransactionQueryResult {

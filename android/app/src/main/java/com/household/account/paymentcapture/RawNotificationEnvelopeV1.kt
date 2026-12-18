@@ -1,5 +1,6 @@
 package com.household.account.paymentcapture
 
+import com.household.account.quickedit.NativeQuickEditToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -26,14 +27,16 @@ data class RawNotificationContentV1(
 data class RawNotificationEnvelopeV1(
     override val observationId: String,
     val packageName: String,
-    val notification: RawNotificationContentV1
+    val notification: RawNotificationContentV1,
+    val nativeQuickEdit: NativeQuickEditToken? = null
 ) : CaptureDeliveryEnvelope {
-    override fun toMap(): Map<String, Any> = mapOf(
-        "contractVersion" to CONTRACT_VERSION,
-        "observationId" to observationId,
-        "packageName" to packageName,
-        "notification" to notification.toMap()
-    )
+    override fun toMap(): Map<String, Any> = buildMap {
+        put("contractVersion", CONTRACT_VERSION)
+        put("observationId", observationId)
+        put("packageName", packageName)
+        put("notification", notification.toMap())
+        nativeQuickEdit?.let { put("nativeQuickEdit", it.value) }
+    }
 
     override fun toJson(): String = JSONObject(toMap()).toString()
 
@@ -87,6 +90,7 @@ data class RawNotificationEnvelopeV1(
             return RawNotificationEnvelopeV1(
                 observationId = root.getString("observationId"),
                 packageName = root.getString("packageName"),
+                nativeQuickEdit = if (root.has("nativeQuickEdit")) NativeQuickEditToken(root.getString("nativeQuickEdit")) else null,
                 notification = RawNotificationContentV1(
                     postedAt = notification.getString("postedAt"),
                     title = notification.optString("title", ""),

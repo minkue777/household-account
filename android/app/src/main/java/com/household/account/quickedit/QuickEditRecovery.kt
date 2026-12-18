@@ -48,5 +48,6 @@ internal fun CaptureQuickEditSnapshot.toLedgerSnapshot() = LedgerTransactionSnap
     merchant = merchant,
     categoryId = categoryId,
     memo = memo,
-    tags = tags
+    tags = tags,
+    requiresNativeQuickEdit = nativeQuickEdit != null
 )

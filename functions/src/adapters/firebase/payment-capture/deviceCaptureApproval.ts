@@ -3,6 +3,7 @@ import { branchEnvelope } from "../../../contexts/payment-capture/android-paymen
 import { createCaptureTransactionGatewayApplication } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 import { enableCaptureWrites } from "../privacy/deviceCaptureFields";
+import { nativeQuickEditResult, type NativeQuickEditResult } from "./deviceQuickEdits";
 import { captureCardRecipient, prepareCaptureApproval, recordedEventId, writeCaptureApproval } from "./firebaseCaptureApproval";
 import { readPublicCaptureConfiguration } from "./firebaseCaptureConfigurationQuery";
 import { captureLedgerReceipt } from "./firebaseCaptureLedgerPersistence";
@@ -12,6 +13,7 @@ export interface ImmediateApproval {
   readonly transactionId: string;
   readonly forwardToFamily: boolean;
   readonly preview: { merchantName: string; amountInWon: number };
+  readonly quickEdit?: NativeQuickEditResult;
 }
 
 // 발신 권한, 분류, 중복 판정과 원장 저장을 한 트랜잭션에서 처리합니다.
@@ -19,6 +21,7 @@ export async function recordDeviceApproval(
   db: Firestore, transaction: Transaction, command: CaptureSubmissionCommand, claim: DocumentSnapshot,
   ledgerReceipt: DocumentSnapshot, membershipGeneration: string, publicKey: string,
   deviceReceipt: { messageId: string; fingerprint: string },
+  nativeToken?: string,
 ): Promise<ImmediateApproval | "conflict" | undefined> {
   const { householdId, actingMemberId } = command.actor;
   if (!householdId || !actingMemberId || claim.exists || command.envelope.paymentObservation?.observationType !== "approval") return;
@@ -42,7 +45,10 @@ export async function recordDeviceApproval(
         const [preferences] = write.preferenceRefs.length ? await transaction.getAll(...write.preferenceRefs,
           { fieldMask: ["androidCardRecipients"] }) : [];
         forwardToFamily = captureCardRecipient(write, preferences) !== undefined;
-        enableCaptureWrites(transaction, householdId, publicKey);
+        enableCaptureWrites(transaction, householdId, publicKey, nativeToken ? {
+          token: nativeToken, uid: command.actor.principalId, memberId: actingMemberId,
+          membershipGeneration, transactionId: write.ids.transactionId,
+        } : undefined);
         const result = writeCaptureApproval(transaction, write, claim, preferences,
           forwardToFamily || command.envelope.originChannel === "ios-shortcut");
         if (result.kind !== "recorded") throw new Error("DEVICE_APPROVAL_MISMATCH");
@@ -60,5 +66,6 @@ export async function recordDeviceApproval(
     transactionId: result.transactionId,
     forwardToFamily,
     preview: { merchantName: result.quickEditSnapshot.merchant, amountInWon: result.quickEditSnapshot.amountInWon },
+    ...(nativeToken ? { quickEdit: nativeQuickEditResult(result.captureLineageId, result.quickEditSnapshot, config.categoryOptions) } : {}),
   };
 }

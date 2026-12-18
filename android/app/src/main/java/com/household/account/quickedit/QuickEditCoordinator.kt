@@ -76,7 +76,7 @@ object QuickEditCoordinator {
             observationId = followUp.observationId,
             stage = CaptureLatencyStage.FOLLOW_UP_PERSISTED
         )
-        followUp.quickEditSnapshot?.takeIf { it.transactionId == followUp.transactionId }?.let {
+        followUp.quickEditSnapshot?.takeIf { it.nativeQuickEdit == null && it.transactionId == followUp.transactionId }?.let {
             presentations.keepWaitingCatalog(scope, it.transactionId, followUp.observationId, it.categories)
         }
         val head = result.acquiredHead ?: return
@@ -101,6 +101,12 @@ object QuickEditCoordinator {
     suspend fun resumePending(context: Context) = withContext(Dispatchers.IO) {
         if (recoverPending(context) == QuickEditRecovery.RETRY) scheduleRecovery(context)
     }
+
+    internal suspend fun activeNativeSnapshot(context: Context, scope: CaptureSessionScope, transactionId: String) =
+        withContext(Dispatchers.IO) {
+            queue(context).activeNativeSnapshot(scope, transactionId)
+                ?.takeIf { QuickEditCommandDelivery.isCurrentSession(context, scope) }
+        }
 
     suspend fun completeCurrent(context: Context, expectedScope: CaptureSessionScope, transactionId: String) {
         withContext(Dispatchers.IO) {

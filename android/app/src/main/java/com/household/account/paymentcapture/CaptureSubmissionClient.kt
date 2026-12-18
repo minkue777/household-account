@@ -1,6 +1,7 @@
 package com.household.account.paymentcapture
 
 import com.household.account.data.CategoryData
+import com.household.account.quickedit.NativeQuickEditToken
 import com.household.account.server.AuthenticatedCallableGateway
 
 data class CaptureBranchReceipt(
@@ -41,7 +42,9 @@ class CallableCaptureSubmissionClient(
         if ("observationId" in result && result["observationId"] != envelope.observationId) {
             throw CaptureSubmissionContractException("CAPTURE_OBSERVATION_ID_MISMATCH")
         }
-        val transaction = result.branch("transactionResult", transactionBranch = true)
+        val nativeQuickEdit = (envelope as? RawNotificationEnvelopeV1)
+            ?.takeIf { result["observationId"] == it.observationId }?.nativeQuickEdit
+        val transaction = result.branch("transactionResult", transactionBranch = true, nativeQuickEdit = nativeQuickEdit)
         val balance = result.branch("balanceResult", transactionBranch = false)
         val retryable = transaction?.retryable == true || balance?.retryable == true
         val completion = when (result["completion"]) {
@@ -70,13 +73,17 @@ class CallableCaptureSubmissionClient(
         )
     }
 
-    private fun Map<String, Any?>.branch(key: String, transactionBranch: Boolean): CaptureBranchReceipt? {
+    private fun Map<String, Any?>.branch(
+        key: String, transactionBranch: Boolean, nativeQuickEdit: NativeQuickEditToken? = null
+    ): CaptureBranchReceipt? {
         if (!containsKey(key)) return null
         val branch = objectValue(key) ?: throw CaptureSubmissionContractException("CAPTURE_BRANCH_INVALID")
-        return branch.toReceipt(transactionBranch)
+        return branch.toReceipt(transactionBranch, nativeQuickEdit)
     }
 
-    private fun Map<String, Any?>.toReceipt(transactionBranch: Boolean): CaptureBranchReceipt {
+    private fun Map<String, Any?>.toReceipt(
+        transactionBranch: Boolean, nativeQuickEdit: NativeQuickEditToken?
+    ): CaptureBranchReceipt {
         val kind = this["kind"] as? String ?: throw CaptureSubmissionContractException("CAPTURE_BRANCH_INVALID")
         val retryable = when (kind.lowercase()) {
             "retryablefailure", "retryable-failure" -> true
@@ -104,12 +111,17 @@ class CallableCaptureSubmissionClient(
             transactionBranch &&
             kind.equals("created", ignoreCase = true)
         ) {
-            objectValue("quickEditSnapshot")
-                ?.toQuickEditSnapshot()
-                ?.takeIf {
-                    it.transactionId == resourceId &&
-                        it.aggregateVersion == version
+            val raw = objectValue("quickEditSnapshot")
+            val snapshot = raw?.toQuickEditSnapshot()?.takeIf {
+                it.transactionId == resourceId && it.aggregateVersion == version
+            }
+            // 일반 가구의 created 응답에는 원문 전송 때 발급한 권한을 붙이지 않습니다.
+            if (raw?.get("nativeQuickEdit") == true) {
+                if (snapshot == null || nativeQuickEdit == null) {
+                    throw CaptureSubmissionContractException("NATIVE_QUICK_EDIT_INVALID")
                 }
+                snapshot.copy(nativeQuickEdit = nativeQuickEdit)
+            } else snapshot
         } else {
             null
         }

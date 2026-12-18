@@ -4,6 +4,7 @@ import com.household.account.ledger.HouseholdCommandClient
 import com.household.account.ledger.HouseholdCommandEnvelopeV1
 import com.household.account.ledger.HouseholdCommandKind
 import com.household.account.ledger.HouseholdCommandResult
+import com.household.account.ledger.NativeQuickEditGrant
 import com.household.account.paymentcapture.CaptureSessionScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -55,6 +56,37 @@ class QuickEditCommandOutboxTest {
     }
 
     private val scope = CaptureSessionScope("household-1", "member-1", 7L)
+
+    @Test fun `기기 편집의 모든 명령은 재시작 뒤에도 같은 명령 본문과 별도의 전송 권한을 사용한다`() = runTest {
+        for (kind in listOf(HouseholdCommandKind.UPDATE, HouseholdCommandKind.DELETE, HouseholdCommandKind.SPLIT,
+            HouseholdCommandKind.REQUEST_HOUSEHOLD_NOTIFICATION)) {
+            val store = MemoryStore()
+            val outbox = QuickEditCommandOutbox(store)
+            val token = NativeQuickEditToken.generate()
+            val command = HouseholdCommandEnvelopeV1.create(
+                scope.householdId, kind, mapOf("transactionId" to "tx", "expectedVersion" to 1)
+            )
+            val authorized = command.copy(nativeQuickEdit = NativeQuickEditGrant(token, scope.memberId))
+            assertFalse(outbox.enqueue(scope.copy(memberId = "other"), "tx", authorized))
+            assertTrue(outbox.enqueue(scope, "tx", authorized))
+            assertFalse(outbox.enqueue(scope, "tx", command))
+            assertFalse(store.entries.single().toString().contains(token.value))
+            store.entries = QuickEditCommandOutboxJsonCodec.decode(QuickEditCommandOutboxJsonCodec.encode(store.entries))
+            val client = RecordingClient(ArrayDeque(listOf(
+                HouseholdCommandResult.RetryableFailure("TIMEOUT"), HouseholdCommandResult.Succeeded(null)
+            )))
+            QuickEditCommandOutbox(store).deliverPending(scope.copy(sessionGeneration = 8L), client)
+            assertTrue(client.envelopes.isEmpty())
+            QuickEditCommandOutbox(store).deliverPending(scope, client)
+            QuickEditCommandOutbox(store).deliverPending(scope, client)
+            assertEquals(listOf(authorized, authorized), client.envelopes)
+            val wire = client.envelopes.last().toMap()
+            assertEquals(command.toMap(), wire - "nativeQuickEdit")
+            assertEquals(mapOf("memberId" to scope.memberId, "transactionId" to "tx", "token" to token.value),
+                wire["nativeQuickEdit"])
+            assertTrue(store.entries.isEmpty())
+        }
+    }
 
     @Test fun `복구 판정은 같은 세대의 미전송과 실패 및 저장 손상을 한 번에 확인한다`() = runTest {
         val store = MemoryStore()

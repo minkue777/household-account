@@ -12,7 +12,7 @@ import { prepareDeviceBalance } from "./deviceCaptureBalance";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 import { commandReceiptId, incomingApprovalFingerprint } from "./captureLedgerIdentity";
 import { recordDeviceApproval, type ImmediateApproval } from "./deviceCaptureApproval";
-import { queueQuickEdit, quickEditRef } from "./deviceQuickEdits";
+import { queueQuickEdit, quickEditAvailable, quickEditRef, replayNativeQuickEdit, type NativeQuickEditResult } from "./deviceQuickEdits";
 import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
 import { Sha256CapturePayloadFingerprint } from "./firebaseCaptureSubmissionReceiptStore";
 
@@ -110,12 +110,13 @@ export async function runAsCaptureSender<T>(
   return runWithKmsAccount(householdId, principalId, actingMemberId, submit);
 }
 
-type SavedCapture = { recorded?: ImmediateApproval; status: "queued" | "balance-only" | "recorded" };
-type DeviceCaptureResult = SavedCapture["status"] | "duplicate" | "conflict";
+type SavedCapture = { recorded?: ImmediateApproval; result: "queued" | "balance-only" | "recorded" | NativeQuickEditResult };
+type DeviceCaptureResult = SavedCapture["result"] | "duplicate" | "conflict";
 
 export async function submitDeviceCapture(
   db: Firestore, command: CaptureSubmissionCommand, credentialId?: string,
   notify?: (householdId: string, approval: ImmediateApproval) => Promise<void>,
+  nativeQuickEdit?: string,
 ): Promise<DeviceCaptureResult> {
   const { actor, envelope, rootIdempotencyKey, verifiedRawPayloadHash } = command;
   const { householdId, principalId, actingMemberId } = actor;
@@ -153,7 +154,8 @@ export async function submitDeviceCapture(
     ? [ledgerReceiptRef(db, householdId, branchId)] : [];
   const approval = incomingApprovalFingerprint(command);
   const dedup = approval && root.collection("deviceCaptureDedup").doc(approval);
-  const edits = !ios && approval
+  const token = !ios && approval && verifiedRawPayloadHash && command.paymentKind !== "bill" ? nativeQuickEdit : undefined;
+  const edits = !ios && approval && !token
     ? quickEditRef(root, principalId, actingMemberId, access.membershipGeneration) : undefined;
   // 구형 Android typed 요청의 해시는 클라이언트가 지정하므로 검증된 입력 전체에 결합합니다.
   const fingerprint = ios || verifiedRawPayloadHash ? envelope.rawPayloadHash :
@@ -175,12 +177,16 @@ export async function submitDeviceCapture(
         Buffer.from(key, "base64url").toString("base64url") !== key) {
       throw new Error("DEVICE_INBOX_UNAVAILABLE");
     }
+    const membershipGeneration = access.membershipGeneration;
+    const nativeToken = token && settings.publicClassificationReady === true && quickEditAvailable(envelope.observedAt)
+      ? token : undefined;
     const existing = prior.data() ?? old.data();
     if (existing) {
-      if (existing.membershipGeneration !== access.membershipGeneration) throw new CaptureMembershipLost();
-      return existing.householdId === householdId && existing.messageId === messageId &&
-        ["stored", "applied", "held"].includes(existing.status) && existing.fingerprint === fingerprint
-        ? "duplicate" : "conflict";
+      if (existing.membershipGeneration !== membershipGeneration) throw new CaptureMembershipLost();
+      if (existing.householdId !== householdId || existing.messageId !== messageId ||
+          !["stored", "applied", "held"].includes(existing.status) || existing.fingerprint !== fingerprint) return "conflict";
+      // 잔액과 함께 받은 승인은 원 요청과 실제 승인 분기의 영수증이 모두 일치해야 합니다.
+      if (!nativeToken || !prior.exists || existing.status === "held" || !envelope.balanceObservation) return "duplicate";
     }
     // 직접 저장한 승인은 기존 원장 영수증으로 재전송과 본문 충돌을 구별합니다.
     const [[ledger, branch], [legacy], claims, pending] = await Promise.all([
@@ -194,12 +200,20 @@ export async function submitDeviceCapture(
         { fieldMask: ["state", "transactionId"] }) : [],
       immediate && edits && settings.publicClassificationReady === true ? transaction.get(edits) : undefined,
     ]);
-    const direct = ledger.data();
+    const direct = (existing ? branch ?? ledger : ledger).data();
     if (direct?.deviceReceipt) {
-      return direct.householdId === householdId && direct.membershipGeneration === access.membershipGeneration &&
-        direct.status === "completed" && direct.deviceReceipt.messageId === messageId &&
-        direct.deviceReceipt.fingerprint === fingerprint ? "duplicate" : "conflict";
+      if (direct.householdId !== householdId || direct.membershipGeneration !== membershipGeneration ||
+          direct.status !== "completed" || direct.deviceReceipt.messageId !== messageId ||
+          direct.deviceReceipt.fingerprint !== fingerprint) return "conflict";
+      if (nativeToken && approval) {
+        const result = await replayNativeQuickEdit(transaction, root, approval, key, {
+          token: nativeToken, uid: principalId, memberId: actingMemberId, membershipGeneration,
+        });
+        if (result) return { result };
+      }
+      return "duplicate";
     }
+    if (existing) return "duplicate";
     const previous = legacy?.data();
     if (previous) {
       return previous.householdId === householdId && previous.rootIdempotencyKey === rootIdempotencyKey &&
@@ -215,12 +229,11 @@ export async function submitDeviceCapture(
         if (error instanceof CaptureMembershipLost) throw error;
         return undefined;
       }) : undefined;
-    const membershipGeneration = access.membershipGeneration;
     let recorded: ImmediateApproval | undefined;
     if (immediate && !duplicateApproval && approval && settings.publicClassificationReady === true) {
       attemptedWrite = true;
       const result = await recordDeviceApproval(db, transaction, command, claims[0], branch ?? ledger, membershipGeneration, key,
-        { messageId, fingerprint });
+        { messageId, fingerprint }, nativeToken);
       if (result === "conflict") return result;
       recorded = result;
     }
@@ -229,8 +242,9 @@ export async function submitDeviceCapture(
       if (!recorded) enableCaptureWrites(transaction, householdId, key);
       await balance();
     }
-    const edit = recorded && pending && approval
-      ? queueQuickEdit(transaction, pending, approval, envelope.observedAt) : undefined;
+    let result: SavedCapture["result"] = duplicateApproval ? "balance-only" : "queued";
+    if (recorded && token) result = recorded.quickEdit ?? "recorded";
+    else if (recorded && pending && approval) result = queueQuickEdit(transaction, pending, approval, envelope.observedAt);
     const createdAt = Timestamp.now();
     const paymentPending = envelope.paymentObservation && !duplicateApproval && !recorded;
     const balancePending = envelope.balanceObservation && !balance;
@@ -250,7 +264,7 @@ export async function submitDeviceCapture(
       transaction.create(target, { ...receipt, status: "applied", expiresAt: firestoreTtlAfter(createdAt.toDate()) });
     }
     transaction.set(root.collection("deviceSignals").doc("captures"), { changedAt: createdAt }, { merge: true });
-    return { recorded, status: duplicateApproval ? "balance-only" : edit ?? "queued" };
+    return { recorded, result };
   });
   const saved = await commit(true).catch(error => {
     if (!attemptedWrite || error instanceof CaptureMembershipLost) throw error;
@@ -267,5 +281,7 @@ export async function submitDeviceCapture(
       }, { merge: true }).catch(() => undefined);
     }
   }
-  return saved.status;
+  // 커밋·가족 알림을 기다리는 동안 표시 기한이 지났다면 승인만 남깁니다.
+  if (typeof saved.result === "object" && !quickEditAvailable(envelope.observedAt)) return "recorded";
+  return saved.result;
 }

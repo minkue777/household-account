@@ -5,7 +5,10 @@ import { isDeviceOnlyHousehold, seal, usesDeviceKey } from "./deviceOnly";
 import { restorePrivateValue, serializePrivateValue, fieldBytes } from "./fieldCipher";
 import { matchesDevicePilot } from "./devicePilot";
 
-const sessions = new AsyncLocalStorage<DeviceWork>();
+type FieldSession = Pick<DeviceWork, "read" | "write" | "publicClassificationReady"> & {
+  subject: Omit<Subject, "session">;
+};
+const sessions = new AsyncLocalStorage<FieldSession>();
 const stores = new WeakMap<Firestore, Firestore>();
 const idPattern = /^[0-9a-f]{64}$/;
 const error = () => new Error("DEVICE_WORK_UNAVAILABLE");
@@ -183,6 +186,10 @@ export function deviceWorkFor(id: string) {
   }
   if (!active || active.subject.householdId !== id) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
   return active;
+}
+
+export function withDeviceFields<T>(work: FieldSession, operation: () => Promise<T>) {
+  return sessions.run(work, operation);
 }
 
 export async function runDeviceWork<T>(db: Firestore, subject: Subject, operation: () => Promise<T>): Promise<T> {

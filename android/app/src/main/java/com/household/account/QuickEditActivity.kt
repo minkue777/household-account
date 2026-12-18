@@ -37,6 +37,8 @@ import com.household.account.quickedit.buildQuickEditUpdatePatch
 import com.household.account.quickedit.QuickEditDraft
 import com.household.account.quickedit.parseQuickEditAmount
 import com.household.account.quickedit.readQuickEditSnapshot
+import com.household.account.quickedit.requiresNativeQuickEdit
+import com.household.account.quickedit.toLedgerSnapshot
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.quickedit.quickEditOperationId
 import com.household.account.quickedit.showQuickEditCategories
@@ -84,6 +86,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     private var captureObservationId: String? = null
     private var quickEditShownRecorded = false
     private lateinit var editingScope: CaptureSessionScope
+    private val transactionId by lazy { intent.getStringExtra(EXTRA_EXPENSE_ID).orEmpty() }
 
     // 원본 데이터
     private lateinit var original: LedgerTransactionSnapshot
@@ -108,7 +111,6 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        original = intent.readQuickEditSnapshot()
 
         // Activity 재생성도 처음 표시한 거래의 scope를 유지하며 현재 세션으로 바꾸지 않습니다.
         editingScope = CaptureSessionScope(
@@ -123,18 +125,38 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
 
         setContentView(R.layout.activity_quick_edit)
 
-        selectedTags = savedInstanceState?.getStringArrayList(STATE_SELECTED_TAGS)?.toList() ?: original.tags
         captureObservationId = intent.getStringExtra(EXTRA_CAPTURE_OBSERVATION_ID)
         val initialCategories = QuickEditCoordinator.presentations.created(
-            editingScope, original.transactionId, this, intent.getLongExtra(EXTRA_LAUNCH_REQUEST_ID, 0L)
+            editingScope, transactionId, this, intent.getLongExtra(EXTRA_LAUNCH_REQUEST_ID, 0L)
         )
+        if (intent.requiresNativeQuickEdit()) {
+            // 기기 전용 거래는 현재 창에 배정된 암호화 원본을 확인한 뒤에만 표시합니다.
+            val form = findViewById<View>(R.id.quickEditScroll)
+            form.visibility = View.INVISIBLE
+            lifecycleScope.launch {
+                val snapshot = QuickEditCoordinator.activeNativeSnapshot(applicationContext, editingScope, transactionId)
+                if (snapshot == null || isFinishing || !QuickEditCommandDelivery.isCurrentSession(this@QuickEditActivity, editingScope)) {
+                    finish()
+                    return@launch
+                }
+                original = snapshot.toLedgerSnapshot()
+                bindForm(savedInstanceState, snapshot.categories)
+                form.visibility = View.VISIBLE
+                if (hasWindowFocus()) recordShown()
+            }
+        } else {
+            original = intent.readQuickEditSnapshot()
+            bindForm(savedInstanceState, initialCategories.takeIf { it.isNotEmpty() } ?: categories.value)
+        }
+    }
 
+    private fun bindForm(savedInstanceState: Bundle?, catalog: List<CategoryData>?) {
+        selectedTags = savedInstanceState?.getStringArrayList(STATE_SELECTED_TAGS)?.toList() ?: original.tags
         // 서버가 확정한 카테고리 ID는 대소문자를 포함해 그대로 보존합니다.
         selectedCategoryKey = savedInstanceState?.getString(STATE_SELECTED_CATEGORY) ?: original.categoryId
 
         initViews()
-        setupUI()
-        val catalog = initialCategories.takeIf { it.isNotEmpty() } ?: categories.value
+        setupUI(restoreDraft = original.requiresNativeQuickEdit && savedInstanceState?.containsKey(STATE_SELECTED_CATEGORY) == true)
         showCategories(catalog)
         if (catalog == null) loadCategories()
         setupButtons()
@@ -152,13 +174,15 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         super.onStart()
         quickEditStarted = true
         if (::editingScope.isInitialized) {
-            QuickEditCoordinator.presentations.started(editingScope, original.transactionId, this)
+            QuickEditCoordinator.presentations.started(editingScope, transactionId, this)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(STATE_SELECTED_CATEGORY, selectedCategoryKey)
-        outState.putStringArrayList(STATE_SELECTED_TAGS, ArrayList(selectedTags))
+        if (::original.isInitialized) {
+            outState.putString(STATE_SELECTED_CATEGORY, selectedCategoryKey)
+            outState.putStringArrayList(STATE_SELECTED_TAGS, ArrayList(selectedTags))
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -170,7 +194,7 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
     override fun onDestroy() {
         quickEditStarted = false
         if (::editingScope.isInitialized) {
-            QuickEditCoordinator.presentations.destroyed(editingScope, original.transactionId, this, isChangingConfigurations)
+            QuickEditCoordinator.presentations.destroyed(editingScope, transactionId, this, isChangingConfigurations)
         }
         super.onDestroy()
     }
@@ -181,7 +205,11 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
             finish()
             return
         }
-        if (!hasFocus || quickEditShownRecorded) return
+        if (hasFocus && ::original.isInitialized) recordShown()
+    }
+
+    private fun recordShown() {
+        if (quickEditShownRecorded) return
         val observationId = captureObservationId ?: return
         quickEditShownRecorded = true
         AndroidCaptureLatencyTelemetry.mark(
@@ -209,22 +237,23 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
         }
     }
 
-    private fun setupUI() {
-        // 가맹점
+    private fun setupUI(restoreDraft: Boolean) {
+        // 암호화 원본을 읽는 동안 Android가 복원한 입력을 덮어쓰지 않습니다.
+        if (!restoreDraft) {
+            etMerchant.setText(original.merchant)
+            etAmount.setText(original.amountInWon.toString())
+            etMemo.setText(original.memo)
+        }
         etMerchant.setHorizontallyScrolling(false)
         etMerchant.maxLines = 2
-        etMerchant.setText(original.merchant)
 
         // 원 단위는 숫자 옆에 붙이고, 금액 행 전체를 눌러 편집할 수 있게 합니다.
-        etAmount.setText(original.amountInWon.toString())
         findViewById<View>(R.id.amountRow).setOnClickListener {
             etAmount.requestFocus()
             etAmount.setSelection(etAmount.length())
             getSystemService(InputMethodManager::class.java).showSoftInput(etAmount, InputMethodManager.SHOW_IMPLICIT)
         }
 
-        // 메모
-        etMemo.setText(original.memo)
         renderTags()
 
         // 날짜/시간 포맷팅
@@ -505,7 +534,8 @@ class QuickEditActivity : AppCompatActivity(), QuickEditPresentationOwner {
                     context = applicationContext,
                     expectedScope = editingScope,
                     transactionId = original.transactionId,
-                    envelope = envelope
+                    envelope = envelope,
+                    requiresNativeQuickEdit = original.requiresNativeQuickEdit
                 )
             ) {
                 QuickEditCommandEnqueueResult.Accepted -> {

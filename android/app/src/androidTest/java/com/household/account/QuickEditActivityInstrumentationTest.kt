@@ -49,8 +49,10 @@ import com.household.account.data.CategoryRepository
 import com.household.account.quickedit.AndroidKeystoreQuickEditCommandOutboxStore
 import com.household.account.quickedit.AndroidKeystoreQuickEditQueueStore
 import com.household.account.quickedit.QuickEditCoordinator
+import com.household.account.quickedit.NativeQuickEditToken
 import com.household.account.quickedit.putQuickEditSnapshot
 import com.household.account.quickedit.readQuickEditSnapshot
+import com.household.account.quickedit.toLedgerSnapshot
 import com.household.account.ledger.LedgerTransactionSnapshot
 import com.household.account.quickedit.QuickEditPendingQueue
 import com.household.account.paymentcapture.CaptureDeliveryFollowUp
@@ -580,6 +582,66 @@ class QuickEditActivityInstrumentationTest {
             HouseholdPreferences.replaceAuthenticatedSession(context, "instrumentation-house", "instrumentation-member", "테스터")
         }
         AndroidKeystoreQuickEditCommandOutboxStore(context).clear()
+    }
+
+    @Test
+    fun nativeGrantSurvivesActivityRecreationOnlyInEncryptedQueues() {
+        prepareLocalCommandSession()
+        val scope = HouseholdPreferences.currentScope(context)
+        val token = NativeQuickEditToken.generate()
+        val id = "native-quick-edit"
+        val snapshot = presentationSnapshot(id).copy(
+            nativeQuickEdit = token,
+            categories = listOf(CategoryData(id = "food", key = "food", label = "기기 식비"))
+        )
+        val pending = AndroidKeystoreQuickEditQueueStore(context)
+        runBlocking { QuickEditPendingQueue(pending).enqueueAndAcquireIfIdle(scope, id, snapshot) }
+        val intent = Intent(context, QuickEditActivity::class.java).apply {
+            putExtra(QuickEditActivity.EXTRA_HOUSEHOLD_ID, scope.householdId)
+            putExtra(QuickEditActivity.EXTRA_MEMBER_ID, scope.memberId)
+            putExtra(QuickEditActivity.EXTRA_SESSION_GENERATION, scope.sessionGeneration)
+            putQuickEditSnapshot(snapshot.toLedgerSnapshot())
+        }
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_MERCHANT))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_AMOUNT))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_DATE))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_TIME))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_CATEGORY))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_MEMO))
+        assertFalse(intent.hasExtra(QuickEditActivity.EXTRA_TAGS))
+        ActivityScenario.launch<QuickEditActivity>(intent).use { scenario ->
+            fun awaitForm() = waitUntil("암호화 대기열에서 카테고리 복원") {
+                var loaded = false
+                scenario.onActivity {
+                    loaded = "기기 식비" in it.findViewById<FlexboxLayout>(R.id.categoryContainer).descendantTexts()
+                }
+                loaded
+            }
+            awaitForm()
+            scenario.onActivity { activity ->
+                val extras = requireNotNull(activity.intent.extras)
+                @Suppress("DEPRECATION")
+                assertTrue(extras.keySet().none { extras.get(it).toString().contains(token.value) })
+                assertEquals(snapshot.merchant, activity.findViewById<EditText>(R.id.etMerchant).text.toString())
+                activity.findViewById<EditText>(R.id.etMemo).setText("새 메모")
+            }
+            scenario.recreate()
+            awaitForm()
+            scenario.onActivity { activity ->
+                assertEquals("새 메모", activity.findViewById<EditText>(R.id.etMemo).text.toString())
+                activity.findViewById<Button>(R.id.btnSave).performClick()
+            }
+            waitUntil("기기 전용 편집 저장") { scenario.state == Lifecycle.State.DESTROYED }
+            val command = AndroidKeystoreQuickEditCommandOutboxStore(context).load().single().envelope
+            assertEquals(mapOf("memo" to "새 메모"), command.payload["patch"])
+            assertFalse(command.payload.toString().contains(token.value))
+            assertEquals(mapOf("token" to token.value, "memberId" to scope.memberId, "transactionId" to id),
+                command.toMap()["nativeQuickEdit"])
+            assertTrue(pending.load().entries.isEmpty())
+        }
+        ActivityScenario.launch<QuickEditActivity>(intent).use { stale ->
+            waitUntil("이미 끝난 편집을 다시 열지 않음") { stale.state == Lifecycle.State.DESTROYED }
+        }
     }
 
     @Test

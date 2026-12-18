@@ -29,6 +29,38 @@ class CaptureDeliveryQueueTest {
 
     private val scope = CaptureSessionScope("household-1", "member-1", 3L)
 
+    @Test fun `원문별 임시 권한은 중복 판정과 분리하고 재시작 뒤에도 같은 값으로 전송한다`() = runTest {
+        val store = MemoryStore()
+        val queue = CaptureDeliveryQueue(store, requestNativeQuickEdit = { true })
+        val raw = rawEnvelope(".first")
+        val batch = listOf(raw, rawEnvelope(".second"), combinedEnvelope())
+        queue.enqueueAll(scope, batch)
+        val original = store.entries.map { it.envelope }
+        val tokens = original.filterIsInstance<RawNotificationEnvelopeV1>().map { requireNotNull(it.nativeQuickEdit) }
+        assertEquals(2, tokens.distinct().size)
+        tokens.forEachIndexed { index, token ->
+            assertTrue(token.value.matches(Regex("[0-9a-f]{64}")))
+            assertFalse(original[index].toString().contains(token.value))
+            assertEquals(token.value, original[index].toMap()["nativeQuickEdit"])
+        }
+        assertFalse(original.last().toMap().containsKey("nativeQuickEdit"))
+        store.entries = store.entries.map { it.copy(envelope = decodeCaptureDeliveryEnvelope(it.envelope.toJson())) }
+        val reopened = CaptureDeliveryQueue(store, requestNativeQuickEdit = { true })
+        assertEquals(CaptureBatchEnqueueResult.Accepted(emptyList()), reopened.enqueueAll(scope, batch))
+        assertTrue(reopened.enqueueAll(scope, listOf(raw.copy(packageName = "other.app"))) is CaptureBatchEnqueueResult.PayloadConflict)
+        val delivered = mutableListOf<CaptureDeliveryEnvelope>()
+        reopened.flush(scope, object : CaptureSubmissionClient {
+            override suspend fun submit(envelope: CaptureDeliveryEnvelope): CaptureSubmissionReceipt {
+                delivered += envelope
+                return CaptureSubmissionReceipt("terminal", null, null)
+            }
+        })
+        assertEquals(original, delivered)
+        val disabled = MemoryStore()
+        CaptureDeliveryQueue(disabled, requestNativeQuickEdit = { false }).enqueueAll(scope, listOf(raw))
+        assertFalse(disabled.entries.single().envelope.toMap().containsKey("nativeQuickEdit"))
+    }
+
     @Test fun `웹 편집 요청은 로컬 완료 후에만 반환하며 네이티브 편집에 넣지 않는다`() = runTest {
         val store = MemoryStore()
         val queue = CaptureDeliveryQueue(store)

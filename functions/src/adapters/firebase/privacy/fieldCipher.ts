@@ -3,7 +3,7 @@ import { Timestamp, type DocumentData } from "firebase-admin/firestore";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { sealDevicePayload, type DevicePilotKey } from "./devicePilot";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
-import { createFieldWriter, deriveReceivedField, fieldPrefix, validFieldPrefix } from "./deviceCaptureFields";
+import { createFieldWriter, deriveReceivedField, fieldPrefix, validFieldPrefix, type QuickEditGrant } from "./deviceCaptureFields";
 
 const timestamp = "__privateTimestamp";
 const fieldName = /^[a-zA-Z][a-zA-Z0-9_]*$/;
@@ -70,8 +70,8 @@ export function sealField(key: Buffer, householdId: string, path: string, name: 
   return encrypt(salt, derived, aad, value);
 }
 
-export function sealCaptureFields(publicKey: string, householdId: string, path: string, fields: DocumentData) {
-  const writer = createFieldWriter(publicKey);
+export function sealCaptureFields(publicKey: string, householdId: string, path: string, fields: DocumentData, grant?: QuickEditGrant) {
+  const writer = createFieldWriter(publicKey, path, grant);
   try {
     return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
       const aad = fieldAad(householdId, path, name);
@@ -101,7 +101,22 @@ export function openField(key: Buffer, householdId: string, path: string, name: 
   const bytes = fieldBytes(encoded);
   const prefix = fieldPrefix(bytes);
   const { aad, derived } = fieldContext(key, prefix, householdId, path, name);
-  const offset = prefix.length;
+  return decrypt(bytes, prefix.length, aad, derived, wire);
+}
+
+export function openQuickEditFields(publicKey: string, grant: QuickEditGrant, householdId: string, path: string, fields: DocumentData) {
+  const sender = createFieldWriter(publicKey, path, grant);
+  try {
+    return Object.fromEntries(Object.entries(fields).map(([name, value]) => {
+      const bytes = fieldBytes(value);
+      if (!fieldPrefix(bytes).equals(sender.prefix)) throw new Error("NATIVE_QUICK_EDIT_UNAVAILABLE");
+      const aad = fieldAad(householdId, path, name);
+      return [name, decrypt(bytes, sender.prefix.length, aad, sender.derive(aad), false)];
+    }));
+  } finally { sender.close(); }
+}
+
+function decrypt(bytes: Buffer, offset: number, aad: Buffer, derived: Buffer, wire: boolean) {
   try {
     const cipher = createDecipheriv("aes-256-gcm", derived, bytes.subarray(offset, offset + 12));
     cipher.setAAD(aad);

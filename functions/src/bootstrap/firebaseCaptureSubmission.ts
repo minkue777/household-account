@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { PaymentExchangeRateReader } from "../adapters/http/paymentExchangeRateReader";
 import * as functions from "firebase-functions/v1";
 
@@ -42,10 +43,7 @@ import { createAndroidRawNotificationSubmissionApplication } from "../contexts/p
 import type {
   CaptureConfigurationQueryPort,
 } from "../contexts/payment-capture/android-payment-ingestion/application/ports/out/captureConfigurationQueryPort";
-import type {
-  AndroidRawNotificationInput,
-  AndroidRawNotificationSubmissionInputPort,
-} from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/androidRawNotificationSubmissionInputPort";
+import type { AndroidRawNotificationSubmissionInputPort } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/androidRawNotificationSubmissionInputPort";
 import type {
   CaptureEnvelopeInput,
   CaptureSubmissionCommand,
@@ -233,10 +231,13 @@ export function createCaptureSubmissionCallableHandler(input: {
   };
 }
 
+// 원문 해시, 승인 영수증, 지연 처리 봉투 어디에도 편집 토큰을 넣지 않습니다.
+const nativeQuickEdit = new AsyncLocalStorage<string | undefined>();
+
 export function createAndroidRawNotificationCallableHandler(input: {
   readonly memberships: CaptureMembershipResolver;
   readonly submissions: AndroidRawNotificationSubmissionInputPort;
-  readonly decode?: (data: unknown) => AndroidRawNotificationInput;
+  readonly decode?: typeof decodeAndroidRawNotification;
 }): AndroidRawNotificationCallableHandler {
   return {
     async handle(request): Promise<CaptureSubmissionWireResponse> {
@@ -251,9 +252,9 @@ export function createAndroidRawNotificationCallableHandler(input: {
         throw new CaptureCallableRejection("permission-denied", membership.code);
       }
 
-      let raw: AndroidRawNotificationInput;
+      let decoded: ReturnType<typeof decodeAndroidRawNotification>;
       try {
-        raw = (input.decode ?? decodeAndroidRawNotification)(request.data);
+        decoded = (input.decode ?? decodeAndroidRawNotification)(request.data);
       } catch (error) {
         if (error instanceof AndroidRawNotificationValidationError) {
           throw new CaptureCallableRejection("invalid-argument", error.code, {
@@ -264,8 +265,9 @@ export function createAndroidRawNotificationCallableHandler(input: {
       }
 
       const actor = captureActor(membership);
+      const { nativeQuickEdit: token, ...raw } = decoded;
       const outcome = await measureCurrentInteractiveLatency("handler", () =>
-        submitAndroid(actor, () => input.submissions.submit({ actor, input: raw })),
+        submitAndroid(actor, () => nativeQuickEdit.run(token, () => input.submissions.submit({ actor, input: raw }))),
       );
       return responseFromOutcome(outcome);
     },
@@ -372,15 +374,17 @@ const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, 
     saved = await submitDeviceCapture(db, command, credentialId, async (householdId, approval) => {
       const { dispatchCapturePreview } = await import("./firebaseNotificationOutbox");
       await dispatchCapturePreview(householdId, approval.eventId, approval.transactionId, approval.preview);
-    });
+    }, nativeQuickEdit.getStore());
     if (saved === "conflict") return { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
   } catch (error) {
     if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
     throw error;
   }
   const { envelope } = command;
-  // 이전 typed APK에는 호환용 접수 상태를 돌려준다. 현재 APK는 웹을 깨우고
-  // 웹이 본인에게 배정된 거래 ID를 받아 기기 키로 편집한다.
+  if (typeof saved === "object") return { kind: "success", value: {
+    observationId: envelope.observationId, completion: "terminal", transactionResult: saved,
+  } };
+  // 이전 앱과 기기 처리가 필요한 승인에는 기존 응답을 유지합니다.
   const typed = envelope.originChannel === "android-notification" && !command.verifiedRawPayloadHash;
   const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;
   return { kind: "success", value: {

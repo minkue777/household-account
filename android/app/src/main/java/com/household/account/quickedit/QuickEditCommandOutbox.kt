@@ -79,6 +79,7 @@ class QuickEditCommandOutbox(
             !scope.isUsable ||
             transactionId.isBlank() ||
             envelope.householdId != scope.householdId ||
+            (envelope.nativeQuickEdit != null && envelope.nativeQuickEdit.memberId != scope.memberId) ||
             envelope.payload["transactionId"] != transactionId ||
             envelope.command !in QUICK_EDIT_DELIVERABLE_LEDGER_COMMANDS
         ) {
@@ -95,7 +96,8 @@ class QuickEditCommandOutbox(
         }
 
         // 앱 업데이트 전 접수된 동일 작업은 서버가 받은 기존 ID로 계속 전송합니다.
-        if (entries.isNotEmpty() && envelope.commandId == "android:${quickEditOperationId(envelope.command, envelope.payload)}") {
+        if (entries.isNotEmpty() && envelope.nativeQuickEdit == null &&
+            envelope.commandId == "android:${quickEditOperationId(envelope.command, envelope.payload)}") {
             val legacy = HouseholdCommandEnvelopeV1.create(scope.householdId, envelope.command, envelope.payload,
                 legacyQuickEditOperationId(envelope.command, envelope.payload))
             val pending = entries.firstOrNull { it.scope == scope && it.transactionId == transactionId &&

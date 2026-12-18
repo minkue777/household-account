@@ -1,4 +1,5 @@
 import type {
+  HouseholdCommandActor,
   HouseholdAdministratorActor,
   HouseholdCommandEnvelope,
   HouseholdCommandHandler,
@@ -102,6 +103,7 @@ function parseEnvelope(raw: unknown): HouseholdCommandEnvelope | HouseholdComman
     return error("UPDATE_REQUIRED", { commandId: raw.commandId });
   }
   const allowedFields = new Set([
+    "nativeQuickEdit",
     "readModelVersion",
     "contractVersion",
     "commandId",
@@ -141,6 +143,8 @@ export function createHouseholdCommandRouter(input: {
   readonly receipts: HouseholdCommandReceiptPort;
   readonly hashes: HouseholdCommandHashPort;
   readonly isProtectedHousehold?: (householdId: string) => Promise<boolean>;
+  readonly nativeQuickEdit?: (actor: HouseholdCommandActor, command: HouseholdCommandEnvelope, proof: unknown,
+    execute: () => Promise<HouseholdCommandResult>) => Promise<HouseholdCommandResult>;
 }): HouseholdCommandRouter {
   return {
     async execute(request) {
@@ -216,7 +220,7 @@ export function createHouseholdCommandRouter(input: {
       }
 
       // 영수증도 같은 계정의 권한으로 열고 완료해야 재시도 때 결과를 재사용할 수 있습니다.
-      return runWithKmsAccount<HouseholdCommandResult>(householdId, principalUid, actor?.actor.actingMemberId, async () => {
+      const execute = async (): Promise<HouseholdCommandResult> => {
         const domainOwnsReceipt =
           handler.idempotencyBoundary === "domain-idempotency-key" ||
           (handler.idempotencyBoundary === "domain-command-id" &&
@@ -318,7 +322,13 @@ export function createHouseholdCommandRouter(input: {
           }
           return result;
         }
-      });
+      };
+      // 검증값은 권한을 확인한 뒤에만 사용합니다. 도메인 명령이나 영수증에는 전달하지 않습니다.
+      if (isRecord(request.request) && "nativeQuickEdit" in request.request) {
+        if (!actor || !input.nativeQuickEdit) return error("INVALID_CONTRACT", { commandId: parsed.commandId });
+        return input.nativeQuickEdit(actor.actor, parsed, request.request.nativeQuickEdit, execute);
+      }
+      return runWithKmsAccount(householdId, principalUid, actor?.actor.actingMemberId, execute);
     },
   };
 }

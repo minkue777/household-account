@@ -8,7 +8,7 @@ export async function withDeviceOperation<T>(db: Firestore, uid: string | undefi
   if (!data || typeof data !== "object" || !Object.prototype.hasOwnProperty.call(data, "deviceOperation")) return execute(data);
   const { deviceOperation, ...request } = data as Record<string, unknown>;
   const householdId = request.householdId;
-  if (!uid || typeof householdId !== "string" || !deviceOperation || typeof deviceOperation !== "object" ||
+  if (!uid || "nativeQuickEdit" in request || typeof householdId !== "string" || !deviceOperation || typeof deviceOperation !== "object" ||
       Array.isArray(deviceOperation) || Object.keys(deviceOperation).length !== 2) throw new DeviceRequestError("permission-denied");
   const { session, memberId } = deviceOperation as Record<string, unknown>;
   if (typeof session !== "string" || !/^[a-f0-9]{64}$/.test(session) || typeof memberId !== "string" ||

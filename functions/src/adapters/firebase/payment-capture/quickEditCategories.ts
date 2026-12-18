@@ -1,7 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { CaptureApprovalActor } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import type { CaptureSubmissionOutcome, QuickEditCategory } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureSubmissionInputPort";
-import { readCategoryCatalogDocument } from "../categories/categoryCatalogDocument";
+import { readCategoryCatalogDocument, type CategoryCatalogDocument } from "../categories/categoryCatalogDocument";
 import { readMemberCategoryCatalog } from "../privacy/householdPrivacy";
 
 async function readQuickEditCategories(db: Firestore, actor: CaptureApprovalActor) {
@@ -9,7 +9,10 @@ async function readQuickEditCategories(db: Firestore, actor: CaptureApprovalActo
   if (!householdId || !actingMemberId) return;
   const data = await readMemberCategoryCatalog(db, householdId, principalId, actingMemberId);
   if (!data) return;
-  const { categories } = readCategoryCatalogDocument(data, householdId);
+  return quickEditCategories(readCategoryCatalogDocument(data, householdId).categories);
+}
+
+export function quickEditCategories(categories: CategoryCatalogDocument["categories"]) {
   const visible = categories.filter(row => row.state === "active")
     .sort((a, b) => a.sortOrder - b.sortOrder || (a.categoryId === b.categoryId ? 0 : a.categoryId < b.categoryId ? -1 : 1))
     .map(({ categoryId, name, color }) => ({ categoryId, name, color }));

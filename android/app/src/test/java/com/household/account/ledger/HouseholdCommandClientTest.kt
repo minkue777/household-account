@@ -108,6 +108,7 @@ class HouseholdCommandClientTest {
 
     @Test
     fun `version conflict는 성공으로 축약하지 않는다`() = runTest {
+        var code = "VERSION_MISMATCH"
         val client = CallableHouseholdCommandClient(object : AuthenticatedCallableGateway {
             override suspend fun call(
                 functionName: String,
@@ -117,21 +118,21 @@ class HouseholdCommandClientTest {
                 "commandId" to payload["commandId"],
                 "result" to mapOf(
                     "kind" to "rejected",
-                    "error" to mapOf("code" to "VERSION_MISMATCH", "retryable" to false)
+                    "error" to mapOf("code" to code, "retryable" to false)
                 )
             )
         })
-        val result = client.execute(
-            HouseholdCommandEnvelopeV1.create(
-                "household-1",
-                HouseholdCommandKind.DELETE,
-                mapOf("transactionId" to "transaction-1", "expectedVersion" to 3),
-                "operation-2"
-            )
+        val command = HouseholdCommandEnvelopeV1.create(
+            "household-1",
+            HouseholdCommandKind.DELETE,
+            mapOf("transactionId" to "transaction-1", "expectedVersion" to 3),
+            "operation-2"
         )
-
-        assertTrue(result is HouseholdCommandResult.Conflict)
-        assertEquals(null, (result as HouseholdCommandResult.Conflict).currentVersion)
+        assertEquals(HouseholdCommandResult.Conflict(null), client.execute(command))
+        code = "VERSION_CONFLICT"
+        assertEquals(HouseholdCommandResult.Conflict(null), client.execute(command))
+        code = "NATIVE_QUICK_EDIT_UNAVAILABLE"
+        assertEquals(HouseholdCommandResult.Rejected(code), client.execute(command))
     }
 
     @Test

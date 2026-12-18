@@ -64,16 +64,20 @@ function optionalString(
 
 export function decodeAndroidRawNotification(
   value: unknown,
-): AndroidRawNotificationInput {
+): AndroidRawNotificationInput & { readonly nativeQuickEdit?: string } {
   const input = record(value, "$");
   exactKeys(
     input,
-    ["contractVersion", "observationId", "packageName", "notification"],
+    ["contractVersion", "observationId", "packageName", "notification", "nativeQuickEdit"],
     ["contractVersion", "observationId", "packageName", "notification"],
     "$",
   );
   if (input.contractVersion !== "android-raw-notification.v1") {
     fail("CONTRACT_VERSION_UNSUPPORTED", "$.contractVersion");
+  }
+  const nativeQuickEdit = optionalString(input.nativeQuickEdit, "$.nativeQuickEdit", 64);
+  if (nativeQuickEdit !== undefined && !/^[a-f0-9]{64}$/.test(nativeQuickEdit)) {
+    fail("NATIVE_QUICK_EDIT_INVALID", "$.nativeQuickEdit");
   }
 
   const observationId = stringValue(input.observationId, "$.observationId", 128);
@@ -130,6 +134,7 @@ export function decodeAndroidRawNotification(
     contractVersion: "android-raw-notification.v1",
     observationId,
     packageName,
+    ...(nativeQuickEdit === undefined ? {} : { nativeQuickEdit }),
     notification: {
       postedAt,
       ...(title === undefined ? {} : { title }),

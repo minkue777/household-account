@@ -191,6 +191,73 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
+  it("새 Android는 즉시 등록한 승인과 예산 없는 목록을 받고, 같은 요청만 60초 이내 다시 열 수 있다", async () => {
+    const { submitAndroidRawNotification, context, memory, rows, decode, inboxPage, enqueue, unavailable } = await readyForImmediateCapture();
+    const request = { ...raw, nativeQuickEdit: "ab".repeat(32) };
+    const time = Date.parse(raw.notification.postedAt);
+    vi.setSystemTime(time);
+    const { result } = await submitAndroidRawNotification.run(request, context);
+    const [entry] = rows();
+    const transactionId = entry.path.split("/").at(-1);
+    const stored = decode(entry.path);
+    expect(result).toEqual({
+      observationId: raw.observationId, completion: "terminal",
+      transactionResult: {
+        kind: "created", transactionId, captureLineageId: stored.captureLineageId, aggregateVersion: 1, editable: true,
+        quickEditSnapshot: {
+          nativeQuickEdit: true, transactionId, aggregateVersion: 1, merchant: "테스트 상점", amountInWon: 10000,
+          accountingDate: stored.accountingDate, localTime: stored.localTime, categoryId: "food", memo: stored.memo,
+          categories: ["etc", "food"].map(categoryId => ({ categoryId, name: categoryId, color: "#123456" })),
+        },
+      },
+    });
+    expect(JSON.stringify(enqueue.mock.calls[0][1])).not.toContain(request.nativeQuickEdit);
+    const documents = JSON.stringify(memory.paths().map(path => memory.document(path)));
+    expect(documents).not.toContain(request.nativeQuickEdit);
+    expect(documents).not.toContain("합성 가게");
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
+    const ignored = { observationId: raw.observationId, completion: "terminal", deviceProcessing: "queued" };
+    for (const attempt of [raw, { ...request, nativeQuickEdit: "cd".repeat(32) }, { ...request, observationId: "other" }]) {
+      expect((await submitAndroidRawNotification.run(attempt, context)).result).toEqual({
+        ...ignored, observationId: attempt.observationId,
+      });
+    }
+    await expect(submitAndroidRawNotification.run({ ...request, notification: { ...request.notification,
+      postedAt: "2026-12-12T10:00:01+09:00" } }, context)).rejects.toMatchObject({ code: "already-exists" });
+    vi.setSystemTime(time + 60_000);
+    expect((await submitAndroidRawNotification.run(request, context)).result).toEqual(result);
+    expect(rows()).toEqual([entry]);
+    vi.setSystemTime(time + 60_001);
+    expect((await submitAndroidRawNotification.run(request, context)).result).toEqual(ignored);
+    vi.setSystemTime(time + 1000);
+    memory.seed(entry.path, { ...entry.value, aggregateVersion: 2 });
+    expect((await submitAndroidRawNotification.run(request, context)).result).toEqual(ignored);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("동시 승인마다 편집 토큰을 분리하고 같은 회원이 재가입해도 과거 승인을 열지 않는다", async () => {
+    const { submitAndroidRawNotification, context, memory, rows, db, unavailable } = await readyForImmediateCapture();
+    vi.setSystemTime(new Date(raw.notification.postedAt));
+    const first = { ...raw, nativeQuickEdit: "aa".repeat(32) };
+    const second = { ...raw, nativeQuickEdit: "bb".repeat(32), observationId: "second", notification: {
+      ...raw.notification, textLines: ["토스뱅크 체크카드 | 합성 카페", "5,000원 결제"],
+    } };
+    const submit = (request: typeof first) => submitAndroidRawNotification.run(request, context);
+    const both = await Promise.all([submit(first), submit(second)]);
+    expect(both.map(response => response.result.transactionResult)).toMatchObject([
+      { quickEditSnapshot: { amountInWon: 10000, nativeQuickEdit: true } },
+      { quickEditSnapshot: { amountInWon: 5000, nativeQuickEdit: true } },
+    ]);
+    expect(await Promise.all([submit(first), submit(second)])).toEqual(both);
+    const wrong = await submit({ ...first, nativeQuickEdit: second.nativeQuickEdit });
+    expect(wrong.result.transactionResult).toBeUndefined();
+    const claim = new FirebaseHouseholdCommandMembershipAdapter(db).claimReference("user").path;
+    memory.seed(claim, { ...memory.document(claim), aggregateVersion: 2 });
+    await expect(submit(first)).rejects.toMatchObject({ code: "already-exists" });
+    expect(rows()).toHaveLength(2);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
   it("Android 정상 승인은 재처리 봉투와 복호화 없이 본인 앱에 거래 ID만 한 번 돌려준다", async () => {
     const { submitAndroidRawNotification, context, memory, root, rows, decode, inboxPage, send, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
@@ -257,31 +324,38 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it("전송이 1분 넘게 지연된 승인은 저장만 하고 Android 앱을 깨우지 않는다", async () => {
+  it.each([false, true])("전송이 1분 넘게 지연된 승인은 저장만 하고 Android 앱을 깨우지 않는다 (네이티브 %s)", async native => {
     const { submitAndroidRawNotification, context, rows, inboxPage, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(Date.parse(raw.notification.postedAt) + 60_001);
-    const { result } = await submitAndroidRawNotification.run(raw, context);
+    const { result } = await submitAndroidRawNotification.run(native ? { ...raw, nativeQuickEdit: "ab".repeat(32) } : raw, context);
     expect(result.completion).toBe("terminal");
     expect(result.quickEditPending).toBeUndefined();
+    expect(result.transactionResult).toBeUndefined();
     expect(rows()).toHaveLength(1);
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
     expect(unavailable).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("지역화폐 지출은 잔액 재처리 여부와 관계없이 한 번만 편집한다 (재시도 %s)", async retry => {
+  it.each([[false, false], [true, false], [false, true], [true, true]])(
+    "지역화폐 지출은 잔액 재처리 여부와 관계없이 한 번만 편집한다 (재시도 %s, 네이티브 %s)", async (retry, native) => {
     const { submitAndroidRawNotification, context, rows, decode, root, inboxPage, connect, unavailable } = await readyForImmediateCapture();
     vi.setSystemTime(new Date(raw.notification.postedAt));
     if (retry) {
       const adapter = await import("../../src/adapters/firebase/payment-capture/deviceCaptureBalance");
       vi.spyOn(adapter, "prepareDeviceBalance").mockRejectedValueOnce(new Error("offline"));
     }
-    await submitAndroidRawNotification.run({ ...raw, packageName: "gov.gyeonggi.ggcard", notification: {
+    const request = { ...raw, ...(native ? { nativeQuickEdit: "ef".repeat(32) } : {}), packageName: "gov.gyeonggi.ggcard", notification: {
       postedAt: raw.notification.postedAt, title: "결제 완료 3,500원",
       textLines: ["테스트약국", "희망화성지역화폐 총 보유 잔액 96,500원"],
-    } }, context);
+    } };
+    const { result } = await submitAndroidRawNotification.run(request, context);
+    if (native) {
+      expect(result.transactionResult).toMatchObject({ kind: "created", quickEditSnapshot: { nativeQuickEdit: true } });
+      expect((await submitAndroidRawNotification.run(request, context)).result).toEqual(result);
+    }
     const [entry] = rows();
     expect(decode(entry.path)).toMatchObject({ amountInWon: 3500, localCurrencyType: "gyeonggi" });
-    await expect(inboxPage()).resolves.toEqual({ action: "inbox", quickEditIds: [entry.path.split("/").at(-1)],
+    await expect(inboxPage()).resolves.toEqual({ action: "inbox", ...(native ? {} : { quickEditIds: [entry.path.split("/").at(-1)] }),
       rows: retry ? [{ messageId: expect.any(String), packet: expect.any(Object) }] : [] });
     if (retry) {
       const replay = connect();
@@ -432,6 +506,9 @@ describe("기기 전용 가구에서 지정된 발신자의 자동 결제", () =
       await expect(submitAndroidRawNotification.run(raw, context)).resolves.toMatchObject({
         result: { completion: "terminal", transactionResult: { kind: "created" } },
       });
+      const replay = await submitAndroidRawNotification.run({ ...raw, nativeQuickEdit: "de".repeat(32) }, context);
+      expect(replay.result.transactionResult).toMatchObject({ kind: "created" });
+      expect(replay.result.transactionResult).not.toHaveProperty("quickEditSnapshot.nativeQuickEdit");
       await expect(submitCaptureEnvelope.run(typed, context)).resolves.toMatchObject({
         result: { completion: "terminal", transactionResult: { kind: "created" } },
       });
@@ -513,8 +590,10 @@ describe("기기 전용 가구의 결제 수신", () => {
     snapshot.createTime = Timestamp.fromMillis(1000);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const { result } = await submitAndroidRawNotification.run(raw, context);
+        const { result } = await submitAndroidRawNotification.run(attempt ? raw : { ...raw, nativeQuickEdit: "ac".repeat(32) }, context);
         expect(result).toMatchObject({ completion: "terminal", deviceProcessing: "queued" });
+        expect(result.transactionResult).toBeUndefined();
+        expect(enqueue.mock.calls[0][1]).not.toHaveProperty("nativeQuickEdit");
         expect(result.quickEditPending).toBe(attempt === 0 ? true : undefined);
         await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
       }
@@ -640,6 +719,25 @@ describe("기기 전용 가구의 결제 수신", () => {
     await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
     expect(enqueue.mock.calls[0][1]).toEqual(enqueue.mock.calls[1][1]);
     expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("일반 가구에는 기존 승인 결과를 보내며 편집 토큰을 원문 해시와 영수증에서 제외한다", async () => {
+    const { memory, submitAndroidRawNotification, context, enqueue } = await setup("other");
+    const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
+    snapshot.createTime = Timestamp.fromMillis(1000);
+    onTestFinished(() => { delete snapshot.createTime; });
+    memory.seed("households/other/categoryCatalog/current", categoryCatalogDocument("other", [{ categoryId: "etc" }],
+      { defaultCategoryId: "etc" }));
+    memory.seed("households/other/registeredCards/토스", {
+      householdId: "other", ownerMemberId: "member", companyLabel: "토스",
+    });
+    const request = { ...raw, nativeQuickEdit: "aa".repeat(32) };
+    const current = await submitAndroidRawNotification.run(request, context);
+    expect(current.result.transactionResult).toMatchObject({ kind: "created", quickEditSnapshot: { amountInWon: 10000 } });
+    expect(current.result.transactionResult).not.toHaveProperty("quickEditSnapshot.nativeQuickEdit");
+    expect(await submitAndroidRawNotification.run(raw, context)).toEqual(current);
+    expect(JSON.stringify(memory.paths().map(path => memory.document(path)))).not.toContain(request.nativeQuickEdit);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("일반 가구의 파서 거절 진단은 이전대로 유지하고 기기 설정을 조회하지 않는다", async () => {

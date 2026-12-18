@@ -29,7 +29,7 @@ export async function checkDeviceMember(
   // 장기 키 전달에는 구형 membership 단독 조회를 허용하지 않습니다.
   if ((action === "enroll" || action === "pair") && !claim.exists) throw new DeviceRequestError("permission-denied");
   const actor = await adapter.resolveActor({ principalUid: uid, householdId }, { transaction, claim });
-  const write = ["enroll", "pair", "visit", "apply", "settle", "inbox"].includes(action);
+  const write = ["enroll", "pair", "visit", "apply", "settle", "inbox", "nativeQuickEdit"].includes(action);
   const canAccess = (capabilities: readonly string[]) => capabilities.includes("household.read") &&
     (!write || capabilities.includes("household.write"));
   if (actor.kind !== "active" || actor.actor.actingMemberId !== memberId ||

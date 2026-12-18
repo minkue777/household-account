@@ -1,6 +1,7 @@
 package com.household.account.quickedit
 
 import android.content.Context
+import com.household.account.data.CategoryData
 import com.household.account.paymentcapture.CaptureQuickEditSnapshot
 import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.security.AndroidKeystoreEncryptedStore
@@ -55,6 +56,15 @@ internal object QuickEditPendingQueueJsonCodec {
                             put("memo", snapshot.memo)
                             put("tags", JSONArray(snapshot.tags))
                             put("aggregateVersion", snapshot.aggregateVersion)
+                            snapshot.nativeQuickEdit?.let { token ->
+                                put("nativeQuickEdit", token.value)
+                                put("categories", JSONArray().apply {
+                                    snapshot.categories.forEach { category ->
+                                        put(JSONObject().put("categoryId", category.key)
+                                            .put("name", category.label).put("color", category.color))
+                                    }
+                                })
+                            }
                         })
                     }
                 })
@@ -105,6 +115,14 @@ internal object QuickEditPendingQueueJsonCodec {
             categoryId = getString("categoryId"),
             memo = getString("memo"),
             aggregateVersion = getInt("aggregateVersion"),
+            nativeQuickEdit = if (has("nativeQuickEdit")) NativeQuickEditToken(getString("nativeQuickEdit")) else null,
+            categories = optJSONArray("categories")?.let { rows ->
+                List(rows.length()) { index ->
+                    val row = rows.getJSONObject(index)
+                    val id = row.getString("categoryId")
+                    CategoryData(id = id, key = id, label = row.getString("name"), color = row.getString("color"), order = index)
+                }
+            }.orEmpty(),
             tags = if (!has("tags")) emptyList() else getJSONArray("tags").let { tags ->
                 List(tags.length()) { index ->
                     tags.get(index) as? String ?: error("Invalid QuickEdit tag")

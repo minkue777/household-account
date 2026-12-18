@@ -2,6 +2,7 @@ package com.household.account.quickedit
 
 import com.household.account.ledger.HouseholdCommandEnvelopeV1
 import com.household.account.ledger.HouseholdCommandKind
+import com.household.account.ledger.NativeQuickEditGrant
 import com.household.account.paymentcapture.CaptureSessionScope
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +41,7 @@ internal object QuickEditCommandOutboxJsonCodec {
         put("terminalCode", entry.terminalCode ?: JSONObject.NULL)
         put("terminalAtEpochMillis", entry.terminalAtEpochMillis ?: JSONObject.NULL)
         put("failureNotificationPending", entry.failureNotificationPending)
+        entry.envelope.nativeQuickEdit?.let { put("nativeQuickEdit", it.token.value) }
         put("envelope", JSONObject().apply {
             put("commandId", entry.envelope.commandId)
             put("idempotencyKey", entry.envelope.idempotencyKey)
@@ -68,7 +70,10 @@ internal object QuickEditCommandOutboxJsonCodec {
                 idempotencyKey = envelope.getString("idempotencyKey"),
                 householdId = envelope.optNullableString("householdId"),
                 command = command,
-                payload = jsonObjectToMap(envelope.getJSONObject("payload"))
+                payload = jsonObjectToMap(envelope.getJSONObject("payload")),
+                nativeQuickEdit = if (!item.has("nativeQuickEdit")) null else NativeQuickEditGrant(
+                    NativeQuickEditToken(item.getString("nativeQuickEdit")), item.getString("memberId")
+                )
             ),
             queuedAtEpochMillis = item.getLong("queuedAtEpochMillis"),
             deliveryState = QuickEditCommandDeliveryState.valueOf(

@@ -1,6 +1,7 @@
 package com.household.account.paymentcapture
 
 import com.household.account.data.CategoryData
+import com.household.account.quickedit.NativeQuickEditToken
 import com.household.account.server.AuthenticatedCallableGateway
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -8,6 +9,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureSubmissionClientTest {
+    @Test fun `같은 관측의 기기 전용 승인 응답만 원문 권한을 이어받고 웹 편집과 중복되지 않는다`() = runTest {
+        val token = NativeQuickEditToken.generate()
+        val raw = rawEnvelope().copy(nativeQuickEdit = token)
+        val snapshot = mapOf(
+            "transactionId" to "purchase", "aggregateVersion" to 1, "merchant" to "가맹점",
+            "amountInWon" to 5000, "accountingDate" to "2026-12-17", "localTime" to "12:00",
+            "categoryId" to "food", "memo" to "", "categories" to listOf(
+                mapOf("categoryId" to "food", "name" to "식비", "color" to "#888888")
+            )
+        )
+        val native = snapshot + ("nativeQuickEdit" to true)
+        suspend fun receive(item: Map<String, Any>, envelope: RawNotificationEnvelopeV1 = raw): CaptureSubmissionReceipt {
+            val response = mapOf("result" to mapOf(
+                "completion" to "terminal", "observationId" to raw.observationId,
+                "quickEditPending" to true, "deviceProcessing" to "queued",
+                "transactionResult" to mapOf("kind" to "created", "transactionId" to "purchase",
+                    "aggregateVersion" to 1, "quickEditSnapshot" to item)
+            ))
+            return CallableCaptureSubmissionClient(gateway(response)).submit(envelope)
+        }
+        val receipt = receive(native)
+        assertEquals(false, receipt.quickEditPending)
+        val edit = requireNotNull(evaluateCaptureReceipt(raw, receipt).followUps.single().quickEditSnapshot)
+        assertEquals(token, edit.nativeQuickEdit)
+        assertEquals("식비", edit.categories.single().label)
+        assertEquals(false, edit.toString().contains(token.value))
+        assertEquals(null, receive(snapshot).transaction?.quickEditSnapshot?.nativeQuickEdit)
+        assertEquals(null, receive(snapshot + ("nativeQuickEdit" to "true")).transaction?.quickEditSnapshot?.nativeQuickEdit)
+        assertTrue(runCatching { receive(native, rawEnvelope()) }.exceptionOrNull() is CaptureSubmissionContractException)
+        assertTrue(runCatching { receive(native + ("transactionId" to "other")) }.exceptionOrNull() is CaptureSubmissionContractException)
+    }
+
     @Test fun `서버가 접수한 새 원문 승인만 기기 편집을 요청한다`() = runTest {
         val raw = rawEnvelope()
         val receipt = mapOf(

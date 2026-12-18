@@ -8,6 +8,11 @@
   "required": ["contractVersion", "observationId", "packageName", "notification"],
   "properties": {
     "contractVersion": { "const": "android-raw-notification.v1" },
+    "nativeQuickEdit": {
+      "description": "네이티브 편집을 지원하는 기기가 이번 관측에만 생성한 난수입니다. 재시도 시 유지하며 서버 저장과 관측 식별에서 제외합니다.",
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "observationId": {
       "type": "string",
       "minLength": 1,

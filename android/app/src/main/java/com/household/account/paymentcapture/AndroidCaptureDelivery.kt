@@ -1,6 +1,7 @@
 package com.household.account.paymentcapture
 
 import android.content.Context
+import android.provider.Settings
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -31,10 +32,16 @@ object AndroidCaptureDelivery {
 
     private fun queue(context: Context): CaptureDeliveryQueue =
         queueInstance ?: synchronized(this) {
+            val app = context.applicationContext
             queueInstance ?: CaptureDeliveryQueue(
-                AndroidKeystoreCaptureQueueStore(context.applicationContext)
+                AndroidKeystoreCaptureQueueStore(app),
+                requestNativeQuickEdit = { nativeQuickEditEnabled(app) }
             ).also { queueInstance = it }
         }
+
+    private fun nativeQuickEditEnabled(context: Context): Boolean = runCatching {
+        HouseholdPreferences.isQuickEditOverlayEnabled(context) && Settings.canDrawOverlays(context)
+    }.getOrDefault(false)
 
     internal suspend fun enqueueBatchAndFlush(
         context: Context,
@@ -187,7 +194,9 @@ object AndroidCaptureDelivery {
                     stage = CaptureLatencyStage.CALLABLE_START
                 )
                 return try {
-                    delegate.submit(envelope).also {
+                    val request = if (envelope is RawNotificationEnvelopeV1 && envelope.nativeQuickEdit != null &&
+                        !nativeQuickEditEnabled(context)) envelope.copy(nativeQuickEdit = null) else envelope
+                    delegate.submit(request).also {
                         AndroidCaptureLatencyTelemetry.mark(
                             observationId = envelope.observationId,
                             stage = CaptureLatencyStage.CALLABLE_END

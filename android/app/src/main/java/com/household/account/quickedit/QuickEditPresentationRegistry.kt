@@ -32,7 +32,7 @@ class QuickEditPresentationRegistry(
     private val waitingCatalogs = mutableMapOf<Key, WaitingCatalog>()
     private var nextRequestId = 0L
 
-    // 다른 창이 열려 있어도 승인 응답의 목록을 디스크나 Intent로 전달하지 않습니다.
+    // 기다리는 창의 표시용 목록은 같은 거래·관측에만 전달합니다.
     @Synchronized
     fun keepWaitingCatalog(
         scope: CaptureSessionScope, transactionId: String, observationId: String, categories: List<CategoryData>

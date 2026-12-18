@@ -1,5 +1,6 @@
 package com.household.account.ledger
 
+import com.household.account.quickedit.NativeQuickEditToken
 import com.household.account.server.AuthenticatedCallableGateway
 import java.util.UUID
 
@@ -13,12 +14,15 @@ enum class HouseholdCommandKind(val wireName: String) {
     REMOVE_NOTIFICATION_ENDPOINT("notifications.remove-endpoint.v1")
 }
 
+data class NativeQuickEditGrant(val token: NativeQuickEditToken, val memberId: String)
+
 data class HouseholdCommandEnvelopeV1(
     val commandId: String,
     val idempotencyKey: String,
     val householdId: String?,
     val command: HouseholdCommandKind,
-    val payload: Map<String, Any?>
+    val payload: Map<String, Any?>,
+    val nativeQuickEdit: NativeQuickEditGrant? = null
 ) {
     init {
         require(commandId.isNotBlank())
@@ -33,6 +37,13 @@ data class HouseholdCommandEnvelopeV1(
         householdId?.let { put("householdId", it) }
         put("command", command.wireName)
         put("payload", payload)
+        nativeQuickEdit?.let { grant ->
+            put("nativeQuickEdit", mapOf(
+                "token" to grant.token.value,
+                "transactionId" to payload.getValue("transactionId"),
+                "memberId" to grant.memberId
+            ))
+        }
     }
 
     companion object {
@@ -117,7 +128,7 @@ class CallableHouseholdCommandClient(
             return HouseholdCommandResult.ContractFailure("COMMAND_ERROR_INVALID")
         }
         if (retryable) return HouseholdCommandResult.RetryableFailure(code)
-        if (code.endsWith("VERSION_MISMATCH")) {
+        if (code.endsWith("VERSION_MISMATCH") || code == "VERSION_CONFLICT") {
             return HouseholdCommandResult.Conflict(currentVersion = null)
         }
         return HouseholdCommandResult.Rejected(code)

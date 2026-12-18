@@ -13,6 +13,7 @@ import { createHouseholdCommandRouter } from "./commands/householdCommandRouter"
 import { verifiedSystemAdministrator } from "./verifiedSystemAdministrator";
 import { startInteractiveLatencyInvocation } from "../observability/interactiveLatency";
 import { withDeviceOperation } from "./deviceOperation";
+import { runNativeQuickEdit } from "../adapters/firebase/privacy/nativeQuickEdit";
 
 export interface HouseholdCommandWireResponse {
   readonly contractVersion: "household-command-response.v1";
@@ -72,6 +73,7 @@ export function toHouseholdCommandWireResponse(
 const handlers = createFirebaseHouseholdCommandRegistry(db);
 
 const router = createHouseholdCommandRouter({
+  nativeQuickEdit: (actor, command, proof, execute) => runNativeQuickEdit(db, actor, command, proof, execute),
   isProtectedHousehold: id => isProtectedHousehold(db, id),
   handlers,
   memberships: new FirebaseHouseholdCommandMembershipAdapter(db),

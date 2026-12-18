@@ -1,6 +1,7 @@
 package com.household.account.paymentcapture
 
 import com.household.account.data.CategoryData
+import com.household.account.quickedit.NativeQuickEditToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,8 +48,9 @@ data class CaptureQuickEditSnapshot(
     val memo: String,
     val aggregateVersion: Int,
     val tags: List<String> = emptyList(),
-    // 같은 프로세스에서 여는 창에만 전달하며 영속 대기열에는 기록하지 않습니다.
-    val categories: List<CategoryData> = emptyList()
+    // 기기 전용 편집은 재시작 후에도 목록을 서버에서 다시 열 수 없어 함께 보존합니다.
+    val categories: List<CategoryData> = emptyList(),
+    val nativeQuickEdit: NativeQuickEditToken? = null
 )
 
 data class CaptureFlushOutcome(
@@ -123,6 +125,7 @@ internal fun evaluateCaptureReceipt(
  */
 class CaptureDeliveryQueue(
     private val store: CaptureQueueStore,
+    private val requestNativeQuickEdit: () -> Boolean = { false },
     private val nowEpochMillis: () -> Long = System::currentTimeMillis
 ) {
     private val mutex = Mutex()
@@ -146,7 +149,7 @@ class CaptureDeliveryQueue(
         entries.forEach { entry ->
             val observationId = entry.envelope.observationId
             val existing = existingByObservationId[observationId]
-            if (existing != null && existing.toMap() != entry.envelope.toMap()) {
+            if (existing != null && !existing.sameInput(entry.envelope)) {
                 return@withLock CaptureBatchEnqueueResult.PayloadConflict(observationId)
             }
             existingByObservationId.putIfAbsent(observationId, entry.envelope)
@@ -158,7 +161,7 @@ class CaptureDeliveryQueue(
             val canonical = existingByObservationId[observationId]
                 ?: uniqueNewEnvelopes[observationId]
             if (canonical != null) {
-                if (canonical.toMap() != envelope.toMap()) {
+                if (!canonical.sameInput(envelope)) {
                     return@withLock CaptureBatchEnqueueResult.PayloadConflict(observationId)
                 }
                 return@forEach
@@ -177,14 +180,23 @@ class CaptureDeliveryQueue(
             return@withLock CaptureBatchEnqueueResult.Accepted(emptyList())
         }
 
-        store.replace(
-            entries + persistedEnvelopes.map { envelope ->
-                QueuedCapture(scope, envelope, queuedAtEpochMillis)
-            }
-        )
+        val requested = requestNativeQuickEdit()
+        val additions = persistedEnvelopes.map { envelope ->
+            val stored = if (requested && envelope is RawNotificationEnvelopeV1) {
+                envelope.copy(nativeQuickEdit = NativeQuickEditToken.generate())
+            } else envelope
+            QueuedCapture(scope, stored, queuedAtEpochMillis)
+        }
+        store.replace(entries + additions)
         acceptedKeys.forEach { recentNotifications[it] = queuedAtEpochMillis }
         CaptureBatchEnqueueResult.Accepted(persistedEnvelopes)
     }
+
+    // 같은 알림을 다시 관측해도 처음 저장한 임시 권한으로만 재전송합니다.
+    private fun CaptureDeliveryEnvelope.sameInput(other: CaptureDeliveryEnvelope): Boolean =
+        if (this is RawNotificationEnvelopeV1 && other is RawNotificationEnvelopeV1) {
+            packageName == other.packageName && notification == other.notification
+        } else toMap() == other.toMap()
 
     suspend fun flush(
         currentScope: CaptureSessionScope,

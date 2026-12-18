@@ -24,6 +24,7 @@ import com.household.account.MainActivity
 import com.household.account.R
 import com.household.account.ledger.CallableHouseholdCommandClient
 import com.household.account.ledger.HouseholdCommandEnvelopeV1
+import com.household.account.ledger.NativeQuickEditGrant
 import com.household.account.paymentcapture.CaptureSessionScope
 import com.household.account.server.FirebaseAuthenticatedCallableGateway
 import com.household.account.util.HouseholdPreferences
@@ -68,7 +69,8 @@ object QuickEditCommandDelivery {
         context: Context,
         expectedScope: CaptureSessionScope,
         transactionId: String,
-        envelope: HouseholdCommandEnvelopeV1
+        envelope: HouseholdCommandEnvelopeV1,
+        requiresNativeQuickEdit: Boolean = false
     ): QuickEditCommandEnqueueResult {
         val applicationContext = context.applicationContext
         val enqueueResult = deliveryLifecycle.admit(
@@ -78,10 +80,16 @@ object QuickEditCommandDelivery {
             envelope = envelope,
             persist = { scope, storedTransactionId, storedEnvelope ->
                 withContext(Dispatchers.IO) {
+                    // Intent에 담지 않은 권한은 현재 세션에서 표시 중인 거래에 한해 읽습니다.
+                    val command = if (requiresNativeQuickEdit) {
+                        val token = QuickEditCoordinator.activeNativeSnapshot(applicationContext, scope, storedTransactionId)
+                            ?.nativeQuickEdit ?: return@withContext false
+                        storedEnvelope.copy(nativeQuickEdit = NativeQuickEditGrant(token, scope.memberId))
+                    } else storedEnvelope
                     outbox(applicationContext).enqueue(
                         scope,
                         storedTransactionId,
-                        storedEnvelope
+                        command
                     )
                 }
             },

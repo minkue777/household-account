@@ -85,7 +85,10 @@ export type CaptureSubmittedTransactionResult =
       readonly captureLineageId: string;
       readonly aggregateVersion: number;
       /** 구버전 receipt replay는 Android의 단일 Query fallback을 사용합니다. */
-      readonly quickEditSnapshot?: CaptureQuickEditSnapshot & { readonly categories?: readonly QuickEditCategory[] };
+      readonly quickEditSnapshot?: CaptureQuickEditSnapshot & {
+        readonly categories?: readonly QuickEditCategory[];
+        readonly nativeQuickEdit?: true;
+      };
     }
   | {
       readonly kind: "duplicate";

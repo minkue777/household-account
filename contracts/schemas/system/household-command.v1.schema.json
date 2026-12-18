@@ -14,6 +14,17 @@
   ],
   "properties": {
     "readModelVersion": { "const": "privateFieldsV1" },
+    "nativeQuickEdit": {
+      "description": "본인이 제출한 Android 승인 1건을 편집할 때만 사용합니다. 서버는 인증 계정과 현재 소속을 별도로 검증합니다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "memberId", "transactionId"],
+      "properties": {
+        "token": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "transactionId": { "type": "string", "pattern": "^capture-[a-f0-9]{48}$" }
+      }
+    },
     "contractVersion": {
       "const": "household-command.v1"
     },

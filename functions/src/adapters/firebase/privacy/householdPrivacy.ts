@@ -156,7 +156,7 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         const value = originalValue(name);
         if (!(value instanceof FieldValue && value.isEqual(FieldValue.delete()))) toSeal[name] = value;
       }
-      const sealed = capture ? sealCaptureFields(capture, id, path, toSeal)
+      const sealed = capture ? sealCaptureFields(capture.publicKey, id, path, toSeal, capture.grant)
         : work && Object.keys(toSeal).length ? await work.write(path, toSeal) : undefined;
       for (const name of names) {
         const remove = !Object.prototype.hasOwnProperty.call(toSeal, name);
