@@ -1,11 +1,17 @@
 /** @jest-environment node */
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
+import * as storage from '@/platform/privacy/deviceLedgerCache';
+import { prepareDeviceLedgerYear } from '@/features/ledger/application/deviceLedgerRead';
+import { resolveExpenseStatisticsPeriod } from '@/features/reporting/statisticsPeriod';
 import { readExpenseStatistics } from '@/platform/reporting/expenseStatisticsReadModel';
 import { closeExpenseSearchWindow, searchExpenses } from '@/features/ledger/application/ledgerExpenseSearch';
 
 const mockQuery = jest.fn();
 const mockOpen = jest.fn();
+jest.mock('@/platform/privacy/deviceLedgerCache', () => ({
+  ...jest.requireActual('@/platform/privacy/deviceLedgerCache'), loadDeviceLedgerCache: jest.fn(),
+}));
 jest.mock('@/composition/webQueryRuntime', () => ({ getHouseholdQueryClient: () => ({ execute: mockQuery }) }));
 jest.mock('@/platform/privacy/deviceLedgerPacket', () => ({ openLedgerPacket: (...args: unknown[]) => mockOpen(...args) }));
 jest.mock('@/platform/read-model/firestoreServerReadModel', () => ({ getDocsFromServer: jest.fn() }));
@@ -21,7 +27,7 @@ const page = { kind: 'compact', sealedRows: { version: 1, ciphertext: 'sealed' }
   scanned: 1, nextAfterId: null, nextAfterDate: null };
 const next = { ...page, nextAfterId: 'after-a', nextAfterDate: start };
 const request = { transactionType: 'expense', devicePublicKey: 'public', deviceFormat: 'compact-v1',
-  gzipHeader: true, knownMonths: {} };
+  gzipHeader: true, monthCache: true, knownMonths: {} };
 
 beforeEach(() => {
   setClientSessionScope(session);
@@ -32,6 +38,34 @@ beforeEach(() => {
 afterEach(() => {
   closeExpenseSearchWindow('opened');
   clearClientSessionScope();
+  jest.mocked(storage.loadDeviceLedgerCache).mockReset();
+});
+
+it('기기 사본이 없을 때만 기본 통계 기간을 준비하고 중복 예약을 합친다', async () => {
+  const scope = requireClientSessionScope();
+  const { startDate, endDate } = resolveExpenseStatisticsPeriod('1year', '', '');
+  const currentMonth = startDate.slice(0, 7);
+  jest.mocked(storage.loadDeviceLedgerCache).mockResolvedValue({ entries: new Map(), save: jest.fn() });
+  mockQuery.mockResolvedValueOnce({ ...page, months: { [currentMonth]: '1'.repeat(64) } });
+  mockOpen.mockResolvedValueOnce([row('a', startDate)]);
+  await Promise.all([prepareDeviceLedgerYear(scope), prepareDeviceLedgerYear(scope)]);
+  await prepareDeviceLedgerYear(scope);
+  expect(mockQuery.mock.calls).toEqual([['ledger.get-range-page.v1',
+    { ...request, startDate, endDate }, { householdId: 'home' }]]);
+});
+
+it('기기 사본이 있으면 준비용 전송을 생략하고 손상된 사본은 같은 권한으로 한 번만 다시 읽는다', async () => {
+  const scope = requireClientSessionScope();
+  const entries = new Map([['expense/2026-01', {
+    month: '2026-01', digest: months['2026-01'], iv: new Uint8Array(12), ciphertext: new ArrayBuffer(32),
+  }]]);
+  jest.mocked(storage.loadDeviceLedgerCache).mockResolvedValue({ entries, save: jest.fn() });
+  await prepareDeviceLedgerYear(scope);
+  expect(mockQuery).not.toHaveBeenCalled();
+  mockQuery.mockResolvedValueOnce({ ...page, reusedMonths: ['2026-01'] }).mockResolvedValueOnce(page);
+  mockOpen.mockResolvedValueOnce([]);
+  await expect(readExpenseStatistics(start, end)).resolves.toEqual([expect.objectContaining({ merchant: item.merchant })]);
+  expect(mockQuery.mock.calls.map(([, p]) => p.knownMonths)).toEqual([months, {}]);
 });
 
 it('첫 페이지를 여는 중 다음 페이지를 받되 통계는 두 페이지를 모두 확인한 뒤에만 돌려준다', async () => {
@@ -136,4 +170,63 @@ it('다른 세션과 수입, 해시 불일치 응답에는 기존 지출을 재�
   mockOpen.mockResolvedValueOnce([]);
   await expect(readExpenseStatistics(start, end)).rejects.toThrow('INVALID_LEDGER_MONTH');
   expect(mockQuery.mock.calls.at(-1)![1].knownMonths).toEqual({});
+});
+
+it('통계 요약은 마지막 페이지 검증 후에만 보이고 상세 데이터는 월 사본으로 따로 저장한다', async () => {
+  const onOverview = jest.fn();
+  const short = (id: string) => ({ ...row(id), values: { amountInWon: 7000, categoryId: 'etc' } });
+  mockQuery.mockResolvedValueOnce(next).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ ...page, scanned: 2 });
+  mockOpen.mockResolvedValueOnce([short('a')]).mockImplementationOnce(async () => {
+    expect(onOverview).not.toHaveBeenCalled();
+    return [short('b')];
+  }).mockImplementationOnce(async () => {
+    expect(onOverview).toHaveBeenCalledTimes(1);
+    expect(onOverview.mock.calls[0][0].map((e: { amount: number }) => e.amount)).toEqual([7000, 7000]);
+    return [row('a'), row('b')];
+  });
+  expect((await readExpenseStatistics(start, end, { onOverview })).map(e => e.merchant)).toEqual([item.merchant, item.merchant]);
+  expect(mockQuery.mock.calls.map(([, p]) => [p.overview, p.knownMonths])).toEqual([[true, {}], [true, {}], [undefined, {}]]);
+  mockQuery.mockResolvedValueOnce({ ...page, reusedMonths: ['2026-01'], scanned: 2 });
+  mockOpen.mockResolvedValueOnce([]);
+  expect((await readExpenseStatistics(start, end, { onOverview })).map(e => e.merchant)).toEqual([item.merchant, item.merchant]);
+  expect(mockQuery).toHaveBeenCalledTimes(4);
+  expect(onOverview).toHaveBeenCalledTimes(1);
+});
+
+it('뒤늦게 끝난 이전 통계는 숨기되 동시에 연 검색은 같은 상세 암호문을 다시 내려받지 않는다', async () => {
+  let finish!: () => void;
+  let stale = false;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const detailsRequested = new Promise<void>(resolve => {
+    mockQuery.mockResolvedValueOnce(page).mockImplementationOnce(async () => {
+      resolve();
+      await gate;
+      return page;
+    }).mockImplementationOnce(async (_, payload) => {
+      expect(payload.knownMonths).toEqual(months);
+      return { ...page, reusedMonths: ['2026-01'] };
+    });
+  });
+  mockOpen.mockResolvedValueOnce([{ ...row('a'), values: { amountInWon: 7000 } }])
+    .mockResolvedValueOnce([row('a')]).mockResolvedValueOnce([]);
+  const stats = readExpenseStatistics(start, end, {
+    onOverview: jest.fn(), assertCurrent: () => { if (stale) throw new Error('expired'); },
+  });
+  const expired = expect(stats).rejects.toThrow('expired');
+  await detailsRequested;
+  stale = true;
+  const search = searchExpenses('서점', { transactionType: 'expense', sourceWindow: 'opened' });
+  finish();
+  await expired;
+  await expect(search).resolves.toEqual([expect.objectContaining({ merchant: item.merchant })]);
+  expect(mockQuery).toHaveBeenCalledTimes(3);
+});
+
+it('통계 요약의 다음 페이지가 실패하면 일부 합계나 상세 요청을 만들지 않는다', async () => {
+  const onOverview = jest.fn();
+  mockQuery.mockResolvedValueOnce(next).mockRejectedValueOnce(new Error('denied'));
+  await expect(readExpenseStatistics(start, end, { onOverview })).rejects.toThrow('denied');
+  expect(onOverview).not.toHaveBeenCalled();
+  expect(mockQuery).toHaveBeenCalledTimes(2);
 });

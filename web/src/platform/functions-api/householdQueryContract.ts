@@ -27,6 +27,8 @@ interface LedgerDeviceRequest {
   deviceFormat?: 'compact-v1';
   gzipHeader?: true;
   knownMonths?: Record<string, string>;
+  overview?: true;
+  monthCache?: true;
 }
 
 export interface HouseholdQueryPayloads {
@@ -118,6 +120,7 @@ export interface CompactLedgerPage {
   months: Record<string, string>;
   reusedMonths: string[];
   sealedRows: import('@/platform/privacy/deviceKeys').SealedPayload;
+  sealedMonthKeys?: import('@/platform/privacy/deviceKeys').SealedPayload;
   scanned: number;
   nextAfterId: string | null;
   nextAfterDate?: string | null;

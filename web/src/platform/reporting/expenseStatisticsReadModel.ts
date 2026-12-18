@@ -13,19 +13,36 @@ import type { LedgerReadTiming } from '@/platform/performance/ledgerReadTiming';
 /** A total is published only after the last page for the captured session. */
 export async function readExpenseStatistics(startDate: string, endDate: string, options: {
   assertCurrent?: () => void; timing?: LedgerReadTiming;
+  onOverview?: (expenses: Expense[]) => void;
 } = {}): Promise<Expense[]> {
   if (startDate > endDate) throw new Error('STATISTICS_PERIOD_INVALID');
   const scope = requireClientSessionScope();
-  const assertCurrent = () => {
+  const assertActor = () => {
     const active = getClientSessionScope();
     if (!active || active.principalUid !== scope.principalUid || active.memberId !== scope.memberId
       || active.householdId !== scope.householdId || active.sessionGeneration !== scope.sessionGeneration
       || active.accessMode !== scope.accessMode) throw new Error('STATISTICS_SESSION_CHANGED');
+  };
+  const assertCurrent = () => {
+    assertActor();
     options.assertCurrent?.();
   };
   if (deviceBindings.has(scope) || preparingDevice(scope)) {
     const { readDeviceLedger } = await import('@/features/ledger/application/deviceLedgerRead');
-    return readDeviceLedger(scope, 'expense', assertCurrent, { startDate, endDate }, options.timing);
+    const range = { startDate, endDate };
+    if (!options.onOverview) return readDeviceLedger(scope, 'expense', assertCurrent, range, options.timing);
+    let needsDetails = false;
+    const overview = await readDeviceLedger(scope, 'expense', assertCurrent, range, options.timing,
+      true, () => { needsDetails = true; });
+    assertCurrent();
+    if (!needsDetails) return overview;
+    // 모든 페이지의 금액과 분류를 검증한 시점에 차트를 공개합니다. 편집은 상세가 도착한 후에만 가능합니다.
+    options.onOverview(overview);
+    // 같은 회원의 토큰이 갱신되어도 이미 받는 상세 암호문은 폐기하지 않습니다.
+    // 화면에는 원래 조회가 여전히 유효할 때만 반환하고, 다른 조회는 새로 권한과 해시를 확인합니다.
+    const details = await readDeviceLedger(scope, 'expense', assertActor, range);
+    assertCurrent();
+    return details;
   }
   const expenses: Expense[] = [];
   const add = (id: string, data: Record<string, unknown>) => {

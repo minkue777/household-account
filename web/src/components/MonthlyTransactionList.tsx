@@ -35,10 +35,11 @@ interface MonthlyTransactionListProps {
   onExpandedMonthChange: (month: string | null) => void;
   onExpenseClick: (expense: Expense) => void;
   searchType?: TransactionType;
+  detailsPending?: boolean;
 }
 
 export default function MonthlyTransactionList({
-  months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType,
+  months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType, detailsPending,
 }: MonthlyTransactionListProps) {
   const visibleExpenses = useMemo(() => {
     const group = months.find(group => group.month === expandedMonth);
@@ -68,9 +69,11 @@ export default function MonthlyTransactionList({
               <span className="text-xs text-slate-500">{group.expenses.length}건</span>
               <span className="ml-auto text-[15px] font-semibold tabular-nums tracking-tight text-[#192635] [overflow-wrap:anywhere]">{group.total.toLocaleString()}원</span>
             </button>
-            {expanded && (
+            {expanded && (detailsPending ? (
+              <p role="status" className="py-3 text-center text-sm text-slate-500">상세 내역을 불러오는 중입니다.</p>
+            ) : (
               <TransactionRows expenses={visibleExpenses} searchType={searchType} onExpenseClick={onExpenseClick} />
-            )}
+            ))}
           </div>
         );
       })}

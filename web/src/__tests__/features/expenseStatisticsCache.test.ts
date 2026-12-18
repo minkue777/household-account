@@ -24,6 +24,29 @@ beforeEach(() => {
   resetLoadedClientSessionState();
 });
 
+it('기간을 바꿔도 검증한 요약을 즉시 나눠 쓰고 완전한 행만 편집용 캐시에 넣는다', async () => {
+  const work = deferred();
+  const rows = [row('old', '2026-02-01'), row('recent', '2026-09-01')];
+  read.mockImplementationOnce((_start, _end, options) => {
+    options?.onOverview?.(rows);
+    return work.promise;
+  });
+  const annual = jest.fn();
+  const quarter = jest.fn();
+  const year = loadExpenseStatistics(query(), true, undefined, annual);
+  const short = query({ startDate: '2026-07-01' });
+  const recent = loadExpenseStatistics(short, false, undefined, quarter);
+  expect(annual).toHaveBeenCalledWith(rows);
+  expect(quarter).toHaveBeenCalledWith([rows[1]]);
+  expect(peekExpenseStatistics(short)).toBeUndefined();
+  const full = rows.map(expense => ({ ...expense, memo: '상세 내역' }));
+  work.resolve(full);
+  expect(await year).toEqual(full);
+  expect(await recent).toEqual([full[1]]);
+  expect(peekExpenseStatistics(short)).toEqual([full[1]]);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it('one completed year supplies exact 3/6-month and contained custom periods with zero further source reads', async () => {
   const rows = [row('winter', '2026-02-01', 0), row('spring', '2026-04-01', 20), row('summer', '2026-07-01', 30)];
   read.mockResolvedValue(rows);

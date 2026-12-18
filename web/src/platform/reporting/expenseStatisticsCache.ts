@@ -30,6 +30,8 @@ interface PendingRange {
   endDate: string;
   obsolete: boolean;
   promise: Promise<CompletedRange>;
+  overview?: Expense[];
+  listeners: Set<(expenses: Expense[]) => void>;
 }
 let completed: CompletedRange[] = [];
 const pending = new Set<PendingRange>();
@@ -89,7 +91,8 @@ export function peekExpenseStatistics(query: ExpenseStatisticsQuery): Expense[] 
   return cached ? select(cached, query) : undefined;
 }
 
-export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force = false, timing?: LedgerReadTiming): Promise<Expense[]> {
+export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force = false, timing?: LedgerReadTiming,
+  onOverview?: (expenses: Expense[]) => void): Promise<Expense[]> {
   if (!current(query)) throw new Error('STATISTICS_SESSION_CHANGED');
   const key = identity(query);
   if (activeIdentity !== key) {
@@ -101,7 +104,14 @@ export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force
   }
   const cached = findCompleted(query);
   const existing = Array.from(pending).find(range => !range.obsolete && range.identity === key && covers(range, query));
-  if (existing) return select(await existing.promise, query);
+  if (existing) {
+    if (onOverview && !cached) {
+      const notify = (rows: Expense[]) => onOverview(rows.filter(e => e.date >= query.startDate && e.date <= query.endDate));
+      if (existing.overview) notify(existing.overview);
+      else existing.listeners.add(notify);
+    }
+    return select(await existing.promise, query);
+  }
   if (!force && cached && Date.now() - cached.receivedAt < MAX_AGE_MS) return select(cached, query);
 
   // Refresh the covering source, retaining instant 3/6/12-month reuse after resume.
@@ -112,11 +122,19 @@ export async function loadExpenseStatistics(query: ExpenseStatisticsQuery, force
     if (range.identity === key && overlaps(range, { startDate, endDate })) range.obsolete = true;
   }
   const capturedGeneration = generation;
-  const request = { identity: key, startDate, endDate, obsolete: false } as PendingRange;
+  const request = { identity: key, startDate, endDate, obsolete: false, listeners: new Set() } as PendingRange;
   const assertCurrent = () => {
     if (request.obsolete || capturedGeneration !== generation || !current(query)) throw new Error('STATISTICS_SESSION_CHANGED');
   };
-  request.promise = readExpenseStatistics(startDate, endDate, { assertCurrent, timing }).then(expenses => {
+  if (onOverview && !cached) request.listeners.add(onOverview);
+  request.promise = readExpenseStatistics(startDate, endDate, { assertCurrent, timing,
+    onOverview: request.listeners.size ? expenses => {
+      assertCurrent();
+      request.overview = expenses;
+      request.listeners.forEach(notify => notify(expenses));
+      request.listeners.clear();
+    } : undefined,
+  }).then(expenses => {
     assertCurrent();
     // A successful verification still renews freshness. Reuse identical complete
     // data so charts do not restart their animation just because the read finished.

@@ -29,6 +29,7 @@ export default function StatsPage() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [readState, setReadState] = useState<{
     key: string; expenses?: Expense[]; loading: boolean; error: boolean; timing?: LedgerReadTiming;
+    detailsPending?: boolean; chartRows?: Expense[];
   }>({ key: '', loading: true, error: false });
   const firstRead = useRef(true);
   const lastQueryRevision = useRef(0);
@@ -64,6 +65,7 @@ export default function StatsPage() {
   const cached = useMemo(() => query ? peekExpenseStatistics(query) : undefined, [query, queryRevision]);
   const currentRead = readState.key === requestKey ? readState : undefined;
   const expenses = currentRead?.expenses ?? cached ?? [];
+  const chartRows = currentRead?.chartRows ?? expenses;
   const hasResult = currentRead?.expenses !== undefined || cached !== undefined;
   const readError = currentRead?.error ?? false;
   const isLoading = !periodError && !readError && (!query || !hasResult);
@@ -111,13 +113,24 @@ export default function StatsPage() {
       timing.resolved();
     }
     setReadState({ key: requestKey, expenses: cached, loading: true, error: false, timing });
-    void loadExpenseStatistics(query, force, cached ? undefined : timing).then(result => {
+    let overview: Expense[] | undefined;
+    void loadExpenseStatistics(query, force, cached ? undefined : timing, rows => {
+      if (!active || cached) return;
+      overview = rows;
+      timing.resolved();
+      setReadState({ key: requestKey, expenses: rows, loading: false, error: false, timing, detailsPending: true });
+    }).then(result => {
       if (!active) return;
-      if (!cached) timing.resolved();
-      setReadState({ key: requestKey, expenses: result, loading: false, error: false, timing });
+      if (!cached && !overview) timing.resolved();
+      // 상세 필드만 채워졌다면 이미 표시한 그래프를 다시 그리지 않습니다.
+      const chartRows = overview && overview.length === result.length && overview.every((row, i) =>
+        row.date === result[i].date && row.category === result[i].category && row.amount === result[i].amount)
+        ? overview : result;
+      setReadState({ key: requestKey, expenses: result, chartRows, loading: false, error: false, timing });
     }, () => {
       if (!active) return;
-      if (!cached) timing.resolved();
+      if (!cached && !overview) timing.resolved();
+      if (overview) setSelectedCategory(null);
       setReadState({ key: requestKey, expenses: cached, loading: false, error: true, timing });
     });
     return () => { active = false; timing.cancel(); };
@@ -180,7 +193,7 @@ export default function StatsPage() {
             ) : expenses.length > 0 ? (
               <MonthlyTrendChart
                 key={modalKey}
-                expenses={expenses}
+                expenses={chartRows}
                 startDate={startDate}
                 endDate={endDate}
                 enabledCategories={enabledCategories}
@@ -195,7 +208,7 @@ export default function StatsPage() {
             <h3 className="mb-4 text-[17px] font-bold tracking-tight text-[#192635]">카테고리별 비중</h3>
             <div className="min-h-64">
               {expenses.length > 0 ? (
-                <DonutChart expenses={expenses} onCategoryClick={handleCategoryClick} />
+                <DonutChart expenses={chartRows} onCategoryClick={handleCategoryClick} />
               ) : (
                 <div className="flex h-64 items-center justify-center text-slate-400">
                   {isLoading ? '로딩중...' : periodError || readError ? '조회 실패' : '데이터가 없습니다'}
@@ -210,6 +223,7 @@ export default function StatsPage() {
         <CategoryExpenseModal
           category={selectedCategory}
           expenses={expenses}
+          detailsPending={currentRead?.detailsPending}
           onClose={() => setSelectedCategory(null)}
           onExpenseClick={setEditingExpense}
         />

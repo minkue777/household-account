@@ -10,6 +10,7 @@ import CategoryBadge from '../common/CategoryBadge';
 interface CategoryExpenseModalProps {
   category: Category;
   expenses: Expense[];
+  detailsPending?: boolean;
   onClose: () => void;
   onExpenseClick: (expense: Expense) => void;
 }
@@ -17,6 +18,7 @@ interface CategoryExpenseModalProps {
 export default function CategoryExpenseModal({
   category,
   expenses,
+  detailsPending,
   onClose,
   onExpenseClick,
 }: CategoryExpenseModalProps) {
@@ -64,6 +66,7 @@ export default function CategoryExpenseModal({
         <div className="overflow-y-auto px-3 py-1.5">
           <MonthlyTransactionList
             months={months}
+            detailsPending={detailsPending}
             expandedMonth={expandedMonth}
             onExpandedMonthChange={setExpandedMonth}
             onExpenseClick={onExpenseClick}

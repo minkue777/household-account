@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Request } from '@playwright/test';
 import {
   callEmulatorFunction, commitFixture, createEmulatorAccount, createHouseholdThroughUi,
@@ -60,22 +61,27 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
   }
   expect(sessions.size).toBe(2);
   // 첫 화면의 기기 세션으로 검색과 통계를 읽을 때도 원문과 검색어는 전송하지 않습니다.
-  const pageResponse = (name: string) => page.waitForResponse(response => {
+  const month = seoulDate().slice(0, 7);
+  const pageResponse = (name: string, overview = false) => page.waitForResponse(response => {
     const req = response.request();
     if (!req.url().endsWith('/executeHouseholdQuery') || req.method() !== 'POST') return false;
     const { query, payload } = req.postDataJSON().data;
-    return query === name && payload.transactionType === 'expense';
+    return query === name && payload.transactionType === 'expense' && !!payload.overview === overview;
   });
   const checkDevicePage = async (response: Awaited<ReturnType<typeof pageResponse>>, reused = false) => {
     const data = response.request().postDataJSON().data;
-    const { devicePublicKey, deviceFormat, gzipHeader, knownMonths, ...criteria } = data.payload;
+    const { devicePublicKey, deviceFormat, gzipHeader, knownMonths, monthCache, overview, ...criteria } = data.payload;
     expect(devicePublicKey).toEqual(expect.any(String));
     expect(deviceFormat).toBe('compact-v1');
     expect(gzipHeader).toBe(true);
+    expect(monthCache).toBe(true);
+    if (overview !== undefined) expect(overview).toBe(true);
     expect(response.request().postData()).not.toContain('확인 서점');
     const packet = (await response.json()).result.result.value;
-    const month = seoulDate().slice(0, 7);
-    expect(packet).toMatchObject({ kind: 'compact', scanned: 1, nextAfterId: null, sealedRows: { version: 1 },
+    const keyId = createHash('sha256').update(Buffer.from(devicePublicKey, 'base64')).digest('hex');
+    const sealed = { version: 1, keyId, wrappedKey: expect.any(String), iv: expect.any(String), ciphertext: expect.any(String) };
+    expect(packet).toEqual({ kind: 'compact', scanned: 1, nextAfterId: null,
+      ...(criteria.startDate && { nextAfterDate: null }), sealedRows: sealed, sealedMonthKeys: sealed,
       months: { [month]: expect.stringMatching(/^[a-f0-9]{64}$/) }, reusedMonths: reused ? [month] : [] });
     expect(knownMonths).toEqual(reused ? packet.months : {});
     expect(packet).not.toHaveProperty('transactions');
@@ -90,6 +96,7 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
     expect(value.transactions[0].fields.amountInWon).toBe(original.mapValue!.fields!.amountInWon.stringValue);
     expect(value.transactions[0].data).not.toHaveProperty('amountInWon');
     expect(JSON.stringify(value)).not.toContain('세션 확인 서점');
+    return { devicePublicKey, digest: packet.months[month] as string };
   };
   const report = (operation: 'search' | 'statistics') => page.waitForResponse(response => {
     const req = response.request();
@@ -112,19 +119,85 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
   const dialog = page.getByRole('dialog', { name: '지출 검색' });
   await dialog.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색').fill('확인 서점');
   await expect(dialog.getByText('1건 · 12,720원', { exact: true })).toBeVisible();
-  await checkDevicePage(await searchPage);
+  const search = await checkDevicePage(await searchPage);
+  expect(search.devicePublicKey).toBe(Array.from(sessions)[1]);
   await checkReport(await searchReport);
   await dialog.getByRole('button', { name: '닫기', exact: true }).click();
   const statsReport = report('statistics');
-  const statsPage = pageResponse('ledger.get-range-page.v1');
+  const statsPage = pageResponse('ledger.get-range-page.v1', true);
   await page.getByRole('link', { name: '통계', exact: true }).click();
   await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
-  await checkDevicePage(await statsPage, true);
+  expect(await checkDevicePage(await statsPage, true)).toEqual(search);
   await checkReport(await statsReport);
-  const newSessionPage = pageResponse('ledger.get-range-page.v1');
+  // 메모리와 기기 키를 잃은 뒤에도 같은 달의 암호문은 새 세션으로 봉인된 키로 읽습니다.
+  const newSessionPage = pageResponse('ledger.get-range-page.v1', true);
+  const restoredReport = report('statistics');
   await page.reload();
   await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
-  await checkDevicePage(await newSessionPage);
+  const restored = await checkDevicePage(await newSessionPage, true);
+  expect(sessions.has(restored.devicePublicKey)).toBe(false);
+  expect(restored.digest).toBe(search.digest);
+  await checkReport(await restoredReport); // 캐시 인증 실패 후 원본을 다시 받은 경우 pages가 2가 됩니다.
+
+  // 기기 저장소에는 월 암호문만 남습니다. 해당 사본만 비워 최초 조회도 검증합니다.
+  const cached = await page.evaluate(({ month, digest }) => new Promise<boolean>((resolve, reject) => {
+    const open = indexedDB.open('household-device-ledger');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('months', 'readwrite');
+      const store = tx.objectStore('months');
+      const read = store.get('current');
+      store.clear();
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        const saved = read.result;
+        const entry = saved?.entries instanceof Map && saved.entries.get('expense/' + month);
+        resolve(!!entry && Object.keys(saved).sort().join() === 'entries,owner'
+          && Object.keys(entry).sort().join() === 'ciphertext,digest,iv,month'
+          && entry.month === month && entry.digest === digest
+          && entry.iv instanceof Uint8Array && entry.iv.length === 12
+          && entry.ciphertext instanceof ArrayBuffer && entry.ciphertext.byteLength > 16
+          && !new TextDecoder().decode(entry.ciphertext).includes('세션 확인 서점'));
+      };
+      db.close();
+    };
+  }), { month, digest: search.digest });
+  expect(cached).toBe(true);
+
+  // 상세 요청만 보류해 합계와 비중이 먼저 보이고, 클릭 없이 이미 상세 요청이 시작됐는지 확인합니다.
+  let release!: () => void;
+  let requested = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/executeHouseholdQuery', async route => {
+    const req = route.request();
+    const data = req.method() === 'POST' ? req.postDataJSON().data : undefined;
+    if (data?.query === 'ledger.get-range-page.v1' && data.payload.transactionType === 'expense' && !data.payload.overview) {
+      requested = true;
+      await gate;
+    }
+    await route.continue();
+  });
+  const overviewPage = pageResponse('ledger.get-range-page.v1', true);
+  const detailsPage = pageResponse('ledger.get-range-page.v1');
+  const detail = page.getByRole('dialog', { name: '식비 지출 내역' });
+  let overview;
+  try {
+    await page.reload();
+    await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
+    overview = await checkDevicePage(await overviewPage);
+    expect(overview.digest).toBe(search.digest);
+    expect(overview.devicePublicKey).not.toBe(restored.devicePublicKey);
+    await expect.poll(() => requested).toBe(true);
+    await page.getByRole('button', { name: /식비.*12,720원.*100%/ }).click();
+    await detail.getByRole('button', { name: /년 .*월/ }).click();
+    await expect(detail.getByRole('status')).toHaveText('상세 내역을 불러오는 중입니다.');
+    await expect(detail.getByText('세션 확인 서점', { exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
+  expect(await checkDevicePage(await detailsPage)).toEqual(overview);
+  await expect(detail.getByRole('button', { name: /세션 확인 서점/ })).toContainText('12,720원');
   const after = await readHouse();
   expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect(after).not.toHaveProperty('devicePilotKey');

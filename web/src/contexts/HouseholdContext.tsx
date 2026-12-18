@@ -1,5 +1,6 @@
 'use client';
 
+import { clearDeviceLedgerCache } from '@/platform/privacy/deviceLedgerCache';
 import {
   createContext,
   useCallback,
@@ -500,6 +501,9 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         startupDevice = undefined;
         recovery.reset();
         if (!user || !prefetchedResolution) clearSignedInMembershipCache();
+        if (!user || (activeUserRef.current && activeUserRef.current.uid !== user.uid)) {
+          void clearDeviceLedgerCache();
+        }
         activeUserRef.current = user;
         if (!user) {
           resolutionGenerationRef.current += 1;
@@ -749,6 +753,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
     resolutionGenerationRef.current += 1;
     activeUserRef.current = null;
     clearResolvedSession();
+    void clearDeviceLedgerCache();
     clearLegacySessionCandidate();
     clearAdminHouseholdViewSelection();
     clearSignedInMembershipCache();

@@ -27,6 +27,7 @@ import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useLedgerReadModel } from '@/contexts/LedgerReadModelContext';
 import { scheduleAfterWebFirstHomeCompletePaint } from '@/platform/performance/webStartupPerformance';
 import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
+import { deviceBindings } from '@/platform/privacy/deviceBinding';
 
 const AddExpenseModal = deferHomeContent(
   () => import(/* webpackChunkName: "home-add-expense" */ '@/components/expense/AddExpenseModal'), '내역 추가',
@@ -111,6 +112,19 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     && localCurrencyReady && preferencesReady && (!needsYearlyTotal || yearlyTotal !== null);
   const homeVisible = isSessionVerified && householdKey !== null
     && ((homeReady && startupDisplayReady) || displayedHousehold === householdKey);
+  const prepareYear = !isIncome && homeReady && homeVisible && expenses.length >= 40;
+  useEffect(() => {
+    if (!prepareYear || !session || !deviceBindings.has(session) || typeof indexedDB === 'undefined') return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+    let active = true;
+    const cancel = scheduleAfterWebFirstHomeCompletePaint(() => {
+      void import('@/features/ledger/application/deviceLedgerRead').then(({ prepareDeviceLedgerYear }) => {
+        if (active && document.visibilityState === 'visible') return prepareDeviceLedgerYear(session);
+      }).catch(() => { /* 실제 조회는 독립적으로 권한을 확인합니다. */ });
+    }, { idleTimeoutMs: 2_000 });
+    return () => { active = false; cancel(); };
+  }, [prepareYear, session]);
   useLayoutEffect(() => {
     setDisplayedHousehold(current => {
       if (!isSessionVerified) return null;
