@@ -15,8 +15,13 @@ function marker(scope: ClientSessionScope) {
 
 export async function recoveryEnabled(scope: ClientSessionScope) {
   if (typeof window === 'undefined') return false;
-  try { return window.localStorage.getItem(await marker(scope)) === '1'; }
-  catch { return false; }
+  // 저장소가 차단되거나 표시가 손상되면 등록 여부를 단정하지 않습니다.
+  try {
+    const value = window.localStorage.getItem(await marker(scope));
+    if (value == null) return false;
+    if (value === '1') return true;
+  } catch { /* 저장소 오류의 상세 내용은 전달하지 않습니다. */ }
+  throw new Error('RECOVERY_STORAGE_UNAVAILABLE');
 }
 
 export async function markRecovery(scope: ClientSessionScope, enabled: boolean) {

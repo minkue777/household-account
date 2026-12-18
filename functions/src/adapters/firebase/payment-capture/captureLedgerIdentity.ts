@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { branchEnvelope } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
+import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 
 import type {
   CaptureApprovalPersistenceCommand,
@@ -17,7 +19,22 @@ export function commandReceiptId(householdId: string, downstreamKey: string): st
   return hash(`${householdId}\u0000${downstreamKey}`);
 }
 
-export function approvalFingerprint(command: CaptureApprovalPersistenceCommand): string {
+export function incomingApprovalFingerprint(command: CaptureSubmissionCommand): string | undefined {
+  if (command.envelope.paymentObservation?.observationType !== "approval") return;
+  const { householdId, actingMemberId } = command.actor;
+  if (!householdId || !actingMemberId) throw new Error("DEVICE_INBOX_INVALID");
+  const branch = branchEnvelope(command, householdId, actingMemberId).transactionBranch!;
+  return approvalFingerprint({ householdId, branch: {
+    occurredAt: branch.occurredAt, accountingDate: branch.accountingDate, originalMerchant: branch.merchant,
+    amountInWon: branch.amountInWon, foreignPayment: command.foreignPayment,
+  } });
+}
+
+export function approvalFingerprint(command: {
+  householdId: string;
+  branch: Pick<CaptureApprovalPersistenceCommand["branch"],
+    "occurredAt" | "accountingDate" | "amountInWon" | "foreignPayment" | "originalMerchant">;
+}): string {
   const localTime = command.branch.occurredAt.slice(11, 16);
   const canonical = JSON.stringify([
     `payment-fingerprint.v${FINGERPRINT_VERSION}`,

@@ -19,7 +19,8 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
       const actor = requirePrivateReadActor(context);
       const { householdId, payload } = context.envelope;
       const { transactionType, afterId, startDate, endDate, afterDate, devicePublicKey } = payload;
-      const compact = payload.deviceFormat === "compact-v1";
+      const local = payload.deviceFormat === "compact-local-v1";
+      const compact = local || payload.deviceFormat === "compact-v1";
       const knownMonths = compact ? (payload.knownMonths === undefined ? {} : payload.knownMonths) : undefined;
       const fields = mode === "range"
         ? ["transactionType", "afterId", "startDate", "endDate", "afterDate"]
@@ -32,6 +33,7 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
       if (monthCache) fields.push("monthCache");
       if ((transactionType !== "expense" && transactionType !== "income" && !(mode === "range" && transactionType === "all")) ||
           (compact && (!devicePublicKey || transactionType === "all")) ||
+          (local && !monthCache) ||
           (knownMonths !== undefined && !validMonths(knownMonths)) ||
           Object.keys(payload).some(key => key !== "devicePublicKey" && !fields.includes(key)) ||
           (devicePublicKey !== undefined && (typeof devicePublicKey !== "string" || !devicePublicKey || devicePublicKey.length > 640)) ||
@@ -50,7 +52,7 @@ export function searchPageQuery(db: Firestore, mode: "search" | "range" = "searc
       }
       const result = await readMemberLedgerPage(
         db, householdId, actor.principalUid, actor.actingMemberId, transactionType, afterId, range, devicePublicKey,
-        knownMonths, payload.gzipHeader === true, { overview, monthCache },
+        knownMonths, payload.gzipHeader === true, { overview, monthCache, local },
       ).catch(error => {
         if (error instanceof Error && error.message === "DEVICE_PUBLIC_KEY_INVALID") {
           throw new HouseholdQueryRejection("INVALID_PAYLOAD");

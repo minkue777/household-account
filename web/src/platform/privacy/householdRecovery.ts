@@ -66,13 +66,40 @@ function readablePath(path: string, householdId: string) {
   return parts.length === 6 && parts[2] === 'assets' && ['positions', 'positionHistory'].includes(parts[4]);
 }
 
+// 일반 문서와 압축 원장 모두 같은 필드 원문을 사용합니다. 압축 원장은 base64로 다시 변환하지 않습니다.
+export function createLocalFieldOpener(key: CryptoKey, householdId: string) {
+  const owner = owners.get(key);
+  if (!owner || owner.householdId !== householdId || owner.session !== getClientSessionMarker()) throw new Error();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return async (path: string, name: string, salt: Uint8Array<ArrayBuffer>, cipher: Uint8Array<ArrayBuffer>) => {
+    if (salt.length !== 16 || cipher.length <= 28 || owner.session !== getClientSessionMarker()
+      || !readablePath(path, householdId) || !validDeviceFieldName(name) || name in Object.prototype
+      || ['prototype', 'privateFieldsV1', 'privateHouseholdIdV1', 'householdId'].includes(name)) throw new Error();
+    const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
+    const fieldKey = await crypto.subtle.deriveKey({
+      name: 'HKDF', hash: 'SHA-256', salt, info: additionalData,
+    }, key, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const clear = new Uint8Array(await crypto.subtle.decrypt({
+      name: 'AES-GCM', iv: cipher.subarray(0, 12), additionalData,
+    }, fieldKey, cipher.subarray(12)));
+    try {
+      if (owner.session !== getClientSessionMarker()) throw new Error();
+      return JSON.parse(decoder.decode(clear)) as unknown;
+    } catch {
+      throw new Error('DEVICE_FIELDS_INVALID');
+    } finally {
+      clear.fill(0);
+    }
+  };
+}
+
 export async function openLocalFields(key: CryptoKey, householdId: string, items: Item[]): Promise<{ items: Record<string, unknown>[] }> {
   try {
-    const owner = owners.get(key);
-    if (!owner || owner.householdId !== householdId || owner.session !== getClientSessionMarker()
-      || !Array.isArray(items) || !items.length || items.length > 100 || Object.keys(items).length !== items.length) throw new Error();
+    if (!Array.isArray(items) || !items.length || items.length > 100 || Object.keys(items).length !== items.length) throw new Error();
+    const session = getClientSessionMarker();
+    const openField = createLocalFieldOpener(key, householdId);
     const encoder = new TextEncoder();
-    const decoder = new TextDecoder('utf-8', { fatal: true });
     let size = 0;
     const rows = items.map(item => {
       const { path, fields } = item;
@@ -82,34 +109,17 @@ export async function openLocalFields(key: CryptoKey, householdId: string, items
       if (!entries.length || entries.length > 128) throw new Error();
       size += encoder.encode(JSON.stringify(item)).length;
       if (size > 8_000_000) throw new Error();
-      const encrypted = entries.map(([name, value]) => {
-        if (!validDeviceFieldName(name) || name in Object.prototype || name === 'prototype'
-          || ['privateFieldsV1', 'privateHouseholdIdV1', 'householdId'].includes(name)) throw new Error();
-        const bytes = decodeDeviceBase64(value);
-        if (bytes.length <= 44) throw new Error();
-        return { name, bytes };
-      });
-      return { path, encrypted };
+      return { path, entries };
     });
-    const opened = await Promise.all(rows.map(async ({ path, encrypted }) => {
+    const opened = await Promise.all(rows.map(async ({ path, entries }) => {
       const values: Record<string, unknown> = {};
-      for (const { name, bytes } of encrypted) {
-        const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
-        const fieldKey = await crypto.subtle.deriveKey({
-          name: 'HKDF', hash: 'SHA-256', salt: bytes.subarray(0, 16), info: additionalData,
-        }, key, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-        const clear = new Uint8Array(await crypto.subtle.decrypt({
-          name: 'AES-GCM', iv: bytes.subarray(16, 28), additionalData,
-        }, fieldKey, bytes.subarray(28)));
-        try {
-          values[name] = JSON.parse(decoder.decode(clear));
-        } finally {
-          clear.fill(0);
-        }
+      for (const [name, value] of entries) {
+        const bytes = decodeDeviceBase64(value);
+        values[name] = await openField(path, name, bytes.subarray(0, 16), bytes.subarray(16));
       }
       return values;
     }));
-    if (owner.session !== getClientSessionMarker()) throw new Error();
+    if (session !== getClientSessionMarker()) throw new Error();
     return { items: opened };
   } catch {
     throw new Error('DEVICE_FIELDS_INVALID');

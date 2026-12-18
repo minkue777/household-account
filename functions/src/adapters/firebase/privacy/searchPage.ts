@@ -17,12 +17,13 @@ export interface LedgerRange {
 
 /** 전 기간 검색과 기간 조회는 같은 표시 필드만 반환합니다. */
 export async function readProtectedLedgerPage(
-  root: DocumentReference, pendingKey: Promise<Buffer | undefined>,
+  root: DocumentReference, pendingKey: Promise<Buffer | undefined> | "local",
   transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, pilot?: DevicePilotKey,
   knownMonths?: Record<string, string>, gzipHeader = false,
   options: CompactOptions = {},
 ) {
   if (knownMonths && (!pilot || transactionType === "all")) throw new Error("PRIVATE_DEVICE_REQUIRED");
+  if (pendingKey === "local" && !options.monthCache) throw new Error("PRIVATE_DEVICE_REQUIRED");
   if ((options.overview || options.monthCache) && (!knownMonths || (range && transactionType !== "expense") ||
       (options.overview && !range))) throw new Error("PRIVATE_DEVICE_REQUIRED");
   const compact = knownMonths && new CompactLedger(gzipHeader);
@@ -53,11 +54,13 @@ export async function readProtectedLedgerPage(
       if (range && last && (typeof cursor.nextAfterDate !== "string" || cursor.nextAfterDate.length !== 10)) {
         throw new Error("PRIVATE_DATE_INVALID");
       }
-      const purpose = ["ledger-compact-v1", transactionType, range?.startDate ?? null, range?.endDate ?? null,
+      const format = key === "local" ? "ledger-compact-local-v1" : "ledger-compact-v1";
+      const purpose = [format, transactionType, range?.startDate ?? null, range?.endDate ?? null,
         afterId ?? null, range?.afterDate ?? null, count, cursor.nextAfterId, cursor.nextAfterDate ?? null];
       return { kind: "compact" as const, ...cursor, scanned: count,
         ...compact.seal(key, root.id, pilot, purpose, knownMonths, options) };
     }
+    if (key === "local") throw new Error("PRIVATE_DEVICE_REQUIRED");
     if (pilot) return {
       kind: "device" as const, transactions, ...cursor, scanned: count, sealedKeys: sealFieldKeys(key, root.id, pilot, items),
     };
@@ -74,6 +77,7 @@ export async function readProtectedLedgerPage(
       if (!index) throw new Error("SEARCH_ROW_TOO_LARGE");
       return result(index, true);
     }
+    if (key === "local") throw new Error("PRIVATE_DEVICE_REQUIRED");
     const device = pilot && deviceTransaction(root.id, path, stored);
     const row = device ? { id: doc.id, data: device.data, fields: device.fields } : {
       id: doc.id, data: transactionData(decodeProtectedDocument(key, root.id, path, stored)),

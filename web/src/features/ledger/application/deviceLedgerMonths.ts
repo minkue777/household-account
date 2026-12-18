@@ -15,7 +15,7 @@ type Entry = StoredMonth & { key?: CryptoKey; persistent: boolean };
 async function restore(scope: ClientSessionScope, current: () => boolean) {
   const disk = await loadDeviceLedgerCache(scope, current);
   const cache = new Map<string, Entry>();
-  // 디스크에 임의의 key가 남아 있더라도 인증된 응답에서 받은 키 외에는 읽지 않습니다.
+  // 디스크에서 키는 읽지 않습니다. 조회 때 직접 파생하거나 인증한 응답에서 받습니다.
   disk?.entries.forEach(({ month, digest, iv, ciphertext }, id) =>
     cache.set(id, { month, digest, iv, ciphertext, persistent: true }));
   disk?.entries.clear();
@@ -27,7 +27,7 @@ async function restore(scope: ClientSessionScope, current: () => boolean) {
 const sessions = new WeakMap<ClientSessionScope, { device: CryptoKey; ready: ReturnType<typeof restore> }>();
 
 export async function deviceLedgerMonths(scope: ClientSessionScope, device: CryptoKey, type: TransactionType,
-  start: string, end: string) {
+  start: string, end: string, localKey?: CryptoKey) {
   const binding = deviceBindings.get(scope);
   const current = () => getClientSessionScope() === scope && scope.accessMode === 'member'
     && !isClientSessionWriteBlocked(scope) && binding?.key === device && deviceBindings.get(scope) === binding;
@@ -51,6 +51,17 @@ export async function deviceLedgerMonths(scope: ClientSessionScope, device: Cryp
   const aad = (month: string, digest: string) => new TextEncoder().encode(JSON.stringify([
     'ledger-month-v1', scope.principalUid, scope.memberId, scope.householdId, type, month, digest,
   ]));
+
+  // 기존 월별 암호문도 읽을 수 있도록 서버와 동일한 회원·유형·월·해시를 사용합니다.
+  function deriveMonth(key: CryptoKey, month: string, digest: string) {
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('INVALID_LEDGER_MONTH');
+    const salt = Uint8Array.from(digest.match(/../g)!, pair => parseInt(pair, 16));
+    const info = new TextEncoder().encode(JSON.stringify([
+      'ledger-month-cache-key-v1', scope.householdId, scope.principalUid, scope.memberId, type, month, digest,
+    ]));
+    return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info },
+      key, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
 
   // 동일 페이지에서 기존 달을 읽고 변경된 달을 쓸 때 키 봉투는 한 번만 엽니다.
   let opened: { page: CompactLedgerPage; purpose: string; keys: Map<string, CryptoKey> } | undefined;
@@ -93,9 +104,9 @@ export async function deviceLedgerMonths(scope: ClientSessionScope, device: Cryp
       return entry;
     });
     try {
-      const keys = entries.some(entry => !entry.key) ? await monthKeys(page, purpose) : undefined;
+      const keys = !localKey && entries.some(entry => !entry.key) ? await monthKeys(page, purpose) : undefined;
       const groups = await Promise.all(entries.map(async entry => {
-        const key = entry.key ?? keys?.get(entry.month);
+        const key = localKey ? await deriveMonth(localKey, entry.month, entry.digest) : entry.key ?? keys?.get(entry.month);
         if (!key) throw new Error();
         const clear = new Uint8Array(await crypto.subtle.decrypt({
           name: 'AES-GCM', iv: entry.iv, additionalData: aad(entry.month, entry.digest),
@@ -103,7 +114,7 @@ export async function deviceLedgerMonths(scope: ClientSessionScope, device: Cryp
         try {
           const rows: OpenLedgerRow[] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(clear));
           if (!Array.isArray(rows) || !rows.length) throw new Error();
-          entry.key = key;
+          if (!localKey) entry.key = key;
           return rows;
         } finally {
           clear.fill(0);
@@ -131,16 +142,16 @@ export async function deviceLedgerMonths(scope: ClientSessionScope, device: Cryp
       months.get(month)!.push(row);
     }
     if (months.size === 0) return;
-    const keys = await monthKeys(page, purpose);
+    const keys = localKey ? undefined : await monthKeys(page, purpose);
     // 구버전 서버 또는 키가 없는 달은 메모리에만 둡니다.
-    const temporary = keys.size < Object.keys(page.months).length
+    const temporary = keys && keys.size < Object.keys(page.months).length
       ? await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
       : undefined;
-    // 검색의 원본 순서는 문서 ID 기준입니다. 서버가 키를 준 최근 달부터 보존합니다.
+    // 검색의 원본 순서는 문서 ID 기준입니다. 최근 달부터 보존합니다.
     const selected = Array.from(months).sort(([a], [b]) => a.localeCompare(b)).slice(-maxMonths);
     const entries = await Promise.all(selected.map(async ([month, group]) => {
-      const key = keys.get(month) ?? temporary;
       const digest = page.months[month];
+      const key = localKey ? await deriveMonth(localKey, month, digest) : keys?.get(month) ?? temporary;
       if (!key || !digest || page.reusedMonths.includes(month)) throw new Error('INVALID_LEDGER_MONTH');
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const clear = new TextEncoder().encode(JSON.stringify(group));
@@ -148,7 +159,8 @@ export async function deviceLedgerMonths(scope: ClientSessionScope, device: Cryp
         const ciphertext = await crypto.subtle.encrypt({
           name: 'AES-GCM', iv, additionalData: aad(month, digest),
         }, key, clear);
-        return [keyFor(month), { month, digest, key, iv, ciphertext, persistent: keys.has(month) }] as const;
+        return [keyFor(month), { month, digest, key: localKey ? undefined : key, iv, ciphertext,
+          persistent: !!localKey || !!keys?.has(month) }] as const;
       } finally {
         clear.fill(0);
       }

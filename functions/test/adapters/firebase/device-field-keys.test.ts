@@ -190,7 +190,8 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
 
   function compactPurpose(page: CompactPage, query: Record<string, unknown>) {
     const options = query.overview || query.monthCache ? [!!query.overview, !!query.monthCache] : [];
-    return JSON.stringify(["ledger-compact-v1", query.transactionType ?? "expense", query.startDate ?? null,
+    const format = query.deviceFormat === "compact-local-v1" ? "ledger-compact-local-v1" : "ledger-compact-v1";
+    return JSON.stringify([format, query.transactionType ?? "expense", query.startDate ?? null,
       query.endDate ?? null, query.afterId ?? null, query.afterDate ?? null, page.scanned, page.nextAfterId,
       page.nextAfterDate ?? null, ...options, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
   }
@@ -231,6 +232,58 @@ describe("기기에서 여는 원장 검색과 기간 조회", () => {
     expect(offset).toBe(body.length);
     return opened;
   }
+
+  it("KMS에 연결하지 않고 검색·통계에 원본 암호문만 보내고 검증된 달은 재사용한다", async () => {
+    const { raw, compact, key, unwrap } = ledger();
+    const local = { deviceFormat: "compact-local-v1", monthCache: true };
+    const summary = { ...local, ...bounds, overview: true };
+    const amount = sealField(key, "alpha", path, "amountInWon", 3710);
+    const merchant = sealField(key, "alpha", path, "merchant", "시험 가게");
+    const hidden = sealField(key, "alpha", path, "rawText", "원문");
+    raw.seed(path, { ...expense, privateFieldsV1: { merchant, amountInWon: amount, rawText: hidden } });
+    unwrap.mockRejectedValue(new Error("KMS_OFFLINE"));
+    const first = await compact("search", local);
+    expect(first).not.toHaveProperty("sealedMonthKeys");
+    expect(() => readCompactBody(first, { monthCache: true })).toThrow();
+    const packet = readCompactBody(first, local);
+    expect(packet.subarray(4 + packet.readUInt32BE())).toEqual(Buffer.concat([
+      Buffer.from(merchant, "base64"), Buffer.from(amount, "base64"),
+    ]));
+    const overview = await compact("range", summary);
+    expect(overview.months).toEqual(first.months);
+    expect(overview).not.toHaveProperty("sealedMonthKeys");
+    const body = readCompactBody(overview, summary);
+    expect(body.subarray(4 + body.readUInt32BE())).toEqual(Buffer.from(amount, "base64"));
+    const hit = await compact("range", { ...summary, knownMonths: first.months });
+    expect(hit.reusedMonths).toEqual(["2026-12"]);
+    expect(openCompact(hit, summary)).toEqual([]);
+    expect(() => readCompactBody({ ...hit, reusedMonths: [] }, summary)).toThrow();
+    expect(unwrap).not.toHaveBeenCalled();
+    // 기존 형식의 월별 사본도 같은 원장과 대조하며 구버전의 응답 계약은 그대로 유지한다.
+    unwrap.mockResolvedValue(key);
+    const legacy = await compact("search", { monthCache: true, knownMonths: first.months });
+    expect(legacy.reusedMonths).toEqual(["2026-12"]);
+    expect(legacy).toHaveProperty("sealedMonthKeys");
+    expect(unwrap).toHaveBeenCalledTimes(1);
+  });
+
+  it("로컬 키 조회도 매번 기기·가구·회원·암호문을 검사하고 실패 시 기존 키로 우회하지 않는다", async () => {
+    const { raw, compact, unwrap } = ledger();
+    const local = { deviceFormat: "compact-local-v1", monthCache: true };
+    for (const bad of [{ monthCache: undefined }, { devicePublicKey: undefined }, { devicePublicKey: "bad" },
+      { deviceFormat: "compact-local-v2" }, { knownMonths: { "2026-12": "bad" } }]) {
+      await expect(compact("search", { ...local, ...bad })).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    await expect(compact("search", local, "uid", "other")).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed(path, { ...expense, amountInWon: 100 });
+    await expect(compact("range", local)).rejects.toThrow("PRIVATE_DATA_UNAVAILABLE");
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "other" });
+    await expect(compact("search", local)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: "alpha" });
+    raw.remove(membership);
+    await expect(compact("range", local)).rejects.toThrow("HOUSEHOLD_FORBIDDEN");
+    expect(unwrap).not.toHaveBeenCalled();
+  });
 
   it("통계 요약은 금액과 카테고리만 보내되 전체 월의 메모가 달라져도 재사용을 중단한다", async () => {
     const { db, compact, key, unwrap } = ledger();

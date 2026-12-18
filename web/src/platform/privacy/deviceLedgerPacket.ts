@@ -39,7 +39,7 @@ async function headerText(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 /** 길이와 필드 위치는 압축을 풀기 전 전송된 헤더 바이트 기준입니다. */
-async function readHeader(bytes: Uint8Array<ArrayBuffer>) {
+async function readHeader(bytes: Uint8Array<ArrayBuffer>, prefixSize: 16 | 32) {
   const end = 4 + new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
   if (end > bytes.length) throw new Error();
   const header: Header = JSON.parse(await headerText(bytes.subarray(4, end)));
@@ -68,7 +68,7 @@ async function readHeader(bytes: Uint8Array<ArrayBuffer>) {
       if (!Number.isInteger(index) || index < 0 || index >= names.length || seen.has(index)
         || Object.hasOwn(data, names[index]) || !Number.isSafeInteger(length) || length <= 28) throw new Error();
       seen.add(index);
-      offset += 32 + length;
+      offset += prefixSize + length;
       if (offset > bytes.length) throw new Error();
     }
   }
@@ -78,23 +78,28 @@ async function readHeader(bytes: Uint8Array<ArrayBuffer>) {
 
 export async function openLedgerPacket(
   householdId: string, device: { key: CryptoKey; keyId: string }, purpose: string, sealed: SealedPayload,
+  localKey?: CryptoKey,
 ): Promise<Array<{ id: string; data: Record<string, unknown>; values: Record<string, unknown> }>> {
   let bytes: Uint8Array<ArrayBuffer> | undefined;
   try {
-    const openField = createDeviceFieldOpener(householdId, device);
     if (!purpose.trim() || sealed.keyId !== device.keyId || sealed.ciphertext.length > 8_000_000
       || sealed.wrappedKey.length !== 512 || sealed.iv.length !== 16) throw new Error();
+    // 새 형식은 원장의 salt(16), 기존 형식은 서버가 파생한 필드 키(32)를 전달합니다.
+    const prefixSize = localKey ? 16 : 32;
+    const openField = localKey
+      ? (await import('./householdRecovery')).createLocalFieldOpener(localKey, householdId)
+      : createDeviceFieldOpener(householdId, device);
     bytes = await openDeviceBytes(device.key, householdId, purpose, sealed);
     const body = bytes;
-    const { names, rows, offsets } = await readHeader(body);
+    const { names, rows, offsets } = await readHeader(body, prefixSize);
     return await openDeviceRows(rows, async ([id, data, fields], index) => {
       const path = 'households/' + householdId + '/ledgerTransactions/' + id;
       const values: Record<string, unknown> = {};
       let offset = offsets[index];
       for (const [nameIndex, length] of fields) {
         const name = names[nameIndex];
-        const raw = body.subarray(offset, offset + 32);
-        offset += 32;
+        const raw = body.subarray(offset, offset + prefixSize);
+        offset += prefixSize;
         values[name] = await openField(path, name, raw, body.subarray(offset, offset + length));
         offset += length;
       }

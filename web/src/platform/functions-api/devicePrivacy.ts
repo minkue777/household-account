@@ -19,6 +19,24 @@ export async function authorizeDeviceRead(scope: ClientSessionScope): Promise<vo
       data.memberId !== memberId || data.principalUid !== principalUid) throw new Error('DEVICE_ACCESS_DENIED');
 }
 
+type InboxProbe = {
+  action: 'probe';
+  messageId: string;
+  packet: { ephemeral: string; iv: string; ciphertext: string };
+};
+
+export async function probeDeviceInbox(scope: ClientSessionScope, publicKey: string) {
+  checkDeviceSession(scope);
+  const call = httpsCallable<unknown, InboxProbe>(
+    getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 15000 }
+  );
+  const { data } = await call({ action: 'probe', householdId: scope.householdId, memberId: scope.memberId, publicKey });
+  checkDeviceSession(scope);
+  if (data?.action !== 'probe' || typeof data.messageId !== 'string' || !/^[a-f0-9]{64}$/.test(data.messageId)
+    || !data.packet) throw new Error('DEVICE_PROBE_INVALID');
+  return data;
+}
+
 export async function settleDeviceVisit(scope: ClientSessionScope): Promise<void> {
   checkDeviceSession(scope);
   const call = httpsCallable<unknown, { action: string; settled: boolean }>(

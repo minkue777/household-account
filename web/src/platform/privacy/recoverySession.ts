@@ -1,8 +1,8 @@
 import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { firebaseConfig } from '@/platform/firebase/firebasePublicConfig';
-import { authorizeDeviceRead, checkDeviceSession } from '@/platform/functions-api/devicePrivacy';
+import { authorizeDeviceRead, checkDeviceSession, probeDeviceInbox } from '@/platform/functions-api/devicePrivacy';
 import { readRecoveryChallenge } from '@/platform/read-model/firestoreReadModel';
-import { markRecovery } from './recoveryMarker';
+import { markRecovery, recoveryEnabled } from './recoveryMarker';
 import {
   importRecoveryKey, openLocalFields, readRecoveryKey, removeRecoveryKey, saveRecoveryKey,
 } from './householdRecovery';
@@ -58,9 +58,31 @@ export async function forgetRecovery(scope: ClientSessionScope) {
   await markRecovery(scope, false);
 }
 
-export async function tryLocalFields(scope: ClientSessionScope, items: Parameters<typeof openLocalFields>[2]) {
+export async function activeRecoveryKey(scope: ClientSessionScope) {
+  if (!await recoveryEnabled(scope)) return;
   const key = await readRecoveryKey(keyScope(scope));
-  if (!key) return;
+  if (!key) throw new Error('RECOVERY_KEY_MISSING');
+  checkDeviceSession(scope);
+  return key;
+}
+
+/** 실제 알림과 등록 상태는 건드리지 않고, 새 공개키로 봉인한 확인 문구만 검증합니다. */
+export async function probeRecoveryInbox(scope: ClientSessionScope, current: () => boolean): Promise<void> {
+  const key = await activeRecoveryKey(scope);
+  if (!key) throw new Error('RECOVERY_KEY_MISSING');
+  const { createInboxReceiver } = await import('./deviceInbox');
+  const receiver = await createInboxReceiver(key, scope.householdId);
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  const { messageId, packet } = await probeDeviceInbox(scope, receiver.publicKey);
+  if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
+  const text = await receiver.open(messageId, packet);
+  checkDeviceSession(scope);
+  if (text !== JSON.stringify(['device-check-v1', scope.householdId, messageId])) throw new Error('DEVICE_PROBE_INVALID');
+}
+
+export async function readLocalFields(scope: ClientSessionScope, items: Parameters<typeof openLocalFields>[2]) {
+  const key = await activeRecoveryKey(scope);
+  if (!key) throw new Error('RECOVERY_KEY_MISSING');
   await authorizeDeviceRead(scope);
   const opened = await openLocalFields(key, scope.householdId, items);
   checkDeviceSession(scope);

@@ -23,6 +23,7 @@ export interface ShortcutHttpRequestProcessorDependencies {
   readonly parser: ShortcutHttpMessageParserPort;
   readonly intake: ShortcutHttpPaymentIntakePort;
   readonly receipts: ShortcutHttpReceiptPort;
+  readonly deviceReceipts?: (householdId: string) => ShortcutHttpReceiptPort | undefined;
   readonly hashes: ShortcutHttpHashPort;
   readonly messageDiagnostics?: ShortcutMessageDiagnosticPort;
 }
@@ -35,7 +36,7 @@ function processingError(
 }
 
 function notificationStatus(result: ShortcutHttpRequestProcessingResult): CardNotificationStatus {
-  if (result.kind === "balance-recorded") return "recorded";
+  if (result.kind === "balance-recorded" || result.kind === "device-saved") return "recorded";
   if (result.kind === "error") {
     if (result.code === "CARD_NOT_REGISTERED_FOR_ACTOR") return "unregistered";
     return result.retryable ? "review" : "unsupported";
@@ -76,6 +77,7 @@ export function createShortcutHttpRequestProcessorApplication(
       if (input.normalizedMessage === "[가계부 연결 확인]") {
         return { kind: "connection-checked" };
       }
+      const receipts = dependencies.deviceReceipts?.(authorization.credential.actor.householdId) ?? dependencies.receipts;
       const cardNotification = isShortcutNotification(input.normalizedMessage);
       const payloadHash = dependencies.hashes.hash(input.normalizedMessage);
       const retainRejection = async (
@@ -118,21 +120,21 @@ export function createShortcutHttpRequestProcessorApplication(
       const commandId = `shortcut-command-${dependencies.hashes
         .hash(receiptKey)
         .slice(0, 24)}`;
-      const claim = await dependencies.receipts.claim({ receiptKey, payloadHash, receivedAt: input.requestedAt, householdId: authorization.credential.actor.householdId });
+      const claim = await receipts.claim({ receiptKey, payloadHash, receivedAt: input.requestedAt, householdId: authorization.credential.actor.householdId });
       if (claim.kind === "payload-mismatch") {
         return processingError("IDEMPOTENCY_PAYLOAD_MISMATCH");
       }
       if (claim.kind === "completed") return claim.result;
-      if (claim.kind === "in-progress") return dependencies.receipts.waitForCompletion(receiptKey);
+      if (claim.kind === "in-progress") return receipts.waitForCompletion(receiptKey);
       const receivedAt = claim.receivedAt ?? input.requestedAt;
       const lease = { receiptKey, leaseToken: claim.leaseToken };
       const { credentialId } = authorization.credential;
       async function finish(result: ShortcutHttpRequestProcessingResult) {
-        const saved = await dependencies.receipts.finish({
+        const saved = await receipts.finish({
           ...lease, result,
           ...(cardNotification && result.kind !== "classified" ? { cardNotification: { credentialId, status: notificationStatus(result) } } : {}),
         });
-        return saved ? result : dependencies.receipts.waitForCompletion(receiptKey);
+        return saved ? result : receipts.waitForCompletion(receiptKey);
       }
 
       try {
@@ -161,7 +163,7 @@ export function createShortcutHttpRequestProcessorApplication(
           parsed,
         });
         let result: ShortcutHttpRequestProcessingResult;
-        if (intake.kind === "balance-recorded") return await finish(intake);
+        if (intake.kind === "balance-recorded" || intake.kind === "device-saved") return await finish(intake);
         if (intake.kind === "retryable-failure") {
           result = processingError(
             "PAYMENT_INTAKE_TEMPORARILY_UNAVAILABLE",
@@ -223,8 +225,8 @@ export function createShortcutHttpRequestProcessorApplication(
         }
         return await finish(result);
       } catch (error) {
-        const released = await dependencies.receipts.finish(lease);
-        if (!released) return dependencies.receipts.waitForCompletion(receiptKey);
+        const released = await receipts.finish(lease);
+        if (!released) return receipts.waitForCompletion(receiptKey);
         throw error;
       }
     },

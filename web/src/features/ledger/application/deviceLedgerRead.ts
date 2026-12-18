@@ -4,6 +4,7 @@ import { checkDeviceSession } from '@/platform/functions-api/devicePrivacy';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
 import type { CompactLedgerPage } from '@/platform/functions-api/householdQueryContract';
 import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
+import { recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { openLedgerPacket } from '@/platform/privacy/deviceLedgerPacket';
 import { deviceLedgerMonths } from './deviceLedgerMonths';
 import { requestAuthoritativeMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
@@ -36,6 +37,15 @@ const privateFields = new Set([
   'cardLastFour', 'source', 'cardEvidence', 'localCurrencyType', 'memo', 'tags', 'mergedFrom',
 ]);
 
+async function localLedgerKey(scope: ClientSessionScope) {
+  if (!await recoveryEnabled(scope)) return;
+  const { activeRecoveryKey } = await import('@/platform/privacy/recoverySession');
+  const key = await activeRecoveryKey(scope);
+  checkDeviceSession(scope);
+  if (!key) throw new Error('RECOVERY_KEY_MISSING');
+  return key;
+}
+
 /** 검색·지출 통계는 현재 페이지를 기기에서 여는 동안 다음 한 페이지만 받습니다. */
 export async function readDeviceLedger(
   scope: ClientSessionScope, transactionType: TransactionType, assertCurrent: () => void, range?: Range,
@@ -54,8 +64,11 @@ export async function readDeviceLedger(
     assertCurrent();
     checkDeviceSession(scope);
   }
-  const attempt = (skipCache: boolean) => readPages(scope, transactionType, assertCurrent, range, timing,
-    overview, onPartial, skipCache);
+  // 캐시를 다시 받을 때도 첫 요청의 키와 형식을 유지합니다.
+  const key = localLedgerKey(scope);
+  const attempt = (skipCache: boolean) => key.then(localKey => readPages(
+    scope, transactionType, assertCurrent, range, timing, overview, onPartial, skipCache, localKey,
+  ));
   const result = attempt(false).catch(error => {
     // 로컬 사본의 인증/복원 실패에만 원본을 한 번 다시 요청합니다.
     if ((error as { code?: string })?.code !== 'DEVICE_LEDGER_CACHE_UNAVAILABLE') throw error;
@@ -75,6 +88,7 @@ export async function readDeviceLedger(
 async function readPages(
   scope: ClientSessionScope, transactionType: TransactionType, assertCurrent: () => void, range: Range | undefined,
   timing: LedgerReadTiming | undefined, overview: boolean, onPartial: (() => void) | undefined, skipCache: boolean,
+  localKey?: CryptoKey,
 ): Promise<Expense[]> {
   if (timing) timing.source = 'device';
   await preparingDevice(scope);
@@ -90,9 +104,10 @@ async function readPages(
   const start = range?.startDate ?? '0001-01-01';
   const end = range?.endDate ?? '9999-12-31';
   check();
-  const months = await deviceLedgerMonths(scope, device.key, transactionType, start, end);
+  const months = await deviceLedgerMonths(scope, device.key, transactionType, start, end, localKey);
   const payload = {
-    transactionType, devicePublicKey: device.publicKey, deviceFormat: 'compact-v1' as const,
+    transactionType, devicePublicKey: device.publicKey,
+    deviceFormat: localKey ? 'compact-local-v1' as const : 'compact-v1' as const,
     ...(typeof DecompressionStream === 'function' && { gzipHeader: true as const }),
     monthCache: true as const,
     ...(overview && { overview: true as const }),
@@ -107,7 +122,8 @@ async function readPages(
         ? await client.execute('ledger.get-range-page.v1', { ...payload, ...range, ...(afterId && { afterId, afterDate }) }, options)
         : await client.execute('ledger.get-search-page.v1', { ...payload, ...(afterId && { afterId }) }, options);
       check();
-      if (page.kind !== 'compact' || !page.sealedRows || !Array.isArray(page.reusedMonths) ||
+      if (page.kind !== 'compact' || !page.sealedRows || (localKey && page.sealedMonthKeys !== undefined) ||
+          !Array.isArray(page.reusedMonths) ||
           !Number.isSafeInteger(page.scanned) || page.scanned < 0 || page.scanned > 5000 ||
           !page.months || typeof page.months !== 'object' || Array.isArray(page.months) ||
           Object.entries(page.months).some(([m, digest]) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) ||
@@ -116,7 +132,7 @@ async function readPages(
       }
       if (skipCache && page.reusedMonths.length) throw new Error('INVALID_LEDGER_MONTH');
       encodedBytes = page.sealedRows.ciphertext.length + (page.sealedMonthKeys?.ciphertext.length ?? 0);
-      const purpose = JSON.stringify(['ledger-compact-v1', transactionType, range?.startDate ?? null,
+      const purpose = JSON.stringify(['ledger-' + payload.deviceFormat, transactionType, range?.startDate ?? null,
         range?.endDate ?? null, afterId ?? null, afterDate ?? null, page.scanned,
         page.nextAfterId, page.nextAfterDate ?? null, overview, true, Object.entries(page.months).sort(), [...page.reusedMonths].sort()]);
       return { page, purpose };
@@ -154,7 +170,7 @@ async function readPages(
     const [next, [fresh, reused]] = await Promise.all([
       id === null ? undefined : read(id, date ?? undefined),
       Promise.all([
-        openLedgerPacket(scope.householdId, device, purpose, page.sealedRows),
+        openLedgerPacket(scope.householdId, device, purpose, page.sealedRows, localKey),
         months.read(page, purpose),
       ]).finally(() => timing?.decrypted(decryptStart)),
     ]);

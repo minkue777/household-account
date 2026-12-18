@@ -44,6 +44,36 @@ const hooks = registerHooks({
 const { prepareRecovery, verifyRecovery, withRecovery } = await import("./device-recovery.mjs");
 hooks.deregister();
 
+test("기존 이관 백업은 가구 키와 별도로 백업용 KMS 권한이 있어야 생성 및 복구할 수 있습니다", async t => {
+  const { writeArchive, restoreArchive } = await import("./household-privacy.mjs");
+  const f = await fixture(t);
+  const original = join(f.directory, "original.hhb");
+  const other = join(f.directory, "other.hhb");
+  const vault = new Map();
+  let blocked = false;
+  function check(scope) {
+    if (blocked && scope === "backup:" + id) throw new Error("KMS_OFFLINE");
+  }
+  const kms = {
+    async wrap(scope, secret) { check(scope); vault.set(scope, secret); return "wrapped"; },
+    async unwrap(scope) { check(scope); return vault.get(scope); },
+  };
+  const rows = [{ path: f.ledger, data: { merchant: "가상 가맹점" } }];
+  const metadata = { encryptionVersion: 1, encryptedHouseholdKey: await kms.wrap(id, f.key) };
+  const save = file => writeArchive(file, kms, projectId, id, metadata, rows);
+  const restore = () => restoreArchive(original, kms, projectId, id);
+  await save(original);
+  assert.ok(!(await readFile(original, "utf8")).includes(rows[0].data.merchant));
+  blocked = true;
+  assert.deepEqual(await kms.unwrap(id), f.key);
+  assert.ok(sealField(await kms.unwrap(id), id, f.ledger, "merchant", rows[0].data.merchant));
+  await assert.rejects(save(other), /KMS_OFFLINE/);
+  await assert.rejects(readFile(other), { code: "ENOENT" });
+  await assert.rejects(restore(), /KMS_OFFLINE/);
+  blocked = false;
+  assert.deepEqual(await restore(), { metadata, rows });
+});
+
 class Query {
   constructor(path) { this.path = path; }
   where(name, op, value) { assert.equal(op, "=="); this.filter = row => row[name] === value; return this; }

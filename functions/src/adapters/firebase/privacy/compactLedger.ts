@@ -52,7 +52,7 @@ export class CompactLedger {
       throw new Error("PRIVATE_DATE_INVALID");
     }
     const month = date.slice(0, 7);
-    // 헤더 [필드 번호, 길이]와 구분자에 16바이트. 본문은 salt 16바이트 대신 파생키 32바이트입니다.
+    // 두 전송 형식의 페이지 경계와 월별 해시를 맞추기 위해 큰 쪽인 파생키 32바이트 기준으로 계산합니다.
     let size = this.size + Buffer.byteLength(JSON.stringify([id, data, []])) + 1;
     for (const value of Object.values(bytes)) size += 16 + 32 + value.length - 16;
     const group = this.byMonth.get(month) ?? [];
@@ -66,7 +66,7 @@ export class CompactLedger {
     return true;
   }
 
-  seal(key: Buffer, householdId: string, pilot: DevicePilotKey, purposeParts: readonly (string | number | null)[],
+  seal(key: Buffer | "local", householdId: string, pilot: DevicePilotKey, purposeParts: readonly (string | number | null)[],
     knownMonths: Record<string, string>, options: CompactOptions = {}) {
     const months: Record<string, string> = {};
     const reused = new Set<string>();
@@ -92,7 +92,7 @@ export class CompactLedger {
         if (!names.has(name)) names.set(name, names.size);
         fields.push([names.get(name), field.length - 16]);
         contents.push([path, name, field]);
-        length += 32 + field.length - 16;
+        length += key === "local" ? field.length : 32 + field.length - 16;
       }
       return [id, data, fields];
     });
@@ -107,6 +107,11 @@ export class CompactLedger {
       let offset = body.writeUInt32BE(header.length);
       offset += header.copy(body, offset);
       for (const [path, name, field] of contents) {
+        if (key === "local") {
+          // 기기에서 파생할 수 있도록 원본 salt·IV·암호문·인증 태그를 한 번에 복사합니다.
+          offset += field.copy(body, offset);
+          continue;
+        }
         // 원장의 본문은 열지 않고 원래 IV·암호문·인증 태그를 그대로 전달합니다.
         const { derived } = fieldContext(key, field.subarray(0, 16), householdId, path, name);
         try {
@@ -117,7 +122,7 @@ export class CompactLedger {
         offset += field.copy(body, offset, 16);
       }
       const sealedRows = sealDeviceBytes(pilot, householdId, purpose, body);
-      const sealedMonthKeys = monthCache && sealMonthKeys(key, householdId, pilot, monthCache,
+      const sealedMonthKeys = key !== "local" && monthCache && sealMonthKeys(key, householdId, pilot, monthCache,
         String(purposeParts[1]), purpose, months, reusedMonths, overview);
       return { months, reusedMonths, sealedRows, ...(sealedMonthKeys ? { sealedMonthKeys } : {}) };
     } finally {

@@ -120,6 +120,8 @@ export type CaptureSubmittedBalanceResult =
 
 export interface CaptureSubmissionResult {
   readonly observationId: string;
+  /** 암호문 저장으로 서버 처리가 끝나며 앱에서 기기 키로 내용을 확인한다. */
+  readonly deviceProcessing?: "queued";
   readonly transactionResult?: CaptureSubmittedTransactionResult;
   readonly balanceResult?: CaptureSubmittedBalanceResult;
   readonly completion: "terminal" | "partial-retryable";
@@ -141,5 +143,6 @@ export type CaptureSubmissionOutcome =
     };
 
 export interface CaptureSubmissionInputPort {
-  submit(command: CaptureSubmissionCommand): Promise<CaptureSubmissionOutcome>;
+  /** 단축어 인증 후 서버가 해석한 자격 ID로, 요청 본문이나 보관할 명령에 포함하지 않는다. */
+  submit(command: CaptureSubmissionCommand, credentialId?: string): Promise<CaptureSubmissionOutcome>;
 }

@@ -10,6 +10,7 @@ import {
 } from "../adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure";
 import { HmacShortcutCredentialSecretAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutCredentialInfrastructure";
 import { FirebaseShortcutMessageDiagnosticAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic";
+import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
 import {
   createShortcutHttpRequestProcessorApplication,
   SHORTCUT_HTTP_TIMEOUT_SECONDS,
@@ -65,6 +66,7 @@ const gate = new FirebaseShortcutIngressGateAdapter(db, {
     500,
   ),
 });
+const deviceReceipts = new FirebaseShortcutHttpReceiptAdapter(db, "device");
 const inbound = createShortcutHttpInboundHandler({
   limits: {
     maxBodyBytes: configuredPositiveInteger("SHORTCUT_MAX_BODY_BYTES", 16_384),
@@ -90,6 +92,7 @@ const inbound = createShortcutHttpInboundHandler({
       new PaymentExchangeRateReader(),
     ),
     receipts: new FirebaseShortcutHttpReceiptAdapter(db),
+    deviceReceipts: id => isDeviceOnlyHousehold(id) ? deviceReceipts : undefined,
     hashes: new Sha256ShortcutHttpHashAdapter(),
     messageDiagnostics: new FirebaseShortcutMessageDiagnosticAdapter(db),
   }),

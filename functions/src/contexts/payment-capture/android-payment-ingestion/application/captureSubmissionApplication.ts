@@ -71,7 +71,7 @@ function validatePaymentKind(
   });
 }
 
-function branchEnvelope(
+export function branchEnvelope(
   command: CaptureSubmissionCommand,
   householdId: string,
   creatorMemberId: string,
@@ -200,31 +200,32 @@ export function toCaptureSubmittedBalanceResult(
     : result;
 }
 
+// 기기 처리 대기와 즉시 반영에 같은 검증을 적용한다.
+export function validateCaptureSubmission(command: CaptureSubmissionCommand) {
+  const authorization = authorizeCaptureSubmission({ actor: command.actor });
+  if (authorization.kind !== "Authorized") return authorization;
+  const payment = validatePaymentKind(command);
+  if (payment.kind === "rejected") {
+    return {
+      kind: "success",
+      value: {
+        observationId: command.envelope.observationId,
+        transactionResult: { kind: "rejected", code: payment.code },
+        completion: "terminal",
+      },
+    } as const;
+  }
+  return authorization;
+}
+
 class DefaultCaptureSubmissionApplication implements CaptureSubmissionInputPort {
   constructor(private readonly dependencies: CaptureSubmissionDependencies) {}
 
   async submit(
     command: CaptureSubmissionCommand,
   ): Promise<CaptureSubmissionOutcome> {
-    const authorization = authorizeCaptureSubmission({
-      actor: command.actor,
-    });
+    const authorization = validateCaptureSubmission(command);
     if (authorization.kind !== "Authorized") return authorization;
-
-    const paymentKindValidation = validatePaymentKind(command);
-    if (paymentKindValidation.kind === "rejected") {
-      return {
-        kind: "success",
-        value: {
-          observationId: command.envelope.observationId,
-          transactionResult: {
-            kind: "rejected",
-            code: paymentKindValidation.code,
-          },
-          completion: "terminal",
-        },
-      };
-    }
 
     const result = await this.dependencies.branches.submit(
       branchEnvelope(

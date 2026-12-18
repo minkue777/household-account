@@ -24,7 +24,7 @@ export interface LedgerReadObservation {
 
 interface LedgerDeviceRequest {
   devicePublicKey?: string;
-  deviceFormat?: 'compact-v1';
+  deviceFormat?: 'compact-v1' | 'compact-local-v1';
   gzipHeader?: true;
   knownMonths?: Record<string, string>;
   overview?: true;

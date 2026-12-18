@@ -5,7 +5,7 @@ import { FileUp, ShieldCheck } from 'lucide-react';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import {
-  forgetRecovery, getRecoverySession, hasRecoveryKey, registerRecovery, verifyRecovery,
+  forgetRecovery, getRecoverySession, hasRecoveryKey, probeRecoveryInbox, registerRecovery, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 import SettingsSectionButton from './SettingsSectionButton';
 import { useSettingsSectionExpansion } from './useSettingsSectionExpansion';
@@ -15,6 +15,7 @@ const errors = {
   file: '복구 파일을 읽지 못했습니다. device.gk1 파일을 선택해 주세요.',
   register: '등록하지 못했습니다. 복구 파일과 코드를 확인한 뒤 다시 시도해 주세요.',
   verify: '저장된 키로 카테고리를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  probe: '알림 암호화를 확인하지 못했습니다. 복구 키를 다시 확인한 뒤 시도해 주세요.',
   remove: '이 기기에서 복구 키를 삭제하지 못했습니다.',
 };
 type Step = keyof typeof errors;
@@ -68,7 +69,7 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
     setNotice('');
     try {
       await action(current);
-    } catch {
+    } catch (error) {
       if (step === 'register' && current()) {
         // 저장 후 서버에서 확인하는 단계만 실패했을 수도 있습니다.
         const saved = await hasRecoveryKey(scope).catch(() => undefined);
@@ -76,7 +77,10 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
           setRegistered(saved);
           setError(saved === undefined ? errors.status : saved ? errors.verify : errors.register);
         }
-      } else if (current()) setError(errors[step]);
+      } else if (current()) {
+        setError(step === 'probe' && error instanceof Error && error.message === 'DEVICE_INBOX_UNSUPPORTED'
+          ? '이 브라우저는 새 알림 암호화 방식을 지원하지 않습니다.' : errors[step]);
+      }
     } finally {
       if (operation.current === token) {
         operation.current = null;
@@ -180,6 +184,15 @@ function RecoveryPanel({ scope }: { scope: ClientSessionScope }) {
             })}>{busy === 'verify' ? '확인 중…' : '다시 확인'}</button>
             <button type="button" disabled={!!busy} onClick={remove}
               className="min-h-11 rounded-xl bg-rose-50 font-semibold text-rose-800 disabled:opacity-50">기기에서 삭제</button>
+          </div>
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <p className="break-keep text-[13px] text-slate-600">실제 알림을 보내거나 설정을 바꾸지 않고 테스트 문구로 확인합니다.</p>
+            <button type="button" disabled={!!busy} onClick={() => void run('probe', async current => {
+              await probeRecoveryInbox(scope, current);
+              if (current()) setNotice('이 기기에서 암호화된 테스트 문구를 열었습니다. 알림 설정은 그대로입니다.');
+            })} className="min-h-11 w-full rounded-xl border border-emerald-700/30 font-semibold text-[#126047] disabled:opacity-50">
+              {busy === 'probe' ? '알림 암호화 확인 중…' : '알림 암호화 확인'}
+            </button>
           </div>
         </div>
       )}

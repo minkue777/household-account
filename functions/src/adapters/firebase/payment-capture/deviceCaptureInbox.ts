@@ -1,0 +1,136 @@
+import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { branchEnvelope } from "../../../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
+import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
+import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
+import { memberCapabilities, sha256 } from "../access/firebaseAccessPersistence";
+import { isDeviceOnlyHousehold, sealInboxMessage } from "../privacy/deviceOnly";
+import { matchesDevicePilot } from "../privacy/devicePilot";
+import { commandReceiptId, incomingApprovalFingerprint } from "./captureLedgerIdentity";
+import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
+import { Sha256CapturePayloadFingerprint } from "./firebaseCaptureSubmissionReceiptStore";
+
+export function deviceCaptureMessageId({ actor, envelope, rootIdempotencyKey }: CaptureSubmissionCommand): string {
+  return sha256(JSON.stringify(["device-capture-v1", actor.householdId, actor.principalId,
+    actor.actingMemberId, envelope.originChannel, rootIdempotencyKey]));
+}
+
+function validId(id?: string): id is string {
+  return !!id && id.trim() === id && id !== "." && id !== ".." && !/[/\x00]/.test(id);
+}
+
+function checkCredential(
+  credential: DocumentData | undefined, pointer: DocumentData | undefined,
+  credentialId: string, { principalId, householdId, actingMemberId }: CaptureSubmissionCommand["actor"],
+) {
+  for (const record of [credential, pointer]) {
+    if (record?.status !== "active" || record.credentialId !== credentialId ||
+        record.subjectUid !== principalId || record.householdId !== householdId ||
+        record.memberId !== actingMemberId || record.revokedAt != null || record.replacedByCredentialId != null) {
+      throw new CaptureMembershipLost();
+    }
+  }
+  if (!credential || !Number.isSafeInteger(credential.credentialVersion) || credential.credentialVersion < 1 ||
+      credential.credentialVersion !== pointer?.credentialVersion || !Array.isArray(credential.capabilities) ||
+      credential.capabilities.length !== 1 || credential.capabilities[0] !== "paymentCapture:submit") {
+    throw new CaptureMembershipLost();
+  }
+}
+
+export async function enqueueDeviceCapture(
+  db: Firestore, command: CaptureSubmissionCommand, credentialId?: string,
+): Promise<"queued" | "duplicate" | "conflict"> {
+  const { actor, envelope, rootIdempotencyKey, verifiedRawPayloadHash } = command;
+  const { householdId, principalId, actingMemberId } = actor;
+  const ios = envelope.originChannel === "ios-shortcut";
+  const source = envelope.sourceEvidence;
+  if (!validId(householdId) || !isDeviceOnlyHousehold(householdId) ||
+      !validId(principalId) || !validId(actingMemberId) || !actor.capabilities.includes("paymentCapture:submit") ||
+      (ios ? !validId(credentialId) || source.kind !== "ios-shortcut-credential" ||
+        source.credentialIdHash !== "sha256:" + sha256(credentialId)
+        : credentialId !== undefined || source.kind !== "android-registered-package")) {
+    throw new CaptureMembershipLost();
+  }
+  if (!rootIdempotencyKey.trim() || (!envelope.paymentObservation && !envelope.balanceObservation) ||
+      !/^sha256:[a-f0-9]{64}$/.test(envelope.rawPayloadHash) ||
+      (verifiedRawPayloadHash !== undefined && verifiedRawPayloadHash !== envelope.rawPayloadHash)) {
+    throw new Error("DEVICE_CAPTURE_INVALID");
+  }
+
+  const resolver = new FirebaseCaptureMembershipResolver(db);
+  let authorized = actor;
+  if (ios && !actor.membershipGeneration) {
+    const current = await resolver.resolve(principalId);
+    if (current.kind !== "active") throw new CaptureMembershipLost();
+    authorized = { ...actor, membershipGeneration: current.membershipGeneration };
+  }
+  const access = new FirebaseCaptureWriteAccess(resolver, authorized);
+  const root = db.collection("households").doc(householdId);
+  const messageId = deviceCaptureMessageId(command);
+  const target = root.collection("deviceCaptureInbox").doc(messageId);
+  const approval = incomingApprovalFingerprint(command);
+  const dedup = approval && root.collection("deviceCaptureDedup").doc(approval);
+  // 구형 Android typed 요청의 해시는 클라이언트가 지정하므로 검증된 입력 전체에 결합합니다.
+  const fingerprint = ios || verifiedRawPayloadHash ? envelope.rawPayloadHash :
+    new Sha256CapturePayloadFingerprint().fingerprint(branchEnvelope(command, householdId, actingMemberId));
+  const credentials = credentialId ? [
+    root.collection("shortcutCredentials").doc(credentialId),
+    root.collection("shortcutCredentialSubjects").doc(sha256([principalId, householdId, actingMemberId].join("\u0000"))),
+  ] : [];
+
+  return db.runTransaction(async transaction => {
+    const [prior, config, house, binding, profile, credential, pointer] = await access.read(
+      transaction, target, db.doc("operations/devicePrivacyPilot"), root,
+      root.collection("memberships").doc(principalId), root.collection("members").doc(actingMemberId), ...credentials,
+    );
+    const membership = binding.data();
+    const person = profile.data();
+    if (membership?.lifecycleState !== "active" || membership.status !== "active" ||
+        membership.principalUid !== principalId || membership.householdId !== householdId ||
+        membership.memberId !== actingMemberId || !memberCapabilities(membership).includes("household.write") ||
+        membership.deletedAt != null || membership.removedAt != null || person?.lifecycleState !== "active" ||
+        person.linkedPrincipalUid !== principalId || person.householdId !== householdId ||
+        person.memberId !== actingMemberId || person.status === "removed" || person.deletedAt != null || person.removedAt != null) {
+      throw new CaptureMembershipLost();
+    }
+    if (credentialId) checkCredential(credential.data(), pointer.data(), credentialId, actor);
+    const settings = config.data();
+    const key = settings?.inboxPublicKey;
+    if (!matchesDevicePilot(householdId, settings, house.data()) || house.data()?.householdId !== householdId ||
+        settings?.inboxReady !== true || typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key) ||
+        Buffer.from(key, "base64url").toString("base64url") !== key) {
+      throw new Error("DEVICE_INBOX_UNAVAILABLE");
+    }
+    const existing = prior.data();
+    if (existing) {
+      return existing.householdId === householdId && existing.messageId === messageId &&
+        existing.status === "stored" && existing.fingerprint === fingerprint ? "duplicate" : "conflict";
+    }
+    // 전환 전 완료 기록과 기존 승인 키는 보호 필드를 제외하고 조회합니다.
+    const [[legacy], claims] = await Promise.all([
+      ios ? [] : transaction.getAll(
+        root.collection("captureSubmissionReceipts").doc(commandReceiptId(householdId, rootIdempotencyKey)),
+        { fieldMask: ["householdId", "rootIdempotencyKey", "state", "membershipGeneration"] },
+      ),
+      approval && dedup ? transaction.getAll(root.collection("ledgerDedupKeys").doc(approval), dedup,
+        { fieldMask: ["state", "transactionId"] }) : [],
+    ]);
+    const receipt = legacy?.data();
+    if (receipt) {
+      return receipt.householdId === householdId && receipt.rootIdempotencyKey === rootIdempotencyKey &&
+        receipt.state === "completed" && receipt.membershipGeneration === access.membershipGeneration
+        ? "duplicate" : "conflict";
+    }
+    const duplicateApproval = claims.some(claim => claim.exists);
+    let message = command;
+    if (duplicateApproval) {
+      // 다른 채널에서 같은 승인을 받아도 이번 알림에만 있는 잔액은 보존합니다.
+      if (!envelope.balanceObservation) return "duplicate";
+      const { paymentObservation: _payment, ...balance } = envelope;
+      message = { actor, rootIdempotencyKey, envelope: balance };
+    }
+    const { packet } = sealInboxMessage(key, householdId, messageId, message);
+    if (dedup && !duplicateApproval) transaction.create(dedup, { messageId });
+    transaction.create(target, { householdId, messageId, status: "stored", createdAt: Timestamp.now(), fingerprint, packet });
+    return "queued";
+  });
+}

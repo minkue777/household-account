@@ -3,6 +3,7 @@ import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseH
 import { memberCapabilities } from "../access/firebaseAccessPersistence";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
+import { probeInbox } from "./deviceOnly";
 
 export class DeviceRequestError extends Error {
   constructor(readonly code: "invalid-argument" | "permission-denied" | "failed-precondition") {
@@ -20,8 +21,9 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 
 export async function accessDevicePilot(db: Firestore, uid: string, input: unknown) {
   const action = (input as { action?: unknown } | null)?.action;
-  if (action !== "visit" && action !== "page" && action !== "authorize") invalid();
+  if (action !== "visit" && action !== "page" && action !== "authorize" && action !== "probe") invalid();
   const request = object(input, ["action", "householdId", "memberId",
+    ...(action === "probe" ? ["publicKey"] : []),
     ...(action === "page" ? ["after", "devicePublicKey"] : [])]);
   const { householdId, memberId, after } = request;
   for (const part of [uid, householdId, memberId]) {
@@ -53,6 +55,11 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     }
     // 등록 기기는 매 묶음의 읽기 권한만 확인한다. 키 조회와 정산을 실행하지 않는다.
     if (action === "authorize") return { action, householdId, memberId, principalUid: uid } as const;
+    if (action === "probe") {
+      if (typeof request.publicKey !== "string") invalid();
+      try { return { action, ...probeInbox(request.publicKey, householdId) } as const; }
+      catch { return invalid(); }
+    }
     if (action === "visit") return { action, householdId } as const;
     let pilot;
     try { pilot = parseDevicePublicKey(request.devicePublicKey); } catch { return invalid(); }

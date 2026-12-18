@@ -22,6 +22,11 @@ const queues = new WeakMap<ClientSessionScope, Pending[]>();
 async function request(scope: ClientSessionScope, items: Items, current?: () => boolean): Promise<Result> {
   const { householdId } = scope;
   const preparing = preparingDevice(scope);
+  if ((preparing || deviceBindings.has(scope)) && await recoveryEnabled(scope)) {
+    const { readLocalFields } = await import('@/platform/privacy/recoverySession');
+    if (current && !current()) throw new Error('SESSION_CHANGED');
+    return readLocalFields(scope, items);
+  }
   if (preparing) {
     await preparing;
     if (getClientSessionScope() !== scope || !deviceBindings.has(scope)) throw new Error('SESSION_CHANGED');
@@ -40,12 +45,6 @@ async function request(scope: ClientSessionScope, items: Items, current?: () => 
         scope.accessMode !== 'member' || deviceBindings.get(scope) !== device) throw new Error('SESSION_CHANGED');
   };
   check();
-  if (await recoveryEnabled(scope)) {
-    const { tryLocalFields } = await import('@/platform/privacy/recoverySession');
-    const local = await tryLocalFields(scope, items);
-    check();
-    if (local) return local;
-  }
   const opened = await openDeviceFields(householdId, device, items, async salts => {
     check();
     const result = await client.execute('privacy.open-fields.v1',

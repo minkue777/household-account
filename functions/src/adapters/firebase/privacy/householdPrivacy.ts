@@ -33,7 +33,7 @@ function memberAccess(db: Firestore, id: string, uid: string, memberId: string, 
 export async function readMemberCategoryCatalog(db: Firestore, id: string, uid: string, memberId: string) {
   const access = await memberAccess(db, id, uid, memberId, true);
   if (!access) return;
-  const key = access.kind === "protected" ? await access.key : undefined;
+  const key = access.kind === "protected" ? await access.loadKey() : undefined;
   const doc = access.catalog;
   const data = doc?.data();
   if (!doc || !data) return;
@@ -46,20 +46,22 @@ export async function readMemberHomeMonth(db: Firestore, id: string, uid: string
   const access = await memberAccess(db, id, uid, memberId);
   if (!access) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedHomeMonth(access.root, month, access.key);
+  return readProtectedHomeMonth(access.root, month, access.loadKey());
 }
 
 export async function readMemberLedgerPage(
   db: Firestore, id: string, uid: string, memberId: string,
   transactionType: "expense" | "income" | "all", afterId?: string, range?: LedgerRange, devicePublicKey?: string,
   knownMonths?: Record<string, string>, gzipHeader = false,
-  options: { overview?: boolean; monthCache?: boolean } = {},
+  options: { overview?: boolean; monthCache?: boolean; local?: boolean } = {},
 ) {
+  if (options.local && !options.monthCache) return undefined;
   if ((options.overview || options.monthCache) && (!devicePublicKey || !knownMonths)) return undefined;
   const access = await memberAccess(db, id, uid, memberId, false, devicePublicKey);
   if (!access || (devicePublicKey !== undefined && (access.kind !== "protected" || !access.pilot))) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedLedgerPage(access.root, access.key, transactionType, afterId, range, access.pilot, knownMonths, gzipHeader, {
+  const key = options.local ? "local" : access.loadKey();
+  return readProtectedLedgerPage(access.root, key, transactionType, afterId, range, access.pilot, knownMonths, gzipHeader, {
     overview: options.overview, monthCache: options.monthCache ? { uid, memberId } : undefined,
   });
 }
@@ -70,7 +72,7 @@ export async function readMemberAssetStatistics(
   const access = await memberAccess(db, id, uid, memberId);
   if (!access) return undefined;
   if (access.kind === "plain") return { kind: "fallback" as const };
-  return readProtectedAssetStatistics(access.root, access.key, request);
+  return readProtectedAssetStatistics(access.root, access.loadKey(), request);
 }
 
 export async function openMemberFields(
@@ -79,7 +81,7 @@ export async function openMemberFields(
 ) {
   const access = await memberAccess(db, id, uid, memberId, false, devicePublicKey);
   if (!access) return undefined;
-  const key = access.kind === "protected" && await access.key;
+  const key = access.kind === "protected" && await access.loadKey();
   if (!key) throw new Error("PRIVATE_KEY_MISSING");
   if (devicePublicKey !== undefined) {
     if (!access.pilot) return undefined;

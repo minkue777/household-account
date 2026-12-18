@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
+import { recoveryEnabled } from '@/platform/privacy/recoveryMarker';
+import { activeRecoveryKey } from '@/platform/privacy/recoverySession';
 import * as storage from '@/platform/privacy/deviceLedgerCache';
 import { prepareDeviceLedgerYear } from '@/features/ledger/application/deviceLedgerRead';
 import { resolveExpenseStatisticsPeriod } from '@/features/reporting/statisticsPeriod';
@@ -9,6 +11,8 @@ import { closeExpenseSearchWindow, searchExpenses } from '@/features/ledger/appl
 
 const mockQuery = jest.fn();
 const mockOpen = jest.fn();
+jest.mock('@/platform/privacy/recoveryMarker', () => ({ recoveryEnabled: jest.fn() }));
+jest.mock('@/platform/privacy/recoverySession', () => ({ activeRecoveryKey: jest.fn() }));
 jest.mock('@/platform/privacy/deviceLedgerCache', () => ({
   ...jest.requireActual('@/platform/privacy/deviceLedgerCache'), loadDeviceLedgerCache: jest.fn(),
 }));
@@ -32,6 +36,8 @@ const request = { transactionType: 'expense', devicePublicKey: 'public', deviceF
 beforeEach(() => {
   setClientSessionScope(session);
   deviceBindings.set(requireClientSessionScope(), { keyId: 'key', publicKey: 'public', key: {} as CryptoKey });
+  jest.mocked(recoveryEnabled).mockReset().mockResolvedValue(false);
+  jest.mocked(activeRecoveryKey).mockReset();
   mockQuery.mockReset();
   mockOpen.mockReset().mockResolvedValue([row('a')]);
 });
@@ -39,6 +45,41 @@ afterEach(() => {
   closeExpenseSearchWindow('opened');
   clearClientSessionScope();
   jest.mocked(storage.loadDeviceLedgerCache).mockReset();
+});
+
+it('등록 기기의 검색·통계는 월별 사본과 기기용 형식을 공유하고 검색어와 키를 전송하지 않는다', async () => {
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(32), 'HKDF', false, ['deriveKey']);
+  jest.mocked(recoveryEnabled).mockResolvedValue(true);
+  jest.mocked(activeRecoveryKey).mockResolvedValue(key);
+  mockQuery.mockResolvedValueOnce({ ...page, nextAfterDate: undefined })
+    .mockResolvedValueOnce({ ...page, reusedMonths: ['2026-01'] });
+  mockOpen.mockResolvedValueOnce([row('a')]).mockResolvedValueOnce([]);
+  await expect(searchExpenses('서점', { transactionType: 'expense', sourceWindow: 'opened' }))
+    .resolves.toMatchObject([{ amount: 7000 }]);
+  await expect(readExpenseStatistics(start, end, { onOverview: jest.fn() })).resolves.toMatchObject([{ amount: 7000 }]);
+  const local = { ...request, deviceFormat: 'compact-local-v1' };
+  expect(mockQuery.mock.calls.map(([, payload]) => payload)).toEqual([
+    local, { ...local, knownMonths: months, startDate: start, endDate: end, overview: true },
+  ]);
+  expect(mockOpen.mock.calls.map(([, , purpose, , localKey]) => [JSON.parse(purpose)[0], localKey === key]))
+    .toEqual([['ledger-compact-local-v1', true], ['ledger-compact-local-v1', true]]);
+});
+
+it('등록 기기의 키 누락·거부·세션 변경·구형 응답 오류는 기존 방식의 재요청을 하지 않는다', async () => {
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(32), 'HKDF', false, ['deriveKey']);
+  jest.mocked(recoveryEnabled).mockResolvedValue(true);
+  jest.mocked(activeRecoveryKey).mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('denied')).mockResolvedValue(key);
+  await expect(readExpenseStatistics(start, end)).rejects.toThrow('RECOVERY_KEY_MISSING');
+  await expect(readExpenseStatistics(start, end)).rejects.toThrow('denied');
+  expect(mockQuery).not.toHaveBeenCalled();
+  mockQuery.mockResolvedValueOnce({ ...page, sealedMonthKeys: {} }).mockRejectedValueOnce(new Error('forbidden'));
+  await expect(readExpenseStatistics(start, end)).rejects.toThrow('INVALID_LEDGER_PAGE');
+  await expect(readExpenseStatistics(start, end)).rejects.toThrow('forbidden');
+  jest.mocked(activeRecoveryKey).mockImplementationOnce(async () => { clearClientSessionScope(); return key; });
+  await expect(readExpenseStatistics(start, end)).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  expect(mockQuery.mock.calls.map(([, payload]) => payload.deviceFormat)).toEqual(['compact-local-v1', 'compact-local-v1']);
+  expect(mockOpen).not.toHaveBeenCalled();
 });
 
 it('기기 사본이 없을 때만 기본 통계 기간을 준비하고 중복 예약을 합친다', async () => {

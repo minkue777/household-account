@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { measureCurrentInteractiveLatency } from "../../../observability/interactiveLatency";
-import { matchesDevicePilot, parseDevicePublicKey, type DevicePilotKey } from "./devicePilot";
+import { isDevicePilot, matchesDevicePilot, parseDevicePublicKey, type DevicePilotKey } from "./devicePilot";
+import { isDeviceOnlyHousehold } from "./deviceOnly";
 import { memberCapabilities } from "../access/firebaseAccessPersistence";
 
 export interface KeyService {
@@ -49,12 +50,14 @@ export class HouseholdKeys {
   constructor(private readonly raw: Firestore, private readonly kms: KeyService) {}
 
   async createMetadata(id: string) {
+    if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
     const encryptedHouseholdKey = await this.kms.wrap(id, randomBytes(32));
     // 새 가구 생성이 커밋되기 전에는 캐시에 키를 넣지 않습니다.
     return { encryptionVersion: 1, encryptedHouseholdKey };
   }
 
   async forCreation(id: string): Promise<DocumentData> {
+    if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
     const policy = (await this.raw.doc("operations/householdPrivacy").get()).data();
     if (!policy || policy.encryptNewHouseholds === false) return {};
     if (policy.version !== 1 || policy.encryptNewHouseholds !== true) throw new Error("PRIVATE_POLICY_INVALID");
@@ -89,9 +92,12 @@ export class HouseholdKeys {
       try { pilot = parseDevicePublicKey(devicePublicKey); }
       catch { throw new Error("DEVICE_PUBLIC_KEY_INVALID"); }
     }
-    if (!protectedMetadata(record)) return { kind: "plain" as const, catalog };
-    // 권한 확인을 마친 뒤에만 같은 가구의 조회와 키 준비를 함께 시작할 수 있습니다.
-    return { kind: "protected" as const, root, key: this.getOrLoad(id, record), catalog, pilot };
+    if (!protectedMetadata(record)) {
+      if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
+      return { kind: "plain" as const, catalog };
+    }
+    // 기기가 키를 보유한 조회는 권한만 확인하고 캐시와 KMS에 접근하지 않습니다.
+    return { kind: "protected" as const, root, loadKey: () => this.getOrLoad(id, record), catalog, pilot };
   }
 
   get(id: string): Promise<Buffer | undefined> {
@@ -99,6 +105,7 @@ export class HouseholdKeys {
   }
 
   private async getOrLoad(id: string, record?: DocumentData): Promise<Buffer | undefined> {
+    if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
     const cached = this.cache.get(id);
     if (cached && cached.until > Date.now()) return cached.key;
     const pending = this.pending.get(id);
@@ -109,7 +116,9 @@ export class HouseholdKeys {
   }
 
   async diagnosticExpiry(id: string, path: string, repeated: boolean) {
-    if (!await this.get(id)) return {};
+    if (isDeviceOnlyHousehold(id)) {
+      if (!await isDevicePilot(this.raw, id)) throw new Error("PRIVATE_POLICY_INVALID");
+    } else if (!await this.get(id)) return {};
     const original = repeated ? await this.raw.doc(path).get() : undefined;
     // 같은 단축어 본문을 다시 수신해도 최초 수신 시각으로부터 72시간만 보관합니다.
     const first = original?.createTime?.toMillis() ?? Date.now();

@@ -1,8 +1,9 @@
 /** @jest-environment node */
-import { randomBytes, type KeyObject } from 'node:crypto';
+import { createCipheriv, randomBytes, type KeyObject } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createSessionKey, type SealedPayload } from '@/platform/privacy/deviceKeys';
 import { openLedgerPacket } from '@/platform/privacy/deviceLedgerPacket';
+import { importRecoveryKey } from '@/platform/privacy/householdRecovery';
 
 jest.mock('firebase-admin/firestore', () => ({
   Timestamp: jest.requireActual('firebase/firestore/lite').Timestamp,
@@ -25,7 +26,8 @@ const { deviceTransaction } = jest.requireActual<{
 const { CompactLedger } = jest.requireActual<{
   CompactLedger: new (gzipHeader?: boolean) => {
     append(id: string, path: string, display: unknown): boolean;
-    seal(key: Buffer, household: string, recipient: Recipient, parts: unknown[], known: Record<string, string>): Packet;
+    seal(key: Buffer | 'local', household: string, recipient: Recipient, parts: unknown[], known: Record<string, string>,
+      options?: { monthCache: { uid: string; memberId: string }; overview: boolean }): Packet;
   };
 }>('../../../../functions/src/adapters/firebase/privacy/compactLedger');
 
@@ -54,6 +56,42 @@ function packet(ledger: InstanceType<typeof CompactLedger>, count: number, known
   const result = ledger.seal(key, household, recipient, parts, known);
   return { ...result, purpose: JSON.stringify([...parts, Object.entries(result.months).sort(), result.reusedMonths]) };
 }
+
+async function localKey(master: Buffer) {
+  const code = randomBytes(32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', code, iv);
+  cipher.setAAD(Buffer.from(JSON.stringify(['household-recovery-v1', 'demo', household])));
+  const bytes = Buffer.concat([iv, cipher.update(master), cipher.final(), cipher.getAuthTag()]);
+  return importRecoveryKey({ projectId: 'demo', householdId: household, principalUid: 'u', memberId: 'm' },
+    'gk1.' + bytes.toString('base64url'), code.toString('base64url'));
+}
+
+it('서버가 키 없이 봉인한 원장의 salt로 복호화하고 형식·키·가구·필드 바꿔치기를 거부한다', async () => {
+  const local = await localKey(key);
+  const ledger = new CompactLedger(true);
+  const expected = Array.from({ length: 401 }, (_, i) =>
+    append(ledger, '카페-' + i, { amountInWon: i + 500, merchant: '가게', memo: '점심', tags: ['식비'] }));
+  function seal(count: number) {
+    const parts = ['ledger-compact-local-v1', 'expense', null, null, null, null, count, null, null];
+    const result = ledger.seal('local', household, recipient, parts, {}, {
+      monthCache: { uid: 'u', memberId: 'm' }, overview: false,
+    });
+    expect(result).not.toHaveProperty('sealedMonthKeys');
+    const purpose = JSON.stringify([...parts, false, true, Object.entries(result.months).sort(), result.reusedMonths]);
+    return { purpose, sealed: result.sealedRows };
+  }
+  const { purpose, sealed } = seal(401);
+  await expect(openLedgerPacket(household, device, purpose, sealed, local)).resolves.toEqual(expected);
+  const invalid = /^DEVICE_LEDGER_PACKET_INVALID$/;
+  await expect(openLedgerPacket(household, device, purpose, sealed)).rejects.toThrow(invalid);
+  await expect(openLedgerPacket(household, device, purpose.replace('-local', ''), sealed, local)).rejects.toThrow(invalid);
+  await expect(openLedgerPacket(household, device, purpose, sealed, await localKey(randomBytes(32)))).rejects.toThrow(invalid);
+  await expect(openLedgerPacket('other', device, purpose, sealed, local)).rejects.toThrow(invalid);
+  append(ledger, '교체', { amountInWon: 100 }, '2026-11-10', '카페-1');
+  const moved = seal(402);
+  await expect(openLedgerPacket(household, device, moved.purpose, moved.sealed, local)).rejects.toThrow(invalid);
+}, 30_000);
 
 it('다양한 표시 필드와 한글 ID를 원래 순서로 열고 서버가 검증한 달은 제외한다', async () => {
   const ledger = new CompactLedger();

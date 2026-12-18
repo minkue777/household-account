@@ -3,12 +3,12 @@ import SettingsPage from '@/app/settings/page';
 import HouseholdRecoverySettings from '@/components/settings/HouseholdRecoverySettings';
 import { AppDialogProvider } from '@/contexts/AppDialogContext';
 import {
-  forgetRecovery, getRecoverySession, hasRecoveryKey, registerRecovery, verifyRecovery,
+  forgetRecovery, getRecoverySession, hasRecoveryKey, probeRecoveryInbox, registerRecovery, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 
 jest.mock('@/platform/privacy/recoverySession', () => ({
   forgetRecovery: jest.fn(), getRecoverySession: jest.fn(), hasRecoveryKey: jest.fn(),
-  registerRecovery: jest.fn(), verifyRecovery: jest.fn(),
+  probeRecoveryInbox: jest.fn(), registerRecovery: jest.fn(), verifyRecovery: jest.fn(),
 }));
 const mockHousehold = jest.fn();
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockHousehold() }));
@@ -33,6 +33,7 @@ beforeEach(() => {
   jest.mocked(getRecoverySession).mockReturnValue(scope);
   jest.mocked(hasRecoveryKey).mockResolvedValue(false);
   jest.mocked(registerRecovery).mockResolvedValue(undefined);
+  jest.mocked(probeRecoveryInbox).mockResolvedValue(undefined);
   jest.mocked(verifyRecovery).mockResolvedValue(undefined);
   jest.mocked(forgetRecovery).mockResolvedValue(undefined);
 });
@@ -66,6 +67,7 @@ it('검증된 시범 가구의 일반 가구원 설정에서만 복구 항목을
 
 it('두 입력을 가리고 등록 즉시 비우며 확인이 끝나기 전에는 중복 제출하지 않는다', async () => {
   await open();
+  expect(screen.queryByRole('button', { name: '알림 암호화 확인' })).toBeNull();
   expect(screen.getByText(/서버 키는 아직 유지됩니다/)).toBeVisible();
   const inputs = ['복구 정보', '복구 코드'].map(name => screen.getByLabelText(name));
   for (const input of inputs) expect(input).toHaveAttribute('type', 'password');
@@ -85,6 +87,34 @@ it('두 입력을 가리고 등록 즉시 비우며 확인이 끝나기 전에�
   fireEvent.click(screen.getByRole('button', { name: '다시 확인' }));
   expect(await screen.findByText(/저장된 키로 현재 카테고리를 열어 확인했습니다/)).toBeVisible();
   expect(verifyRecovery).toHaveBeenCalledWith(scope);
+});
+
+it('등록된 기기에서 명시적으로 누를 때 한 번만 시험하고 설정이 바뀌지 않았음을 알린다', async () => {
+  await open(true);
+  const button = screen.getByRole('button', { name: '알림 암호화 확인' });
+  expect(probeRecoveryInbox).not.toHaveBeenCalled();
+  expect(screen.getByText(/실제 알림을 보내거나 설정을 바꾸지 않고/)).toBeVisible();
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(probeRecoveryInbox).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole('status')).toHaveTextContent('암호화된 테스트 문구를 열었습니다. 알림 설정은 그대로입니다.');
+  expect(registerRecovery).not.toHaveBeenCalled();
+  expect(verifyRecovery).not.toHaveBeenCalled();
+  expect(forgetRecovery).not.toHaveBeenCalled();
+});
+
+it('알림 암호화 미지원과 확인 실패를 구분하고 비밀값이나 응답을 노출하지 않는다', async () => {
+  await open(true);
+  jest.mocked(probeRecoveryInbox).mockRejectedValueOnce(new Error('DEVICE_INBOX_UNSUPPORTED'))
+    .mockRejectedValueOnce(new Error(code));
+  const button = screen.getByRole('button', { name: '알림 암호화 확인' });
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('지원하지 않습니다');
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('알림 암호화를 확인하지 못했습니다');
+  expect(document.body.innerHTML).not.toContain(code);
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
 it('파일 크기를 읽기 전에 제한하며 유효한 파일은 가린 채 사용하고 오류 원문을 표시하지 않는다', async () => {

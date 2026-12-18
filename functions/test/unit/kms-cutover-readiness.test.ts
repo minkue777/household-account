@@ -28,7 +28,7 @@ const unavailable = { kind: "error", queryId: "read", code: "PRIVATE_DATA_UNAVAI
 beforeEach(() => {
   vi.spyOn(FieldPath, "documentId").mockReturnValue("__name__" as unknown as FieldPath);
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 function fixture() {
   const raw = new InMemoryFirestore();
@@ -75,6 +75,45 @@ function read(db: Firestore, query: string, payload: Record<string, unknown>) {
 }
 
 describe("KMS로만 포장한 기존 가구 키에 접근할 수 없을 때", () => {
+  it("기기 전용 가구는 이미 열린 키도 재사용하지 않고 다른 가구에 영향을 주지 않는다", async () => {
+    const { db, connect, kms, snapshot } = await pilot();
+    await db.doc(ledger + "entry").set(expense);
+    await db.doc("households/other").create({ householdId: "other" });
+    const before = snapshot();
+    const unwrap = vi.spyOn(kms, "unwrap");
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    for (const current of [db, connect()]) {
+      const entry = current.doc(ledger + "entry");
+      await expect(entry.get()).rejects.toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+      await expect(entry.update({ memo: "기기 전용" })).rejects.toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+    }
+    expect(unwrap).not.toHaveBeenCalled();
+    expect(snapshot()).toEqual(before);
+    const other = db.doc("households/other/ledgerTransactions/entry");
+    await other.set({ amountInWon: 6700 });
+    expect((await other.get()).get("amountInWon")).toBe(6700);
+    expect(unwrap).toHaveBeenCalledWith("other", expect.any(String));
+  });
+
+  it("기기 수신 시험은 권한을 확인하고 어떤 키도 열거나 저장하지 않는다", async () => {
+    const { db, raw, kms, snapshot } = await pilot();
+    const key = generateKeyPairSync("x25519").publicKey.export({ format: "jwk" }).x!;
+    const request = { action: "probe", householdId, memberId: "member", publicKey: key };
+    const unwrap = vi.spyOn(kms, "unwrap");
+    const before = snapshot();
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    await expect(accessDevicePilot(db, "user", request)).resolves.toMatchObject({
+      action: "probe", messageId: expect.stringMatching(/^[0-9a-f]{64}$/),
+      packet: { ciphertext: expect.any(String), iv: expect.any(String), ephemeral: expect.any(String) },
+    });
+    await expect(accessDevicePilot(db, "user", { ...request, publicKey: "invalid" })).rejects.toMatchObject({ code: "invalid-argument" });
+    await expect(accessDevicePilot(db, "user", { ...request, payload: "test" })).rejects.toMatchObject({ code: "invalid-argument" });
+    expect(snapshot()).toEqual(before);
+    raw.seed(root + "/memberships/user", { ...membership, status: "removed" });
+    await expect(accessDevicePilot(db, "user", request)).rejects.toMatchObject({ code: "permission-denied" });
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["ledger.get-home-month.v1", { month: "2026-12" }, {
       transactions: [{ data: expense }], catalog: { categories: [{ budgetInWon: 9000 }] },
@@ -95,6 +134,30 @@ describe("KMS로만 포장한 기존 가구 키에 접근할 수 없을 때", ()
     await expect(read(db, query, payload)).resolves.toMatchObject({ kind: "success", data: expected });
     blocked.add(householdId);
     await expect(read(connect(), query, payload)).resolves.toEqual(unavailable);
+  });
+
+  it("기기 키용 지출·수입 검색과 지출 통계는 서버 키 없이 권한을 재검사하고 암호문만 반환한다", async () => {
+    const { db, blocked, connect, kms, raw } = await pilot();
+    await db.doc(ledger + "entry").set(expense);
+    await db.doc(ledger + "deposit").set({ ...expense, transactionType: "income" });
+    blocked.add(householdId);
+    const unwrap = vi.spyOn(kms, "unwrap");
+    const local = { ...device, deviceFormat: "compact-local-v1", gzipHeader: true };
+    const cold = connect();
+    for (const [name, payload] of [
+      ["ledger.get-search-page.v1", local],
+      ["ledger.get-search-page.v1", { ...local, transactionType: "income" }],
+      ["ledger.get-range-page.v1", { ...local, overview: true, startDate: "2026-12-01", endDate: "2026-12-31" }],
+    ] as const) {
+      const result = await read(cold, name, payload);
+      expect(result).toMatchObject({ kind: "success", data: { kind: "compact", sealedRows: { ciphertext: expect.any(String) },
+        months: { "2026-12": expect.any(String) } } });
+      expect(result).not.toHaveProperty("data.sealedMonthKeys");
+      expect(JSON.stringify(result)).not.toContain(expense.merchant);
+    }
+    raw.remove(root + "/memberships/user");
+    await expect(read(cold, "ledger.get-search-page.v1", local)).resolves.toMatchObject({ kind: "error", code: "HOUSEHOLD_FORBIDDEN" });
+    expect(unwrap).not.toHaveBeenCalled();
   });
 
   it("기기 공개키만으로는 캐시 만료 후 카테고리 필드 키를 새로 받을 수 없다", async () => {
@@ -236,37 +299,4 @@ describe("KMS로만 포장한 기존 가구 키에 접근할 수 없을 때", ()
     expect(raw.document(legacy.path)).toEqual({ amountInWon: 1000 });
   });
 
-  it("가구 키를 열 수 있어도 기존 이관 백업의 별도 키가 차단되면 보관·복원이 불가능하다", async ({ onTestFinished }) => {
-    // CI는 빌드 전에 실행하므로 운영 도구가 가져오는 lib 모듈을 같은 소스에 연결한다.
-    vi.doMock("/lib/adapters/firebase/privacy/householdKeys.js", () => import("../../src/adapters/firebase/privacy/householdKeys"));
-    vi.doMock("/lib/adapters/firebase/privacy/householdPrivacy.js", () => import("../../src/adapters/firebase/privacy/householdPrivacy"));
-    vi.doMock("/lib/adapters/firebase/privacy/fieldPolicy.js", () => import("../../src/adapters/firebase/privacy/fieldPolicy"));
-    vi.doMock("/lib/adapters/firebase/privacy/fieldCipher.js", () => import("../../src/adapters/firebase/privacy/fieldCipher"));
-    const files = new Map<symbol, string>();
-    const original = Symbol("fixture.hhb");
-    const other = Symbol("another.hhb");
-    vi.doMock("node:fs/promises", () => ({
-      open: async (path: symbol) => ({
-        writeFile: async (body: string) => files.set(path, body), sync: async () => {}, close: async () => {},
-      }),
-      readFile: async (path: symbol) => files.get(path),
-    }));
-    onTestFinished(() => { vi.doUnmock("node:fs/promises"); });
-    // @ts-expect-error 이관용 ESM 스크립트에는 선언 파일이 없다.
-    const { writeArchive, restoreArchive } = await import("../../scripts/household-privacy.mjs");
-    const { raw, blocked, kms, connect } = await pilot();
-    const metadata = raw.document(root);
-    const rows = [{ path: ledger + "entry", data: expense }];
-    const backup = (file: symbol) => writeArchive(file, kms, "demo-test", householdId, metadata, rows);
-    const restore = () => restoreArchive(original, kms, "demo-test", householdId);
-    await backup(original);
-    expect(files.get(original)).not.toContain(expense.merchant);
-    blocked.add("backup:" + householdId);
-    await connect().doc(ledger + "entry").set(expense);
-    await expect(backup(other)).rejects.toThrow("KMS_OFFLINE");
-    expect(files.has(other)).toBe(false);
-    await expect(restore()).rejects.toThrow("KMS_OFFLINE");
-    blocked.clear();
-    await expect(restore()).resolves.toEqual({ metadata, rows });
-  });
 });

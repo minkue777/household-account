@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { randomBytes, type KeyObject } from 'node:crypto';
+import { hkdfSync, randomBytes, type KeyObject } from 'node:crypto';
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { deviceLedgerMonths, type OpenLedgerRow } from '@/features/ledger/application/deviceLedgerMonths';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
@@ -76,9 +76,9 @@ function login(device: Session, changes: Partial<Record<'principalUid' | 'member
   setClientSessionScope({ ...actor, ...changes, sessionGeneration: ++generation });
   deviceBindings.set(requireClientSessionScope(), device);
 }
-function load(type: 'expense' | 'income' = 'expense') {
+function load(type: 'expense' | 'income' = 'expense', localKey?: CryptoKey) {
   const scope = requireClientSessionScope();
-  return deviceLedgerMonths(scope, deviceBindings.get(scope)!.key, type, '0001-01-01', '9999-12-31');
+  return deviceLedgerMonths(scope, deviceBindings.get(scope)!.key, type, '0001-01-01', '9999-12-31', localKey);
 }
 function response(device: Session, reused = false, keys: Record<string, string> = { [month]: monthKey }): CompactLedgerPage {
   const sealedMonthKeys = sealDevicePayload(parseDevicePublicKey(device.publicKey), actor.householdId,
@@ -92,6 +92,27 @@ async function populate() {
   login(first);
   await (await load()).remember(response(first), [row], purpose);
 }
+
+it('같은 가구 키로 만든 월별 사본은 등록 전후 서로 호환되며 키가 다르면 메모리 사본도 열지 않는다', async () => {
+  const master = randomBytes(32);
+  const local = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveKey']);
+  const wrong = await crypto.subtle.importKey('raw', randomBytes(32), 'HKDF', false, ['deriveKey']);
+  const info = Buffer.from(JSON.stringify([
+    'ledger-month-cache-key-v1', actor.householdId, actor.principalUid, actor.memberId, 'expense', month, digest,
+  ]));
+  const key = Buffer.from(hkdfSync('sha256', master, Buffer.from(digest, 'hex'), info, 32)).toString('base64');
+  login(first);
+  await (await load()).remember(response(first, false, { [month]: key }), [row], purpose);
+  login(second);
+  const saved = await load('expense', local);
+  const localPage = { ...response(second, true), sealedMonthKeys: undefined };
+  await expect(saved.read(localPage, purpose)).resolves.toEqual([row]);
+  await saved.remember({ ...localPage, reusedMonths: [] }, [row], purpose);
+  login(first);
+  await expect((await load()).read(response(first, true, { [month]: key }), purpose)).resolves.toEqual([row]);
+  await expect((await load('expense', wrong)).read(localPage, purpose)).rejects
+    .toMatchObject({ code: 'DEVICE_LEDGER_CACHE_UNAVAILABLE' });
+});
 
 it('검색을 마친 뒤 디스크에는 암호문만 남고 재실행하면 새 세션에 동봉된 키로만 복원한다', async () => {
   await populate();

@@ -208,10 +208,36 @@ const RECEIPT_RETENTION_MS = 3 * 24 * 60 * 60_000;
 export class FirebaseShortcutHttpReceiptAdapter
   implements ShortcutHttpReceiptPort
 {
-  constructor(private readonly database: firestore.Firestore) {}
+  constructor(
+    private readonly database: firestore.Firestore,
+    private readonly mode: "ledger" | "device" = "ledger",
+  ) {}
 
   private reference(receiptKey: string) {
     return this.database.collection("shortcutHttpReceipts").doc(sha256(receiptKey));
+  }
+
+  private async read(reference: firestore.DocumentReference, transaction?: firestore.Transaction) {
+    if (this.mode === "ledger") return transaction ? transaction.get(reference) : reference.get();
+    // 전환 전 완료한 요청은 결과를 열지 않고 같은 입력인지와 완료 여부만 확인한다.
+    const [receipt] = await (transaction ?? this.database).getAll(reference, {
+      fieldMask: ["householdId", "payloadHash", "status", "deviceReceipt", "receivedAt", "createdAt",
+        "leaseToken", "leaseExpiresAt"],
+    });
+    return receipt;
+  }
+
+  private completed(data?: firestore.DocumentData): ShortcutHttpRequestProcessingResult | undefined {
+    if (data?.status !== "completed") return;
+    return data.deviceReceipt ?? (this.mode === "device" ? { kind: "already-processed" } : data.result);
+  }
+
+  private completedFields(result: ShortcutHttpRequestProcessingResult) {
+    if (this.mode === "ledger") return { result };
+    // 새 영수증에는 상태와 기존 고정 오류 코드만 넣는다. 결제 데이터는 수신함에만 봉인한다.
+    if (result.kind === "error") return { deviceReceipt: { kind: result.kind, code: result.code, retryable: result.retryable } };
+    if (result.kind === "device-saved" || result.kind === "classified") return { deviceReceipt: { kind: result.kind } };
+    throw new Error("INVALID_DEVICE_RECEIPT");
   }
 
   async claim(input: {
@@ -223,7 +249,7 @@ export class FirebaseShortcutHttpReceiptAdapter
     const reference = this.reference(input.receiptKey);
     const leaseToken = randomUUID();
     return this.database.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(reference);
+      const snapshot = await this.read(reference, transaction);
       const now = Date.now();
       const data = snapshot.data();
       if (data !== undefined) {
@@ -231,12 +257,8 @@ export class FirebaseShortcutHttpReceiptAdapter
         if (data.payloadHash !== input.payloadHash) {
           return { kind: "payload-mismatch" } as const;
         }
-        if (data.status === "completed" && data.result !== undefined) {
-          return {
-            kind: "completed" as const,
-            result: data.result as ShortcutHttpRequestProcessingResult,
-          };
-        }
+        const result = this.completed(data);
+        if (result) return { kind: "completed" as const, result };
         const lease =
           typeof data.leaseExpiresAt === "string"
             ? Date.parse(data.leaseExpiresAt)
@@ -266,7 +288,7 @@ export class FirebaseShortcutHttpReceiptAdapter
   async finish(input: Parameters<ShortcutHttpReceiptPort["finish"]>[0]): Promise<boolean> {
     const reference = this.reference(input.receiptKey);
     return this.database.runTransaction(async transaction => {
-      const data = (await transaction.get(reference)).data();
+      const data = (await this.read(reference, transaction)).data();
       if (data?.status !== "processing" || data.leaseToken !== input.leaseToken) return false;
       const result = input.result;
       // 같은 키의 최신 알림 결과 하나만 남긴다. 재시도나 이전 요청의 늦은 완료로 되돌리지 않는다.
@@ -286,7 +308,7 @@ export class FirebaseShortcutHttpReceiptAdapter
         ...(data.householdId === undefined ? {} : { householdId: data.householdId }),
         ...(result === undefined || (result.kind === "error" && result.retryable)
           ? { status: "retryable" }
-          : { status: "completed", result, completedAt: new Date().toISOString() }),
+          : { status: "completed", ...this.completedFields(result), completedAt: new Date().toISOString() }),
         leaseExpiresAt: null,
         leaseToken: null,
         updatedAt: FieldValue.serverTimestamp(),
@@ -302,11 +324,8 @@ export class FirebaseShortcutHttpReceiptAdapter
     // 동시 접수 시 먼저 즉시 확인하고, 대기 시간 400ms의 마지막에도 완료 여부를 확인합니다.
     for (const delayMs of [0, 50, 75, 125, 150]) {
       if (delayMs > 0) await new Promise<void>(resolve => setTimeout(resolve, delayMs));
-      const snapshot = await reference.get();
-      const data = snapshot.data();
-      if (data?.status === "completed" && data.result !== undefined) {
-        return data.result as ShortcutHttpRequestProcessingResult;
-      }
+      const result = this.completed((await this.read(reference)).data());
+      if (result) return result;
     }
     return {
       kind: "error",
@@ -398,12 +417,13 @@ export class FirebaseShortcutCaptureIntakeAdapter
           },
         }),
       },
-    });
+    }, input.credentialId);
     if (outcome.kind === "conflict") return { kind: "rejected" as const, code: "IDEMPOTENCY_PAYLOAD_MISMATCH" as const };
     if (outcome.kind === "Unauthenticated") return { kind: "rejected" as const, code: "AUTH_REQUIRED" as const };
     if (outcome.kind === "Forbidden") return { kind: "rejected" as const, code: "HOUSEHOLD_FORBIDDEN" as const };
     // 한쪽만 저장된 경우 HTTP 완료로 고정하지 않아야 다음 전송에서 실패한 쪽만 재시도합니다.
     if (outcome.value.completion === "partial-retryable") return { kind: "retryable-failure" as const };
+    if (outcome.value.deviceProcessing === "queued") return { kind: "device-saved" as const };
     if (payment === undefined) {
       if (outcome.value.balanceResult?.kind === "recorded") return { kind: "balance-recorded" as const };
       if (outcome.value.balanceResult?.kind === "rejected") return { kind: "rejected" as const, code: "UNSUPPORTED_MESSAGE" as const };

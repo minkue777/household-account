@@ -1,6 +1,8 @@
 import { PaymentExchangeRateReader } from "../adapters/http/paymentExchangeRateReader";
 import * as functions from "firebase-functions/v1";
 
+import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
+import { enqueueDeviceCapture } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
 import {
   CoalescingCaptureConfigurationQuery,
   FirebaseCaptureConfigurationQuery,
@@ -28,7 +30,7 @@ import {
 import { Sha256AndroidRawNotificationHasher } from "../adapters/crypto/payment-capture/sha256AndroidRawNotificationHasher";
 import { FirebaseLocalCurrencyBalanceStore } from "../adapters/firebase/local-currency/firebaseLocalCurrencyBalanceStore";
 import { createCaptureBranchSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureBranchSubmissionApplication";
-import { createCaptureSubmissionApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
+import { createCaptureSubmissionApplication, validateCaptureSubmission } from "../contexts/payment-capture/android-payment-ingestion/application/captureSubmissionApplication";
 import { CaptureMembershipLost, type CaptureApprovalActor } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import { createCaptureTransactionGatewayApplication } from "../contexts/payment-capture/android-payment-ingestion/application/captureTransactionGatewayApplication";
 import { createAndroidProviderParserApplication } from "../contexts/payment-capture/android-payment-ingestion/application/androidProviderParserApplication";
@@ -290,8 +292,11 @@ export function createFirebaseCaptureSubmissionPort(
     }),
   });
   return {
-    async submit(command) {
+    async submit(command, credentialId) {
       const { actor, envelope } = command;
+      if (actor?.householdId && isDeviceOnlyHousehold(actor.householdId)) {
+        return saveDeviceCapture(command, credentialId);
+      }
       if (envelope.originChannel !== "android-notification" || !envelope.paymentObservation) {
         return submissions().submit(command);
       }
@@ -309,6 +314,28 @@ export function createFirebaseCaptureSubmissionPort(
     },
   };
 }
+
+const saveDeviceCapture: CaptureSubmissionInputPort["submit"] = async (command, credentialId) => {
+  const validation = validateCaptureSubmission(command);
+  if (validation.kind !== "Authorized") return validation;
+  try {
+    const status = await enqueueDeviceCapture(db, command, credentialId);
+    if (status === "conflict") return { kind: "conflict", code: "IDEMPOTENCY_PAYLOAD_MISMATCH" };
+  } catch (error) {
+    if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
+    throw error;
+  }
+  const { envelope } = command;
+  // 이전 typed APK는 각 분기 응답이 있어야 전송을 종료한다. 서버의 원장 반영은
+  // 거절하고 별도로 암호문 저장을 표시한다. raw APK는 observationId만 확인한다.
+  const typed = envelope.originChannel === "android-notification" && !command.verifiedRawPayloadHash;
+  const deferred = { kind: "rejected", code: "DEVICE_PROCESSING_QUEUED" } as const;
+  return { kind: "success", value: {
+    observationId: envelope.observationId, completion: "terminal", deviceProcessing: "queued",
+    ...(typed && envelope.paymentObservation ? { transactionResult: deferred } : {}),
+    ...(typed && envelope.balanceObservation ? { balanceResult: deferred } : {}),
+  } };
+};
 
 const captureMemberships = new FirebaseCaptureMembershipResolver(db);
 const captureConfiguration = createFirebaseCaptureConfigurationQuery();
@@ -330,7 +357,11 @@ const rawNotificationSubmissionHandler =
       submissions: captureSubmissions,
       payloads: new Sha256AndroidRawNotificationHasher(),
       clock: { now: () => new Date().toISOString() },
-      configurationPrefetch: captureConfiguration,
+      configurationPrefetch: {
+        prefetch(input) {
+          if (!isDeviceOnlyHousehold(input.householdId)) captureConfiguration.prefetch(input);
+        },
+      },
       exchangeRates: new PaymentExchangeRateReader(),
     }),
   });

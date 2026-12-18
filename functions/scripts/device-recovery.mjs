@@ -17,6 +17,7 @@ import { parseLocalDate } from "../lib/platform/shared-kernel/seoulDateTime.js";
 // 명령 접수증, 발송 대기열, 운영 설정과 캐시는 백업에 복사하지 않습니다.
 const householdCollections = [
   "ledgerTransactions", "ledgerDedupKeys", "captureRecords", "recurringPlans", "recurringExecutions",
+  "deviceCaptureInbox", "deviceCaptureDedup",
   "categories", "categorySettings", "categoryCatalog", "homePreferences", "localCurrencyBalances",
   "registeredCards", "merchantRules", "paymentConfigurationMeta", "assetOwnerProfiles", "assets",
   "assetSnapshots", "deviceAssetClosings", "assetAutomationPlans", "assetAutomationPlanRevisions",
