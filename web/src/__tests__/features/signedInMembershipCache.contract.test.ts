@@ -1,6 +1,7 @@
 import {
   clearSignedInMembershipCache,
   readSignedInMembershipCache,
+  readStartupDeviceHint,
   subscribeSignedInMembershipCache,
   writeSignedInMembershipCache,
 } from '@/features/access-household/application/signedInMembershipCache';
@@ -49,12 +50,14 @@ describe('로그인 Membership cache 계약', () => {
         version: 5, principalUid: 'uid-1', resolution: { ...resolution, household },
       }));
       expect(readSignedInMembershipCache('uid-1')?.household).toEqual({ ...household, devicePilot: true });
+      expect(readStartupDeviceHint()).toEqual({ principalUid: 'uid-1', householdId: 'household-1', memberId: 'member-1' });
       expect(readSignedInMembershipCache('uid-2')).toBeUndefined();
     }
     writeSignedInMembershipCache('uid-1', {
       ...resolution, household: { ...resolutionWithHousehold.household!, protectedHome: false, devicePilot: true },
     });
     expect(readSignedInMembershipCache('uid-1')?.household?.devicePilot).toBeUndefined();
+    expect(readStartupDeviceHint()).toBeUndefined();
   });
 
   it('저장과 삭제가 동시에 막혀도 폐기한 가구 힌트는 다음 복원에 재사용하지 않는다', () => {
@@ -139,6 +142,7 @@ describe('로그인 Membership cache 계약', () => {
     expect(readStartupHouseholdName()).toBe('');
     window.localStorage.setItem('household-account.signed-in-membership.v1', '{broken');
     expect(readStartupHouseholdName()).toBe('');
+    expect(readStartupDeviceHint()).toBeUndefined();
   });
 
   it('같은 문서와 다른 창의 저장·제거를 알리고 구독 해제 후에는 알리지 않는다', () => {

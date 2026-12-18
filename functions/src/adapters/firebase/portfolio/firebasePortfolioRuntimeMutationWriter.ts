@@ -7,6 +7,7 @@ import type {
 } from "../../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
 import { seoulDate } from "../../../contexts/portfolio/automation/domain/value-objects/localDate";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { updateWithPlaintextRepair } from "../privacy/protectedFirestore";
 import {
   canonicalAssetDocument,
   canonicalPositionDocument,
@@ -25,7 +26,6 @@ export class FirebasePortfolioRuntimeMutationWriter {
     mutation: PortfolioRuntimeMutation,
   ): void {
     if (!mutation.writes) return;
-    const refresh = before.marketRefresh;
     const household = this.database
       .collection("households")
       .doc(metadata.householdId);
@@ -34,9 +34,10 @@ export class FirebasePortfolioRuntimeMutationWriter {
     );
     for (const asset of mutation.state.assets) {
       const previous = beforeAssets.get(asset.assetId);
-      if (previous === asset || (previous !== undefined && stable(previous) === stable(asset))) continue;
+      if (previous === asset || (previous?.aggregateVersion === asset.aggregateVersion && stable(previous) === stable(asset))) continue;
       const canonicalCreated = !before.canonicalAssetIds.has(asset.assetId);
       const canonicalReference = household.collection("assets").doc(asset.assetId);
+      const refresh = before.marketRefresh?.get(canonicalReference.path);
       if (canonicalCreated) {
         transaction.create(
           canonicalReference,
@@ -44,9 +45,8 @@ export class FirebasePortfolioRuntimeMutationWriter {
         );
       } else if (refresh && previous) {
         // 시세 갱신으로 수량·메모 등을 재암호화하거나 구형 문서에 기본값을 덮어쓰지 않습니다.
-        transaction.update(canonicalReference, {
-          ...refresh.fieldsToProtect.get(canonicalReference.path),
-          ...(refresh.ownerRefRepairs.has(asset.assetId) ? { ownerRef: asset.ownerRef } : {}),
+        updateWithPlaintextRepair(transaction, refresh, {
+          ...(stable(refresh.original.ownerRef) !== stable(asset.ownerRef) ? { ownerRef: asset.ownerRef } : {}),
           ...(asset.currentBalance === previous.currentBalance ? {} : { currentBalance: asset.currentBalance }),
           ...(asset.costBasis === previous.costBasis ? {} : { costBasis: asset.costBasis ?? FieldValue.delete() }),
           aggregateVersion: asset.aggregateVersion,
@@ -66,21 +66,21 @@ export class FirebasePortfolioRuntimeMutationWriter {
     );
     for (const position of mutation.state.positions) {
       const previous = beforePositions.get(position.positionId);
-      if (previous === position || (previous !== undefined && stable(previous) === stable(position))) continue;
+      if (previous === position || (previous?.aggregateVersion === position.aggregateVersion && stable(previous) === stable(position))) continue;
       const canonicalReference = household
         .collection("assets")
         .doc(position.assetId)
         .collection("positions")
         .doc(position.positionId);
       const canonicalCreated = !before.canonicalPositionIds.has(position.positionId);
+      const refresh = before.marketRefresh?.get(canonicalReference.path);
       if (canonicalCreated) {
         transaction.create(
           canonicalReference,
           canonicalPositionDocument(position, true),
         );
       } else if (refresh && previous) {
-        transaction.update(canonicalReference, {
-          ...refresh.fieldsToProtect.get(canonicalReference.path),
+        updateWithPlaintextRepair(transaction, refresh, {
           // 환율·달러 가격이 섞이지 않도록 시세 객체 전체를 바꾸고 구형 현재가를 지웁니다.
           ...(stable(position.lastQuote) === stable(previous.lastQuote) ? {} : {
             lastQuote: position.lastQuote ?? FieldValue.delete(),

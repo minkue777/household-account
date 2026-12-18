@@ -6,8 +6,21 @@ import {
 } from "firebase-admin/firestore";
 
 export interface FirestoreCodec {
-  encode(path: string, data: DocumentData, mode: "set" | "merge" | "update" | "create"): Promise<DocumentData>;
+  encode(path: string, data: DocumentData, mode: "set" | "merge" | "update" | "create", repair?: RepairSource): Promise<DocumentData>;
   decode(path: string, data: DocumentData, projected?: boolean): Promise<DocumentData>;
+}
+
+export interface RepairSource {
+  readonly snapshot: DocumentSnapshot;
+  readonly original: DocumentData;
+}
+
+// 원래 문서는 SDK에 전달하지 않습니다. 보호 대상일 때만 코덱이 필요한 값을 꺼냅니다.
+const repairs = new WeakMap<DocumentData, RepairSource>();
+export function updateWithPlaintextRepair(transaction: Transaction, source: RepairSource, changes: DocumentData) {
+  const patch = { ...changes };
+  repairs.set(patch, source);
+  transaction.update(source.snapshot.ref, patch);
 }
 
 const privateFields = "privateFieldsV1";
@@ -121,7 +134,10 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
         return path && data ? copy(valueAt(data, path), document) : undefined;
       },
     });
-    if (stored?.[privateFields]) encryptedNames.set(result, Object.keys(stored[privateFields]));
+    // 원본 필드의 보호 여부는 시세·정기지출 계획을 다시 저장할 때만 필요합니다.
+    if (stored?.[privateFields] && /\/(?:assets|positions|recurringPlans)\/[^/]+$|^recurring_expenses\//.test(source.ref.path)) {
+      encryptedNames.set(result, Object.keys(stored[privateFields]));
+    }
     return result;
   }
 
@@ -174,7 +190,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
     return result;
   }
 
-  async function prepare(method: Operation, ref: DocumentReference, args: unknown[]): Promise<unknown[]> {
+  async function prepare(method: Operation, ref: DocumentReference, args: unknown[], repair?: RepairSource): Promise<unknown[]> {
     if (method === "delete") return args;
     if (method === "update" && !isMap(args[0])) {
       const condition = args.length % 2 ? [args.pop()] : [];
@@ -192,7 +208,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
     const mask = setting && "mergeFields" in setting ? setting.mergeFields : undefined;
     const mode = mask || (setting && "merge" in setting && setting.merge) ? "merge" : method;
     const selected = mask ? copy(project(data, mask), unwrap) : data;
-    const encoded = await codec.encode(ref.path, selected, mode);
+    const encoded = await codec.encode(ref.path, selected, mode, repair);
     if (mask && isMap(encoded[privateFields])) {
       // mergeFields는 선택된 map 전체를 교체합니다. 다른 암호문은 반드시 남겨 둡니다.
       for (const field of mask) {
@@ -227,9 +243,10 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
     function stage(method: Operation) {
       return (ref: DocumentReference, ...args: unknown[]) => {
         if (closed) throw new Error("PROTECTED_FIRESTORE_WRITE_CLOSED");
+        const repair = method === "update" ? repairs.get(args[0] as DocumentData) : undefined;
         const input = copy(args, unwrap);
         pending.push(async () => {
-          const encoded = await prepare(method, ref, input);
+          const encoded = await prepare(method, ref, input, repair);
           return () => Reflect.apply(source[method], source, [unwrap(ref), ...encoded]);
         });
         return proxy;

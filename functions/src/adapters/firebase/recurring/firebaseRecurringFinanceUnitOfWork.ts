@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type * as firestore from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 
-import type { RecurringFinanceUnitOfWork, RecurringTarget } from "../../../contexts/household-finance/recurring/application/ports/out/recurringProcessingPorts";
+import type { RecurringFinanceUnitOfWork, RecurringPlanCandidate, RecurringTarget } from "../../../contexts/household-finance/recurring/application/ports/out/recurringProcessingPorts";
 import { nextRecurringMonth } from "../../../contexts/household-finance/recurring/domain/policies/recurringSchedule";
 import type {
   RecurringExecution,
@@ -55,39 +55,38 @@ function numberValue(
   return fallback;
 }
 
-function mapPlan(
-  snapshot: firestore.QueryDocumentSnapshot | firestore.DocumentSnapshot,
-): RecurringProcessPlan | undefined {
-  if (!snapshot.exists) return undefined;
-  const data = snapshot.data();
+const scheduleFields = ["householdId", "planId", "dayOfMonth", "active", "isActive", "firstApplicableMonth",
+  "processedThroughMonth", "lifecycleState", "deletedAt"];
+
+function mapSchedule(id: string, data?: firestore.DocumentData): RecurringPlanCandidate | undefined {
   const householdId = text(data, "householdId");
+  const firstApplicableMonth = text(data, "firstApplicableMonth");
+  if (!householdId || !firstApplicableMonth || data?.lifecycleState === "deleted" || data?.deletedAt !== undefined) return;
+  const processedThroughMonth = text(data, "processedThroughMonth");
+  return {
+    householdId,
+    planId: text(data, "planId") ?? id,
+    dayOfMonth: numberValue(data, 1, "dayOfMonth"),
+    active: data?.active !== false && data?.isActive !== false,
+    firstApplicableMonth,
+    ...(processedThroughMonth ? { processedThroughMonth } : {}),
+  };
+}
+
+function mapPlan(snapshot: firestore.DocumentSnapshot): RecurringProcessPlan | undefined {
+  const data = snapshot.data();
+  const schedule = mapSchedule(snapshot.id, data);
   const merchant = text(data, "merchant");
   const categoryId = text(data, "categoryId", "category");
   const creatorMemberId = text(data, "creatorMemberId", "createdBy");
-  const firstApplicableMonth = text(data, "firstApplicableMonth");
-  if (
-    householdId === undefined ||
-    merchant === undefined ||
-    categoryId === undefined ||
-    creatorMemberId === undefined ||
-    firstApplicableMonth === undefined ||
-    data?.lifecycleState === "deleted" ||
-    data?.deletedAt !== undefined
-  ) {
-    return undefined;
-  }
+  if (!schedule || !merchant || !categoryId || !creatorMemberId) return;
   return {
-    householdId,
-    planId: text(data, "planId") ?? snapshot.id,
+    ...schedule,
     merchant,
     amountInWon: numberValue(data, 0, "amountInWon", "amount"),
     categoryId,
-    dayOfMonth: numberValue(data, 1, "dayOfMonth"),
     memo: text(data, "memo") ?? "",
-    active: data?.active === false || data?.isActive === false ? false : true,
     creatorMemberId,
-    firstApplicableMonth,
-    ...(text(data, "processedThroughMonth") === undefined ? {} : { processedThroughMonth: text(data, "processedThroughMonth") }),
     version: Math.max(1, numberValue(data, 1, "version", "aggregateVersion")),
   };
 }
@@ -159,7 +158,9 @@ export class FirebaseRecurringFinanceUnitOfWork
       canonicalQuery = canonicalQuery.startAfter(input.afterPlanId);
       legacyQuery = legacyQuery.startAfter(input.afterPlanId);
     }
-    const [canonical, legacy] = await Promise.all([canonicalQuery.get(), legacyQuery.get()]);
+    const visit = this.onlyHouseholdId !== undefined;
+    const read = (query: firestore.Query) => (visit ? query.select(...scheduleFields) : query).get();
+    const [canonical, legacy] = await Promise.all([read(canonicalQuery), read(legacyQuery)]);
     const documents = new Map<string, firestore.DocumentSnapshot>();
     for (const doc of canonical.docs) documents.set(text(doc.data(), "planId") ?? doc.id, doc);
     const page = [...new Set([...documents.keys(), ...legacy.docs.map(doc => doc.id)])]
@@ -176,12 +177,18 @@ export class FirebaseRecurringFinanceUnitOfWork
       if (householdId) checks.push(this.database.collection("households").doc(householdId).collection("recurringPlans").doc(doc.id));
     }
     if (checks.length) {
-      for (const doc of await this.database.getAll(...checks)) {
+      const originals = visit
+        ? await this.database.getAll(...checks, { fieldMask: scheduleFields })
+        : await this.database.getAll(...checks);
+      for (const doc of originals) {
         if (doc.exists) documents.set(doc.id, doc);
       }
     }
     return {
-      plans: page.flatMap(id => mapPlan(documents.get(id)!) ?? []),
+      plans: page.flatMap(id => {
+        const doc = documents.get(id)!;
+        return (visit ? mapSchedule(doc.id, doc.data()) : mapPlan(doc)) ?? [];
+      }),
       ...(page.length === input.limit ? { nextCursor: page.at(-1)! } : {}),
     };
   }

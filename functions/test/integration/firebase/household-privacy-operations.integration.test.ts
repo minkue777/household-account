@@ -9,7 +9,6 @@ import { FirebaseCaptureLedgerPersistence } from "../../../src/adapters/firebase
 import { FirebaseCaptureSubmissionReceiptStore, Sha256CapturePayloadFingerprint } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureSubmissionReceiptStore";
 import { FirebaseAssetSnapshotProjectionSource, FirebaseAssetSnapshotProjectionStore } from "../../../src/adapters/firebase/portfolio/firebaseAssetSnapshotProjection";
 import { FirebaseDividendHoldingQuery } from "../../../src/adapters/firebase/portfolio/firebaseDividendHoldingQuery";
-import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createLedgerHouseholdCommandHandlers } from "../../../src/bootstrap/commands/ledgerHouseholdCommandHandlers";
 import { createPortfolioHouseholdCommandHandlers } from "../../../src/bootstrap/commands/portfolioHouseholdCommandHandlers";
@@ -209,7 +208,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("보호 가구의 실제 F
     for (const doc of events.docs) expectSealed(doc.data(), "payload");
     const snapshots = new FirebaseAssetSnapshotProjectionStore(db);
     const projection = createAssetSnapshotProjectionApplication({
-      source: new FirebaseAssetSnapshotProjectionSource(new FirebasePortfolioRuntimeStore(db)), store: snapshots,
+      source: new FirebaseAssetSnapshotProjectionSource(db), store: snapshots,
     });
     const request = { householdId: HOUSEHOLD_ID, localDate: "2026-07-21", sourceCheckpoint: "checkpoint", calculatedAt: REQUESTED_AT };
     expect((await projection.project(request)).kind).toBe("projected");

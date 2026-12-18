@@ -66,6 +66,32 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("[REC-003] 보호 가구 �
     expect((await db.collection("households/other/ledgerTransactions").get()).size).toBe(3);
   });
 
+  it("이미 처리했거나 아직 납부일이 아닌 계획은 접속 시 가구 키를 열지 않는다", async () => {
+    expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(3);
+    await db.doc("recurring_expenses/later").set({ ...plan, firstApplicableMonth: "2026-05" });
+    await db.doc("recurring_expenses/inactive").set({ ...plan, isActive: false });
+    await db.doc("recurring_expenses/deleted").set(plan);
+    await db.doc(selected + "/recurringPlans/deleted").set({ lifecycleState: "deleted" });
+    const unwrap = vi.fn(async () => Buffer.alloc(32, 1));
+    const cold = privacyFirestore(raw, { wrap: async () => "fixture", unwrap });
+    expect(await settleRecurringOnDeviceVisit(cold, "selected", new Date("2026-04-29T00:00:00Z"))).toBe(0);
+    expect(unwrap).not.toHaveBeenCalled();
+    await raw.doc(legacy).update({ "privateFieldsV1.amount": "invalid" });
+    await expect(settleRecurringOnDeviceVisit(cold, "selected", new Date("2026-04-30T00:00:00Z")))
+      .rejects.toThrow("RECURRING_TARGET_PROCESS_FAILED");
+    expect(unwrap).toHaveBeenCalledTimes(1);
+    expect((await db.collection(selected + "/recurringExecutions").get()).size).toBe(3);
+  });
+
+  it("방문 탐색에서 생략한 금액은 월별 원본에서 다시 검증하고 0원이면 지출을 만들지 않는다", async () => {
+    await db.doc(legacy).set({ ...plan, amount: 0 });
+    expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(0);
+    expect((await db.collection(selected + "/ledgerTransactions").get()).empty).toBe(true);
+    expect((await db.doc(legacy).get()).get("processedThroughMonth")).toBeUndefined();
+    await db.doc(legacy).set(plan);
+    expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(3);
+  });
+
   it("누락 월을 반영할 때 불변 계획의 암호문은 유지하고 평문·불일치만 정정한다", async () => {
     await raw.doc(legacy).set(plan);
     expect(await settleRecurringOnDeviceVisit(db, "selected", new Date("2026-01-31T00:00:00Z"))).toBe(1);

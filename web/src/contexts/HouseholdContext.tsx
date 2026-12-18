@@ -35,7 +35,7 @@ import {
 import { resetClientOptimisticProjections } from '@/composition/resetClientOptimisticProjections';
 import { clearPwaRuntimeCaches } from '@/platform/pwa/sessionCache';
 import { setHomeProtectionHint } from '@/platform/read-model/protectedHome';
-import { prepareDevice } from '@/platform/privacy/deviceBinding';
+import { prepareDevice, warmDeviceKey } from '@/platform/privacy/deviceBinding';
 import {
   OperationDeadlineExceededError,
   withinDeadline,
@@ -46,6 +46,7 @@ import {
 import { Platform } from '@/lib/utils/platform';
 import {
   clearSignedInMembershipCache,
+  readStartupDeviceHint,
   writeSignedInMembershipCache,
 } from '@/features/access-household/application/signedInMembershipCache';
 import type { SignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
@@ -258,6 +259,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
     options: {
       preserveResolvedSession?: boolean;
       membershipSource?: 'last-verified-cache' | 'authoritative-prefetch';
+      startupDevice?: ReturnType<typeof warmDeviceKey>;
     } = {}
   ): Promise<RestoreSignedInUserOutcome> => {
     const resolutionGeneration = ++resolutionGenerationRef.current;
@@ -359,7 +361,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         const { self, nextHousehold, householdChanged } = updateProfile(
           loadedHousehold, resolvedSelf, membership.householdId
         );
-        prepareDevice(scope, nextHousehold.devicePilot);
+        prepareDevice(scope, nextHousehold.devicePilot, options.startupDevice);
         setLegacyCandidate(null);
         clearLegacySessionCandidate();
         if (persist && (householdChanged || forcePersist)) {
@@ -477,6 +479,8 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         preserveResolvedSession: true,
       })
     );
+    const returningHome = window.location.pathname === '/' && !!readStartupHouseholdName();
+    let startupDevice = returningHome ? warmDeviceKey(readStartupDeviceHint()) : undefined;
     const stopObserving = observeHouseholdAuth({
       activeUserRef,
       beginAuthAction,
@@ -485,11 +489,15 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
         setRemoteSessionStatus((current) => current === 'degraded' ? 'connecting' : current);
       },
       onError(error) {
+        startupDevice = undefined;
         clearResolvedSession();
         setSessionError(errorMessage(error));
         setSessionState('error');
       },
       applyUser(user, prefetchedResolution, membershipSource) {
+        // 최초 인증 시도에서만 사용합니다. 재로그인에는 같은 회원이라도 다른 키를 만듭니다.
+        const firstDevice = startupDevice;
+        startupDevice = undefined;
         recovery.reset();
         if (!user || !prefetchedResolution) clearSignedInMembershipCache();
         activeUserRef.current = user;
@@ -510,13 +518,13 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
           user,
           captureLegacySessionCandidate(),
           prefetchedResolution,
-          { membershipSource }
+          { membershipSource, startupDevice: firstDevice }
         );
       },
     });
 
     // 저장된 가구명은 재방문 여부만 알려 줍니다. 구독과 실패한 모듈의 재요청은 세션 확인 뒤에 합니다.
-    if (window.location.pathname === '/' && readStartupHouseholdName()) {
+    if (returningHome) {
       void Promise.allSettled([
         import('@/lib/expenseService'),
         import('@/features/category-budget/application/categoryCatalog'),

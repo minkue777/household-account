@@ -9,13 +9,14 @@ jest.mock('firebase-admin/firestore', () => ({
 }), { virtual: true });
 jest.mock('../../../../functions/src/observability/interactiveLatency', () => ({}));
 
-type PublicKey = { keyId: string; publicKey: string };
+type PublicKey = { keyId: string; publicKey: import('node:crypto').KeyObject };
 type Fields = { path: string; fields: Record<string, string> };
 const { sealField, sealFieldKeys } = jest.requireActual<{
   sealField(master: Buffer, id: string, path: string, name: string, value: unknown): string;
   sealFieldKeys(master: Buffer, id: string, device: PublicKey, items: Fields[]): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/fieldCipher');
-const { sealDevicePayload } = jest.requireActual<{
+const { parseDevicePublicKey, sealDevicePayload } = jest.requireActual<{
+  parseDevicePublicKey(value: string): PublicKey;
   sealDevicePayload(device: PublicKey, id: string, purpose: string, value: unknown): SealedPayload;
 }>('../../../../functions/src/adapters/firebase/privacy/devicePilot');
 
@@ -25,7 +26,7 @@ let device: Awaited<ReturnType<typeof createSessionKey>>;
 let recipient: PublicKey;
 beforeAll(async () => {
   device = await createSessionKey();
-  recipient = { keyId: device.keyId, publicKey: device.publicKey };
+  recipient = parseDevicePublicKey(device.publicKey);
 }, 30_000);
 
 function item(path: string, data: Record<string, unknown>): Fields {
@@ -89,7 +90,7 @@ it('필드 바꿔치기, 순서·키 세대·가구·용도 불일치, 손상된
 it('가족의 다른 세션은 동일한 원장 암호문을 자기 공개키로 새로 받은 응답으로만 연다', async () => {
   const next = await createSessionKey();
   await expect(openDeviceFields(householdId, next, [first], keys)).rejects.toThrow(/^DEVICE_FIELDS_INVALID$/);
-  const nextRecipient = { keyId: next.keyId, publicKey: next.publicKey };
+  const nextRecipient = parseDevicePublicKey(next.publicKey);
   const opened = await openDeviceFields(householdId, next, [first],
     async salts => sealFieldKeys(master, householdId, nextRecipient, salts));
   expect(opened).toEqual({ items: [{ amountInWon: 9100 }] });

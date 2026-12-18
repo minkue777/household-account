@@ -1,13 +1,9 @@
-import { openDevicePayload, type SealedPayload } from './deviceKeys';
+import { decodeDeviceBase64, openDevicePayload, type SealedPayload } from './deviceKeys';
+
+// 첫 요청 때 추가 스크립트를 받지 않도록 키 생성과 필드 복호화를 한 번에 불러옵니다.
+export { createSessionKey } from './deviceKeys';
 
 type Fields = { path: string; fields: Record<string, string> };
-
-function decode(value: unknown) {
-  if (typeof value !== 'string') throw new Error();
-  const binary = atob(value);
-  if (btoa(binary) !== value) throw new Error();
-  return Uint8Array.from(binary, char => char.charCodeAt(0));
-}
 
 function prepare(householdId: string, { path, fields }: Fields) {
   const parts = path.split('/');
@@ -21,7 +17,7 @@ function prepare(householdId: string, { path, fields }: Fields) {
   const encrypted = entries.map(([name, value]) => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error();
     // privateFieldsV1 = salt(16) + IV(12) + 암호문 + 인증 태그(16)
-    const bytes = decode(value);
+    const bytes = decodeDeviceBase64(value);
     if (bytes.length <= 44) throw new Error();
     const salt = btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))));
     return { name, bytes, salt };
@@ -57,9 +53,14 @@ export async function openDeviceFields(
       const values: Record<string, unknown> = {};
       for (const { name, bytes } of encrypted) {
         if (!Object.hasOwn(map, name)) throw new Error();
-        const raw = decode(map[name]);
-        if (raw.length !== 32) throw new Error();
-        const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']).finally(() => raw.fill(0));
+        const raw = decodeDeviceBase64(map[name]);
+        let key: CryptoKey;
+        try {
+          if (raw.length !== 32) throw new Error();
+          key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+        } finally {
+          raw.fill(0);
+        }
         const additionalData = encoder.encode(JSON.stringify(['household-field-v1', householdId, path, name]));
         const clear = new Uint8Array(await crypto.subtle.decrypt({
           name: 'AES-GCM', iv: bytes.subarray(16, 28), additionalData,

@@ -8,10 +8,13 @@ export interface SealedPayload {
 
 const rsa = { name: 'RSA-OAEP', hash: 'SHA-256' };
 
-function decode(value: string) {
+export function decodeDeviceBase64(value: unknown) {
+  if (typeof value !== 'string') throw new Error('INVALID_BASE64');
   const binary = atob(value);
   if (btoa(binary) !== value) throw new Error('INVALID_BASE64');
-  return Uint8Array.from(binary, c => c.charCodeAt(0));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 export async function createSessionKey(): Promise<{ key: CryptoKey; keyId: string; publicKey: string }> {
@@ -32,14 +35,14 @@ export async function openDevicePayload(
 ): Promise<unknown> {
   try {
     if (sealed.version !== 1 || !/^[a-f0-9]{64}$/.test(sealed.keyId)) throw new Error();
-    const iv = decode(sealed.iv);
+    const iv = decodeDeviceBase64(sealed.iv);
     if (iv.length !== 12) throw new Error();
     const key = await crypto.subtle.unwrapKey(
-      'raw', decode(sealed.wrappedKey), privateKey, rsa, 'AES-GCM', false, ['decrypt'],
+      'raw', decodeDeviceBase64(sealed.wrappedKey), privateKey, rsa, 'AES-GCM', false, ['decrypt'],
     );
     if ((key.algorithm as AesKeyAlgorithm).length !== 256) throw new Error();
     const additionalData = new TextEncoder().encode(JSON.stringify(['device-payload-v1', householdId, purpose, sealed.keyId]));
-    const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, key, decode(sealed.ciphertext));
+    const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, key, decodeDeviceBase64(sealed.ciphertext));
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     // JSON 파싱 오류에 평문 일부가 포함될 수 있습니다.

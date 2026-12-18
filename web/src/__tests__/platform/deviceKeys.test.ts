@@ -2,7 +2,7 @@
 import { createSessionKey, openDevicePayload, type SealedPayload } from '@/platform/privacy/deviceKeys';
 
 // Functions 빌드 산출물 대신 배포 코드의 공개키 검증과 암호화를 직접 호출합니다.
-type PublicKey = { publicKey: string; keyId: string };
+type PublicKey = { publicKey: import('node:crypto').KeyObject; keyId: string };
 const server = jest.requireActual<{
   parseDevicePublicKey: (value: string) => PublicKey;
   sealDevicePayload: (key: PublicKey, householdId: string, purpose: string, value: unknown) => SealedPayload;

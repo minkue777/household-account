@@ -187,7 +187,7 @@ export function createAssetValuationScheduledPages(
   const snapshots =
     overrides.snapshots ??
     createAssetSnapshotProjectionApplication({
-      source: new FirebaseAssetSnapshotProjectionSource(portfolioStore),
+      source: new FirebaseAssetSnapshotProjectionSource(input.database),
       store: new FirebaseAssetSnapshotProjectionStore(input.database),
     });
 

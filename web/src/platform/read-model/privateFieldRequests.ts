@@ -18,7 +18,7 @@ export const MAX_ITEMS = 100;
 export const MAX_BYTES = 8_000_000;
 const queues = new WeakMap<ClientSessionScope, Pending[]>();
 
-async function request(scope: ClientSessionScope, items: Items): Promise<Result> {
+async function request(scope: ClientSessionScope, items: Items, current?: () => boolean): Promise<Result> {
   const { householdId } = scope;
   const preparing = preparingDevice(scope);
   if (preparing) {
@@ -33,6 +33,7 @@ async function request(scope: ClientSessionScope, items: Items): Promise<Result>
     return result;
   }
   const { openDeviceFields } = await import('@/platform/privacy/deviceFields');
+  if (current && !current()) throw new Error('SESSION_CHANGED');
   const check = () => {
     if (getClientSessionScope() !== scope || isClientSessionWriteBlocked(scope) ||
         scope.accessMode !== 'member' || deviceBindings.get(scope) !== device) throw new Error('SESSION_CHANGED');
@@ -87,8 +88,12 @@ async function drain(scope: ClientSessionScope, queue: Pending[]) {
 }
 
 export function requestPrivateFields(scope: ClientSessionScope, items: Items, bytes: number, current: () => boolean) {
+  // 100건을 채운 묶음은 다른 요청과 합쳐지지 않습니다. 상위의 3개 병렬 작업을 다시 직렬화하지 않습니다.
+  if (items.length === MAX_ITEMS && (deviceBindings.has(scope) || preparingDevice(scope))) {
+    return request(scope, items, current);
+  }
   const active = queues.get(scope);
-  if (!active && !isClientStartupInProgress()) return request(scope, items);
+  if (!active && !isClientStartupInProgress()) return request(scope, items, current);
   return new Promise<Result>((resolve, reject) => {
     const queue = active ?? [];
     queue.push({ items, bytes, current, resolve, reject });

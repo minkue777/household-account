@@ -177,6 +177,28 @@ suite("자산 시세 갱신의 실제 Firestore 저장 경계", () => {
     expect(asset.privateFieldsV1.memo).toEqual(expect.any(String));
   });
 
+  it("평문 보정 원본의 가구가 경로와 다르면 시세와 보정, 이벤트를 모두 저장하지 않는다", async () => {
+    await db.doc("households/house").set({ encryptionVersion: 1, encryptedHouseholdKey: "fixture" });
+    await db.doc(accountPath).update({ householdId: "foreign" });
+    const secured = privacyFirestore(db, { wrap: async () => "fixture", unwrap: async () => Buffer.alloc(32, 1) });
+    const runtime = createPortfolioRuntimeApplication({
+      store: new FirebasePortfolioRuntimeStore(secured), marketQuotes: { async getQuote() { return quote; } },
+    });
+    const refs = [db.doc(accountPath), db.doc(accountPath + "/positions/stock")];
+    const before = (await db.getAll(...refs)).map(doc => doc.data());
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await runtime.refreshMarketValues({ metadata: metadata("wrong-owner"), assetClass: "all" });
+      expect(result).toEqual({ kind: "error", code: "PORTFOLIO_UOW_FAILED", retryable: true });
+      expect(log).toHaveBeenCalledWith("Portfolio transaction failed", expect.objectContaining({ message: "PRIVACY_HOUSEHOLD_MISMATCH" }));
+    } finally {
+      log.mockRestore();
+    }
+    expect((await db.getAll(...refs)).map(doc => doc.data())).toEqual(before);
+    expect((await db.collection("outboxEvents").get()).empty).toBe(true);
+    expect((await db.collection("commandReceipts/portfolio/receipts").get()).empty).toBe(true);
+  });
+
   it("[HOLD-004] 외부 시세 대기 중 수량을 수정하면 확정된 사용자 수정과 그 평가액을 보존하고 시세 저장을 거절한다", async () => {
     const quoteStarted = deferred();
     const finishQuote = deferred();

@@ -5,15 +5,29 @@ import type { createSessionKey } from './deviceKeys';
 export const deviceBindings = new WeakMap<ClientSessionScope, Awaited<ReturnType<typeof createSessionKey>>>();
 const loading = new WeakMap<ClientSessionScope, Promise<void>>();
 
-export function prepareDevice(scope: ClientSessionScope, enabled: boolean | undefined) {
+function newKey() {
+  return import('./deviceFields').then(({ createSessionKey }) => createSessionKey());
+}
+
+export function warmDeviceKey(hint?: Pick<ClientSessionScope, 'principalUid' | 'householdId' | 'memberId'>) {
+  if (!hint) return;
+  const key = newKey();
+  void key.catch(() => {}); // 인증이 끝난 뒤 해당 세션에서만 결과나 오류를 받습니다.
+  return { ...hint, key };
+}
+
+export function prepareDevice(
+  scope: ClientSessionScope, enabled: boolean | undefined, startup?: ReturnType<typeof warmDeviceKey>,
+) {
   if (!enabled || scope.accessMode !== 'member' || getClientSessionScope() !== scope) {
     deviceBindings.delete(scope);
     loading.delete(scope);
     return;
   }
   if (loading.has(scope) || deviceBindings.has(scope)) return;
-  const pending = import('./deviceKeys').then(async ({ createSessionKey }) => {
-    const device = await createSessionKey();
+  const key = startup && startup.principalUid === scope.principalUid && startup.householdId === scope.householdId
+    && startup.memberId === scope.memberId ? startup.key : newKey();
+  const pending = key.then(device => {
     if (loading.get(scope) !== pending || getClientSessionScope() !== scope) return;
     deviceBindings.set(scope, device);
     loading.delete(scope);

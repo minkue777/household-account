@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Firestore } from "firebase-admin/firestore";
 import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
+import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createPortfolioRuntimeApplication } from "../../../src/contexts/portfolio/core/application/portfolioRuntimeApplication";
 import type { PortfolioCommandMetadata, PortfolioMarketQuotePort } from "../../../src/contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
 import { InMemoryFirestore } from "../../support/in-memory-firestore";
@@ -32,6 +33,48 @@ function deferred() {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("market refresh distinct quote scheduling", () => {
+  it("시세 조회·확정 두 단계에서 자산과 보유 종목을 각각 한 번씩만 복사한다", async () => {
+    const memory = fixture(Array(50).fill("A"));
+    memory.seed("households/house-1", { encryptionVersion: 1, encryptedHouseholdKey: "wrapped" });
+    const asset = "households/house-1/assets/stock";
+    const originalBytes = memory.paths(asset).reduce((sum, path) => sum + Buffer.byteLength(JSON.stringify(memory.document(path))), 0);
+    const sample = await memory.doc(asset).get();
+    const data = vi.spyOn(Object.getPrototypeOf(sample) as typeof sample, "data");
+    const result = await application(memory, { getQuote: async () => quote }).refreshMarketValues({ metadata, assetClass: "all" });
+    expect(result).toMatchObject({ kind: "success", value: { refreshedCount: 50 } });
+    const copies = data.mock.results.filter((_, index) => (data.mock.contexts[index] as typeof sample).ref.path.startsWith(asset));
+    expect(copies).toHaveLength(2 * 51);
+    const bytes = copies.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item.value)), 0);
+    expect(bytes).toBe(originalBytes * 2);
+  });
+
+  it.each([true, false])("보호 설정 %s에서 시세 확정 전 추가로 가구를 조회하지 않고 기존 평문을 보존하거나 보호한다", async protectedHouse => {
+    const memory = fixture(Array(50).fill("A"));
+    const root = "households/house-1";
+    memory.seed(root, protectedHouse ? { encryptionVersion: 1, encryptedHouseholdKey: "wrapped" } : { lifecycleState: "active" });
+    const unwrap = vi.fn(async () => Buffer.alloc(32, 1));
+    const db = privacyFirestore(memory as unknown as Firestore, { wrap: async () => "wrapped", unwrap });
+    const store = new FirebasePortfolioRuntimeStore(db);
+    const runtime = createPortfolioRuntimeApplication({ store, marketQuotes: { getQuote: async () => quote } });
+    const house = memory.doc(root);
+    const get = vi.spyOn(Object.getPrototypeOf(house) as typeof house, "get");
+    const write = vi.spyOn(memory, "write");
+    const result = await runtime.refreshMarketValues({ metadata, assetClass: "all" });
+    expect(result).toMatchObject({ kind: "success", value: { refreshedCount: 50 } });
+    const changes = write.mock.calls.filter(([path]) => path.includes("/positions/")).map(([, value]) => value);
+    const reads = memory.transactionReads().filter(read => read.path === root);
+    expect(reads).toHaveLength(0);
+    expect(get.mock.contexts.filter(doc => (doc as typeof house).path === root)).toHaveLength(1);
+    expect(changes).toHaveLength(50);
+    expect(unwrap).toHaveBeenCalledTimes(protectedHouse ? 1 : 0);
+    for (const value of changes) {
+      if (protectedHouse) expect(value["privateFieldsV1.quantity"]).toEqual(expect.any(String));
+      else expect(Object.keys(value).sort()).toEqual(["aggregateVersion", "currentPrice", "lastQuote", "updatedAt"]);
+    }
+    const stock = root + "/assets/stock/positions/position-0";
+    expect((await db.doc(stock).get()).data()).toMatchObject({ quantity: 1, averagePriceInWon: 100, lastQuote: quote.quote });
+  });
+
   it.each(["physical-gold", "all"] as const)("시세 갱신 %s 경로는 저장할 때만 소유자를 읽고 실물 금 단독 갱신은 종목을 읽지 않는다", async assetClass => {
     const memory = fixture(["A", "B"], true);
     const base = "households/house-1";

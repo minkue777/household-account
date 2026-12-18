@@ -58,6 +58,14 @@ export function readSignedInMembershipCache(
   return stored?.principalUid === principalUid ? stored.resolution : undefined;
 }
 
+/** 인증과 병행해 새 키를 준비할지 판단하는 용도입니다. 이 값으로 로그인하거나 조회하지 않습니다. */
+export function readStartupDeviceHint() {
+  const stored = readStoredMembership();
+  if (!stored?.resolution.household?.devicePilot) return;
+  const { householdId, memberId } = stored.resolution.membership;
+  return { principalUid: stored.principalUid, householdId, memberId };
+}
+
 export function subscribeSignedInMembershipCache(onChange: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === STORAGE_KEY || event.key === null) onChange();

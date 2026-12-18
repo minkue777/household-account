@@ -3,7 +3,7 @@ import {
   clearClientSessionScope, requireClientSessionScope, setClientSessionScope, setClientSessionWriteBlocked,
 } from '@/composition/clientSessionScope';
 import { visitDevice } from '@/platform/privacy/deviceSession';
-import { deviceBindings, prepareDevice, preparingDevice } from '@/platform/privacy/deviceBinding';
+import { deviceBindings, prepareDevice, preparingDevice, warmDeviceKey } from '@/platform/privacy/deviceBinding';
 import { getMemberProtectionHint, setHomeProtectionHint } from '@/platform/read-model/protectedHome';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
 import { createSessionKey } from '@/platform/privacy/deviceKeys';
@@ -33,6 +33,44 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   clearClientSessionScope();
+});
+
+it('재방문 인증 300ms와 키 생성 500ms를 순서대로 800ms 기다리지 않고 500ms에 완료한다', async () => {
+  jest.useFakeTimers({ now: 0 });
+  clearClientSessionScope();
+  newSession.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(initial), 500)));
+  const startup = warmDeviceKey(session);
+  await jest.advanceTimersByTimeAsync(300);
+  expect(newSession).toHaveBeenCalledTimes(1);
+  expect(mockCall).not.toHaveBeenCalled();
+  expect(mockQuery).not.toHaveBeenCalled();
+  setClientSessionScope(session);
+  const scope = requireClientSessionScope();
+  prepareDevice(scope, true, startup);
+  await jest.advanceTimersByTimeAsync(199);
+  expect(deviceBindings.has(scope)).toBe(false);
+  await jest.advanceTimersByTimeAsync(1);
+  expect(deviceBindings.has(scope)).toBe(true);
+  expect(newSession).toHaveBeenCalledTimes(1);
+  expect(Date.now()).toBe(500);
+});
+
+it.each(['householdId', 'principalUid', 'memberId'])('인증한 %s가 다르면 미리 준비한 키를 버린다', async field => {
+  const startup = warmDeviceKey({ ...session, [field]: 'other' });
+  const scope = requireClientSessionScope();
+  prepareDevice(scope, true, startup);
+  await preparingDevice(scope);
+  expect(newSession).toHaveBeenCalledTimes(2);
+});
+
+it('키를 준비하는 중 구독을 취소하면 100건의 병렬 요청도 전송하지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  prepareDevice(scope, true);
+  let active = true;
+  const request = requestPrivateFields(scope, Array(100).fill(fields[0]), 10_000, () => active);
+  active = false;
+  await expect(request).rejects.toThrow('SESSION_CHANGED');
+  expect(mockQuery).not.toHaveBeenCalled();
 });
 
 it('로그인 중 같은 날의 동시·반복 접속은 정기지출만 한 번 정산하고 자산 내역을 요청하지 않는다', async () => {

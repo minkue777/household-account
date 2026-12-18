@@ -38,17 +38,14 @@ export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort 
     const receipt = receiptReference(this.database, metadata);
     try {
       return await this.database.runTransaction(async (transaction) => {
-        const receiptSnapshot = await transaction.get(receipt);
-        if (receiptSnapshot.exists) {
-          if (
-            receiptSnapshot.data()?.payloadFingerprint !==
-            metadata.payloadFingerprint
-          ) {
+        const recorded = (await transaction.get(receipt)).data();
+        if (recorded) {
+          if (recorded.payloadFingerprint !== metadata.payloadFingerprint) {
             return { kind: "payload-mismatch" } as const;
           }
-          if (receiptSnapshot.data()?.status !== "pending") return {
+          if (recorded.status !== "pending") return {
             kind: "replayed",
-            value: receiptSnapshot.data()?.result as PortfolioCommandResult,
+            value: recorded.result as PortfolioCommandResult,
           } as const;
         }
         const loaded = await this.loader.load(
@@ -60,7 +57,7 @@ export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort 
           : typeof mutation.value.value.failedCount === "number" && mutation.value.value.failedCount > 0;
         const completedTargetKeys = mutation.value.kind === "success"
           ? mutation.value.value.completedTargetKeys ?? []
-          : receiptSnapshot.data()?.completedTargetKeys ?? receiptSnapshot.data()?.result?.value?.completedTargetKeys ?? [];
+          : recorded?.completedTargetKeys ?? recorded?.result?.value?.completedTargetKeys ?? [];
         transaction.set(receipt, pending
           ? { householdId: metadata.householdId, payloadFingerprint: metadata.payloadFingerprint, result: mutation.value, completedTargetKeys, status: "pending", updatedAt: metadata.occurredAt }
           : receiptDocument(metadata, mutation.value));

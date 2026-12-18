@@ -81,7 +81,8 @@ export function createRecurringSchedulerWorkflowApplication(dependencies: {
       let afterPlanId = cursor.afterPlanId;
       for (const plan of page.plans) {
         if (results.length === input.limit) return { kind: "success", results, completed: false, nextCheckpoint: checkpoint({ asOfDate: input.asOfDate, afterPlanId }) };
-        if (!plan.active || !Number.isSafeInteger(plan.amountInWon) || plan.amountInWon <= 0) {
+        // 목록에 금액이 없는 경우 실제 처리 트랜잭션에서 원본의 금액·상태를 확인합니다.
+        if (!plan.active || (plan.amountInWon !== undefined && (!Number.isSafeInteger(plan.amountInWon) || plan.amountInWon <= 0))) {
           results.push({ kind: "no-data" as const, planId: plan.planId, reason: !plan.active ? "INACTIVE_PLAN" as const : "NON_POSITIVE_PLAN_AMOUNT" as const });
           afterPlanId = plan.planId;
           continue;
@@ -106,7 +107,8 @@ export function createRecurringSchedulerWorkflowApplication(dependencies: {
             retryFromCheckpoint: checkpoint(resume), completed: false,
           };
           results.push(result);
-          if (result.kind === "no-data" && result.reason === "INACTIVE_HOUSEHOLD") break;
+          if (result.kind === "no-data" && (result.reason === "INACTIVE_HOUSEHOLD" ||
+              (plan.amountInWon === undefined && result.reason !== "NOT_DUE"))) break;
           previousMonth = targetMonth;
         }
         afterPlanId = plan.planId;

@@ -64,9 +64,15 @@ export class HouseholdKeys {
   async forMember(id: string, uid: string, memberId: string, includeCatalog = false, devicePublicKey?: string) {
     // 매 요청에서 가구와 회원을 함께 확인합니다. 여기서 읽은 키 메타데이터는 서버 안에서만 씁니다.
     const root = this.raw.collection("households").doc(id);
-    const [house, member, ...extra] = await this.raw.getAll(root, root.collection("memberships").doc(uid),
+    const binding = root.collection("memberships").doc(uid);
+    // 기기용 묶음마다 권한을 다시 확인하되 가구·회원의 다른 설정은 내려받지 않습니다.
+    const [house, member, ...extra] = await this.raw.getAll(root, binding,
       ...(includeCatalog ? [root.collection("categoryCatalog").doc("current")] : []),
-      ...(devicePublicKey !== undefined ? [this.raw.doc("operations/devicePrivacyPilot")] : []));
+      ...(devicePublicKey !== undefined ? [this.raw.doc("operations/devicePrivacyPilot")] : []),
+      ...(includeCatalog ? [] : [{ fieldMask: [
+        "lifecycleState", "deletedAt", "householdId", "memberId", "principalUid", "status", "capabilities",
+        "encryptionVersion", "encryptedHouseholdKey", "devicePilot", "version",
+      ] }]));
     const catalog = includeCatalog ? extra[0] : undefined;
     const record = house.data();
     const membership = member.data();

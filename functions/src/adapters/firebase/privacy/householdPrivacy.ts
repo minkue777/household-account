@@ -5,7 +5,7 @@ import { readProtectedAssetStatistics, type AssetStatisticsRequest } from "./ass
 import { readProtectedLedgerPage, type LedgerRange } from "./searchPage";
 import { privateFieldNames, privacyHouseholdId } from "./fieldPolicy";
 import { HouseholdKeys, type KeyService } from "./householdKeys";
-import { protectedFirestore, type FirestoreCodec } from "./protectedFirestore";
+import { protectedFirestore, wasEncryptedField, type FirestoreCodec } from "./protectedFirestore";
 import { measurePrivateFieldWork } from "../../../observability/interactiveLatency";
 
 const keyStores = new WeakMap<Firestore, HouseholdKeys>();
@@ -85,7 +85,7 @@ export async function openMemberFields(
 
 export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
   return {
-    async encode(path, data, mode) {
+    async encode(path, data, mode, repair) {
       const household = root.exec(path);
       if (household) {
         if ("encryptionVersion" in data || "encryptedHouseholdKey" in data ||
@@ -101,17 +101,25 @@ export function createHouseholdCodec(keys: HouseholdKeys): FirestoreCodec {
         return { ...data, ...await keys.diagnosticExpiry(owner, path, mode === "merge") };
       }
       const names = privateFieldNames(path, data);
-      if (!names.length) return data;
+      if (!names.length && !repair) return data;
       const id = privacyHouseholdId(path, data);
       if (!id) throw new Error("PRIVATE_OWNER_MISSING");
       const key = await keys.get(id);
       if (!key) return data;
+      if (repair) {
+        if (mode !== "update" || repair.snapshot.ref.path !== path || privacyHouseholdId(path, repair.original) !== id) {
+          throw new Error("PRIVACY_HOUSEHOLD_MISMATCH");
+        }
+        for (const name of privateFieldNames(path, repair.original)) {
+          if (!Object.prototype.hasOwnProperty.call(data, name) && !wasEncryptedField(repair.snapshot, name)) names.push(name);
+        }
+      }
       const output = { ...data };
       const fields: DocumentData = {};
       const partial = mode === "update" || mode === "merge";
       for (const name of names) {
         if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(name)) throw new Error("PRIVATE_FIELD_NAME_INVALID");
-        const value = data[name];
+        const value = repair && !Object.prototype.hasOwnProperty.call(data, name) ? repair.original[name] : data[name];
         const remove = value instanceof FieldValue && value.isEqual(FieldValue.delete());
         if (!partial && remove) throw new Error("PRIVATE_INVALID_TRANSFORM");
         const encrypted = remove ? FieldValue.delete()

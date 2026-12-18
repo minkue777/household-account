@@ -223,9 +223,10 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
     const member = getClientSessionScope();
     const device = member && (deviceBindings.has(member) || preparingDevice(member));
     const inspect = (doc: ReadDocument) => {
-      const fields = doc.get ? doc.get('privateFieldsV1') : (doc.data() as Fields | undefined)?.privateFieldsV1;
+      // 기기에서는 평문 혼입 검사에 필요한 전체 문서에서 암호문도 함께 읽습니다.
+      const data = device || !doc.get ? doc.data() as Fields | undefined : undefined;
+      const fields = data ? data.privateFieldsV1 : doc.get?.('privateFieldsV1');
       if (device) {
-        const data = doc.data() as Fields | undefined;
         if (data && isRecord(fields) && Object.keys(fields).some(name => Object.hasOwn(data, name))) {
           throw readError('data-loss');
         }

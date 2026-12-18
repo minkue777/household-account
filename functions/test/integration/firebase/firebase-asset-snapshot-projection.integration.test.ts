@@ -7,7 +7,6 @@ import {
   FirebaseAssetSnapshotProjectionSource,
   FirebaseAssetSnapshotProjectionStore,
 } from "../../../src/adapters/firebase/portfolio/firebaseAssetSnapshotProjection";
-import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { openField } from "../../../src/adapters/firebase/privacy/fieldCipher";
 import { webReadablePrivatePath } from "../../../src/adapters/firebase/privacy/fieldPolicy";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
@@ -127,9 +126,8 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
         ownerDisplayNames: { "profile:archived": "과거 명의자" },
       });
 
-    const runtime = new FirebasePortfolioRuntimeStore(database);
     const subject = createAssetSnapshotProjectionApplication({
-      source: new FirebaseAssetSnapshotProjectionSource(runtime),
+      source: new FirebaseAssetSnapshotProjectionSource(database),
       store: new FirebaseAssetSnapshotProjectionStore(database),
     });
     const command = {
@@ -171,6 +169,31 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     });
     expect((await database.collection('asset_history').get()).empty).toBe(true);
     expect((await database.collectionGroup("deviceAssetClosings").get()).empty).toBe(true);
+  });
+
+  it("마감은 평가 잔액과 이전 소유자를 읽고, 무관한 암호문은 열지 않으며 잔액 오류는 숨기지 않습니다", async () => {
+    const key = randomBytes(32);
+    const db = privacyFirestore(database, { wrap: async () => "fixture", unwrap: async () => key });
+    const root = database.collection("households").doc(HOUSEHOLD_ID);
+    await root.update({ encryptionVersion: 1, encryptedHouseholdKey: "fixture" });
+    await root.collection("assetOwnerProfiles").doc("former").set({ displayName: "구 명의", lifecycleState: "archived" });
+    const path = root.path + "/assets/legacy";
+    await db.doc(path).set({
+      type: "stock", owner: "구 명의", currentBalance: 82_000, aggregateVersion: 3, memo: "장기",
+    });
+    await database.doc(path).update({ "privateFieldsV1.memo": "broken" });
+    const project = createAssetSnapshotProjectionApplication({
+      source: new FirebaseAssetSnapshotProjectionSource(db), store: new FirebaseAssetSnapshotProjectionStore(db),
+    });
+    const close = (date: string) => project.project({
+      householdId: HOUSEHOLD_ID, localDate: date, sourceCheckpoint: date, calculatedAt: date + "T14:55:00.000Z",
+    });
+    expect(await close("2026-07-18")).toMatchObject({ kind: "projected", snapshot: {
+      total: 82_000, byOwnerRefKey: { "profile:former": 82_000 }, sourceAssetVersions: { legacy: 3 },
+    } });
+    await database.doc(path).update({ "privateFieldsV1.currentBalance": "broken" });
+    expect(await close("2026-07-19")).toMatchObject({ kind: "retryable-failure" });
+    expect((await root.collection("assetSnapshots").doc("2026-07-19").get()).exists).toBe(false);
   });
 
   it("미접속 날짜마다 자산 합계만 한 번 확정하고 이전 사본과의 충돌을 보존합니다", async () => {
@@ -278,7 +301,7 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
   it('[T-AST-004][AST-008] 이력이 없는 첫 snapshot도 단일 문서로 저장하고 직전 날짜 조회를 중복하지 않습니다', async () => {
     const store = new FirebaseAssetSnapshotProjectionStore(database);
     const latestBefore = vi.spyOn(store, 'latestBefore');
-    const subject = createAssetSnapshotProjectionApplication({ source: new FirebaseAssetSnapshotProjectionSource(new FirebasePortfolioRuntimeStore(database)), store });
+    const subject = createAssetSnapshotProjectionApplication({ source: new FirebaseAssetSnapshotProjectionSource(database), store });
     const result = await subject.project({ householdId: HOUSEHOLD_ID, localDate: '2026-07-21', sourceCheckpoint: 'first', calculatedAt: '2026-07-21T14:55:00.000Z' });
     expect(result.kind).toBe('projected');
     expect(latestBefore).toHaveBeenCalledTimes(1);

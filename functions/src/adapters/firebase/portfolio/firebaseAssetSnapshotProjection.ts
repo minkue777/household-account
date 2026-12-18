@@ -10,7 +10,7 @@ import type {
   AssetSnapshotProjectionSourcePort,
   AssetSnapshotWrite,
 } from "../../../contexts/portfolio/core/application/ports/out/assetSnapshotProjectionPorts";
-import type { PortfolioRuntimeStorePort } from "../../../contexts/portfolio/core/application/ports/out/portfolioRuntimeStorePort";
+import { mapAsset, mapOwnerProfiles } from "./firebasePortfolioRuntimeMappers";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -96,21 +96,30 @@ function canonicalProjection(snapshot: AssetSnapshotProjectionView | firestore.D
 export class FirebaseAssetSnapshotProjectionSource
   implements AssetSnapshotProjectionSourcePort
 {
-  constructor(private readonly portfolio: PortfolioRuntimeStorePort) {}
+  constructor(private readonly database: firestore.Firestore) {}
 
   async readCurrent(householdId: string) {
-    const state = await this.portfolio.readState(householdId, {
-      positions: false,
-      automationPlans: false,
+    const household = this.database.collection("households").doc(householdId);
+    // 마감에는 이미 확정된 잔액만 필요합니다. 시세·수량·메모를 다시 열지 않습니다.
+    const [accounts, profiles] = await this.database.runTransaction(transaction => Promise.all([
+      transaction.get(household.collection("assets").select(
+        "householdId", "type", "owner", "ownerRef", "currentBalance", "aggregateVersion", "lifecycleState",
+      )),
+      transaction.get(household.collection("assetOwnerProfiles").select("displayName", "lifecycleState")),
+    ]), { readOnly: true });
+    const ownerProfiles = mapOwnerProfiles(householdId, profiles.docs);
+    const assets = accounts.docs.flatMap(doc => {
+      const asset = mapAsset({ householdId, assetId: doc.id, canonical: doc.data(), ownerProfiles });
+      return asset ? [asset] : [];
     });
     const ownerDisplayNames: Record<string, string> = {};
-    for (const asset of state.assets) {
+    for (const asset of assets) {
       if (asset.lifecycleState !== "active") continue;
       ownerDisplayNames[ownerRefKey(asset.ownerRef)] =
         asset.ownerRef.kind === "household" ? "가구" : asset.ownerDisplayName;
     }
     return {
-      assets: state.assets.map((asset) => ({
+      assets: assets.map((asset) => ({
         assetId: asset.assetId,
         type: asset.type,
         ownerRef: asset.ownerRef,
@@ -149,27 +158,27 @@ export class FirebaseAssetSnapshotProjectionStore
     const canonical = household.collection("assetSnapshots").doc(localDate);
     const legacyClosing = household.collection("deviceAssetClosings").doc(localDate);
     return this.database.runTransaction(async transaction => {
-      const existing = (await transaction.get(canonical)).data();
-      // 구버전 마감은 존재 여부만 확인합니다. 새 기기용 사본은 쓰지 않습니다.
-      const hasLegacyClosing = async () =>
-        (await transaction.getAll(legacyClosing, { fieldMask: ["localDate"] }))[0].exists;
+      // 마감 기록과 참여 상태를 한 번에 확인합니다. 참여하지 않은 가구에는 설정 조회가 필요 없습니다.
+      const [current, house] = await transaction.getAll(canonical, household);
+      const existing = current.data();
       let finalized = false;
       if (existing) {
         const stored = canonicalProjection(existing);
-        if (existing.finalized === true || stable(stored) === stable(snapshot) || await hasLegacyClosing()) {
+        if (existing.finalized === true || stable(stored) === stable(snapshot)) {
           return { kind: "replayed", snapshot: stored };
         }
-      } else {
-        const [house, configuration] = await transaction.getAll(household, this.database.doc("operations/devicePrivacyPilot"), {
-          fieldMask: ["householdId", "devicePilot", "encryptionVersion", "lifecycleState", "deletedAt", "version", "enabledAt"],
-        });
+        // 참여를 해제한 가구도 이전에 확정한 날의 마감을 덮어쓰지 않습니다.
+        const [legacy] = await transaction.getAll(legacyClosing, { fieldMask: ["localDate"] });
+        if (legacy.exists) return { kind: "replayed", snapshot: stored };
+      } else if (house.get("devicePilot") === true) {
+        const [configuration, legacy] = await transaction.getAll(
+          this.database.doc("operations/devicePrivacyPilot"), legacyClosing,
+          { fieldMask: ["householdId", "version", "enabledAt", "localDate"] },
+        );
         const enabledAt = configuration.get("enabledAt");
         finalized = matchesDevicePilot(householdId, configuration.data(), house.data()) &&
           enabledAt instanceof Timestamp && enabledAt.toMillis() <= Date.parse(calculatedAt);
-        if (finalized && await hasLegacyClosing()) {
-          // 이전 마감 근거만 남은 날을 현재 잔액으로 덮어쓰지 않습니다.
-          throw new Error("ASSET_SNAPSHOT_MISSING");
-        }
+        if (finalized && legacy.exists) throw new Error("ASSET_SNAPSHOT_MISSING");
       }
 
       transaction.set(canonical, {

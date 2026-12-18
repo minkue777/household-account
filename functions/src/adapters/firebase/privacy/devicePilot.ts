@@ -1,8 +1,8 @@
-import { constants, createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes } from "node:crypto";
+import { constants, createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes, type KeyObject } from "node:crypto";
 import type { DocumentData, Firestore } from "firebase-admin/firestore";
 
 export interface DevicePilotKey {
-  readonly publicKey: string;
+  readonly publicKey: KeyObject;
   readonly keyId: string;
 }
 
@@ -29,7 +29,7 @@ export function parseDevicePublicKey(value: unknown): DevicePilotKey {
       key.export({ format: "der", type: "spki" }).toString("base64") !== value) {
     throw new Error("DEVICE_PUBLIC_KEY_INVALID");
   }
-  return { publicKey: value, keyId: createHash("sha256").update(der).digest("hex") };
+  return { publicKey: key, keyId: createHash("sha256").update(der).digest("hex") };
 }
 
 export function sealDevicePayload(pilot: DevicePilotKey, householdId: string, purpose: string, value: unknown) {
@@ -42,7 +42,7 @@ export function sealDevicePayload(pilot: DevicePilotKey, householdId: string, pu
       cipher.update(JSON.stringify(value), "utf8"), cipher.final(), cipher.getAuthTag(),
     ]);
     const wrappedKey = publicEncrypt({
-      key: createPublicKey({ key: Buffer.from(pilot.publicKey, "base64"), format: "der", type: "spki" }),
+      key: pilot.publicKey,
       padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256",
     }, key);
     return {
