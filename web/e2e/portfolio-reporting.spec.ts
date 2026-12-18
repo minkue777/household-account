@@ -280,8 +280,14 @@ test('[T-DIV-005][DIV-002][DIV-005][DIV-006] 발표 배당 예상액을 표시�
   await executeHouseholdCommand(request, { ...scope, command: 'portfolio.delete-asset.v1', payload: { assetId: asset.assetId, expectedVersion: 2 } });
   // 삭제한 계좌의 종목 문서와 기준일 이력은 남아도 현재 예상 수량에서는 즉시 제외합니다.
   await expect(card.getByTestId('annual-dividend')).toHaveText('0원');
+  const readEvent = async () => (await documents(request, 'dividend_events')).find(x => x.id === 'announced-e2e');
   await runScheduled('dividendHourly', `${shift(2)}T09:00:00+09:00`);
-  expect((await documents(request, 'dividend_events')).find(x => x.id === 'announced-e2e')).toMatchObject({ status: 'fixed', eligibleQuantity: 7, totalAmount: 210 });
+  const morning = await readEvent();
+  expect(morning).toMatchObject({ status: 'announced' });
+  expect(morning).not.toHaveProperty('eligibleQuantity');
+  expect(morning).not.toHaveProperty('totalAmount');
+  await runScheduled('dividendHourly', `${shift(2)}T19:00:00+09:00`);
+  expect(await readEvent()).toMatchObject({ status: 'fixed', eligibleQuantity: 7, totalAmount: 210 });
   await page.reload();
   await expect(card.getByText('210원', { exact: true })).toBeVisible();
 });
