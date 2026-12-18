@@ -17,6 +17,7 @@ import {
   ShortcutSettings,
 } from '@/components/settings';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
+import { getClientSessionScope } from '@/composition/clientSessionScope';
 
 const DevicePrivacySettings = lazy(() => import('@/components/settings/DevicePrivacySettings'));
 
@@ -56,6 +57,7 @@ function LogoutButton() {
 export default function SettingsPage() {
   const { isLoading } = useCategoryContext();
   const { currentMember, household, adminHouseholdView, isSessionVerified } = useHousehold();
+  const session = getClientSessionScope();
 
   const [isIOSDevice, setIsIOSDevice] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState<string | null>(null);
@@ -120,8 +122,9 @@ export default function SettingsPage() {
             />
           </div>
 
-          {isSessionVerified && !adminHouseholdView && household?.devicePilot && currentMember && (
-            <Suspense fallback={null}>
+          {isSessionVerified && !adminHouseholdView && household?.devicePilot && currentMember &&
+            session?.accessMode === 'member' && session.householdId === household.id && session.memberId === currentMember.id && (
+            <Suspense key={JSON.stringify([session.principalUid, session.sessionGeneration])} fallback={null}>
               <DevicePrivacySettings householdId={household.id} memberId={currentMember.id} />
             </Suspense>
           )}
