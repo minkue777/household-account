@@ -207,9 +207,10 @@ button.balance-card-glass:focus-visible {
   outline-offset: 3px;
 }
 
-button.balance-card-glass:active { background: #f0f6fc; }
+button.balance-card-glass { -webkit-tap-highlight-color: transparent; }
 
 @media (hover: hover) {
+  button.balance-card-glass:active { background: #f0f6fc; }
   .winter-actions > :hover { background-color: #214f80; }
   button.balance-card-glass:hover { box-shadow: 0 4px 12px #1532521a; }
 }

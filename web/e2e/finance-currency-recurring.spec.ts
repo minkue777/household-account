@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { commitFixture, readFirestoreCollection, resetTestAccount, writeFirestoreFixture } from './emulator';
 import { addCategoryThroughUi, addExpenseThroughUi, createFinanceHousehold, documentId, openCategorySettings, textField } from './finance-helpers';
-
+import { readFileSync } from 'node:fs';
 test.beforeEach(async () => { await resetTestAccount(); });
 
 test('[BAL-003][BAL-004][LED-010][HOME-002] 지역화폐 잔액은 유형별 서버 갱신을 반영하고 선택 유형 지출만 상세에 표시한다', async ({ page, request }) => {
@@ -20,13 +20,29 @@ test('[BAL-003][BAL-004][LED-010][HOME-002] 지역화폐 잔액은 유형별 서
   await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/gyeonggi`, {
     localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '25000' },
   });
-  await page.goto('/');
+  const manifest = JSON.parse(readFileSync('.next/react-loadable-manifest.json', 'utf8')) as Record<string, { files: string[] }>;
+  const daily = Object.entries(manifest).find(([key]) =>
+    key.replaceAll('\\', '/').endsWith('LedgerPage.tsx -> @/components/expense/ExpenseDetail'))?.[1];
+  const files = daily?.files.filter(file => file.endsWith('.js') && file.includes('home-expense-detail.')) ?? [];
+  expect(files.length).toBeGreaterThan(0);
+  let held = false;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.route(url => files.some(file => url.pathname.endsWith('/' + file)), async route => {
+    held = true;
+    await pending;
+    await route.continue();
+  }, { times: 1 });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   const balance = page.locator('.balance-card-glass').filter({ hasText: '지역화폐 잔액' });
   await expect(balance).toContainText('25,000');
   await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/gyeonggi`, {
     localCurrencyType: { stringValue: 'gyeonggi' }, balanceInWon: { integerValue: '27000' },
   });
   await expect(balance).toContainText('27,000');
+  const scrollY = await page.evaluate(() => { window.scrollTo(0, 40); return window.scrollY; });
+  expect(scrollY).toBeGreaterThan(0);
   await balance.click();
   const detail = page.locator('div.fixed').filter({ has: page.getByRole('heading', { name: '지역화폐 지출내역' }) });
   await expect(detail.getByRole('heading', { name: '지역화폐 지출내역' })).toBeVisible();
@@ -34,6 +50,35 @@ test('[BAL-003][BAL-004][LED-010][HOME-002] 지역화폐 잔액은 유형별 서
   await expect(detail.getByText('대전 결제', { exact: true })).toHaveCount(0);
   await expect(detail.getByText('유형 없는 결제', { exact: true })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '전체', exact: true })).toHaveCount(0);
+  // 날짜별 코드 도착 전후 모두 목록 또는 수정창이 보여야 합니다.
+  const frames = await page.evaluateHandle(y => {
+    const state = { exposed: false, moved: false, done: false };
+    const inspect = () => {
+      if (state.done) return;
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="지역화폐 지출내역"], [role="dialog"][aria-label="지출 수정"]');
+      if (!Array.from(dialogs).some(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) state.exposed = true;
+      if (window.scrollY !== y) state.moved = true;
+      requestAnimationFrame(inspect);
+    };
+    inspect();
+    return state;
+  }, scrollY);
+  try {
+    await detail.getByText('경기 결제', { exact: true }).click();
+    await expect.poll(() => held).toBe(true);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await frames.evaluate(state => state.exposed)).toBe(false);
+  } finally {
+    release();
+  }
+  const editor = page.getByRole('dialog', { name: '지출 수정' });
+  await expect(editor.getByLabel('가맹점명')).toHaveValue('경기 결제');
+  await expect(detail).toHaveCount(0);
+  expect(await frames.evaluate(state => { state.done = true; return state; })).toMatchObject({ exposed: false, moved: false });
+  await editor.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+  await balance.click();
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await writeFirestoreFixture(request, `households/${householdId}/localCurrencyBalances/daejeon`, {
     localCurrencyType: { stringValue: 'daejeon' }, balanceInWon: { integerValue: '19000' },

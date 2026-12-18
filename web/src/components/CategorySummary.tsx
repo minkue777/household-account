@@ -59,7 +59,7 @@ export default memo(function CategorySummary({
           <button
             type="button"
             key={category}
-            className="block w-full pb-2 pt-[7px] text-left last:pb-[5px] [@media(hover:hover)]:hover:bg-slate-50"
+            className="block w-full pb-2 pt-[7px] text-left last:pb-[5px] [-webkit-tap-highlight-color:transparent] [@media(hover:hover)]:hover:bg-slate-50"
             onClick={() => onCategoryClick(category)}
           >
             <span className="flex items-center gap-[5px] leading-[21px] lg:max-xl:flex-wrap">

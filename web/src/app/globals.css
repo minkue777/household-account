@@ -282,23 +282,25 @@ input[type='date']::-webkit-date-and-time-value {
   background-clip: text;
 }
 
-/* 스크롤바 스타일링 */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+/* 모바일 WebKit에서는 모달을 열 때 사용자 지정 스크롤바 높이만큼 화면 끝이 이동한다. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
 
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
+  ::-webkit-scrollbar-track {
+    background: #f1f5f9;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
-}
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
 }
 
 .ledger-summary-card {

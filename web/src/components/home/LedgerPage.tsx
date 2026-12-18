@@ -8,7 +8,7 @@ import CalendarLights from '@/components/CalendarLights';
 import CategorySummary from '@/components/CategorySummary';
 import CategoryDetailModal from '@/components/CategoryDetailModal';
 import LocalCurrencyModal from '@/components/LocalCurrencyModal';
-import { Expense, Category, TransactionType } from '@/types/expense';
+import { Expense, TransactionType } from '@/types/expense';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import BalanceCards from '@/components/BalanceCards';
 import HomeHeader, { headerMascot } from '@/components/HomeHeader';
@@ -23,6 +23,7 @@ import { getSeoulCalendarParts } from '@/lib/utils/date';
 import { groupLedgerByDate } from '@/features/ledger/domain/ledgerDays';
 import { orderLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { useAppDialog } from '@/contexts/AppDialogContext';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { useLedgerReadModel } from '@/contexts/LedgerReadModelContext';
 import { scheduleAfterWebFirstHomeCompletePaint } from '@/platform/performance/webStartupPerformance';
@@ -476,11 +477,42 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   );
 }
 
-// 두 상세는 이미 읽은 월 원장으로 즉시 열고, 선택은 각 요약 안에서만 관리합니다.
+// 날짜별 내역 코드가 늦게 와도 목록을 유지하고, 닫거나 다른 항목을 누르면 이전 선택을 무시한다.
+function useSummarySelection(expenses: Expense[], openExpense: (expense: Expense) => void) {
+  const [selection, select] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ id: string; session: ClientSessionScope | undefined } | null>(null);
+  const { showAlert } = useAppDialog();
+
+  useLayoutEffect(() => {
+    if (!pending) return;
+    let active = true;
+    const current = () => active && pending.session === getClientSessionScope();
+    void ExpenseDetail.preload().then(() => {
+      if (!current()) return;
+      setPending(null);
+      const expense = expenses.find(item => item.id === pending.id);
+      if (!expense) return;
+      select(null);
+      openExpense(expense);
+    }, () => {
+      if (!current()) return;
+      setPending(null);
+      void showAlert('수정 화면을 열지 못했습니다. 항목을 다시 눌러 주세요.');
+    });
+    return () => { active = false; };
+  }, [pending, expenses, openExpense, showAlert]);
+
+  return {
+    selection, select,
+    close: () => { setPending(null); select(null); },
+    edit: (expense: Expense) => setPending({ id: expense.id, session: getClientSessionScope() }),
+  };
+}
+
 function LedgerBalanceCards({ onExpenseClick, ...props }: ComponentProps<typeof BalanceCards> & {
   onExpenseClick: (expense: Expense) => void;
 }) {
-  const [currency, select] = useState<string | null>(null);
+  const { selection: currency, select, close, edit } = useSummarySelection(props.expenses, onExpenseClick);
   const canOpen = props.transactionType === 'expense';
   return <>
     <BalanceCards {...props} onLocalCurrencyClick={canOpen ? select : undefined} />
@@ -489,8 +521,8 @@ function LedgerBalanceCards({ onExpenseClick, ...props }: ComponentProps<typeof 
         currencyType={currency}
         expenses={props.expenses}
         currentMonth={props.currentMonth}
-        onClose={() => select(null)}
-        onExpenseClick={expense => { select(null); onExpenseClick(expense); }}
+        onClose={close}
+        onExpenseClick={edit}
       />
     )}
   </>;
@@ -503,7 +535,7 @@ function LedgerCategorySummary({ expenses, currentMonth, loading, failed, onExpe
   failed: boolean;
   onExpenseClick: (expense: Expense) => void;
 }) {
-  const [category, select] = useState<Category | null>(null);
+  const { selection: category, select, close, edit } = useSummarySelection(expenses, onExpenseClick);
   return (
     <div className="ledger-summary-card ledger-category-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
       <h3 className="winter-category-title font-bold leading-[23px] tracking-[-0.035em]">{currentMonth}월 카테고리별 지출</h3>
@@ -523,8 +555,8 @@ function LedgerCategorySummary({ expenses, currentMonth, loading, failed, onExpe
           category={category}
           expenses={expenses}
           currentMonth={currentMonth}
-          onClose={() => select(null)}
-          onExpenseClick={expense => { select(null); onExpenseClick(expense); }}
+          onClose={close}
+          onExpenseClick={edit}
           transactionType="expense"
         />
       )}

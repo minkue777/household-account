@@ -110,7 +110,7 @@ export default memo(function BalanceCards({
             key={`${index}:${key}`}
             className="balance-card-glass"
             data-illustrated={amount !== null || pending}
-            disabled={open ? pending : undefined}
+            disabled={open ? pending || (key === 'localCurrencyBalance' && !ledgerReady) : undefined}
             onClick={open}
             type={open ? 'button' : undefined}
           >

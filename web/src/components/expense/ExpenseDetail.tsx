@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { Expense, TransactionType } from '@/types/expense';
 import type { SplitItem } from '@/lib/expenseService';
@@ -129,7 +129,7 @@ function DayTransactions({
     onMergeError: handleMergeError,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!autoEditExpenseId || editingExpense?.id === autoEditExpenseId) {
       return;
     }

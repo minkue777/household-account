@@ -1,7 +1,8 @@
 'use client';
 
 import { CreditCard, X } from 'lucide-react';
-import ModalOverlay from '@/components/common/ModalOverlay';
+import ModalOverlay, { ledgerOverlayClass } from '@/components/common/ModalOverlay';
+import { compareLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
 import { Expense } from '@/types/expense';
 import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
 
@@ -22,10 +23,10 @@ export default function LocalCurrencyModal({
 }: LocalCurrencyModalProps) {
   const expenses = currencyType === 'legacy-unknown' ? [] : monthlyExpenses
     .filter(expense => expense.localCurrencyType === currencyType)
-    .sort((left, right) => right.date.localeCompare(left.date));
+    .sort(compareLedgerTransactions);
   const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
-    <ModalOverlay onClose={onClose}>
+    <ModalOverlay className={ledgerOverlayClass} onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -54,7 +55,7 @@ export default function LocalCurrencyModal({
             <button
               type="button"
               key={expense.id}
-              className="flex w-full items-center gap-3 py-3.5 text-left hover:bg-slate-50"
+              className="flex w-full items-center gap-3 py-3.5 text-left [@media(hover:hover)]:hover:bg-slate-50"
               onClick={() => onExpenseClick(expense)}
             >
               <ExpenseCategoryBadge category={expense.category} />

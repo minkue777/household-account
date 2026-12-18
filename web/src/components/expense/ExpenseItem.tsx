@@ -136,7 +136,7 @@ export default function ExpenseItem({
           if (touch.isTouching()) event.preventDefault();
         }}
         style={{ touchAction: isDragging || draggingExpenseId ? 'none' : 'pan-y' }}
-        className={`flex min-h-[60px] cursor-pointer select-none items-center justify-between rounded-xl py-2 transition-colors ${
+        className={`flex min-h-[60px] cursor-pointer select-none items-center justify-between rounded-xl py-2 transition-colors [-webkit-tap-highlight-color:transparent] ${
           isDragging
             ? 'bg-blue-200 border-2 border-blue-500 scale-105 shadow-lg opacity-90'
             : isDropTarget || isDragOver

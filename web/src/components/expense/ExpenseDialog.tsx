@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
-import ModalOverlay from '@/components/common/ModalOverlay';
+import ModalOverlay, { ledgerOverlayClass } from '@/components/common/ModalOverlay';
 
 interface ExpenseDialogProps {
   title: '지출 추가' | '지출 수정' | '지출 내역 분리' | '수입 추가' | '수입 수정';
@@ -13,10 +13,7 @@ interface ExpenseDialogProps {
 export default function ExpenseDialog({ title, detail, onClose, isSubmitting, children }: ExpenseDialogProps) {
   const isIncome = title === '수입 추가' || title === '수입 수정';
   return (
-    <ModalOverlay
-      className="fixed inset-0 z-[9999] flex items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-900/45 p-4 backdrop-blur-[5px]"
-      onClose={onClose}
-    >
+    <ModalOverlay className={ledgerOverlayClass} onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"

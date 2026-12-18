@@ -121,12 +121,16 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
     await context.setOffline(true);
     try {
       for (const [button, name] of [[currency, '지역화폐 지출내역'], [food, '식비']] as const) {
+        await button.scrollIntoViewIfNeeded();
+        const scrollY = await page.evaluate(() => window.scrollY);
         await button.tap();
         const dialog = page.getByRole('dialog', { name, exact: true });
         await expect(dialog.getByText('동네 식당', { exact: true })).toBeVisible();
         await expect(dialog).toContainText('3,500원');
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
         await dialog.getByRole('button', { name: '닫기' }).tap();
         await expect(dialog).toHaveCount(0);
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
       }
       expect(await pending.jsonValue()).toEqual([]);
     } finally {
@@ -217,6 +221,19 @@ test.describe('첫 홈의 사용 시점 코드 로드', () => {
       (window as typeof window & { dateDetailLoadingInsertions?: number }).dateDetailLoadingInsertions);
     expect(repeatedDateLoading).toBe(0);
     for (const file of detailChunks) expect(requestedChunks.filter(requested => requested === file)).toHaveLength(1);
+
+    // 화면 끝에서 스크롤을 잠그면 WebKit의 스크롤바 높이 변화까지 드러난다.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expense.scrollIntoViewIfNeeded();
+    const scrollY = await page.evaluate(() => window.scrollY);
+    expect(scrollY).toBeGreaterThan(0);
+    await expense.tap();
+    const dayEdit = page.getByRole('dialog', { name: '지출 수정', exact: true });
+    await expect(dayEdit.getByLabel('가맹점명')).toHaveValue('첫 사용 코드 검사');
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    await dayEdit.getByRole('button', { name: '닫기' }).tap();
+    await expect(dayEdit).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 
     let abortedSearchChunk: string | undefined;
     let releaseSearch!: () => void;
