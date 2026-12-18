@@ -132,7 +132,7 @@ function ExpenseSplitForm({
   return (
     <ExpenseDialog
       title="지출 내역 분리"
-      detail={`${expense.merchant} · ${expense.amount.toLocaleString()}원`}
+      detail={<>{expense.merchant} <span className="whitespace-nowrap">· {expense.amount.toLocaleString()}원</span></>}
       onClose={onClose}
       isSubmitting={isSubmitting}
     >
@@ -152,14 +152,24 @@ function ExpenseSplitForm({
         const itemId = `${id}-${index}`;
         const itemName = `항목 ${index + 1}`;
         return (
-          <section key={index} role="group" aria-label={itemName} className="expense-split-item mt-3">
-            <div className="flex min-h-10 items-center justify-between">
-              <h4 className="font-semibold text-[#a71830]">{itemName}</h4>
+          <section
+            key={index}
+            role="group"
+            aria-labelledby={`${itemId}-title`}
+            className="expense-split-item -mx-3 mt-4 rounded-2xl border border-slate-200 px-3 pb-3"
+          >
+            <div className="-mx-3 flex min-h-11 items-center gap-2 rounded-t-[15px] border-b border-rose-100 bg-rose-50 px-3">
+              <h4 id={`${itemId}-title`} className="shrink-0 rounded-md bg-[#b61d34] px-2 py-1 text-sm font-semibold leading-5 text-white">
+                {itemName}
+              </h4>
+              <span className="ml-auto text-right font-semibold tracking-tight text-[#981a30] [overflow-wrap:anywhere]">
+                {split.amount.toLocaleString()}원
+              </span>
               {splits.length > 2 && (
                 <button
                   type="button"
                   onClick={() => handleRemoveSplit(index)}
-                  className="-mr-3 grid size-11 place-items-center rounded-xl text-slate-500 active:bg-rose-50"
+                  className="-mr-3 grid size-11 shrink-0 place-items-center rounded-xl text-slate-600 active:bg-rose-100"
                   aria-label={`${itemName} 삭제`}
                 >
                   <X aria-hidden className="size-5" />

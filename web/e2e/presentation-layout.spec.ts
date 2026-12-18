@@ -46,6 +46,13 @@ test('[LED-001][LED-004] 모바일의 긴 가맹점명은 원장·편집 화면�
   await expect(largeAmount).toBeVisible();
   await split.click();
   await expect(preview).toBeVisible();
+  const months = dialog.getByLabel('분할 개월 수', { exact: true });
+  await months.focus();
+  await expectInsideViewport(months);
+  await expectInsideViewport(preview);
+  const periodBox = (await months.boundingBox())!;
+  const previewBox = (await preview.boundingBox())!;
+  expect(periodBox.x + periodBox.width <= previewBox.x || periodBox.y + periodBox.height <= previewBox.y).toBe(true);
   await expect(dialog.getByRole('button', { name: '분할 적용', exact: true })).toBeEnabled();
   await split.click();
   await expect(preview).toBeHidden();

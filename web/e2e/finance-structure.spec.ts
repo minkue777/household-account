@@ -19,6 +19,10 @@ test('[SPL-001][LED-008][LED-009][T-LED-012][LED-012] 항목 분할은 합계·�
   await firstItem.getByRole('button', { name: '식비', exact: true }).click();
   await secondItem.getByLabel('가맹점명').fill('분할 생활');
   await expect(secondItem.getByLabel('항목 2 금액')).toHaveValue('6001');
+  await expect(firstItem.getByRole('heading', { name: '항목 1' })).toBeVisible();
+  await expect(firstItem.getByText('4,000원', { exact: true })).toBeVisible();
+  await expect(secondItem.getByRole('heading', { name: '항목 2' })).toBeVisible();
+  await expect(secondItem.getByText('6,001원', { exact: true })).toBeVisible();
   await split.getByRole('button', { name: '나누기', exact: true }).click();
   let children: Awaited<ReturnType<typeof readExpenseDocuments>> = [];
   await expect.poll(async () => {
@@ -70,6 +74,7 @@ test('[SPL-001][LED-008][LED-009] 세 항목 분리는 마지막 잔액과 역�
   await expect(items).toHaveCount(2);
   await expect(amount(0)).toHaveValue('10000');
   await expect(amount(1)).toHaveValue('21000');
+  await expect(items.nth(1).getByText('21,000원', { exact: true })).toBeVisible();
   await split.getByRole('button', { name: '항목 추가', exact: true }).click();
   await expect(items).toHaveCount(3);
   await amount(1).fill('8000');
