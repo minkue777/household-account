@@ -97,27 +97,6 @@ test('로그인 때 한 번 등록한 키로 다시 접속해 지출과 카테�
   const row = page.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' });
   await expect(row).toContainText('12,720');
   await expect(row.getByRole('img', { name: '식비', exact: true })).toBeVisible();
-
-  // 재접속까지는 실제 웹 인증을 사용하고, 설정 진입 시에만 Android의 버전과 퀵에딧 설정을 제공한다.
-  await page.evaluate(() => {
-    window.HouseholdNativeBridge = {
-      onmessage: null,
-      postMessage(message) {
-        const { requestId, operation } = JSON.parse(message);
-        const value = operation === 'app.get-version' ? { version: '2.1.0' }
-          : operation === 'quick-edit.get-overlay-enabled' ? { enabled: true } : undefined;
-        this.onmessage?.({ data: JSON.stringify({
-          contractVersion: 'android-bridge-response.v1', requestId,
-          result: value ? { kind: 'succeeded', value } : { kind: 'rejected', error: { code: 'NOT_AVAILABLE' } },
-        }) });
-      },
-    };
-  });
-  await page.getByRole('link', { name: '설정', exact: true }).click();
-  const version = page.getByRole('button', { name: /현재 앱 버전/ });
-  await expect(version).toContainText('2.1.0');
-  await version.click();
-  await expect(page.getByText('저장된 정보로 카테고리를 열었습니다.')).toBeVisible();
   expect(actions.filter(name => name === 'enroll')).toHaveLength(1);
   expect(actions.filter(name => name === 'confirm')).toHaveLength(1);
   expect(actions.filter(name => name === 'prepare')).toHaveLength(1);

@@ -1,9 +1,9 @@
 /** @jest-environment node */
-import { createCipheriv, randomBytes, type KeyObject } from 'node:crypto';
+import { publicEncrypt, randomBytes, type KeyObject } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createSessionKey, type SealedPayload } from '@/platform/privacy/deviceKeys';
 import { openLedgerPacket } from '@/platform/privacy/deviceLedgerPacket';
-import { importRecoveryKey } from '@/platform/privacy/householdRecovery';
+import { unwrapEnrollmentKey } from '@/platform/privacy/householdRecovery';
 
 jest.mock('firebase-admin/firestore', () => ({
   Timestamp: jest.requireActual('firebase/firestore/lite').Timestamp,
@@ -57,14 +57,13 @@ function packet(ledger: InstanceType<typeof CompactLedger>, count: number, known
   return { ...result, purpose: JSON.stringify([...parts, Object.entries(result.months).sort(), result.reusedMonths]) };
 }
 
-async function localKey(master: Buffer) {
-  const code = randomBytes(32);
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', code, iv);
-  cipher.setAAD(Buffer.from(JSON.stringify(['household-recovery-v1', 'demo', household])));
-  const bytes = Buffer.concat([iv, cipher.update(master), cipher.final(), cipher.getAuthTag()]);
-  return importRecoveryKey({ projectId: 'demo', householdId: household, principalUid: 'u', memberId: 'm' },
-    'gk1.' + bytes.toString('base64url'), code.toString('base64url'));
+function localKey(master: Buffer) {
+  const scope = { projectId: 'demo', householdId: household, principalUid: 'u', memberId: 'm' };
+  const envelope = publicEncrypt({
+    key: recipient.publicKey, oaepHash: 'sha256',
+    oaepLabel: Buffer.from(JSON.stringify(['household-enroll-v1', household, 'u', 'm', recipient.keyId])),
+  }, master);
+  return unwrapEnrollmentKey(scope, device, envelope.toString('base64'));
 }
 
 it('서버가 키 없이 봉인한 원장의 salt로 복호화하고 형식·키·가구·필드 바꿔치기를 거부한다', async () => {

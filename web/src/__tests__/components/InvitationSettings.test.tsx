@@ -7,8 +7,7 @@ import { householdCommands } from '@/features/access-household/application/house
 import { ensureAutomaticRecovery } from '@/platform/privacy/automaticRecovery';
 import { RECOVERY_CHANGE_EVENT, recoveryStatus } from '@/platform/privacy/recoveryMarker';
 import { issueDeviceInvitation, joinDeviceInvitation } from '@/platform/privacy/deviceInvitation';
-import { checkStoredConnection, getRecoverySession, hasRecoveryKey } from '@/platform/privacy/recoverySession';
-import { AndroidBridge } from '@/lib/bridges/androidBridge';
+import { getRecoverySession, hasRecoveryKey } from '@/platform/privacy/recoverySession';
 
 jest.mock('@/platform/privacy/automaticRecovery', () => ({ ensureAutomaticRecovery: jest.fn() }));
 jest.mock('@/platform/privacy/deviceInvitation', () => ({
@@ -18,7 +17,7 @@ jest.mock('@/platform/privacy/recoveryMarker', () => ({
   ...jest.requireActual('@/platform/privacy/recoveryMarker'), recoveryStatus: jest.fn(),
 }));
 jest.mock('@/platform/privacy/recoverySession', () => ({
-  checkStoredConnection: jest.fn(), getRecoverySession: jest.fn(), hasRecoveryKey: jest.fn(),
+  getRecoverySession: jest.fn(), hasRecoveryKey: jest.fn(),
 }));
 jest.mock('@/features/access-household/application/householdCommands', () => ({
   householdCommands: { createInvitation: jest.fn() },
@@ -27,7 +26,7 @@ const mockHousehold = jest.fn();
 jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockHousehold() }));
 jest.mock('@/contexts/CategoryContext', () => ({ useCategoryContext: () => ({ isLoading: false }) }));
 jest.mock('@/components/NotificationSettings', () => () => null);
-jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: jest.fn(), getAppVersion: jest.fn() } }));
+jest.mock('@/lib/bridges/androidBridge', () => ({ AndroidBridge: { isAvailable: () => false } }));
 jest.mock('@/lib/pushNotificationService', () => ({ isIOS: () => false }));
 jest.mock('@/components/settings', () => ({
   CardSettings: () => null, CategorySettings: () => null, MerchantRuleSettings: () => null,
@@ -57,28 +56,6 @@ beforeEach(() => {
 });
 
 afterEach(clearClientSessionScope);
-
-it('본인 휴대폰에서 버전을 누른 경우에만 저장 여부를 검사하며 연결이나 초대를 시작하지 않는다', async () => {
-  jest.mocked(AndroidBridge.isAvailable).mockReturnValue(true);
-  jest.mocked(AndroidBridge.getAppVersion).mockResolvedValue('2.1.0');
-  jest.mocked(checkStoredConnection).mockResolvedValueOnce('missing').mockResolvedValueOnce('new')
-    .mockRejectedValueOnce(new Error('private details'));
-  const view = render(<SettingsPage />);
-  const button = await screen.findByRole('button', { name: /현재 앱 버전/ });
-  expect(checkStoredConnection).not.toHaveBeenCalled();
-  for (const result of [/저장된 연결 정보가 없습니다/, /이번에 새로 연결/, /확인하지 못했습니다/]) {
-    fireEvent.click(button);
-    expect(await screen.findByText(result)).toBeVisible();
-    expect(screen.queryByText(/카테고리를 열었습니다|private details/)).toBeNull();
-  }
-  expect(checkStoredConnection).toHaveBeenCalledWith(scope);
-  expect(ensureAutomaticRecovery).not.toHaveBeenCalled();
-  expect(issueDeviceInvitation).not.toHaveBeenCalled();
-  mockHousehold.mockReturnValue({ ...enabled, adminHouseholdView: {} });
-  view.rerender(<SettingsPage />);
-  expect(screen.queryByRole('button', { name: /현재 앱 버전/ })).toBeNull();
-  expect(screen.queryByText(/확인하지 못했습니다/)).toBeNull();
-});
 
 function chooseInvitation() {
   expect(screen.getByText('가구원 초대')).toBeVisible();

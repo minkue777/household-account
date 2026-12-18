@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { constants, createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
+import { constants, createHash, createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
 import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { ensureAutomaticRecovery } from '@/platform/privacy/automaticRecovery';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
@@ -7,7 +7,7 @@ import { createSessionKey } from '@/platform/privacy/deviceKeys';
 import { recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { unwrapEnrollmentKey, wrapForInvitedDevice } from '@/platform/privacy/householdRecovery';
 import {
-  activeRecoveryKey, checkStoredConnection, forgetRecovery, hasRecoveryKey, installRecoveryKey, keyScope, readLocalFields,
+  activeRecoveryKey, hasRecoveryKey, installRecoveryKey, keyScope, readLocalFields,
 } from '@/platform/privacy/recoverySession';
 
 const mockCall = jest.fn();
@@ -64,7 +64,6 @@ const database = {
           keys.set(id, structuredClone(key));
           return {};
         },
-        delete(id: string) { keys.delete(id); return {}; },
       }),
     };
     queueMicrotask(() => tx.oncomplete());
@@ -101,20 +100,6 @@ afterEach(clearClientSessionScope);
 afterAll(() => {
   Reflect.deleteProperty(globalThis, 'indexedDB');
   Reflect.deleteProperty(globalThis, 'window');
-});
-
-it('저장 정보가 없거나 이번에 자동 등록했다면 이전 실행에서 저장한 것으로 판정하지 않는다', async () => {
-  const scope = login();
-  await expect(checkStoredConnection(scope)).resolves.toBe('missing');
-  expect(mockCall).not.toHaveBeenCalled();
-  expect(keys.size).toBe(0);
-  await ensureAutomaticRecovery(scope);
-  mockCall.mockClear();
-  mockChallenge.mockClear();
-  await expect(checkStoredConnection(scope)).resolves.toBe('new');
-  await expect(checkStoredConnection(login(next))).resolves.toBe('new');
-  expect(mockCall).not.toHaveBeenCalled();
-  expect(mockChallenge).not.toHaveBeenCalled();
 });
 
 it('동시 로그인 처리에서 한 번만 등록하고 다음 로그인에서도 기존 키로 읽는다', async () => {
@@ -199,6 +184,26 @@ it('저장 직후 재검증이 중단되면 키를 다시 받지 않고 저장�
   expect(mockCall.mock.calls.some(([request]) => request.action === 'enroll')).toBe(false);
 });
 
+it('기기 전용 수신에서 연결 표시만 누락되면 기존 키로 암호문을 검증한 뒤 표시만 복구한다', async () => {
+  const scope = login();
+  await ensureAutomaticRecovery(scope);
+  const marker = Array.from(flags.keys())[0];
+  const saved = Array.from(keys.values())[0];
+  const again = login(next);
+  mockCall.mockClear();
+  flags.set(marker, 'removed');
+  await expect(activeRecoveryKey(again)).resolves.toBeUndefined();
+  expect(mockCall).not.toHaveBeenCalled();
+  flags.clear();
+  mockChallenge.mockRejectedValueOnce(new Error('offline'));
+  await expect(activeRecoveryKey(again)).rejects.toThrow('offline');
+  expect(flags.size).toBe(0);
+  await expect(activeRecoveryKey(again)).resolves.toBeDefined();
+  expect(await recoveryEnabled(again)).toBe(true);
+  expect(Array.from(keys.values())[0]).toBe(saved);
+  expect(mockCall.mock.calls.map(([request]) => request.action)).toEqual(['authorize', 'authorize']);
+});
+
 it('응답이 오기 전 같은 회원이 다시 로그인하면 옛 응답을 저장하지 않는다', async () => {
   const scope = login();
   mockCall.mockImplementationOnce(() => {
@@ -210,14 +215,17 @@ it('응답이 오기 전 같은 회원이 다시 로그인하면 옛 응답을 �
   expect(await recoveryEnabled(requireClientSessionScope())).toBe(false);
 });
 
-it('사용자가 기기에서 삭제한 키는 다시 로그인해도 자동 발급하지 않는다', async () => {
-  const scope = login();
-  await ensureAutomaticRecovery(scope);
-  await forgetRecovery(scope);
-  mockCall.mockClear();
-  const again = login(next);
+it('이전 버전에서 해제한 기기는 재로그인만으로 자동 발급하지 않으며 직접 연결할 수 있다', async () => {
+  const marker = 'household-recovery-v1:' + createHash('sha256')
+    .update(JSON.stringify([actor.principalUid, actor.householdId, actor.memberId])).digest('base64');
+  flags.set(marker, 'removed');
+  const again = login();
   await ensureAutomaticRecovery(again);
   expect(mockCall).not.toHaveBeenCalled();
   expect(await hasRecoveryKey(again)).toBe(false);
   expect(await recoveryEnabled(again)).toBe(false);
+  expect(flags.get(marker)).toBe('removed');
+  await ensureAutomaticRecovery(again, true);
+  expect(await hasRecoveryKey(again)).toBe(true);
+  expect(flags.get(marker)).toBe('1');
 });

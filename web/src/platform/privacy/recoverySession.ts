@@ -4,10 +4,8 @@ import {
   authorizeDeviceRead, checkDeviceSession, confirmInboxPreparation, requestInboxChallenge,
 } from '@/platform/functions-api/devicePrivacy';
 import { readRecoveryChallenge } from '@/platform/read-model/firestoreReadModel';
-import { markRecovery, recoveryEnabled } from './recoveryMarker';
-import {
-  importRecoveryKey, openLocalFields, readRecoveryKey, removeRecoveryKey, savedDuringCurrentPage, saveRecoveryKey,
-} from './householdRecovery';
+import { markRecovery, recoveryStatus } from './recoveryMarker';
+import { openLocalFields, readRecoveryKey, saveRecoveryKey } from './householdRecovery';
 
 export function getRecoverySession(householdId: string, memberId: string) {
   const scope = getClientSessionScope();
@@ -35,24 +33,6 @@ async function challenge(scope: ClientSessionScope, key: CryptoKey) {
   if (!Array.isArray(result.items[0]?.categories)) throw new Error('RECOVERY_CHALLENGE_INVALID');
 }
 
-// 일반 조회의 서버 복호화 경로와 분리합니다. 자동 연결이나 상태 갱신도 하지 않습니다.
-export async function checkStoredConnection(scope: ClientSessionScope) {
-  const owner = keyScope(scope);
-  const key = await readRecoveryKey(owner);
-  checkDeviceSession(scope);
-  if (!key) return 'missing';
-  if (savedDuringCurrentPage(owner)) return 'new';
-  await challenge(scope, key);
-  return 'verified';
-}
-
-export async function registerRecovery(
-  scope: ClientSessionScope, envelope: string, code: string, current: () => boolean,
-) {
-  const key = await importRecoveryKey(keyScope(scope), envelope, code);
-  await installRecoveryKey(scope, key, current);
-}
-
 export async function installRecoveryKey(scope: ClientSessionScope, key: CryptoKey, current: () => boolean) {
   const owner = keyScope(scope);
   if (!current()) throw new Error('DEVICE_SESSION_CHANGED');
@@ -67,19 +47,23 @@ export async function verifyRecovery(scope: ClientSessionScope) {
   const key = await readRecoveryKey(keyScope(scope));
   if (!key) throw new Error('RECOVERY_KEY_MISSING');
   await challenge(scope, key);
-  await markRecovery(scope, true);
-}
-
-export async function forgetRecovery(scope: ClientSessionScope) {
-  await removeRecoveryKey(keyScope(scope));
-  await markRecovery(scope, false);
+  await markRecovery(scope);
 }
 
 export async function activeRecoveryKey(scope: ClientSessionScope) {
-  if (!await recoveryEnabled(scope)) return;
+  const status = await recoveryStatus(scope);
+  if (status === 'removed') return;
   const key = await readRecoveryKey(keyScope(scope));
+  if (!key && status === 'absent') return;
   if (!key) throw new Error('RECOVERY_KEY_MISSING');
   checkDeviceSession(scope);
+  // 연결 표시만 사라진 경우에도 전환 후에는 서버에서 다시 발급받을 수 없습니다.
+  if (status === 'absent') {
+    await challenge(scope, key);
+    if (await recoveryStatus(scope) === 'removed') return;
+    checkDeviceSession(scope);
+    await markRecovery(scope);
+  }
   return key;
 }
 

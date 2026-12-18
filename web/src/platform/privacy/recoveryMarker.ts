@@ -21,6 +21,7 @@ export async function recoveryStatus(scope: ClientSessionScope) {
     const value = window.localStorage.getItem(await marker(scope));
     if (value == null) return 'absent';
     if (value === '1') return 'enabled';
+    // 이전 버전에서 연결을 해제한 기기는 다시 로그인해도 자동 발급하지 않습니다.
     if (value === 'removed') return 'removed';
   } catch { /* 저장소 오류의 상세 내용은 전달하지 않습니다. */ }
   throw new Error('RECOVERY_STORAGE_UNAVAILABLE');
@@ -30,12 +31,11 @@ export async function recoveryEnabled(scope: ClientSessionScope) {
   return await recoveryStatus(scope) === 'enabled';
 }
 
-export async function markRecovery(scope: ClientSessionScope, enabled: boolean) {
+export async function markRecovery(scope: ClientSessionScope) {
   const name = await marker(scope);
   const previous = window.localStorage.getItem(name);
-  // 사용자가 직접 연결을 해제한 기기는 다음 로그인 때도 자동으로 연결하지 않습니다.
-  window.localStorage.setItem(name, enabled ? '1' : 'removed');
-  if ((previous === '1') !== enabled) {
+  window.localStorage.setItem(name, '1');
+  if (previous !== '1') {
     window.localStorage.removeItem(name + ':checked');
     window.dispatchEvent?.(new Event(RECOVERY_CHANGE_EVENT));
   }

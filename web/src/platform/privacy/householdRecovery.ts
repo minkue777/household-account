@@ -20,30 +20,6 @@ function storageId({ projectId, householdId, principalUid, memberId }: RecoveryS
   return JSON.stringify(parts);
 }
 
-function base64url(value: string, length: number) {
-  if (typeof value !== 'string' || value.length !== length || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
-  return decodeDeviceBase64(value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - length % 4) % 4));
-}
-
-// 읽기용 HKDF는 내보낼 수 없습니다. 다른 기기 초대를 위한 사본은 기기별 보호 키로
-// 감싼 채 같은 레코드에 보관합니다. 옮기는 순간에만 WebCrypto 내부에 임시 키가 생깁니다.
-async function importWrappedKey(
-  scope: RecoveryScope, bytes: Uint8Array<ArrayBuffer>, wrappingKey: CryptoKey, algorithm: RsaOaepParams | AesGcmParams,
-) {
-  const session = getClientSessionMarker();
-  const id = storageId(scope);
-  const carrier = await crypto.subtle.unwrapKey('raw', bytes, wrappingKey, algorithm, 'AES-GCM', true, ['wrapKey']);
-  if ((carrier.algorithm as AesKeyAlgorithm).length !== 256) throw new Error();
-  const protector = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const local = { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(id) };
-  const wrapped = await crypto.subtle.wrapKey('raw', carrier, protector, local);
-  const key = await crypto.subtle.unwrapKey('raw', wrapped, protector, local, 'HKDF', false, ['deriveKey']);
-  if (session !== getClientSessionMarker()) throw new Error();
-  owners.set(key, { id, householdId: scope.householdId, session, transfer: { protector, iv, wrapped } });
-  return key;
-}
-
 function pairingLabel(householdId: string, uid: string, memberId: string, keyId: string, code: string) {
   return new TextEncoder().encode(JSON.stringify(['household-pair-v1', householdId, uid, memberId, keyId, code]));
 }
@@ -75,39 +51,28 @@ export async function wrapForInvitedDevice(
 }
 
 export async function unwrapEnrollmentKey(
-  scope: RecoveryScope, device: { key: CryptoKey; keyId: string }, wrapped: string, code?: string,
+  scope: RecoveryScope, device: { key: CryptoKey; keyId: string }, envelope: string, code?: string,
 ) {
   const { householdId, principalUid, memberId } = scope;
   const label = code ? pairingLabel(householdId, principalUid, memberId, device.keyId, code) :
     new TextEncoder().encode(JSON.stringify(['household-enroll-v1', householdId, principalUid, memberId, device.keyId]));
   try {
-    return await importWrappedKey(scope, decodeDeviceBase64(wrapped), device.key, { name: 'RSA-OAEP', label });
+    const session = getClientSessionMarker();
+    const id = storageId(scope);
+    // 읽기용 HKDF는 내보낼 수 없으며 초대를 위한 사본도 기기별 보호 키로 감싸 보관합니다.
+    const carrier = await crypto.subtle.unwrapKey('raw', decodeDeviceBase64(envelope), device.key,
+      { name: 'RSA-OAEP', label }, 'AES-GCM', true, ['wrapKey']);
+    if ((carrier.algorithm as AesKeyAlgorithm).length !== 256) throw new Error();
+    const protector = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const local = { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(id) };
+    const wrapped = await crypto.subtle.wrapKey('raw', carrier, protector, local);
+    const key = await crypto.subtle.unwrapKey('raw', wrapped, protector, local, 'HKDF', false, ['deriveKey']);
+    if (session !== getClientSessionMarker()) throw new Error();
+    owners.set(key, { id, householdId, session, transfer: { protector, iv, wrapped } });
+    return key;
   } catch {
     throw new Error('DEVICE_ENROLL_INVALID');
-  }
-}
-
-/** 봉투만 검증합니다. 기존 가구 문서를 실제로 열어 본 뒤에만 저장합니다. */
-export async function importRecoveryKey(scope: RecoveryScope, envelope: string, code: string): Promise<CryptoKey> {
-  try {
-    const session = getClientSessionMarker();
-    const { projectId, householdId } = scope;
-    if (typeof envelope !== 'string' || !envelope.startsWith('gk1.')) throw new Error();
-    const bytes = base64url(envelope.slice(4), 80);
-    const additionalData = new TextEncoder().encode(JSON.stringify(['household-recovery-v1', projectId, householdId]));
-    const raw = base64url(code, 43);
-    let wrappingKey: CryptoKey;
-    try {
-      wrappingKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['unwrapKey']);
-    } finally {
-      raw.fill(0);
-    }
-    if (session !== getClientSessionMarker()) throw new Error();
-    return await importWrappedKey(scope, bytes.subarray(12), wrappingKey, {
-      name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData,
-    });
-  } catch {
-    throw new Error('RECOVERY_KEY_INVALID');
   }
 }
 
@@ -187,13 +152,7 @@ export async function openLocalFields(key: CryptoKey, householdId: string, items
 }
 
 const STORE = 'keys';
-// 같은 화면에서 세션을 다시 만들더라도 방금 발급받은 키를 이전 실행의 증거로 쓰지 않습니다.
-const savedThisPage = new Set<string>();
-export function savedDuringCurrentPage(scope: RecoveryScope) {
-  return savedThisPage.has(storageId(scope));
-}
-
-async function accessKey(scope: RecoveryScope, action: 'read' | 'save' | 'remove', key?: CryptoKey, current?: () => boolean) {
+async function accessKey(scope: RecoveryScope, action: 'read' | 'save', key?: CryptoKey, current?: () => boolean) {
   try {
     const id = storageId(scope);
     const session = getClientSessionScope();
@@ -220,7 +179,7 @@ async function accessKey(scope: RecoveryScope, action: 'read' | 'save' | 'remove
         const store = tx.objectStore(STORE);
         // 다른 탭이 먼저 저장한 경우에도 기존 키를 덮어쓰지 않습니다.
         const value = owner?.transfer ? { key, transfer: owner.transfer } : key;
-        const request = action === 'save' ? store.add(value, id) : action === 'remove' ? store.delete(id) : store.get(id);
+        const request = action === 'save' ? store.add(value, id) : store.get(id);
         request.onsuccess = () => {
           try {
             if (active()) return;
@@ -228,10 +187,7 @@ async function accessKey(scope: RecoveryScope, action: 'read' | 'save' | 'remove
           tx.abort();
         };
         tx.onabort = tx.onerror = () => reject();
-        tx.oncomplete = () => {
-          if (action === 'save') savedThisPage.add(id);
-          resolve(action === 'read' ? request.result : undefined);
-        };
+        tx.oncomplete = () => resolve(action === 'read' ? request.result : undefined);
       });
       if (!active()) throw new Error();
       if (record !== undefined) {
@@ -256,8 +212,4 @@ export async function saveRecoveryKey(scope: RecoveryScope, key: CryptoKey, curr
 
 export async function readRecoveryKey(scope: RecoveryScope): Promise<CryptoKey | undefined> {
   return accessKey(scope, 'read');
-}
-
-export async function removeRecoveryKey(scope: RecoveryScope): Promise<void> {
-  await accessKey(scope, 'remove');
 }
