@@ -259,6 +259,8 @@ describe("기기에서 읽은 결제 원장 반영", () => {
         () => replay(actor, request));
     }
     const request = await received(state, { ...android, envelope: { ...android.envelope, balanceObservation: balance } });
+    // 수신 후 발신자가 예외 계정이 되어도 재생은 동반 기기의 권한과 키만 사용한다.
+    vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", sha256(JSON.stringify([householdId, "user", "member"])));
     expect(() => replay(caller, request)).toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
     await expect(runDeviceWork(db, { householdId, uid: "user2", memberId: "member2", session: "b".repeat(64) },
       () => replay(caller, request))).rejects.toThrow(CaptureMembershipLost);

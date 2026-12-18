@@ -1,4 +1,5 @@
 import type { HouseholdCommandMembershipPort } from "../commands/householdCommandPorts";
+import { runWithKmsAccount } from "../../adapters/firebase/privacy/deviceOnly";
 import {
   HOUSEHOLD_QUERY_CONTRACT_VERSION,
   HouseholdQueryRejection,
@@ -156,16 +157,13 @@ export function createHouseholdQueryRouter(input: {
           }
         }
         const data = await measureCurrentInteractiveLatency("handler", () =>
-          handler.execute({
-            envelope: parsed,
-            principalUid,
-            ...(membership?.kind === "active"
-              ? { actor: membership.actor }
-              : {}),
-            ...(verifiedAdministrator !== undefined
-              ? { administrator: verifiedAdministrator }
-              : {}),
-          }),
+          runWithKmsAccount(parsed.householdId, principalUid, membership?.actor.actingMemberId, () =>
+            handler.execute({
+              envelope: parsed,
+              principalUid,
+              ...(membership?.kind === "active" ? { actor: membership.actor } : {}),
+              ...(verifiedAdministrator !== undefined ? { administrator: verifiedAdministrator } : {}),
+            })),
         );
         return { kind: "success", queryId: parsed.queryId, data };
       } catch (caught) {

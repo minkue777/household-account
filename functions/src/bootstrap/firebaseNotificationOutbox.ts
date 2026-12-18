@@ -2,6 +2,7 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { db, messaging, REGION } from "../config";
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
+import { isKmsAccountRequest } from "../adapters/firebase/privacy/deviceOnly";
 import { createDeliveryAssuranceApplication } from "../contexts/notifications/application/deliveryAssuranceApplication";
 import { createNotificationOutboxDispatchApplication } from "../contexts/notifications/application/notificationOutboxDispatchApplication";
 import { createNotificationTargetPlanner } from "../contexts/notifications/public";
@@ -43,9 +44,9 @@ async function dispatch(snapshot: FirebaseFirestore.DocumentSnapshot, event: Not
   return result.status;
 }
 
-/** 기기에서 연 원장 필드를 사용할 수 있는 동안만 미리보기를 포함한 알림을 발송한다. */
+/** 기기 또는 지정 계정이 원장을 열 수 있는 요청 안에서만 미리보기를 발송한다. */
 export async function dispatchDeviceNotification(householdId: string, eventId: string, expenseId: string) {
-  if (!deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
+  if (!isKmsAccountRequest(householdId) && !deviceWorkFor(householdId)) throw new Error("DEVICE_WORK_UNAVAILABLE");
   const snapshot = await db.collection("outboxEvents").doc(eventId).get();
   const data = snapshot.data();
   if (!data || notificationOutboxConsumerAlreadyTerminal(data)) return;

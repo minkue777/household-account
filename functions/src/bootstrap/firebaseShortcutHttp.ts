@@ -10,7 +10,9 @@ import {
 } from "../adapters/firebase/payment-capture/firebaseShortcutHttpInfrastructure";
 import { HmacShortcutCredentialSecretAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutCredentialInfrastructure";
 import { FirebaseShortcutMessageDiagnosticAdapter } from "../adapters/firebase/payment-capture/firebaseShortcutMessageDiagnostic";
-import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
+import { usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
+import { runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
+import { CaptureMembershipLost } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import {
   createShortcutHttpRequestProcessorApplication,
   SHORTCUT_HTTP_TIMEOUT_SECONDS,
@@ -92,7 +94,16 @@ const inbound = createShortcutHttpInboundHandler({
       new PaymentExchangeRateReader(),
     ),
     receipts: new FirebaseShortcutHttpReceiptAdapter(db),
-    deviceReceipts: id => isDeviceOnlyHousehold(id) ? deviceReceipts : undefined,
+    async runAuthorized({ actor, credentialId }, process) {
+      const { principalUid, householdId, actingMemberId, capabilities } = actor;
+      try {
+        return await runAsCaptureSender(db, { principalId: principalUid, householdId, actingMemberId, capabilities },
+          () => process(usesDeviceKey(householdId) ? deviceReceipts : undefined), credentialId);
+      } catch (error) {
+        if (error instanceof CaptureMembershipLost) return { kind: "error", code: "HOUSEHOLD_FORBIDDEN", retryable: false };
+        throw error;
+      }
+    },
     hashes: new Sha256ShortcutHttpHashAdapter(),
     messageDiagnostics: new FirebaseShortcutMessageDiagnosticAdapter(db),
   }),

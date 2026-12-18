@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createDecipheriv, randomBytes } from "node:crypto";
 import { Timestamp, type Firestore, type DocumentData } from "firebase-admin/firestore";
-import { isDeviceOnlyHousehold, seal } from "./deviceOnly";
+import { isDeviceOnlyHousehold, seal, usesDeviceKey } from "./deviceOnly";
 import { restorePrivateValue, serializePrivateValue, fieldBytes } from "./fieldCipher";
 import { matchesDevicePilot } from "./devicePilot";
 
@@ -170,7 +170,7 @@ export class DeviceWork {
 
 export function deviceWorkFor(id: string) {
   const active = sessions.getStore();
-  if (!isDeviceOnlyHousehold(id)) {
+  if (!usesDeviceKey(id)) {
     if (active) throw error();
     return undefined;
   }

@@ -1,13 +1,17 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { principalClaimId } from "../../../src/adapters/firebase/access/firebasePrincipalMembershipClaim";
+import { FirebaseHouseholdCommandMembershipAdapter } from "../../../src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
+import { runWithKmsAccount } from "../../../src/adapters/firebase/privacy/deviceOnly";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createSessionKey, openDevicePayload } from "../../../../web/src/platform/privacy/deviceKeys";
 import { createInboxReceiver } from "../../../../web/src/platform/privacy/deviceInbox";
 import { processDeviceBatch } from "../../../../web/src/platform/privacy/deviceWorkFields";
 import { receiveDeviceAnswer, withDeviceOperation } from "../../../src/bootstrap/deviceOperation";
+import { createHouseholdQueryRouter } from "../../../src/bootstrap/queries/householdQueryRouter";
+import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
 import { createHash, randomBytes } from "node:crypto";
 
 const projectId = "demo-household-device-pilot";
@@ -408,6 +412,76 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
       expect(settle).not.toHaveBeenCalled();
       expect(unwrap).not.toHaveBeenCalled();
     } finally { vi.doUnmock("../../../src/config"); }
+  });
+
+  it("지정한 계정만 기존 조회를 허용하고 가구 수신함·정산과 키 전달은 분리한다", async () => {
+    const peer = "account-b";
+    const peerVisit = { ...visit, memberId: "member-b" };
+    const hash = createHash("sha256").update(JSON.stringify([householdId, peer, peerVisit.memberId])).digest("hex");
+    const config = raw.doc("operations/devicePrivacyPilot");
+    await config.update({ enabledAt: (await raw.doc(binding).get()).createTime!, inboxReady: true,
+      inboxPublicKey: "A".repeat(43), inboxKmsAccountHash: hash });
+    const path = root + "/categoryCatalog/current";
+    await db.doc(path).set({ householdId, categories: [{ name: "식비" }] });
+    const encrypted = (await raw.doc(path).get()).get("privateFieldsV1.categories");
+    const fields = { categories: Buffer.from(encrypted, "base64").subarray(0, 16).toString("base64") };
+    const unwrap = vi.fn(async () => Buffer.alloc(32, 1));
+    const active = privacyFirestore(raw, { unwrap, wrap: async () => { throw new Error("UNEXPECTED_WRAP"); } });
+    const query = "privacy.open-fields.v1";
+    const router = createHouseholdQueryRouter({
+      memberships: new FirebaseHouseholdCommandMembershipAdapter(active),
+      handlers: new Map([[query, privateFieldsQuery(active)]]),
+    });
+    const read = (principalUid: string) => router.execute({ principalUid, request: {
+      contractVersion: "household-query.v1", queryId: "read", householdId, query,
+      payload: { devicePublicKey: first.publicKey, items: [{ path, fields }] },
+    } });
+    vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
+    vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", hash);
+    vi.doMock("../../../src/config", () => ({ db: active, REGION: "asia-northeast3" }));
+    try {
+      const { syncDevicePrivacy } = await import("../../../src/bootstrap/firebaseDevicePrivacy");
+      const context = (uid: string) => ({ auth: { uid } } as Parameters<typeof syncDevicePrivacy.run>[1]);
+      await expect(syncDevicePrivacy.run(visit, context(uid)))
+        .resolves.toEqual({ action: "visit", deviceInbox: true, settled: false });
+      await expect(syncDevicePrivacy.run(peerVisit, context(peer))).resolves.toEqual({ action: "visit", settled: true });
+      await expect(syncDevicePrivacy.run(peerVisit, context(uid))).rejects.toMatchObject({ code: "permission-denied" });
+      await expect(syncDevicePrivacy.run({ ...visit, kmsAccount: true }, context(uid)))
+        .rejects.toMatchObject({ code: "invalid-argument" });
+      for (const request of [
+        { action: "enroll", devicePublicKey: second.publicKey },
+        { action: "inbox" }, { action: "settle" },
+        { action: "apply", messageId: "0".repeat(64), body: "{}" },
+      ]) {
+        await expect(accessDevicePilot(active, peer, { ...peerVisit, ...request }))
+          .rejects.toMatchObject({ code: "failed-precondition" });
+      }
+      await expect(accessDevicePilot(active, uid, { ...visit, action: "inbox" })).resolves.toEqual({ action: "inbox", rows: [] });
+      const blocked = { kind: "error", code: "PRIVATE_DATA_UNAVAILABLE" };
+      await expect(read(uid)).resolves.toMatchObject(blocked);
+      expect(unwrap).not.toHaveBeenCalled();
+      await expect(read(peer)).resolves.toMatchObject({ kind: "success", data: { sealedKeys: { ciphertext: expect.any(String) } } });
+      // 예외 계정의 요청이 가구 키를 캐시에 남겨도 다른 계정에서 그 키를 재사용할 수 없습니다.
+      await expect(read(uid)).resolves.toMatchObject(blocked);
+      expect(unwrap).toHaveBeenCalledTimes(1);
+      // 가구 키가 캐시에 있어도 새 요청은 매번 예외 계정의 현재 설정을 확인합니다.
+      const readCatalog = () => runWithKmsAccount(householdId, peer, peerVisit.memberId,
+        async () => (await active.doc(path).get()).get("categories"));
+      await expect(readCatalog()).resolves.toEqual([{ name: "식비" }]);
+      for (const inboxKmsAccountHash of [FieldValue.delete(), "0".repeat(64)]) {
+        await config.update({ inboxKmsAccountHash });
+        await expect(syncDevicePrivacy.run(peerVisit, context(peer))).rejects.toMatchObject({ code: "failed-precondition" });
+        await expect(readCatalog()).rejects.toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+        await expect(read(peer)).resolves.toMatchObject(blocked);
+      }
+      await config.update({ inboxKmsAccountHash: hash, inboxReady: false });
+      await expect(syncDevicePrivacy.run(peerVisit, context(peer))).rejects.toMatchObject({ code: "failed-precondition" });
+      await expect(readCatalog()).rejects.toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+      expect(unwrap).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("../../../src/config");
+      vi.unstubAllEnvs();
+    }
   });
 
   it("등록·복구, 잘못된 공개키, 경로, 날짜 및 지정 외 속성을 거부한다", async () => {

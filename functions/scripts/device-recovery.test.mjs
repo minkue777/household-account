@@ -167,10 +167,9 @@ async function fixture(t) {
   return f;
 }
 
-test("모든 활성 계정의 확인과 백업에서 유도한 공개키가 일치해야만 수신 설정을 준비합니다", async t => {
+async function inboxFixture(t) {
   const f = await fixture(t);
   await prepareRecovery(f.options);
-  const stage = () => stageDeviceInbox(f.options);
   const master = await webcrypto.subtle.importKey("raw", f.key, "HKDF", false, ["deriveBits"]);
   const seed = await webcrypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32),
     info: Buffer.from(JSON.stringify(["device-inbox-private-v1", id])) }, master, 256);
@@ -184,6 +183,16 @@ test("모든 활성 계정의 확인과 백업에서 유도한 공개키가 일�
       householdId: id, status: "active", lifecycleState: "active" });
   }
   f.docs.set(root + "/deviceReadiness/a", { ...ready, memberId: "a" });
+  return { f, publicKey, ready };
+}
+
+function accountHash(...parts) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+test("모든 활성 계정의 확인과 백업에서 유도한 공개키가 일치해야만 수신 설정을 준비합니다", async t => {
+  const { f, publicKey, ready } = await inboxFixture(t);
+  const stage = () => stageDeviceInbox(f.options);
   await assert.rejects(stage(), /DEVICE_NOT_READY/);
   f.docs.set(root + "/deviceReadiness/b", { ...ready, memberId: "b", keyHash: "wrong" });
   await assert.rejects(stage(), /DEVICE_NOT_READY/);
@@ -194,10 +203,67 @@ test("모든 활성 계정의 확인과 백업에서 유도한 공개키가 일�
   assert.deepEqual(await stage(), { staged: true, accounts: 2 });
   assert.equal(f.config.inboxPublicKey, publicKey);
   assert.equal(f.config.inboxReady, true);
+  await assert.rejects(stageDeviceInbox({ ...f.options, kmsAccountHash: accountHash(id, "b", "b") }),
+    /KMS_ACCOUNT_MISMATCH/);
+  assert.equal(f.config.inboxKmsAccountHash, undefined);
   f.config.inboxPublicKey = "changed";
   await assert.rejects(stage(), /KEY_MISMATCH/);
   assert.equal(f.config.inboxPublicKey, "changed");
   assert.equal(f.calls, 1);
+});
+
+test("가구·계정·회원이 모두 일치하는 활성 계정 한 곳만 제외하고 수신 키와 예외를 고정합니다", async t => {
+  const { f, publicKey, ready } = await inboxFixture(t);
+  const member = f.docs.get(root + "/memberships/b");
+  member.memberId = "member-b";
+  const hash = accountHash(id, "b", member.memberId);
+  const stage = kmsAccountHash => stageDeviceInbox({ ...f.options, kmsAccountHash });
+  for (const invalid of [null, "", hash.toUpperCase(), [hash], hash + "," + hash]) {
+    await assert.rejects(stage(invalid), /KMS_ACCOUNT_INVALID/);
+  }
+  for (const wrong of [undefined, accountHash("other", "b", member.memberId),
+    accountHash(id, "other", member.memberId), accountHash(id, "b", "old")]) {
+    await assert.rejects(stage(wrong), /DEVICE_NOT_READY/);
+  }
+  member.status = "inactive";
+  await assert.rejects(stage(hash), /DEVICE_NOT_READY/);
+  member.status = "active";
+  member.lifecycleState = "inactive";
+  await assert.rejects(stage(hash), /KMS_ACCOUNT_MISMATCH/);
+  member.lifecycleState = "active";
+  const path = root + "/deviceReadiness/a";
+  for (const change of [{ expiresAt: now }, { keyHash: "wrong" }, { memberId: "other" }]) {
+    f.docs.set(path, { ...ready, memberId: "a", ...change });
+    await assert.rejects(stage(hash), /DEVICE_NOT_READY/);
+  }
+  f.docs.set(path, { ...ready, memberId: "a" });
+  f.docs.set(root + "/memberships/c", { ...member, principalUid: "c", memberId: "member-c" });
+  await assert.rejects(stage(hash), /DEVICE_NOT_READY/);
+  f.docs.set(root + "/deviceReadiness/c", { ...ready, memberId: "member-c" });
+  assert.equal(f.config.inboxReady, undefined);
+  assert.equal(f.config.inboxKmsAccountHash, undefined);
+  const result = { staged: true, accounts: 3 };
+  assert.deepEqual(await stage(hash), result);
+  assert.deepEqual(await stage(hash), result);
+  assert.equal(f.config.inboxKmsAccountHash, hash);
+  assert.equal(f.config.inboxPublicKey, publicKey);
+  f.docs.set(root + "/deviceReadiness/b", { ...ready, memberId: member.memberId });
+  await assert.rejects(stage(), /KMS_ACCOUNT_MISMATCH/);
+  await assert.rejects(stage(accountHash(id, "a", "a")), /KMS_ACCOUNT_MISMATCH/);
+  assert.equal(f.config.inboxKmsAccountHash, hash);
+  f.config.inboxPublicKey = "changed";
+  await assert.rejects(stage(hash), /KEY_MISMATCH/);
+  assert.equal(f.config.inboxPublicKey, "changed");
+  assert.equal(f.calls, 1);
+});
+
+test("기기에서 확인한 계정이 하나도 없으면 예외만으로 수신을 시작할 수 없습니다", async t => {
+  const { f } = await inboxFixture(t);
+  f.docs.delete(root + "/memberships/a");
+  await assert.rejects(stageDeviceInbox({ ...f.options, kmsAccountHash: accountHash(id, "b", "b") }),
+    /NO_DEVICE_MEMBERS/);
+  assert.equal(f.config.inboxReady, undefined);
+  assert.equal(f.config.inboxKmsAccountHash, undefined);
 });
 
 test("한 번만 키를 열고 두 사본을 대조하며 브라우저에서 기존 키를 복원합니다", async t => {

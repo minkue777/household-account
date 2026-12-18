@@ -291,8 +291,10 @@ function inboxPublicKey(key, id) {
 }
 
 // 별도 운영 명령에서만 실행합니다. 등록 기기의 공개키를 그대로 신뢰하거나 기존 키를 덮어쓰지 않습니다.
-export async function stageDeviceInbox({ directory, code, projectId }) {
+export async function stageDeviceInbox({ directory, code, projectId, kmsAccountHash }) {
   return guarded("RECOVERY_STAGE_FAILED", async () => {
+    check(kmsAccountHash === undefined || (typeof kmsAccountHash === "string" &&
+      /^[a-f0-9]{64}$/.test(kmsAccountHash)), "RECOVERY_KMS_ACCOUNT_INVALID");
     const files = await paths(directory, code, "verify");
     const data = unpack(code, await readFile(files.backup));
     const { householdId, device } = data;
@@ -317,6 +319,9 @@ export async function stageDeviceInbox({ directory, code, projectId }) {
           check(house?.householdId === householdId && matchesDevicePilot(householdId, cfg, house) &&
             protectedMetadata(house) && cfg.enabledAt instanceof Timestamp, "RECOVERY_PILOT_REQUIRED");
           check(cfg.inboxPublicKey === undefined || cfg.inboxPublicKey === publicKey, "RECOVERY_KEY_MISMATCH");
+          if (cfg.inboxReady === true || cfg.inboxPublicKey !== undefined || cfg.inboxKmsAccountHash !== undefined) {
+            check(cfg.inboxKmsAccountHash === kmsAccountHash, "RECOVERY_KMS_ACCOUNT_MISMATCH");
+          }
           const catalog = home.path + "/categoryCatalog/current";
           const current = (await tx.get(db.doc(catalog))).data();
           check(current?.privateFieldsV1?.categories &&
@@ -324,17 +329,25 @@ export async function stageDeviceInbox({ directory, code, projectId }) {
           const members = await tx.get(home.collection("memberships").where("lifecycleState", "==", "active"));
           check(members.size > 0, "RECOVERY_NO_ACTIVE_MEMBERS");
           const now = members.readTime.toMillis();
+          let deviceAccounts = 0;
           for (const member of members.docs) {
             const link = member.data();
-            const receipt = (await tx.get(db.doc(home.path + "/deviceReadiness/" + member.id))).data();
             check(link.householdId === householdId && link.principalUid === member.id && link.status === "active" &&
-              typeof link.memberId === "string" && receipt?.memberId === link.memberId && receipt.keyHash === keyHash &&
+              typeof link.memberId === "string" && link.memberId.trim(), "RECOVERY_DEVICE_NOT_READY");
+            if (kmsAccountHash && createHash("sha256").update(JSON.stringify(
+              [householdId, member.id, link.memberId])).digest("hex") === kmsAccountHash) continue;
+            const receipt = (await tx.get(db.doc(home.path + "/deviceReadiness/" + member.id))).data();
+            check(receipt?.memberId === link.memberId && receipt.keyHash === keyHash &&
               receipt.confirmedAt instanceof Timestamp && receipt.confirmedAt.toMillis() <= now &&
               receipt.expiresAt instanceof Timestamp && receipt.expiresAt.toMillis() > now &&
               receipt.expiresAt.toMillis() - receipt.confirmedAt.toMillis() === 7 * 86400_000, "RECOVERY_DEVICE_NOT_READY");
+            deviceAccounts++;
           }
+          check(deviceAccounts > 0, "RECOVERY_NO_DEVICE_MEMBERS");
+          check(deviceAccounts === members.size - (kmsAccountHash ? 1 : 0), "RECOVERY_KMS_ACCOUNT_MISMATCH");
           if (cfg.inboxReady !== true || cfg.inboxPublicKey !== publicKey) {
-            tx.update(target, { inboxReady: true, inboxPublicKey: publicKey });
+            tx.update(target, { inboxReady: true, inboxPublicKey: publicKey,
+              ...(kmsAccountHash ? { inboxKmsAccountHash: kmsAccountHash } : {}) });
           }
           return { staged: true, accounts: members.size };
         });

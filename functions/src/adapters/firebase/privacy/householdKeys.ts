@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 import { measureCurrentInteractiveLatency } from "../../../observability/interactiveLatency";
 import { isDevicePilot, matchesDevicePilot, parseDevicePublicKey, type DevicePilotKey } from "./devicePilot";
-import { isDeviceOnlyHousehold } from "./deviceOnly";
+import { isDeviceOnlyHousehold, verifyKmsAccountRequest } from "./deviceOnly";
 import { memberCapabilities } from "../access/firebaseAccessPersistence";
 
 export interface KeyService {
@@ -105,7 +105,7 @@ export class HouseholdKeys {
   }
 
   private async getOrLoad(id: string, record?: DocumentData): Promise<Buffer | undefined> {
-    if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
+    if (isDeviceOnlyHousehold(id)) await verifyKmsAccountRequest(this.raw, id);
     const cached = this.cache.get(id);
     if (cached && cached.until > Date.now()) return cached.key;
     const pending = this.pending.get(id);
@@ -128,7 +128,10 @@ export class HouseholdKeys {
   private async load(id: string, record?: DocumentData) {
     const metadata = record ?? (await this.raw.collection("households").doc(id).get()).data();
     if (!metadata) throw new Error("PRIVATE_HOUSEHOLD_MISSING");
-    if (!protectedMetadata(metadata)) return undefined;
+    if (!protectedMetadata(metadata)) {
+      if (isDeviceOnlyHousehold(id)) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
+      return undefined;
+    }
     const key = await measureCurrentInteractiveLatency("privacy-key-open",
       () => this.kms.unwrap(id, metadata.encryptedHouseholdKey));
     if (key.length !== 32) throw new Error("PRIVATE_KEY_INVALID");

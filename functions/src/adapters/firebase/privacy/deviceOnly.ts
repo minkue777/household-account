@@ -1,8 +1,55 @@
-import { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Firestore } from "firebase-admin/firestore";
+import { createCipheriv, createHash, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from "node:crypto";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
+
+// 운영자가 지정한 한 계정의 인증된 요청에만 적용합니다. 기본값과 예약 작업은 기기 전용입니다.
+const kmsRequest = new AsyncLocalStorage<{ householdId: string; active: boolean; verified?: Promise<void> }>();
+
+export function isKmsAccount(householdId: string, uid: string, memberId: string): boolean {
+  const expected = process.env.DEVICE_KMS_ACCOUNT_HASH;
+  if (!expected || !householdId || householdId !== process.env.DEVICE_ONLY_HOUSEHOLD_ID || !uid || !memberId) return false;
+  return createHash("sha256").update(JSON.stringify([householdId, uid, memberId])).digest("hex") === expected;
+}
+
+// 클라이언트가 보낸 회원 번호가 아니라 권한 검사에서 확정한 가구원만 받습니다.
+export async function runWithKmsAccount<T>(
+  householdId: string | undefined, uid: string, memberId: string | undefined, execute: () => Promise<T>,
+): Promise<T> {
+  if (!householdId || !memberId || !isKmsAccount(householdId, uid, memberId)) {
+    return kmsRequest.getStore() ? kmsRequest.exit(execute) : execute();
+  }
+  const scope = { householdId, active: true };
+  try { return await kmsRequest.run(scope, execute); }
+  finally { scope.active = false; }
+}
 
 export function isDeviceOnlyHousehold(householdId: string): boolean {
   return !!householdId && householdId === process.env.DEVICE_ONLY_HOUSEHOLD_ID;
+}
+
+export function isKmsAccountRequest(householdId: string): boolean {
+  const request = kmsRequest.getStore();
+  return request?.active === true && request.householdId === householdId;
+}
+
+export function usesDeviceKey(householdId: string): boolean {
+  return isDeviceOnlyHousehold(householdId) && !isKmsAccountRequest(householdId);
+}
+
+// 캐시된 가구 키를 사용하기 전에도 수신함에 등록한 예외와 일치하는지 요청마다 확인합니다.
+export async function verifyKmsAccountRequest(db: Firestore, householdId: string) {
+  const scope = kmsRequest.getStore();
+  if (!scope?.active || scope.householdId !== householdId) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
+  scope.verified ??= db.doc("operations/devicePrivacyPilot").get().then(snapshot => {
+    const policy = snapshot.data();
+    if (policy?.version !== 1 || policy.householdId !== householdId || policy.inboxReady !== true ||
+        !policy.inboxKmsAccountHash || policy.inboxKmsAccountHash !== process.env.DEVICE_KMS_ACCOUNT_HASH) {
+      throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
+    }
+  });
+  await scope.verified;
+  if (!scope.active) throw new Error("PRIVATE_DEVICE_KEY_REQUIRED");
 }
 
 export function sealInboxMessage(

@@ -35,7 +35,12 @@ async function run() {
     console.log("DPAPI_OK");
     return;
   }
-  if (!arg || process.argv.length !== 4 || !["prepare", "verify", "stage-inbox"].includes(action)) throw new Error();
+  const keepAccount = action === "stage-inbox" && process.argv[4] === "--keep-kms-account";
+  if (!arg || process.argv.length !== (keepAccount ? 5 : 4) ||
+      !["prepare", "verify", "stage-inbox"].includes(action)) throw new Error();
+  // 배포용 환경변수가 남아 있어도 명시적으로 선택한 경우에만 한 계정을 제외합니다.
+  const kmsAccountHash = keepAccount ? process.env.DEVICE_KMS_ACCOUNT_HASH : undefined;
+  if (keepAccount && !kmsAccountHash) throw new Error("RECOVERY_KMS_ACCOUNT_REQUIRED");
   const id = action === "prepare" ? randomUUID() : arg;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) throw new Error();
   const base = join(await realpath(process.env.LOCALAPPDATA), "Household-account");
@@ -67,7 +72,7 @@ async function run() {
     if (result.verified !== true || !result.counts.categoryCatalog) throw new Error("RECOVERY_CATALOG_REQUIRED");
     if (action === "stage-inbox") {
       const { projectId } = readProjectConfig();
-      console.log(JSON.stringify(await stageDeviceInbox({ projectId, directory, code })));
+      console.log(JSON.stringify(await stageDeviceInbox({ projectId, directory, code, kmsAccountHash })));
       return;
     }
     if (prepare) {

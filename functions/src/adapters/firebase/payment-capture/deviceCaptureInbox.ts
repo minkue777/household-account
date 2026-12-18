@@ -3,7 +3,7 @@ import { branchEnvelope } from "../../../contexts/payment-capture/android-paymen
 import { CaptureMembershipLost } from "../../../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureAuthorizationInputPort";
 import type { CaptureSubmissionCommand } from "../../../contexts/payment-capture/android-payment-ingestion/public";
 import { memberCapabilities, sha256 } from "../access/firebaseAccessPersistence";
-import { isDeviceOnlyHousehold, sealInboxMessage } from "../privacy/deviceOnly";
+import { isDeviceOnlyHousehold, isKmsAccount, runWithKmsAccount, sealInboxMessage } from "../privacy/deviceOnly";
 import { matchesDevicePilot } from "../privacy/devicePilot";
 import { commandReceiptId, incomingApprovalFingerprint } from "./captureLedgerIdentity";
 import { FirebaseCaptureMembershipResolver, FirebaseCaptureWriteAccess } from "./firebaseCaptureMembershipResolver";
@@ -59,6 +59,50 @@ function checkCredential(
   }
 }
 
+function shortcutReferences(db: Firestore, householdId: string, principalId: string, memberId: string, credentialId?: string) {
+  const root = db.collection("households").doc(householdId);
+  return credentialId ? [
+    root.collection("shortcutCredentials").doc(credentialId),
+    root.collection("shortcutCredentialSubjects").doc(sha256([principalId, householdId, memberId].join("\u0000"))),
+  ] : [];
+}
+
+// 최초 수신 시 서버가 인증한 발신자에게만 적용합니다. 기기가 재생하는 봉투의 actor는 사용하지 않습니다.
+export async function runAsCaptureSender<T>(
+  db: Firestore, actor: CaptureSubmissionCommand["actor"], submit: () => Promise<T>, credentialId?: string,
+): Promise<T> {
+  const { householdId, principalId, actingMemberId } = actor;
+  if (!householdId || !actingMemberId || !isKmsAccount(householdId, principalId, actingMemberId)) {
+    return runWithKmsAccount(householdId, principalId, actingMemberId, submit);
+  }
+  if (!actor.capabilities.includes("paymentCapture:submit") ||
+      (credentialId === undefined ? !actor.membershipGeneration : !validCaptureId(credentialId))) {
+    throw new CaptureMembershipLost();
+  }
+  const resolver = new FirebaseCaptureMembershipResolver(db);
+  const root = db.collection("households").doc(householdId);
+  await db.runTransaction(async transaction => {
+    const [claim, config, house, binding, profile, credential, pointer] = await transaction.getAll(
+      resolver.claimReference(principalId), db.doc("operations/devicePrivacyPilot"), root,
+      root.collection("memberships").doc(principalId), root.collection("members").doc(actingMemberId),
+      ...shortcutReferences(db, householdId, principalId, actingMemberId, credentialId),
+    );
+    const policy = config.data();
+    if (!claim.exists || !matchesDevicePilot(householdId, policy, house.data()) || house.data()?.householdId !== householdId ||
+        policy?.inboxReady !== true || policy.inboxKmsAccountHash !== process.env.DEVICE_KMS_ACCOUNT_HASH) {
+      throw new CaptureMembershipLost();
+    }
+    const current = await resolver.resolve(principalId, undefined, { transaction, claim });
+    if (current.kind !== "active" || current.householdId !== householdId || current.memberId !== actingMemberId ||
+        !current.membershipGeneration || (actor.membershipGeneration && current.membershipGeneration !== actor.membershipGeneration)) {
+      throw new CaptureMembershipLost();
+    }
+    requireCaptureMember(householdId, principalId, actingMemberId, binding.data(), profile.data());
+    if (credentialId) checkCredential(credential.data(), pointer.data(), credentialId, actor);
+  });
+  return runWithKmsAccount(householdId, principalId, actingMemberId, submit);
+}
+
 export async function enqueueDeviceCapture(
   db: Firestore, command: CaptureSubmissionCommand, credentialId?: string,
 ): Promise<"queued" | "balance-only" | "duplicate" | "conflict"> {
@@ -95,10 +139,7 @@ export async function enqueueDeviceCapture(
   // 구형 Android typed 요청의 해시는 클라이언트가 지정하므로 검증된 입력 전체에 결합합니다.
   const fingerprint = ios || verifiedRawPayloadHash ? envelope.rawPayloadHash :
     new Sha256CapturePayloadFingerprint().fingerprint(branchEnvelope(command, householdId, actingMemberId));
-  const credentials = credentialId ? [
-    root.collection("shortcutCredentials").doc(credentialId),
-    root.collection("shortcutCredentialSubjects").doc(sha256([principalId, householdId, actingMemberId].join("\u0000"))),
-  ] : [];
+  const credentials = shortcutReferences(db, householdId, principalId, actingMemberId, credentialId);
 
   return db.runTransaction(async transaction => {
     const [prior, config, house, binding, profile, credential, pointer] = await access.read(

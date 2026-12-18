@@ -50,6 +50,8 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
           logKeyStep(result.action, true);
           return result;
         }
+        // 기존 방식의 회원이 방문해도 가구 전체 정산은 등록된 기기만 시작합니다.
+        if (result.kmsAccount) return { action: result.action, settled: true };
         const deviceInbox = isDeviceOnlyHousehold(result.householdId);
         const settled = !deviceInbox && await settleRecurringOnDeviceVisit(db, result.householdId)
           .then(() => true, () => false);

@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { accessDevicePilot, DeviceRequestError } from "../adapters/firebase/privacy/devicePilotStore";
-import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
+import { isDeviceOnlyHousehold, isKmsAccount } from "../adapters/firebase/privacy/deviceOnly";
 import { answerDeviceWork, runDeviceWork } from "../adapters/firebase/privacy/deviceWork";
 
 export async function withDeviceOperation<T>(db: Firestore, uid: string | undefined, data: unknown,
@@ -15,6 +15,7 @@ export async function withDeviceOperation<T>(db: Firestore, uid: string | undefi
       (request.memberId !== undefined && request.memberId !== memberId)) throw new DeviceRequestError("invalid-argument");
   if (!isDeviceOnlyHousehold(householdId)) return execute(request);
   await accessDevicePilot(db, uid, { householdId, action: "authorize", memberId });
+  if (isKmsAccount(householdId, uid, memberId)) return execute(request);
   return runDeviceWork(db, { uid, householdId, memberId, session }, () => execute(request));
 }
 

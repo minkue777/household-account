@@ -1,8 +1,8 @@
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../../src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
-import { privacyFirestore } from "../../src/adapters/firebase/privacy/householdPrivacy";
+import { categoryCatalogDocument } from "../support/category-catalog-document";
 import { paymentCommand } from "../support/capture-submission-command";
 import { InMemoryFirestore } from "../support/in-memory-firestore";
 
@@ -29,17 +29,21 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.doUnmock("../../src/config");
   vi.doUnmock("../../src/adapters/firebase/payment-capture/deviceCaptureInbox");
+  vi.restoreAllMocks();
 });
 
 async function setup(householdId = id) {
   vi.resetModules();
   vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", id);
+  vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", "");
   vi.stubEnv("SHORTCUT_CREDENTIAL_PEPPER", "synthetic-shortcut-fixture".repeat(2));
   vi.stubEnv("SHORTCUT_CREDENTIAL_KEY_VERSION", "fixture");
   vi.stubEnv("SHORTCUT_INSTALL_URL", "https://www.icloud.com/shortcuts/fixture");
   const memory = new InMemoryFirestore();
+  const { privacyFirestore } = await import("../../src/adapters/firebase/privacy/householdPrivacy");
   const unavailable = vi.fn(async (): Promise<never> => { throw new Error("KMS_OFFLINE"); });
-  const db = privacyFirestore(memory as unknown as Firestore, { wrap: unavailable, unwrap: unavailable });
+  const unwrap = vi.fn(async (): Promise<Buffer> => unavailable());
+  const db = privacyFirestore(memory as unknown as Firestore, { wrap: unavailable, unwrap });
   memory.seed("households/" + householdId, {
     householdId, lifecycleState: "active",
     ...(householdId === id ? { encryptionVersion: 1, encryptedHouseholdKey: "fixture", devicePilot: true } : {}),
@@ -53,8 +57,13 @@ async function setup(householdId = id) {
     inboxPublicKey: generateKeyPairSync("x25519").publicKey.export({ format: "jwk" }).x });
   const enqueue = vi.fn<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox").enqueueDeviceCapture>()
     .mockResolvedValue("queued");
-  vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3" }));
-  vi.doMock("../../src/adapters/firebase/payment-capture/deviceCaptureInbox", () => ({ enqueueDeviceCapture: enqueue }));
+  const send = vi.fn(async (_message: unknown) => "synthetic");
+  vi.doMock("../../src/config", () => ({ db, REGION: "asia-northeast3", messaging: { send } }));
+  vi.doMock("../../src/adapters/firebase/payment-capture/deviceCaptureInbox", async () => ({
+    ...await vi.importActual<typeof import("../../src/adapters/firebase/payment-capture/deviceCaptureInbox")>(
+      "../../src/adapters/firebase/payment-capture/deviceCaptureInbox"),
+    enqueueDeviceCapture: enqueue,
+  }));
   const { submitCaptureEnvelope, submitAndroidRawNotification } = await import("../../src/bootstrap/firebaseCaptureSubmission");
   const { submitNotificationDiagnostic } = await import("../../src/bootstrap/firebaseNotificationDiagnostic");
   const { createFirebaseShortcutCredentialLifecycle } = await import("../../src/bootstrap/commands/shortcutCredentialHouseholdCommandHandlers");
@@ -83,9 +92,108 @@ async function setup(householdId = id) {
     await addExpenseFromMessage(request as unknown as Args[0], response as unknown as Args[1]);
     return result;
   }
-  return { memory, unavailable, enqueue, context, credentialId, shortcut, submitNotificationDiagnostic,
+  return { memory, unavailable, unwrap, db, enqueue, context, credentialId, shortcut, send, submitNotificationDiagnostic,
     submitCaptureEnvelope, submitAndroidRawNotification };
 }
+
+function allowAccount(memory: InMemoryFirestore, uid = "user", memberId = "member") {
+  const inboxKmsAccountHash = createHash("sha256").update(JSON.stringify([id, uid, memberId])).digest("hex");
+  vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", inboxKmsAccountHash);
+  const path = "operations/devicePrivacyPilot";
+  memory.seed(path, { ...memory.document(path), inboxKmsAccountHash });
+}
+
+describe("기기 전용 가구에서 지정된 발신자의 자동 결제", () => {
+  it("본인 Android 신·구 버전과 단축어 지출을 바로 암호화 저장하고 알림 실패도 중복 없이 재시도한다", async () => {
+    const { db, memory, context, unwrap, enqueue, send, shortcut, submitCaptureEnvelope, submitAndroidRawNotification } = await setup();
+    allowAccount(memory);
+    const { runWithKmsAccount, usesDeviceKey } = await import("../../src/adapters/firebase/privacy/deviceOnly");
+    const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
+    snapshot.createTime = Timestamp.fromMillis(1000);
+    try {
+      unwrap.mockResolvedValue(Buffer.alloc(32, 9));
+      await runWithKmsAccount(id, "user", "member", async () => {
+        const root = db.collection("households").doc(id);
+        await root.collection("categoryCatalog").doc("current").set(
+          categoryCatalogDocument(id, [{ categoryId: "etc" }], { defaultCategoryId: "etc" }));
+        for (const companyLabel of ["국민", "토스"]) {
+          await root.collection("registeredCards").doc(companyLabel).set({
+            householdId: id, ownerMemberId: "member", companyLabel,
+            ...(companyLabel === "국민" ? { lastFour: "1234" } : {}),
+          });
+        }
+      });
+      await expect(submitAndroidRawNotification.run(raw, context)).resolves.toMatchObject({
+        result: { completion: "terminal", transactionResult: { kind: "created" } },
+      });
+      await expect(submitCaptureEnvelope.run(typed, context)).resolves.toMatchObject({
+        result: { completion: "terminal", transactionResult: { kind: "created" } },
+      });
+      const registeredAt = "2026-12-01T00:00:00Z";
+      memory.seed("notificationEndpoints/endpoint", { householdId: id, memberId: "member", status: "active", platform: "ios-pwa",
+        registrationId: "synthetic", registrationVersion: 1, bindingVersion: 1, deviceInfo: {}, fid: "test", registeredAt, lastConfirmedAt: registeredAt });
+      const { FirebaseDeliveryAssuranceStore } = await import("../../src/adapters/firebase/notifications/firebaseNotificationDeliveryAdapters");
+      vi.spyOn(FirebaseDeliveryAssuranceStore.prototype, "readExpensePreview").mockRejectedValueOnce(new Error("DELIVERY_UNAVAILABLE"));
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 503 });
+      expect(send).not.toHaveBeenCalled();
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 200, body: { transaction: { kind: "created" } } });
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 200 });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({
+        fid: "test", notification: { title: "합성가맹점 10,000원 결제" },
+      }));
+      expect(memory.documentsInCollection("outboxEvents")).toContainEqual(expect.objectContaining({
+        value: expect.objectContaining({ payload: expect.objectContaining({ originChannel: "ios-shortcut", deviceDelivery: true }) }),
+      }));
+      const transactions = memory.documentsInCollection("households/" + id + "/ledgerTransactions");
+      expect(transactions).toHaveLength(3);
+      for (const { value } of transactions) expect(value.privateFieldsV1).toBeDefined();
+      expect(JSON.stringify(transactions)).not.toMatch(/합성가맹점|합성 가게/);
+      expect(usesDeviceKey(id)).toBe(true);
+      expect(enqueue).not.toHaveBeenCalled();
+      const config = "operations/devicePrivacyPilot";
+      memory.seed(config, { ...memory.document(config), inboxKmsAccountHash: "0".repeat(64) });
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 403 });
+      await expect(submitCaptureEnvelope.run(typed, context)).rejects.toMatchObject({ code: "permission-denied" });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      delete snapshot.createTime;
+    }
+  });
+
+  it.each([["other", "member"], ["user", "other"]])("UID 또는 회원이 다른 %s/%s 지정은 단축어·Android에 적용하지 않는다", async (uid, memberId) => {
+    const { memory, enqueue, context, shortcut, submitAndroidRawNotification, submitCaptureEnvelope, unwrap } = await setup();
+    allowAccount(memory, uid, memberId);
+    await expect(submitAndroidRawNotification.run({ ...raw, principalUid: uid }, context)).rejects.toMatchObject({ code: "invalid-argument" });
+    await expect(submitCaptureEnvelope.run({ ...typed, memberId }, context)).rejects.toMatchObject({ code: "invalid-argument" });
+    await expect(submitAndroidRawNotification.run(raw, context)).resolves.toMatchObject({ result: { deviceProcessing: "queued" } });
+    await expect(submitCaptureEnvelope.run(typed, context)).resolves.toMatchObject({ result: { deviceProcessing: "queued" } });
+    await expect(shortcut(message)).resolves.toMatchObject({ status: 204 });
+    expect(enqueue).toHaveBeenCalledTimes(3);
+    expect(unwrap).not.toHaveBeenCalled();
+  });
+
+  it("단축어 포인터 교체나 회원 쓰기 권한 회수 후에는 서버 키를 열지 않는다", async () => {
+    const { memory, context, shortcut, submitAndroidRawNotification, enqueue, unwrap } = await setup();
+    allowAccount(memory);
+    const snapshot = Object.getPrototypeOf(await memory.doc("test/snapshot").get());
+    snapshot.createTime = Timestamp.fromMillis(1000);
+    try {
+      const [pointer] = memory.documentsInCollection("households/" + id + "/shortcutCredentialSubjects");
+      memory.seed(pointer.path, { ...pointer.value, credentialId: "replacement" });
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 403 });
+      memory.seed(pointer.path, pointer.value);
+      const binding = "households/" + id + "/memberships/user";
+      memory.seed(binding, { ...memory.document(binding), capabilities: ["household.read"] });
+      await expect(shortcut(message)).resolves.toMatchObject({ status: 403 });
+      await expect(submitAndroidRawNotification.run(raw, context)).rejects.toMatchObject({ code: "permission-denied" });
+      expect(unwrap).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      delete snapshot.createTime;
+    }
+  });
+});
 
 describe("기기 전용 가구의 결제 수신", () => {
   it("실제 수신함에 Android와 단축어 결제를 각각 한 번만 봉인하고 원문을 저장하지 않는다", async () => {

@@ -3,7 +3,7 @@ import { FieldPath, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
 import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
-import { isDeviceOnlyHousehold, probeInbox, seal } from "./deviceOnly";
+import { isDeviceOnlyHousehold, isKmsAccount, probeInbox, seal } from "./deviceOnly";
 import { wrapDeviceEnrollmentKey } from "./householdPrivacy";
 import { checkDeviceMember, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
 import { pairDevice, pairingFields } from "./devicePairing";
@@ -50,7 +50,15 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
         (inboxReady === undefined || inboxReady === false) &&
         enabledAt instanceof Timestamp && enabledAt <= config.readTime &&
         binding.createTime instanceof Timestamp && binding.createTime <= enabledAt;
-      if (action === "visit") return { action, householdId, ...(canEnroll ? { autoEnroll: true } : {}) } as const;
+      if (action === "visit") {
+        if (isKmsAccount(householdId, uid, memberId)) {
+          if (inboxReady !== true || config.get("inboxKmsAccountHash") !== process.env.DEVICE_KMS_ACCOUNT_HASH) {
+            throw new DeviceRequestError("failed-precondition");
+          }
+          return { action, householdId, kmsAccount: true } as const;
+        }
+        return { action, householdId, ...(canEnroll ? { autoEnroll: true } : {}) } as const;
+      }
       let device;
       try { device = parseDevicePublicKey(request.devicePublicKey); } catch { return invalid(); }
       if (!canEnroll) throw new DeviceRequestError("failed-precondition");
@@ -92,7 +100,7 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
     }
     if (action === "inbox" || action === "apply" || action === "settle") {
       const settings = config.data();
-      if (!isDeviceOnlyHousehold(householdId) || settings?.inboxReady !== true ||
+      if (!isDeviceOnlyHousehold(householdId) || isKmsAccount(householdId, uid, memberId) || settings?.inboxReady !== true ||
           typeof settings.inboxPublicKey !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(settings.inboxPublicKey)) {
         throw new DeviceRequestError("failed-precondition");
       }

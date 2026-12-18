@@ -5,6 +5,7 @@ import type {
   HouseholdCommandResult,
 } from "./householdCommand";
 import { canonicalJson } from '../../platform/shared-kernel/canonicalJson';
+import { runWithKmsAccount } from "../../adapters/firebase/privacy/deviceOnly";
 import {
   HOUSEHOLD_COMMAND_CONTRACT_VERSION,
   householdCommandReceiptValue,
@@ -214,109 +215,110 @@ export function createHouseholdCommandRouter(input: {
         return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
       }
 
-      const domainOwnsReceipt =
-        handler.idempotencyBoundary === "domain-idempotency-key" ||
-        (handler.idempotencyBoundary === "domain-command-id" &&
-          parsed.commandId === parsed.idempotencyKey);
-      let receipt: { receiptId: string; payloadHash: string } | undefined;
-      if (handler.idempotencyBoundary !== "read-only" && !domainOwnsReceipt) {
-        const payloadHash = input.hashes.hash(canonicalJson({
-          contractVersion: parsed.contractVersion,
-          command: parsed.command,
-          householdId: parsed.householdId,
-          payload: parsed.payload,
-        }));
-        const receiptId = input.hashes.hash(
-          `${principalUid}\u0000${parsed.idempotencyKey}`,
-        );
-        const claim = await measureCurrentInteractiveLatency(
-          "command-receipt-claim",
-          () =>
-            input.receipts.claim({
-              ...(handler.requiresHouseholdWrite ? { writeActor: actor?.actor } : {}),
-              receiptId,
-              principalUid,
-              command: parsed.command,
-              payloadHash,
-              legacyEnvelope: parsed,
-              ...(householdId === undefined ? {} : { householdId }),
-              requestedAt: request.requestedAt,
-            }),
-        );
-        if (claim.kind === "forbidden") {
-          return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
-        }
-        if (claim.kind === "payload-mismatch") {
-          return error("IDEMPOTENCY_PAYLOAD_MISMATCH", {
-            commandId: parsed.commandId,
-          });
-        }
-        if (claim.kind === "in-progress") {
-          return error("COMMAND_IN_PROGRESS", {
-            commandId: parsed.commandId,
-            retryable: true,
-          });
-        }
-        if (claim.kind === "completed") {
-          return claim.result.kind === "success"
-            ? { ...claim.result, commandId: parsed.commandId, replayed: true }
-            : { ...claim.result, commandId: parsed.commandId };
-        }
-
-        receipt = { receiptId, payloadHash };
-      }
-
-      try {
-        const data = await measureCurrentInteractiveLatency("handler", () =>
-          handler.execute({
-            envelope: parsed,
-            principalUid,
-            ...(actor?.kind === "active" ? { actor: actor.actor } : {}),
-            ...(administrator !== undefined
-              ? { administrator }
-              : {}),
-            requestedAt: request.requestedAt,
-          }),
-        );
-        const result: HouseholdCommandResult = {
-          kind: "success",
-          commandId: parsed.commandId,
-          data,
-        };
-        if (receipt) {
-          await measureCurrentInteractiveLatency(
-            "command-receipt-complete",
+      // 영수증도 같은 계정의 권한으로 열고 완료해야 재시도 때 결과를 재사용할 수 있습니다.
+      return runWithKmsAccount<HouseholdCommandResult>(householdId, principalUid, actor?.actor.actingMemberId, async () => {
+        const domainOwnsReceipt =
+          handler.idempotencyBoundary === "domain-idempotency-key" ||
+          (handler.idempotencyBoundary === "domain-command-id" &&
+            parsed.commandId === parsed.idempotencyKey);
+        let receipt: { receiptId: string; payloadHash: string } | undefined;
+        if (handler.idempotencyBoundary !== "read-only" && !domainOwnsReceipt) {
+          const payloadHash = input.hashes.hash(canonicalJson({
+            contractVersion: parsed.contractVersion,
+            command: parsed.command,
+            householdId: parsed.householdId,
+            payload: parsed.payload,
+          }));
+          const receiptId = input.hashes.hash(
+            `${principalUid}\u0000${parsed.idempotencyKey}`,
+          );
+          const claim = await measureCurrentInteractiveLatency(
+            "command-receipt-claim",
             () =>
-              input.receipts.complete({
-                receiptId: receipt.receiptId,
-                payloadHash: receipt.payloadHash,
-                result: {
-                  ...result,
-                  data: householdCommandReceiptValue(data),
-                },
-                completedAt: request.requestedAt,
+              input.receipts.claim({
+                ...(handler.requiresHouseholdWrite ? { writeActor: actor?.actor } : {}),
+                receiptId,
+                principalUid,
+                command: parsed.command,
+                payloadHash,
+                legacyEnvelope: parsed,
+                ...(householdId === undefined ? {} : { householdId }),
+                requestedAt: request.requestedAt,
               }),
           );
-        }
-        return result;
-      } catch (caught) {
-        const rejection = caught instanceof HouseholdCommandRejection ? caught : undefined;
-        const result = error("COMMAND_FAILED", {
-          commandId: parsed.commandId,
-          retryable: rejection?.retryable ?? true,
-          ...(rejection ? { details: { domainCode: rejection.code } } : {}),
-        });
-        if (receipt) {
-          if (result.retryable) {
-            await measureCurrentInteractiveLatency("command-receipt-abandon", () => input.receipts.abandon(receipt));
-          } else {
-            await measureCurrentInteractiveLatency("command-receipt-complete", () => input.receipts.complete({
-              ...receipt, result, completedAt: request.requestedAt,
-            }));
+          if (claim.kind === "forbidden") {
+            return error("HOUSEHOLD_FORBIDDEN", { commandId: parsed.commandId });
           }
+          if (claim.kind === "payload-mismatch") {
+            return error("IDEMPOTENCY_PAYLOAD_MISMATCH", {
+              commandId: parsed.commandId,
+            });
+          }
+          if (claim.kind === "in-progress") {
+            return error("COMMAND_IN_PROGRESS", {
+              commandId: parsed.commandId,
+              retryable: true,
+            });
+          }
+          if (claim.kind === "completed") {
+            return claim.result.kind === "success"
+              ? { ...claim.result, commandId: parsed.commandId, replayed: true }
+              : { ...claim.result, commandId: parsed.commandId };
+          }
+
+          receipt = { receiptId, payloadHash };
         }
-        return result;
-      }
+
+        try {
+          const data = await measureCurrentInteractiveLatency("handler", () =>
+            handler.execute({
+              envelope: parsed,
+              principalUid,
+              ...(actor?.kind === "active" ? { actor: actor.actor } : {}),
+              ...(administrator !== undefined ? { administrator } : {}),
+              requestedAt: request.requestedAt,
+            }),
+          );
+          const result: HouseholdCommandResult = {
+            kind: "success",
+            commandId: parsed.commandId,
+            data,
+          };
+          if (receipt) {
+            await measureCurrentInteractiveLatency(
+              "command-receipt-complete",
+              () =>
+                input.receipts.complete({
+                  receiptId: receipt.receiptId,
+                  payloadHash: receipt.payloadHash,
+                  result: {
+                    ...result,
+                    data: householdCommandReceiptValue(data),
+                  },
+                  completedAt: request.requestedAt,
+                }),
+            );
+          }
+          return result;
+        } catch (caught) {
+          const rejection = caught instanceof HouseholdCommandRejection ? caught : undefined;
+          const result = error("COMMAND_FAILED", {
+            commandId: parsed.commandId,
+            retryable: rejection?.retryable ?? true,
+            ...(rejection ? { details: { domainCode: rejection.code } } : {}),
+          });
+          if (receipt) {
+            if (result.retryable) {
+              await measureCurrentInteractiveLatency("command-receipt-abandon", () => input.receipts.abandon(receipt));
+            } else {
+              await measureCurrentInteractiveLatency("command-receipt-complete", () => input.receipts.complete({
+                ...receipt, result, completedAt: request.requestedAt,
+              }));
+            }
+          }
+          return result;
+        }
+      });
     },
   };
 }

@@ -1,10 +1,10 @@
 import { PaymentExchangeRateReader } from "../adapters/http/paymentExchangeRateReader";
 import * as functions from "firebase-functions/v1";
 
-import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
+import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy/deviceOnly";
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { recordedEventId } from "../adapters/firebase/payment-capture/firebaseCaptureApproval";
-import { enqueueDeviceCapture } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
+import { enqueueDeviceCapture, runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCaptureInbox";
 import { applyDeviceCapture, DeviceReplayAccess, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
 import {
   CoalescingCaptureConfigurationQuery,
@@ -47,7 +47,9 @@ import type {
 } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/androidRawNotificationSubmissionInputPort";
 import type {
   CaptureEnvelopeInput,
+  CaptureSubmissionCommand,
   CaptureSubmissionInputPort,
+  CaptureSubmissionOutcome,
   CaptureSubmissionResult,
 } from "../contexts/payment-capture/android-payment-ingestion/application/ports/in/captureSubmissionInputPort";
 import { validateAndroidCaptureSource } from "../contexts/payment-capture/android-payment-ingestion/application/validateAndroidCaptureSource";
@@ -170,6 +172,15 @@ function captureActor(membership: Extract<CaptureMembershipResolution, { kind: "
   };
 }
 
+async function submitAndroid<T>(actor: CaptureApprovalActor, submit: () => Promise<T>) {
+  try {
+    return await runAsCaptureSender(db, actor, submit);
+  } catch (error) {
+    if (error instanceof CaptureMembershipLost) throw new CaptureCallableRejection("permission-denied", "ACTOR_MISMATCH");
+    throw error;
+  }
+}
+
 export function createCaptureSubmissionCallableHandler(input: {
   readonly memberships: CaptureMembershipResolver;
   readonly submissions: CaptureSubmissionInputPort;
@@ -210,11 +221,12 @@ export function createCaptureSubmissionCallableHandler(input: {
         };
       }
 
-      const outcome = await input.submissions.submit({
-        actor: captureActor(membership),
+      const actor = captureActor(membership);
+      const outcome = await submitAndroid(actor, () => input.submissions.submit({
+        actor,
         rootIdempotencyKey: envelope.observationId,
         envelope,
-      });
+      }));
       return responseFromOutcome(outcome);
     },
   };
@@ -250,11 +262,9 @@ export function createAndroidRawNotificationCallableHandler(input: {
         throw error;
       }
 
+      const actor = captureActor(membership);
       const outcome = await measureCurrentInteractiveLatency("handler", () =>
-        input.submissions.submit({
-          actor: captureActor(membership),
-          input: raw,
-        }),
+        submitAndroid(actor, () => input.submissions.submit({ actor, input: raw })),
       );
       return responseFromOutcome(outcome);
     },
@@ -296,26 +306,30 @@ function ledgerSubmissions(configuration: CaptureConfigurationQueryPort, access?
 // 기기 동반 요청에서만 호출한다. 기기가 돌려준 입력은 수신함과 대조한 뒤 기존 원장에 제출한다.
 export function replayDeviceCapture(actor: DeviceReplayActor, input: DeviceReplayInput) {
   const session = deviceWorkFor(actor.householdId);
-  if (!session || session.subject.uid !== actor.principalUid || session.subject.memberId !== actor.actingMemberId) {
+  if (!usesDeviceKey(actor.householdId) || !session || session.subject.uid !== actor.principalUid || session.subject.memberId !== actor.actingMemberId) {
     throw new CaptureMembershipLost();
   }
   return applyDeviceCapture(db, actor, input, async (command, access) => {
     const port = ledgerSubmissions(createFirebaseCaptureConfigurationQuery(), access);
     const outcome = await port.submit(command);
-    const result = outcome.kind === "success" && outcome.value.completion === "terminal" ? outcome.value.transactionResult : undefined;
-    const { paymentObservation, originChannel, balanceObservation } = command.envelope;
-    if (paymentObservation && result?.kind === "created" &&
-        (originChannel === "ios-shortcut" || /^\d{4}$/.test(paymentObservation.cardEvidence?.maskedToken ?? ""))) {
-      const downstreamKey = originChannel === "android-notification" && !balanceObservation
-        ? command.rootIdempotencyKey : paymentObservation.branchId;
-      const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
-      await dispatchDeviceNotification(actor.householdId, recordedEventId(actor.householdId, downstreamKey), result.transactionId);
-    } else if (result?.kind === "duplicate" && result.followUp.kind === "outboxQueued") {
-      const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
-      await dispatchDeviceNotification(actor.householdId, result.followUp.eventId, result.existingTransactionId);
-    }
+    await dispatchCaptureNotification(actor.householdId, command, outcome);
     return outcome;
   });
+}
+
+async function dispatchCaptureNotification(householdId: string, command: CaptureSubmissionCommand, outcome: CaptureSubmissionOutcome) {
+  const result = outcome.kind === "success" && outcome.value.completion === "terminal" ? outcome.value.transactionResult : undefined;
+  const { paymentObservation, originChannel, balanceObservation } = command.envelope;
+  if (paymentObservation && result?.kind === "created" &&
+      (originChannel === "ios-shortcut" || /^\d{4}$/.test(paymentObservation.cardEvidence?.maskedToken ?? ""))) {
+    const downstreamKey = originChannel === "android-notification" && !balanceObservation
+      ? command.rootIdempotencyKey : paymentObservation.branchId;
+    const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
+    await dispatchDeviceNotification(householdId, recordedEventId(householdId, downstreamKey), result.transactionId);
+  } else if (result?.kind === "duplicate" && result.followUp.kind === "outboxQueued") {
+    const { dispatchDeviceNotification } = await import("./firebaseNotificationOutbox");
+    await dispatchDeviceNotification(householdId, result.followUp.eventId, result.existingTransactionId);
+  }
 }
 
 export function createFirebaseCaptureSubmissionPort(
@@ -325,19 +339,21 @@ export function createFirebaseCaptureSubmissionPort(
   return {
     async submit(command, credentialId) {
       const { actor, envelope } = command;
-      if (actor?.householdId && isDeviceOnlyHousehold(actor.householdId)) {
+      if (actor?.householdId && usesDeviceKey(actor.householdId)) {
         return saveDeviceCapture(command, credentialId);
-      }
-      if (envelope.originChannel !== "android-notification" || !envelope.paymentObservation) {
-        return ledgerSubmissions(configuration).submit(command);
       }
       if (!actor) return { kind: "Unauthenticated", code: "AUTH_REQUIRED" };
       try {
-        const access = new FirebaseCaptureWriteAccess(captureMemberships, actor);
+        const androidPayment = envelope.originChannel === "android-notification" && envelope.paymentObservation;
+        const access = androidPayment ? new FirebaseCaptureWriteAccess(captureMemberships, actor) : undefined;
         const submit = () => ledgerSubmissions(configuration, access).submit(command);
-        return envelope.paymentObservation.observationType === "approval"
+        const outcome = androidPayment && androidPayment.observationType === "approval"
           ? await withQuickEditCategories(db, actor, submit)
           : await submit();
+        if (actor.householdId && isKmsAccountRequest(actor.householdId)) {
+          await dispatchCaptureNotification(actor.householdId, command, outcome);
+        }
+        return outcome;
       } catch (error) {
         if (error instanceof CaptureMembershipLost) return { kind: "Forbidden", code: "ACTOR_MISMATCH" };
         throw error;
@@ -393,7 +409,7 @@ const rawNotificationSubmissionHandler =
       clock: { now: () => new Date().toISOString() },
       configurationPrefetch: {
         prefetch(input) {
-          if (!isDeviceOnlyHousehold(input.householdId)) captureConfiguration.prefetch(input);
+          if (!usesDeviceKey(input.householdId)) captureConfiguration.prefetch(input);
         },
       },
       exchangeRates: new PaymentExchangeRateReader(),
