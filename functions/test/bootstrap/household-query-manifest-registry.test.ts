@@ -31,7 +31,7 @@ describe("household query runtime registry", () => {
     );
     expect([...registry].filter(([, handler]) => !handler.permitsAdministrator).map(([name]) => name))
       .toEqual(["privacy.open-fields.v1", "ledger.get-home-month.v1", "ledger.get-search-page.v1",
-        "ledger.get-range-page.v1", "shortcut.get-credential-status.v1",
+        "ledger.get-range-page.v1", "ledger.report-read-timing.v1", "shortcut.get-credential-status.v1",
         "reporting.get-asset-history.v1", "reporting.get-dividend-year.v1"]);
     expect([...registry].filter(([, handler]) => handler.usesExternalQueryQuota).map(([name]) => name))
       .toEqual([

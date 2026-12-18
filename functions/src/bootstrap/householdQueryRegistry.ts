@@ -20,6 +20,7 @@ import { createAccessHouseholdQueryHandlers } from "./queries/accessHouseholdQue
 import { privateFieldsQuery } from "./queries/privateFieldsQuery";
 import { homeMonthQuery } from "./queries/homeMonthQuery";
 import { searchPageQuery } from "./queries/searchPageQuery";
+import { ledgerReadTimingQuery } from "./queries/ledgerReadTimingQuery";
 import { HouseholdQueryRejection, requireHouseholdReadScope } from "./queries/householdQuery";
 
 export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
@@ -54,6 +55,7 @@ export function createFirebaseHouseholdQueryRegistry(db: firestore.Firestore) {
     ["ledger.get-home-month.v1", homeMonthQuery(db)],
     ["ledger.get-search-page.v1", searchPageQuery(db)],
     ["ledger.get-range-page.v1", searchPageQuery(db, "range")],
+    ["ledger.report-read-timing.v1", ledgerReadTimingQuery],
     [
       "ledger.get-transaction.v1",
       {
