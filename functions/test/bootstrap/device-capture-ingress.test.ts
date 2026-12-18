@@ -232,7 +232,7 @@ describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
     } }, context);
     await submitAndroidRawNotification.run({ ...raw, observationId: "duplicate" }, context);
     expect(rows()).toHaveLength(2);
-    const ids = rows().sort((a, b) => Number(decode(a.path).amountInWon) - Number(decode(b.path).amountInWon))
+    const ids = [...rows()].sort((a, b) => Number(decode(a.path).amountInWon) - Number(decode(b.path).amountInWon))
       .map(entry => entry.path.split("/").at(-1));
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [], quickEditIds: ids });
     await expect(inboxPage()).resolves.toEqual({ action: "inbox", rows: [] });
