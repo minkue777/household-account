@@ -59,6 +59,32 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
     await expect(page.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' })).toContainText('12,720');
   }
   expect(sessions.size).toBe(2);
+  // 첫 화면의 기기 세션으로 검색과 통계를 읽을 때도 원문과 검색어는 전송하지 않습니다.
+  const pageResponse = (name: string) => page.waitForResponse(response => {
+    const req = response.request();
+    if (!req.url().endsWith('/executeHouseholdQuery') || req.method() !== 'POST') return false;
+    const { query, payload } = req.postDataJSON().data;
+    return query === name && payload.transactionType === 'expense';
+  });
+  const checkDevicePage = async (response: Awaited<ReturnType<typeof pageResponse>>) => {
+    expect(response.request().postDataJSON().data.payload.devicePublicKey).toEqual(expect.any(String));
+    expect(response.request().postData()).not.toContain('확인 서점');
+    const value = (await response.json()).result.result.value;
+    expect(value).toMatchObject({ kind: 'device', scanned: 1, nextAfterId: null, sealedKeys: { version: 1 } });
+    expect(value.transactions[0].fields.amountInWon).toBe(original.mapValue!.fields!.amountInWon.stringValue);
+    expect(value.transactions[0].data).not.toHaveProperty('amountInWon');
+    expect(JSON.stringify(value)).not.toContain('세션 확인 서점');
+  };
+  const searchPage = pageResponse('ledger.get-search-page.v1');
+  await page.getByRole('button', { name: '검색', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '지출 검색' });
+  await dialog.getByPlaceholder('지출처명, 메모, 카드명, 태그 검색').fill('확인 서점');
+  await expect(dialog.getByText('1건 · 12,720원', { exact: true })).toBeVisible();
+  await checkDevicePage(await searchPage);
+  const statsPage = pageResponse('ledger.get-range-page.v1');
+  await page.goto('/stats');
+  await expect(page.getByLabel('총 지출', { exact: true })).toHaveText('12,720원');
+  await checkDevicePage(await statsPage);
   const after = await readHouse();
   expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect(after).not.toHaveProperty('devicePilotKey');

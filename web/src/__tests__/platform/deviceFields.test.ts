@@ -37,6 +37,22 @@ const first = item('households/alpha/ledgerTransactions/1', { amountInWon: 9100 
 const second = item('households/alpha/ledgerTransactions/2', { amountInWon: 3000 });
 const keys = async (salts: Fields[]) => sealFieldKeys(master, householdId, recipient, salts);
 
+it('동봉된 키로 1,000건을 순서대로 열며 일반 키 요청의 100건 제한과 페이지 무결성을 유지한다', async () => {
+  const rows = Array.from({ length: 1000 }, (_, i) =>
+    item('households/alpha/ledgerTransactions/' + i, { amountInWon: i + 1 }));
+  const sealed = await keys(rows.map(({ path, fields }) => ({
+    path, fields: { amountInWon: Buffer.from(fields.amountInWon, 'base64').subarray(0, 16).toString('base64') },
+  })));
+  const opened = await openDeviceFields(householdId, device, rows, sealed);
+  expect(opened.items).toEqual(rows.map((_, i) => ({ amountInWon: i + 1 })));
+  const fetch = jest.fn(keys);
+  await expect(openDeviceFields(householdId, device, rows.slice(0, 101), fetch)).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(openDeviceFields(householdId, device, rows.slice(1), sealed)).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  await expect(openDeviceFields(householdId, device, [first], await keys([]))).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  await expect(openDeviceFields(householdId, device, [], await keys([]))).resolves.toEqual({ items: [] });
+}, 30_000);
+
 it('서버에 경로와 필드별 salt만 전달하고 가구·레거시 문서의 JSON과 시각을 요청 순서로 복원한다', async () => {
   const when = new Date('2026-12-18T00:00:00.125Z');
   const values = [

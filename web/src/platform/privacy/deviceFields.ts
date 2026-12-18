@@ -19,8 +19,7 @@ function prepare(householdId: string, { path, fields }: Fields) {
     // privateFieldsV1 = salt(16) + IV(12) + 암호문 + 인증 태그(16)
     const bytes = decodeDeviceBase64(value);
     if (bytes.length <= 44) throw new Error();
-    const salt = btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))));
-    return { name, bytes, salt };
+    return { name, bytes };
   });
   return { path, encrypted };
 }
@@ -29,15 +28,17 @@ export async function openDeviceFields(
   householdId: string,
   device: { keyId: string; key: CryptoKey },
   items: Fields[],
-  fetchKeys: (salts: Fields[]) => Promise<SealedPayload | undefined>,
+  keys: SealedPayload | ((salts: Fields[]) => Promise<SealedPayload | undefined>),
 ): Promise<{ items: Record<string, unknown>[] }> {
   try {
     if (!householdId.trim() || /[\/\0]/.test(householdId) || householdId === '.' || householdId === '..'
       || !/^[0-9a-f]{64}$/.test(device.keyId) || device.key.type !== 'private' || device.key.extractable
-      || !Array.isArray(items) || !items.length || items.length > 100) throw new Error();
+      || !Array.isArray(items) || (typeof keys === 'function' ? !items.length || items.length > 100 : items.length > 1000)) throw new Error();
     const prepared = items.map(item => prepare(householdId, item));
-    const sealed = await fetchKeys(prepared.map(({ path, encrypted }) => ({
-      path, fields: Object.fromEntries(encrypted.map(({ name, salt }) => [name, salt])),
+    // 검색·통계 페이지에는 세션 공개키로 보호한 필드 키가 동봉되어 있습니다.
+    const sealed = typeof keys !== 'function' ? keys : await keys(prepared.map(({ path, encrypted }) => ({
+      path, fields: Object.fromEntries(encrypted.map(({ name, bytes }) =>
+        [name, btoa(String.fromCharCode(...Array.from(bytes.subarray(0, 16))))])),
     })));
     if (sealed?.version !== 1 || sealed.keyId !== device.keyId) throw new Error();
     const maps = await openDevicePayload(device.key, householdId, 'field-keys', sealed);
@@ -45,7 +46,7 @@ export async function openDeviceFields(
 
     const encoder = new TextEncoder();
     const decoder = new TextDecoder('utf-8', { fatal: true });
-    const opened = await Promise.all(prepared.map(async ({ path, encrypted }, index) => {
+    const open = async ({ path, encrypted }: ReturnType<typeof prepare>, index: number) => {
       const map = maps[index];
       if (!map || typeof map !== 'object' || Array.isArray(map) || Object.keys(map).length !== encrypted.length) {
         throw new Error();
@@ -72,7 +73,12 @@ export async function openDeviceFields(
         }
       }
       return values;
-    }));
+    };
+    // 한 번에 수천 개의 WebCrypto 작업을 만들지 않고 입력 순서를 유지합니다.
+    const opened: Record<string, unknown>[] = [];
+    for (let i = 0; i < prepared.length; i += 100) {
+      opened.push(...await Promise.all(prepared.slice(i, i + 100).map((item, j) => open(item, i + j))));
+    }
     return { items: opened };
   } catch (error) {
     // 권한·세션 복구에는 분류 코드만 사용합니다.

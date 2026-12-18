@@ -6,10 +6,10 @@ export const HOUSEHOLD_QUERY_RESPONSE_CONTRACT_VERSION =
 
 export interface HouseholdQueryPayloads {
   'ledger.get-home-month.v1': { month: string };
-  'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string };
+  'ledger.get-search-page.v1': { transactionType: 'expense' | 'income'; afterId?: string; devicePublicKey?: string };
   'ledger.get-range-page.v1': {
     startDate: string; endDate: string; transactionType: 'expense' | 'income' | 'all';
-    afterDate?: string; afterId?: string;
+    afterDate?: string; afterId?: string; devicePublicKey?: string;
   };
   'shortcut.get-credential-status.v1': Record<string, never>;
   'reporting.get-asset-history.v1': { endDate: string; afterDate?: string; afterId?: string };
@@ -87,14 +87,23 @@ export interface ProtectedHomeMonth {
   balances: Array<{ id: string; data: Record<string, unknown> }>;
 }
 
+export interface DeviceLedgerPage {
+  kind: 'device';
+  transactions: Array<{ id: string; data: Record<string, unknown>; fields: Record<string, string> }>;
+  sealedKeys: import('@/platform/privacy/deviceKeys').SealedPayload;
+  scanned: number;
+  nextAfterId: string | null;
+  nextAfterDate?: string | null;
+}
+
 export interface HouseholdQueryResults {
   'ledger.get-home-month.v1': ProtectedHomeMonth | { kind: 'fallback' };
-  'ledger.get-search-page.v1': {
+  'ledger.get-search-page.v1': DeviceLedgerPage | {
     kind: 'ready';
     transactions: Array<{ id: string; data: Record<string, unknown> }>;
     nextAfterId: string | null;
   } | { kind: 'fallback' };
-  'ledger.get-range-page.v1': {
+  'ledger.get-range-page.v1': DeviceLedgerPage | {
     kind: 'ready';
     transactions: ProtectedHomeMonth['transactions'];
     scanned: number;

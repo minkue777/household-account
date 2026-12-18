@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useLedgerHomeReadiness } from '@/features/ledger/useLedgerHomeReadiness';
 import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
@@ -83,8 +83,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const recoverable = unsaved.find(item => item.session === session);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
-  const [selectedCurrencyType, setSelectedCurrencyType] = useState<string | null>(null);
   const [autoEditExpenseId, setAutoEditExpenseId] = useState<string | null>(null);
   const [incomeSummaryMode, setIncomeSummaryMode] = useState<'monthly' | 'yearly' | null>(null);
   const { configuration: homeSummaryConfig, ready: preferencesReady, error: preferencesError } = useHomePreferences();
@@ -202,20 +200,6 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
     setCurrentMonth(newMonth);
     setSelectedDate(null);
   };
-
-  const selectedCategoryExpenses = useMemo(() => {
-    if (!selectedCategory) return [];
-    return expenses
-      .filter((expense) => expense.category === selectedCategory)
-      .sort((left, right) => right.date.localeCompare(left.date));
-  }, [expenses, selectedCategory]);
-
-  const localCurrencyExpenses = useMemo(() => {
-    if (!selectedCurrencyType || selectedCurrencyType === 'legacy-unknown') return [];
-    return expenses
-      .filter(expense => expense.localCurrencyType === selectedCurrencyType)
-      .sort((left, right) => right.date.localeCompare(left.date));
-  }, [expenses, selectedCurrencyType]);
 
   const handleMonthlyIncomeClick = () => {
     if (!isIncome) {
@@ -386,7 +370,8 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         )}
 
         <div className={`grid gap-x-6 gap-y-5 ${isIncome ? '' : 'lg:grid-cols-4'}`}>
-          <BalanceCards
+          <LedgerBalanceCards
+            key={householdKey}
             currentYear={currentYear}
             currentMonth={currentMonth}
             expenses={expenses}
@@ -404,7 +389,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             className={isIncome
               ? 'order-1'
               : 'order-1 lg:col-span-3 lg:col-start-2 lg:row-start-1'}
-            onLocalCurrencyClick={isIncome ? undefined : setSelectedCurrencyType}
+            onExpenseClick={openExpense}
             onMonthlyIncomeClick={isIncome ? handleMonthlyIncomeClick : undefined}
             onYearlyIncomeClick={isIncome ? handleYearlyIncomeClick : undefined}
           />
@@ -432,7 +417,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
               : 'order-3 min-w-0 lg:col-span-3 lg:col-start-2 lg:row-start-3'}
             >
               <ExpenseDetail
-                key={`${householdKey}-${transactionType}-${selectedDate}`}
+                key={`${householdKey}-${transactionType}`}
                 date={selectedDate}
                 expenses={selectedDateExpenses}
                 dayTotal={serverSnapshotReady ? selectedDay?.total ?? 0 : undefined}
@@ -452,51 +437,17 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
           )}
 
           {!isIncome && (
-            <div className="ledger-summary-card ledger-category-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
-              <h3 className="winter-category-title font-bold leading-[23px] tracking-[-0.035em]">{currentMonth}월 카테고리별 지출</h3>
-              {isLoading || categoriesLoading || expenses.length > 0 ? (
-                <CategorySummary
-                  expenses={expenses}
-                  ledgerLoading={isLoading}
-                  onCategoryClick={setSelectedCategory}
-                />
-              ) : (
-                <div className="py-4 text-center text-slate-400">
-                  {readError
-                    ? '가계부를 불러오지 못했습니다.'
-                    : '데이터가 없습니다'}
-                </div>
-              )}
-            </div>
+            <LedgerCategorySummary
+              key={`categories-${householdKey}`}
+              currentMonth={currentMonth}
+              expenses={expenses}
+              loading={isLoading || categoriesLoading}
+              failed={!!readError}
+              onExpenseClick={openExpense}
+            />
           )}
         </div>
       </div>
-
-      {!isIncome && selectedCategory && (
-        <CategoryDetailModal
-          category={selectedCategory}
-          expenses={selectedCategoryExpenses}
-          currentMonth={currentMonth}
-          onClose={() => setSelectedCategory(null)}
-          onExpenseClick={(expense) => {
-            setSelectedCategory(null);
-            openExpense(expense);
-          }}
-          transactionType={transactionType}
-        />
-      )}
-
-      {!isIncome && selectedCurrencyType && (
-        <LocalCurrencyModal
-          expenses={localCurrencyExpenses}
-          currentMonth={currentMonth}
-          onClose={() => setSelectedCurrencyType(null)}
-          onExpenseClick={(expense) => {
-            setSelectedCurrencyType(null);
-            openExpense(expense);
-          }}
-        />
-      )}
 
       {isIncome && incomeSummaryMode && (
         <IncomeSummaryModal
@@ -512,5 +463,66 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
         />
       )}
     </main>
+  );
+}
+
+// 버튼을 누르거나 키보드로 접근할 때만 준비합니다. 실패하면 실제 열 때 다시 요청합니다.
+const prepareCurrency = () => { void LocalCurrencyModal.preload().catch(() => {}); };
+const prepareCategory = () => { void CategoryDetailModal.preload().catch(() => {}); };
+
+// 상세를 열고 닫을 때 달력·날짜별 내역·나머지 홈은 다시 그리지 않습니다.
+function LedgerBalanceCards({ onExpenseClick, ...props }: ComponentProps<typeof BalanceCards> & {
+  onExpenseClick: (expense: Expense) => void;
+}) {
+  const [currency, select] = useState<string | null>(null);
+  const canOpen = props.transactionType === 'expense';
+  return <>
+    <BalanceCards {...props} onLocalCurrencyIntent={prepareCurrency} onLocalCurrencyClick={canOpen ? select : undefined} />
+    {canOpen && currency && (
+      <LocalCurrencyModal
+        currencyType={currency}
+        expenses={props.expenses}
+        currentMonth={props.currentMonth}
+        onClose={() => select(null)}
+        onExpenseClick={expense => { select(null); onExpenseClick(expense); }}
+      />
+    )}
+  </>;
+}
+
+function LedgerCategorySummary({ expenses, currentMonth, loading, failed, onExpenseClick }: {
+  expenses: Expense[];
+  currentMonth: number;
+  loading: boolean;
+  failed: boolean;
+  onExpenseClick: (expense: Expense) => void;
+}) {
+  const [category, select] = useState<Category | null>(null);
+  return (
+    <div className="ledger-summary-card ledger-category-card order-4 min-w-0 self-start lg:col-start-1 lg:row-span-3 lg:row-start-1">
+      <h3 className="winter-category-title font-bold leading-[23px] tracking-[-0.035em]">{currentMonth}월 카테고리별 지출</h3>
+      {loading || expenses.length > 0 ? (
+        <CategorySummary
+          expenses={expenses}
+          ledgerLoading={loading}
+          onCategoryIntent={prepareCategory}
+          onCategoryClick={select}
+        />
+      ) : (
+        <div className="py-4 text-center text-slate-400">
+          {failed ? '가계부를 불러오지 못했습니다.' : '데이터가 없습니다'}
+        </div>
+      )}
+      {category && (
+        <CategoryDetailModal
+          category={category}
+          expenses={expenses}
+          currentMonth={currentMonth}
+          onClose={() => select(null)}
+          onExpenseClick={expense => { select(null); onExpenseClick(expense); }}
+          transactionType="expense"
+        />
+      )}
+    </div>
   );
 }

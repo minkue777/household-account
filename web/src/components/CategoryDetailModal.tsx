@@ -28,15 +28,19 @@ export default function CategoryDetailModal({
   const { getCategoryLabel, getCategoryColor, getCategoryBudget } = useCategoryContext();
   const label = getCategoryLabel(category);
   const color = getCategoryColor(category);
-  const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const budget = transactionType === 'expense' ? getCategoryBudget(category) ?? 0 : 0;
-  const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, budget);
+  let total = 0;
+  let count = 0;
   const days = new Map<string, Expense[]>();
   for (const expense of expenses) {
+    if (expense.category !== category) continue;
+    total += expense.amount;
+    count++;
     const group = days.get(expense.date);
     if (group) group.push(expense);
     else days.set(expense.date, [expense]);
   }
+  const budget = transactionType === 'expense' ? getCategoryBudget(category) ?? 0 : 0;
+  const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, budget);
 
   return (
     <Portal>
@@ -56,7 +60,7 @@ export default function CategoryDetailModal({
               <CategoryBadge label={label} color={color} round />
               <div className="min-w-0">
                 <h3 className="truncate text-lg font-semibold">{label}</h3>
-                <p className="text-sm tabular-nums text-emerald-50">{currentMonth}월 · {expenses.length}건</p>
+                <p className="text-sm tabular-nums text-emerald-50">{currentMonth}월 · {count}건</p>
               </div>
             </div>
             <div aria-hidden="true" className="winter-dialog-ornaments" />
@@ -94,7 +98,7 @@ export default function CategoryDetailModal({
           </div>
 
           <div className="divide-y divide-[#e6edf1] overflow-y-auto overscroll-contain pl-4 pr-3">
-            {Array.from(days, ([date, entries]) => {
+            {Array.from(days).sort(([a], [b]) => b.localeCompare(a)).map(([date, entries]) => {
               const day = new Date(date);
               const weekday = day.getUTCDay();
               const dayColor = weekday === 0 ? 'bg-rose-50 text-rose-700'

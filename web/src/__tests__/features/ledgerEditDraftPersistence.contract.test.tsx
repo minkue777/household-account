@@ -285,6 +285,27 @@ describe('홈 원장 편집의 낙관적 목록 변경과 초안 수명', () => 
     expect(mockDeleteExpense.mock.calls).toEqual([[original.id, 7], [original.id, 7]]);
   });
 
+  test('같은 달의 다른 날짜를 고르면 상세 제목과 추가 버튼을 유지하고 거래와 합계를 함께 바꾼다', async () => {
+    mockExpenses = [original, { ...original, id: 'another', date: '2026-09-18', merchant: '다음 날 거래', amount: 7_300 }];
+    render(<LedgerPage transactionType="expense" />);
+    fireEvent.click(screen.getByRole('button', { name: '17일' }));
+    const title = await screen.findByRole('heading', { name: '9월 17일 (목)' });
+    const add = screen.getByRole('button', { name: '지출 추가' });
+    const total = screen.getByLabelText('하루 지출 합계');
+    expect(total).toHaveTextContent('10,000원');
+
+    fireEvent.click(screen.getByRole('button', { name: '18일' }));
+    expect(screen.getByRole('heading', { name: '9월 18일 (금)' })).toBe(title);
+    expect(screen.getByRole('button', { name: '지출 추가' })).toBe(add);
+    expect(total).toHaveTextContent('7,300원');
+    expect(screen.getByText('다음 날 거래')).toBeVisible();
+    expect(screen.queryByText(original.merchant)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '18일' }));
+    expect(title).not.toBeInTheDocument();
+    expect(screen.queryByText('다음 날 거래')).not.toBeInTheDocument();
+  });
+
   test('사용자가 다른 날짜로 이동하면 기존 선택 거래와 편집창을 남기지 않는다', async () => {
     await openEditor();
     fireEvent.click(screen.getByRole('button', { name: '18일' }));

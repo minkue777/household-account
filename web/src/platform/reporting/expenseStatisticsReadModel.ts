@@ -3,6 +3,7 @@ import { readStatisticsPages } from './readStatisticsPages';
 import { getClientSessionScope, requireClientSessionScope } from '@/composition/clientSessionScope';
 import { mapExpenseReadData } from '@/features/ledger/application/ledgerExpenseMapping';
 import { readProtectedLedgerRange } from '@/features/ledger/application/ledgerRangeRead';
+import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
 import { isVisibleLedgerReadDocument } from '@/features/ledger/application/ledgerReadVisibility';
 import { requestMembershipResolution } from '@/features/access-household/application/membershipResolutionRecovery';
 import { requestRemoteSessionRecovery } from '@/platform/functions-api/firebaseCallableRecovery';
@@ -19,6 +20,10 @@ export async function readExpenseStatistics(startDate: string, endDate: string, 
       || active.accessMode !== scope.accessMode) throw new Error('STATISTICS_SESSION_CHANGED');
     options.assertCurrent?.();
   };
+  if (deviceBindings.has(scope) || preparingDevice(scope)) {
+    const { readDeviceLedger } = await import('@/features/ledger/application/deviceLedgerRead');
+    return readDeviceLedger(scope, 'expense', assertCurrent, { startDate, endDate });
+  }
   const expenses: Expense[] = [];
   const add = (id: string, data: Record<string, unknown>) => {
     if (!isVisibleLedgerReadDocument(data) || (data.transactionType ?? 'expense') !== 'expense') return;

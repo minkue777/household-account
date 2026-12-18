@@ -46,15 +46,50 @@ interface ExpenseDetailProps {
   transactionType: TransactionType;
 }
 
-export default function ExpenseDetail({
-  date,
+const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+
+export default function ExpenseDetail(props: ExpenseDetailProps) {
+  const { date, expenses, dayTotal, transactionType, onAddExpense } = props;
+  const dateValue = new Date(date);
+  const showDayTotal = transactionType === 'expense' && dayTotal !== undefined;
+  return (
+    <div className="ledger-summary-card">
+      <div className="winter-day-title flex flex-wrap items-center gap-x-2">
+        <h3 className="font-bold tracking-tight">
+          {dateValue.getUTCMonth() + 1}월 {dateValue.getUTCDate()}일 ({weekdays[dateValue.getUTCDay()]})
+        </h3>
+        {showDayTotal && (
+          <span className="text-[13px] font-medium">{expenses.length}건</span>
+        )}
+        <div className="winter-day-actions flex grow items-center">
+          {showDayTotal && (
+            <output aria-label="하루 지출 합계" className="font-semibold max-[347px]:text-[15px]">
+              {dayTotal.toLocaleString()}원
+            </output>
+          )}
+          {onAddExpense && (
+            <button
+              onClick={onAddExpense}
+              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg [@media(hover:hover)]:hover:bg-white/20"
+              aria-label={transactionType === 'income' ? '수입 추가' : '지출 추가'}
+            >
+              <Plus className="h-5 w-5" strokeWidth={1.8} />
+            </button>
+          )}
+        </div>
+      </div>
+      {/* 제목과 장식은 유지하고 편집·분리·드래그 상태만 날짜별로 초기화합니다. */}
+      <DayTransactions key={date} {...props} />
+    </div>
+  );
+}
+
+function DayTransactions({
   expenses,
-  dayTotal,
   availableTags,
   onTagClick,
   onExpenseUpdate,
   onDelete,
-  onAddExpense,
   onSplitExpense,
   onMergeExpenses,
   onUnmergeExpense,
@@ -63,9 +98,7 @@ export default function ExpenseDetail({
   transactionType,
 }: ExpenseDetailProps) {
   const { showAlert } = useAppDialog();
-  const isIncome = transactionType === 'income';
-  const showDayTotal = !isIncome && dayTotal !== undefined;
-  const transactionLabel = isIncome ? '수입' : '지출';
+  const transactionLabel = transactionType === 'income' ? '수입' : '지출';
   // A pending date change or deletion can remove the row from this day's source.
   // Keep the selected transaction until the editor explicitly closes.
   const { expense: editingExpense, selectExpense: setEditingExpense, editorKey } = useExpenseEditor();
@@ -136,37 +169,8 @@ export default function ExpenseDetail({
     });
   };
 
-  const formatDate = (dateStr: string) => {
-    const dateValue = new Date(dateStr);
-    const days = ['일', '월', '화', '수', '목', '금', '토'];
-    return `${dateValue.getUTCMonth() + 1}월 ${dateValue.getUTCDate()}일 (${days[dateValue.getUTCDay()]})`;
-  };
-
   return (
-    <div className="ledger-summary-card">
-      <div className="winter-day-title flex flex-wrap items-center gap-x-2">
-        <h3 className="font-bold tracking-tight">{formatDate(date)}</h3>
-        {showDayTotal && (
-          <span className="text-[13px] font-medium">{expenses.length}건</span>
-        )}
-        <div className="winter-day-actions flex grow items-center">
-          {showDayTotal && (
-            <output aria-label="하루 지출 합계" className="font-semibold max-[347px]:text-[15px]">
-              {dayTotal.toLocaleString()}원
-            </output>
-          )}
-          {onAddExpense && (
-            <button
-              onClick={onAddExpense}
-              className="-mr-3 grid h-11 w-11 place-items-center rounded-lg [@media(hover:hover)]:hover:bg-white/20"
-              aria-label={`${transactionLabel} 추가`}
-            >
-              <Plus className="h-5 w-5" strokeWidth={1.8} />
-            </button>
-          )}
-        </div>
-      </div>
-
+    <>
       {draggingExpenseId && (
         <div className="mb-2 rounded-lg bg-blue-100 px-3 py-1.5 text-center text-xs text-blue-700">
           다른 항목 위에 놓으면 합쳐집니다
@@ -279,6 +283,6 @@ export default function ExpenseDetail({
           onSave={(splits) => onSplitExpense?.(splittingExpense, splits)}
         />
       )}
-    </div>
+    </>
   );
 }

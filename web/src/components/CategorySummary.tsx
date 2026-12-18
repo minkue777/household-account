@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Category, Expense } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryBudgetProgress } from '@/features/category-budget/monthlyBudget';
@@ -8,12 +8,14 @@ import CategoryBudgetBar from './CategoryBudgetBar';
 
 interface CategorySummaryProps {
   expenses: Expense[];
+  onCategoryIntent?: () => void;
   onCategoryClick: (category: Category) => void;
   ledgerLoading?: boolean;
 }
 
-export default function CategorySummary({
+export default memo(function CategorySummary({
   expenses,
+  onCategoryIntent,
   onCategoryClick,
   ledgerLoading = false,
 }: CategorySummaryProps) {
@@ -60,6 +62,8 @@ export default function CategorySummary({
             type="button"
             key={category}
             className="block w-full pb-2 pt-[7px] text-left last:pb-[5px] [@media(hover:hover)]:hover:bg-slate-50"
+            onPointerDown={onCategoryIntent}
+            onFocus={onCategoryIntent}
             onClick={() => onCategoryClick(category)}
           >
             <span className="flex items-center gap-[5px] leading-[21px] lg:max-xl:flex-wrap">
@@ -97,4 +101,4 @@ export default function CategorySummary({
       })}
     </div>
   );
-}
+});

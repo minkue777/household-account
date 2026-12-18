@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Calendar, CalendarDays, ChevronRight, CreditCard, Wallet, type LucideIcon } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import type { LocalCurrencyBalance } from '@/lib/balanceService';
@@ -21,6 +21,7 @@ interface BalanceCardsProps {
   sourceErrors?: Partial<Record<HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome', boolean>>;
   localCurrencyReady?: boolean;
   className?: string;
+  onLocalCurrencyIntent?: () => void;
   onLocalCurrencyClick?: (currencyType: string) => void;
   onMonthlyIncomeClick?: (expenses: Expense[]) => void;
   onYearlyIncomeClick?: () => void;
@@ -34,7 +35,7 @@ interface SummaryCardContent {
   onClick?: () => void;
 }
 
-export default function BalanceCards({
+export default memo(function BalanceCards({
   currentYear,
   currentMonth,
   expenses,
@@ -47,6 +48,7 @@ export default function BalanceCards({
   sourceErrors = {},
   localCurrencyReady = true,
   className = '',
+  onLocalCurrencyIntent,
   onLocalCurrencyClick,
   onMonthlyIncomeClick,
   onYearlyIncomeClick,
@@ -100,6 +102,7 @@ export default function BalanceCards({
       {cards.some(card => sourceErrors[card.key]) && <p role="status" className="col-span-2 text-xs text-red-600">일부 카드 정보를 불러오지 못했습니다.</p>}
       {cards.map(({ key, label, icon: Icon, value, onClick }, index) => {
         const open = sourceErrors[key] ? undefined : onClick;
+        const prepare = open && key === 'localCurrencyBalance' ? onLocalCurrencyIntent : undefined;
         const Card = open ? 'button' : 'div';
         const display = sourceErrors[key] ? '조회 실패' : value;
         const pending = display === '-';
@@ -111,6 +114,8 @@ export default function BalanceCards({
             className="balance-card-glass"
             data-illustrated={amount !== null || pending}
             disabled={open ? pending : undefined}
+            onPointerDown={prepare}
+            onFocus={prepare}
             onClick={open}
             type={open ? 'button' : undefined}
           >
@@ -134,4 +139,4 @@ export default function BalanceCards({
       })}
     </div>
   );
-}
+});

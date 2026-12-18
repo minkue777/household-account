@@ -214,10 +214,10 @@ export default function Calendar({
               key={day}
               data-testid={`calendar-day-${dateStr}`}
               onClick={() => onDateClick(dateStr)}
-              className={`h-11 md:h-28 p-0.5 md:p-1.5 cursor-pointer m-[1px] rounded-lg ${
+              className={`h-11 md:h-28 p-0.5 md:p-1.5 cursor-pointer touch-manipulation m-[1px] rounded-lg [-webkit-tap-highlight-color:transparent] ${
                 isSelected
                   ? 'bg-blue-50 ring-2 ring-blue-400/50 shadow-sm'
-                  : 'hover:bg-slate-50/80'
+                  : '[@media(hover:hover)]:hover:bg-slate-50/80'
               }`}
             >
               {/* 모바일: 날짜 + 금액만 세로 배치 */}

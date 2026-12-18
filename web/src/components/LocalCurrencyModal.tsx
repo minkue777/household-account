@@ -6,6 +6,7 @@ import { Expense } from '@/types/expense';
 import ExpenseCategoryBadge from './expense/ExpenseCategoryBadge';
 
 interface LocalCurrencyModalProps {
+  currencyType: string;
   expenses: Expense[];
   currentMonth: number;
   onClose: () => void;
@@ -13,11 +14,15 @@ interface LocalCurrencyModalProps {
 }
 
 export default function LocalCurrencyModal({
-  expenses,
+  currencyType,
+  expenses: monthlyExpenses,
   currentMonth,
   onClose,
   onExpenseClick,
 }: LocalCurrencyModalProps) {
+  const expenses = currencyType === 'legacy-unknown' ? [] : monthlyExpenses
+    .filter(expense => expense.localCurrencyType === currencyType)
+    .sort((left, right) => right.date.localeCompare(left.date));
   const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
     <ModalOverlay onClose={onClose}>

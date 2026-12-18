@@ -1,5 +1,6 @@
 import { requireClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { getMemberProtectionHint } from '@/platform/read-model/protectedHome';
+import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
 import type { Expense, TransactionType } from '@/types/expense';
 import { compareLedgerTransactions } from '../domain/ledgerTransactionOrder';
 import { createExpenseSearchMatcher } from '../domain/expenseSearchMatcher';
@@ -114,6 +115,11 @@ function getExpenseSearchWindow(
     || (!searchWindow.transactionType && transactionType === 'expense'))) return searchWindow;
   const token = Symbol(windowId);
   const source = (async () => {
+    if (transactionType && (deviceBindings.has(scope) || preparingDevice(scope))) {
+      const { readDeviceLedger } = await import('./deviceLedgerRead');
+      const rows = await readDeviceLedger(scope, transactionType, () => assertActiveExpenseSearchWindow(token));
+      return rows.sort(compareLedgerTransactions);
+    }
     if (transactionType && await getMemberProtectionHint(scope)) {
       const rows = await readProtectedSearch(scope, token, transactionType);
       if (rows) return rows;
