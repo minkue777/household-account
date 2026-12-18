@@ -1,11 +1,69 @@
 import { expect, test, type Request } from '@playwright/test';
 import {
   callEmulatorFunction, commitFixture, createEmulatorAccount, createHouseholdThroughUi,
-  readExpenseDocuments, resetTestAccount,
+  readExpenseDocuments, readFirestoreCollection, resetTestAccount, writeFirestoreFixture,
 } from './emulator';
 import { documentId, openAddTransaction, openExpenseEdit, seoulDate } from './finance-helpers';
 import { rawNotification, samsungMessage, submitRaw } from './payment-helpers';
 import { documents, runScheduled } from './portfolio-helpers';
+
+test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 새 세션에서 읽는다', async ({ page, request }) => {
+  await resetTestAccount();
+  await commitFixture(request, [
+    { path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } },
+  ]);
+  const { householdId } = await createHouseholdThroughUi(page);
+  const add = await openAddTransaction(page);
+  await add.getByPlaceholder('가맹점명을 입력하세요').fill('세션 확인 서점');
+  await add.locator('input[type="number"]').fill('12720');
+  await add.locator('input[type="date"]').fill(seoulDate());
+  await add.getByRole('button', { name: '식비', exact: true }).click();
+  await add.getByRole('button', { name: '추가', exact: true }).click();
+  await expect.poll(() => readExpenseDocuments(request)).toHaveLength(1);
+  const [before] = await readExpenseDocuments(request);
+  const path = 'households/' + householdId + '/ledgerTransactions/' + documentId(before);
+  const original = before.fields!.privateFieldsV1;
+  expect(original.mapValue?.fields?.amountInWon?.stringValue).toBeTruthy();
+  const readHouse = async () => (await readFirestoreCollection(request, 'households'))
+    .find(doc => documentId(doc) === householdId)!.fields!;
+  const house = await readHouse();
+  expect(house.encryptedHouseholdKey?.stringValue).toBeTruthy();
+  await commitFixture(request, [{ path: 'operations/devicePrivacyPilot', value: { version: 1, householdId } }]);
+  await writeFirestoreFixture(request, 'households/' + householdId, { ...house, devicePilot: { booleanValue: true } });
+  await page.evaluate(() => localStorage.removeItem('household-account.signed-in-membership.v1'));
+
+  const sessions = new Set<string>();
+  for (let login = 0; login < 2; login++) {
+    await page.goto('about:blank');
+    const fields = page.waitForResponse(response => {
+      if (!response.url().endsWith('/executeHouseholdQuery') || response.request().method() !== 'POST') return false;
+      const query = response.request().postDataJSON().data;
+      return query.query === 'privacy.open-fields.v1' &&
+        query.payload.items.some((item: { path: string }) => item.path === path);
+    });
+    const visited = page.waitForResponse(response => response.url().endsWith('/syncDevicePrivacy') &&
+      response.request().method() === 'POST' && response.request().postDataJSON().data.action === 'visit');
+    await page.goto('/');
+    const response = await fields;
+    const payload = response.request().postDataJSON().data.payload;
+    expect(payload.devicePublicKey).toEqual(expect.any(String));
+    sessions.add(payload.devicePublicKey);
+    const sent = payload.items.find((item: { path: string }) => item.path === path);
+    expect(Buffer.from(sent.fields.amountInWon, 'base64')).toEqual(
+      Buffer.from(original.mapValue!.fields!.amountInWon.stringValue!, 'base64').subarray(0, 16));
+    const result = (await response.json()).result.result;
+    expect(result).toMatchObject({ kind: 'succeeded', value: { sealedKeys: { version: 1 } } });
+    expect(result.value).not.toHaveProperty('items');
+    expect((await (await visited).json()).result).toEqual({ action: 'visit', settled: true });
+    await page.getByTestId('calendar-day-' + seoulDate()).click();
+    await expect(page.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' })).toContainText('12,720');
+  }
+  expect(sessions.size).toBe(2);
+  const after = await readHouse();
+  expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
+  expect(after).not.toHaveProperty('devicePilotKey');
+  expect((await readExpenseDocuments(request))[0].fields?.privateFieldsV1).toEqual(original);
+});
 
 test('보호 가구는 예약 작업에서 확정한 배당금과 연간 집계를 자산 통계에서 읽는다', async ({ page, request }) => {
   await resetTestAccount();
