@@ -173,7 +173,7 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     expect((await database.collectionGroup("deviceAssetClosings").get()).empty).toBe(true);
   });
 
-  it("파일럿의 마감 원본과 활성 계좌 암호문을 한 번에 확정하고 실패 시 함께 되돌립니다", async () => {
+  it("미접속 날짜마다 자산 합계만 한 번 확정하고 이전 사본과의 충돌을 보존합니다", async () => {
     const key = randomBytes(32);
     const db = privacyFirestore(database, {
       wrap: async () => { throw new Error("UNEXPECTED_KEY_CREATION"); },
@@ -204,65 +204,75 @@ describeWithFirestoreEmulator("Firebase AssetSnapshot projector", () => {
     expect((await close("2026-07-20"))?.targets[0].outcome.kind).toBe("SKIPPED");
     const runs = await Promise.all([close("2026-07-21"), close("2026-07-21")]);
     expect(runs.map(run => run?.targets[0].outcome.kind).sort()).toEqual(["SKIPPED", "SUCCEEDED"]);
-    const original = (await closings.doc("2026-07-21").get()).data();
-    expect(original).toEqual({ localDate: "2026-07-21", privateFieldsV1: { closing: expect.any(String) } });
+    const history = household.collection("assetSnapshots");
+    const original = (await history.doc("2026-07-21").get()).data();
+    expect(original).toMatchObject({ finalized: true, privateFieldsV1: { total: expect.any(String) } });
     await db.doc(`${household.path}/assets/stock`).update({ currentBalance: 180, aggregateVersion: 2 });
     await db.doc(`${household.path}/assets/loan`).update({ lifecycleState: "deleted", aggregateVersion: 2 });
     await close("2026-07-22");
 
-    const days = await closings.orderBy("localDate").get();
+    const days = await history.where("localDate", ">=", "2026-07-21").orderBy("localDate").get();
     expect(days.docs.map(doc => doc.id)).toEqual(["2026-07-21", "2026-07-22"]);
+    expect((await closings.get()).empty).toBe(true);
     for (const doc of days.docs) {
-      expect(webReadablePrivatePath(doc.ref.path)).toBe(false);
+      const first = doc.id === "2026-07-21";
+      const total = first ? 70 : 180;
       const { privateFieldsV1 } = doc.data();
-      expect(doc.data()).toEqual({ localDate: doc.id, privateFieldsV1: { closing: expect.any(String) } });
-      const input = (await db.doc(doc.ref.path).get()).get("closing");
-      expect(openField(key, HOUSEHOLD_ID, doc.ref.path, "closing", privateFieldsV1.closing)).toEqual(input);
-      expect(() => openField(randomBytes(32), HOUSEHOLD_ID, doc.ref.path, "closing", privateFieldsV1.closing)).toThrow();
+      expect(doc.get("finalized")).toBe(true);
+      expect(doc.get("total")).toBeUndefined();
+      expect(Object.keys(privateFieldsV1).sort()).toEqual(["byOwnerRefKey", "byType", "financial", "total"]);
+      expect(openField(key, HOUSEHOLD_ID, doc.ref.path, "total", privateFieldsV1.total)).toBe(total);
+      expect(() => openField(randomBytes(32), HOUSEHOLD_ID, doc.ref.path, "total", privateFieldsV1.total)).toThrow();
+      const input = (await db.doc(doc.ref.path).get()).data();
       expect(input).toMatchObject({
         localDate: doc.id, calculatedAt: `${doc.id}T14:55:00.000Z`,
         ownerDisplayNames: { household: "가구" }, sourceCheckpoint: expect.any(String),
-        typeKeys: expect.arrayContaining(["stock", "loan"]),
+        byType: { stock: first ? 100 : 180, loan: first ? -30 : 0 },
+        byOwnerRefKey: { household: total }, total, financial: first ? 100 : 180,
       });
-      const stock = { assetId: "stock", type: "stock", ownerRef: common.ownerRef, lifecycleState: "active" };
-      const first = doc.id === "2026-07-21";
-      expect(input.assets).toHaveLength(first ? 2 : 1);
-      expect(input.assets).toContainEqual({ ...stock, currentBalance: first ? 100 : 180, aggregateVersion: first ? 1 : 2 });
-      if (first) expect(input.assets).toContainEqual({
-        assetId: "loan", type: "loan", ownerRef: common.ownerRef, lifecycleState: "active", currentBalance: 30, aggregateVersion: 1,
-      });
-      const canonical = await db.doc(`${household.path}/assetSnapshots/${doc.id}`).get();
-      expect(canonical.createTime?.isEqual(doc.createTime)).toBe(true);
-      expect(canonical.get("total")).toBe(first ? 70 : 180);
-      expect(canonical.get("sourceCheckpoint")).toBe(input.sourceCheckpoint);
+      expect(input?.sourceAssetVersions).toEqual(first ? { stock: 1, loan: 1 } : { stock: 2 });
+      expect(input).not.toHaveProperty("assets");
     }
     const replay = await close("2026-07-21");
     expect(replay?.targets[0].outcome).toEqual({ kind: "SKIPPED", receipt: "SNAPSHOT_REPLAYED" });
-    expect((await closings.doc("2026-07-21").get()).data()).toEqual(original);
+    expect((await history.doc("2026-07-21").get()).data()).toEqual(original);
     expect((await db.doc(`${household.path}/assetSnapshots/2026-07-21`).get()).get("total")).toBe(70);
-    // 기기와 함께 확정하지 않은 기존 마감은 종전의 재계산 정책을 유지합니다.
+    // 참여 전 날짜는 종전의 재계산 정책을 유지합니다.
     expect((await close("2026-07-20"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await db.doc(`${household.path}/assetSnapshots/2026-07-20`).get()).get("total")).toBe(180);
     expect((await closings.doc("2026-07-20").get()).exists).toBe(false);
 
-    // 기기 마감의 create 충돌은 정식 마감도 중단하며 다음 실행에서 복구할 수 있습니다.
-    await closings.doc("2026-07-23").create(original!);
+    // 이전 형식의 마감이 있던 날은 재실행해도 기존 합계를 그대로 사용합니다.
+    const oldDate = "2026-07-19";
+    const oldClosing = (date: string) => db.doc(`${closings.path}/${date}`).create({
+      localDate: date, closing: { localDate: date, assets: [] },
+    });
+    await oldClosing(oldDate);
+    expect(webReadablePrivatePath(closings.doc(oldDate).path)).toBe(false);
+    expect((await close(oldDate))?.targets[0].outcome.kind).toBe("SKIPPED");
+    expect((await db.doc(`${history.path}/${oldDate}`).get()).get("total")).toBe(70);
+    // 구형 사본만 남은 불완전한 날은 현재 잔액으로 추정하지 않습니다.
+    await oldClosing("2026-07-23");
+    const orphan = (await closings.doc("2026-07-23").get()).data();
     const result = await close("2026-07-23");
     expect(result?.targets[0].outcome).toEqual({ kind: "FAILED", code: "SNAPSHOT_REBUILD_RETRYABLE", retryable: true });
     expect((await db.doc(`${household.path}/assetSnapshots/2026-07-23`).get()).exists).toBe(false);
-    expect((await closings.doc("2026-07-23").get()).data()).toEqual(original);
+    expect((await closings.doc("2026-07-23").get()).data()).toEqual(orphan);
     await closings.doc("2026-07-23").delete();
     expect((await close("2026-07-23"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await db.doc(`${household.path}/assetSnapshots/2026-07-23`).get()).get("total")).toBe(180);
-    expect((await closings.doc("2026-07-23").get()).get("localDate")).toBe("2026-07-23");
+    expect((await closings.doc("2026-07-23").get()).exists).toBe(false);
+    expect((await history.doc("2026-07-23").get()).get("finalized")).toBe(true);
 
     await household.update({ devicePilot: false });
     expect((await close("2026-07-24"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await closings.doc("2026-07-24").get()).exists).toBe(false);
+    expect((await history.doc("2026-07-24").get()).get("finalized")).toBeUndefined();
     await household.update({ devicePilot: true });
     await configuration.update({ householdId: "elsewhere" });
     expect((await close("2026-07-25"))?.targets[0].outcome.kind).toBe("SUCCEEDED");
     expect((await closings.doc("2026-07-25").get()).exists).toBe(false);
+    expect((await history.doc("2026-07-25").get()).get("finalized")).toBeUndefined();
   }, 30_000);
 
   it('[T-AST-004][AST-008] 이력이 없는 첫 snapshot도 단일 문서로 저장하고 직전 날짜 조회를 중복하지 않습니다', async () => {

@@ -136,7 +136,8 @@ export interface PortfolioRuntimeEvent {
   readonly eventType:
     | "AssetValuationChanged.v1"
     | "AssetLifecycleChanged.v1"
-    | "PositionChanged.v1";
+    | "PositionChanged.v1"
+    | "PositionQuoteRefreshed.v1";
   readonly aggregateId: string;
   readonly aggregateVersion: number;
   readonly payload: Readonly<Record<string, unknown>>;

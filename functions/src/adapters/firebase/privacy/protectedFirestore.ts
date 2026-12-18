@@ -11,6 +11,13 @@ export interface FirestoreCodec {
 }
 
 const privateFields = "privateFieldsV1";
+const encryptedNames = new WeakMap<DocumentSnapshot, readonly string[]>();
+
+/** 복호화 값이 같아도 이전 평문은 암호화 저장에서 제외하면 안 됩니다. */
+export function wasEncryptedField(snapshot: DocumentSnapshot, name: string): boolean {
+  return encryptedNames.get(snapshot)?.includes(name) ?? false;
+}
+
 type Field = string | FieldPath;
 type Mask = readonly Field[];
 type Operation = "create" | "set" | "update" | "delete";
@@ -106,7 +113,7 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
   async function snapshot<T extends DocumentSnapshot>(source: T, mask?: Mask): Promise<T> {
     const stored = source.data();
     const data = stored === undefined ? undefined : project(await codec.decode(source.ref.path, stored, !!mask), mask);
-    return wrap(source, {
+    const result = wrap(source, {
       ref: document(source.ref),
       data: () => copy(data, document),
       get(field: Field) {
@@ -114,6 +121,8 @@ export function protectedFirestore(raw: Firestore, codec: FirestoreCodec): Fires
         return path && data ? copy(valueAt(data, path), document) : undefined;
       },
     });
+    if (stored?.[privateFields]) encryptedNames.set(result, Object.keys(stored[privateFields]));
+    return result;
   }
 
   async function results(source: QuerySnapshot, query: Query): Promise<QuerySnapshot> {

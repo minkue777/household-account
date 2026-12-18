@@ -116,9 +116,8 @@ function duePlan(
 }
 
 function runtimeRevision(
-  snapshot: firestore.QueryDocumentSnapshot,
+  data: firestore.DocumentData,
 ): AutomationScheduleRevision | undefined {
-  const data = snapshot.data();
   const revision = data.revision;
   const amountInWon = data.amountInWon;
   const configuredDay = data.configuredDay;
@@ -209,7 +208,9 @@ export class FirebaseAssetAutomationRuntimeStore
     // 손상된 날짜는 정렬 기준으로 재사용하지 않습니다. 삭제 가구 등 쿼리에 남는 문서만
     // 직전의 유효 위치부터 다시 읽어 제외하고, 복구된 정상 문서는 즉시 처리합니다.
     const ignored = new Set(cursor.skipped);
-    const snapshot = await query.limit(input.limit + ignored.size).get();
+    // 실행 전 트랜잭션이 원본과 개정 이력을 다시 검증하므로 탐색 시 금액·금리는 열지 않습니다.
+    const snapshot = await query.select("nextDueDate", "assetId", "operation", "status", "aggregateVersion")
+      .limit(input.limit + ignored.size).get();
     const plans: DueAssetAutomationPlan[] = [];
     const skipped: string[] = [];
     for (const document of snapshot.docs) {
@@ -405,30 +406,20 @@ export class FirebaseAssetAutomationRuntimeStore
         if (revisionSnapshot.empty) {
           return markNeedsAttention("AUTOMATION_REVISION_NOT_FOUND", executionKey);
         }
-        const mappedRevisions = revisionSnapshot.docs.map((document) => ({
-          data: document.data(),
-          value: runtimeRevision(document),
-        }));
-        const revisions = mappedRevisions.flatMap(({ value }) =>
-          value === undefined ? [] : [value],
-        );
-        const currentRevision = planData.currentRevision;
-        const revisionNumbers = revisions.map(({ revision }) => revision);
-        const revisionSet = new Set(revisionNumbers);
-        const revisionIdentityInvalid = mappedRevisions.some(({ data }) =>
-          text(data, "householdId") !== input.plan.householdId ||
-          text(data, "assetId") !== assetId ||
-          operation(data.operation) !== parsedOperation,
-        );
-        if (
-          mappedRevisions.some(({ value }) => value === undefined) ||
-          revisionSet.size !== revisionNumbers.length ||
-          typeof currentRevision !== "number" ||
-          !Number.isSafeInteger(currentRevision) ||
-          currentRevision < 1 ||
-          !revisionSet.has(currentRevision) ||
-          revisionIdentityInvalid
-        ) {
+        const revisions: AutomationScheduleRevision[] = [];
+        const revisionSet = new Set<number>();
+        for (const document of revisionSnapshot.docs) {
+          const data = document.data();
+          const revision = runtimeRevision(data);
+          if (!revision || revisionSet.has(revision.revision) ||
+              text(data, "householdId") !== input.plan.householdId ||
+              text(data, "assetId") !== assetId || operation(data.operation) !== parsedOperation) {
+            return markNeedsAttention("AUTOMATION_REVISION_INVALID", executionKey);
+          }
+          revisions.push(revision);
+          revisionSet.add(revision.revision);
+        }
+        if (!revisionSet.has(planData.currentRevision)) {
           return markNeedsAttention("AUTOMATION_REVISION_INVALID", executionKey);
         }
         revisions.sort((a, b) => a.effectiveFromMillis - b.effectiveFromMillis || a.revision - b.revision);

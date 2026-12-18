@@ -157,7 +157,7 @@ export async function callEmulatorFunction<T>(
 
 export async function executeHouseholdCommand<T = Record<string, unknown>>(
   request: APIRequestContext,
-  input: { idToken: string; command: string; payload: unknown; householdId?: string; commandId?: string }
+  input: { idToken: string; command: string; payload: unknown; householdId?: string; commandId?: string; readModelVersion?: 'privateFieldsV1' }
 ): Promise<T> {
   const commandId = input.commandId ?? `e2e-${randomUUID()}`;
   const result = await callEmulatorFunction<{
@@ -167,6 +167,7 @@ export async function executeHouseholdCommand<T = Record<string, unknown>>(
   }>(request, 'executeHouseholdCommand', {
     contractVersion: 'household-command.v1', commandId, idempotencyKey: commandId,
     ...(input.householdId ? { householdId: input.householdId } : {}),
+    ...(input.readModelVersion ? { readModelVersion: input.readModelVersion } : {}),
     command: input.command, payload: input.payload,
   }, input.idToken);
   expect(result.contractVersion).toBe('household-command-response.v1');

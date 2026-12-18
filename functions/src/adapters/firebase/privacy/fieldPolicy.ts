@@ -45,7 +45,7 @@ const positionHistory = except(
 );
 const assetSnapshot = except(
   "assetId", "localDate", "date", "ownerDisplayNames", "sourceAssetVersions", "sourceCheckpoint",
-  "freshness", "calculatedAt",
+  "freshness", "calculatedAt", "finalized",
 );
 const dividend = except(
   "eventId", "source", "sourceDisclosureId", "disclosureAliases", "sourceReferenceHash",
@@ -124,7 +124,7 @@ function serverPolicy(parts: string[], data: Document): PrivateField | undefined
     case "assetLifecycleAuditRecords": return only("reason");
     case "outboxEvents":
       // 알림 트리거용 식별자와 상태는 유지하며, 평가액·수량·납부액을 담은 본문을 보호합니다.
-      if (["AssetValuationChanged", "PositionChanged", "AssetAutomationApplied"].includes(String(data.eventType))) {
+      if (["AssetValuationChanged", "PositionChanged", "PositionQuoteRefreshed", "AssetAutomationApplied"].includes(String(data.eventType))) {
         return only("payload");
       }
   }

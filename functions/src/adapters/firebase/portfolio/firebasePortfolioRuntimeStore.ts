@@ -51,7 +51,9 @@ export class FirebasePortfolioRuntimeStore implements PortfolioRuntimeStorePort 
             value: receiptSnapshot.data()?.result as PortfolioCommandResult,
           } as const;
         }
-        const loaded = await this.loader.load(transaction, metadata.householdId, scope);
+        const loaded = await this.loader.load(
+          transaction, metadata.householdId, scope, metadata.commandName === "portfolio.refresh-market-values.v1",
+        );
         const mutation = decide(loaded.state);
         this.writer.writeMutation(transaction, metadata, loaded, mutation);
         const pending = mutation.value.kind === "error" ? mutation.value.retryable === true

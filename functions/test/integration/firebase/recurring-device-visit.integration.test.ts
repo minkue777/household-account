@@ -1,5 +1,5 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirebaseTransactionalOutbox } from "../../../src/adapters/firebase/outbox/firebaseTransactionalOutbox";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
@@ -64,6 +64,30 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("[REC-003] 보호 가구 �
     expect((await db.collection("households/other/ledgerTransactions").get()).empty).toBe(true);
     await midnight();
     expect((await db.collection("households/other/ledgerTransactions").get()).size).toBe(3);
+  });
+
+  it("누락 월을 반영할 때 불변 계획의 암호문은 유지하고 평문·불일치만 정정한다", async () => {
+    await raw.doc(legacy).set(plan);
+    expect(await settleRecurringOnDeviceVisit(db, "selected", new Date("2026-01-31T00:00:00Z"))).toBe(1);
+    const canonical = selected + "/recurringPlans/phone";
+    const [first, mirror] = await raw.getAll(raw.doc(canonical), raw.doc(legacy));
+    for (const field of ["merchant", "amount", "category", "memo"]) {
+      expect(mirror.get(field)).toBeUndefined();
+      expect(mirror.get("privateFieldsV1." + field)).toEqual(expect.any(String));
+    }
+    await raw.doc(legacy).update({ "privateFieldsV1.memo": FieldValue.delete(), memo: plan.memo });
+    await db.doc(legacy).set({ householdId: "selected", amount: 99 }, { merge: true });
+    expect(await settleRecurringOnDeviceVisit(db, "selected", now)).toBe(2);
+    const [last, synced] = await raw.getAll(raw.doc(canonical), raw.doc(legacy));
+    expect(last.get("privateFieldsV1")).toEqual(first.get("privateFieldsV1"));
+    expect(last.get("processingCheckpointVersion")).toBe(3);
+    expect(synced.get("privateFieldsV1.merchant")).toBe(mirror.get("privateFieldsV1.merchant"));
+    expect(synced.get("privateFieldsV1.category")).toBe(mirror.get("privateFieldsV1.category"));
+    expect(synced.get("memo")).toBeUndefined();
+    expect(synced.get("privateFieldsV1.memo")).toEqual(expect.any(String));
+    expect((await db.doc(legacy).get()).data()).toMatchObject({ ...plan, processedThroughMonth: "2026-03" });
+    expect((await db.collection(selected + "/recurringExecutions").get()).size).toBe(3);
+    expect((await db.collection(selected + "/recurringExecutionReceipts").get()).size).toBe(3);
   });
 
   it("접속과 자정 예약이 겹쳐도 한 달에 한 번만 기록한다", async () => {

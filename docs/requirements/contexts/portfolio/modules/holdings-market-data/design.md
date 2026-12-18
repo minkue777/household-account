@@ -338,6 +338,9 @@ Application 내부에서 50개 page·동시성 5·retryable 결과 총 3회로 �
 `households/{householdId}/assetSnapshots/{localDate}` 한 문서만 upsert합니다. 구형
 `asset_history` 이중 쓰기는 종료했습니다. 같은 입력의
 재실행은 Canonical payload를 비교해 write 없이 replay하고 최초 `createdAt`을 보존합니다.
+기기 복호화 시범 가구는 적용 후 첫 일별 저장 시 `finalized: true`를 함께 기록합니다.
+확정된 날짜와 기존 `deviceAssetClosings`가 있는 날짜는 원본이 달라져도 기존 통계를 반환합니다.
+시세 갱신 시 수량·평단가 등 그대로인 보호 필드는 다시 쓰지 않습니다. 보호가 누락된 평문 필드는 암호화합니다.
 
 ### 5.4 조회
 
@@ -445,6 +448,8 @@ Web과 Functions는 canonical Position만 조회·저장합니다. Web 가구 �
 ## 8. Event·Projection·외부 연동
 
 ### 8.1 Event
+
+시세만 갱신하면 Holdings는 `PositionQuoteRefreshed.v1`에 종목 식별 정보, 버전, 시세 시각과 평가액을 남깁니다. 수량과 보유 이력은 추가하지 않습니다. 기존 시세 이벤트는 그대로 보존합니다.
 
 `PositionChanged.v1`의 producer는 Holdings 하나입니다. payload는 `assetId`, `positionId`, instrument ref, kind, previous/current quantity, evaluatedAmountInWon, quoteObservedAt, changeReason과 aggregate version만 포함합니다. Provider 원문·사용자 메모를 넣지 않습니다.
 

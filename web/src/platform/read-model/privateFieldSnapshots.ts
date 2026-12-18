@@ -234,6 +234,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
           || /^(recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path);
         if (data && financialDocument
             && ['merchant', 'amountInWon', 'amount', 'currentBalance', 'balance', 'quantity', 'averagePrice', 'total',
+              'financial', 'byType', 'byOwnerRefKey',
               'categories', 'monthlyData', 'memo', 'keyword', 'merchantName', 'displayMerchantName', 'budget', 'budgetInWon',
               'budgets', 'eligibleQuantity', 'totalAmount', 'events']
               .some(name => Object.hasOwn(data, name))) throw readError('data-loss');

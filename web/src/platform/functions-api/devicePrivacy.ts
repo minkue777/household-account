@@ -1,26 +1,18 @@
 import { httpsCallable } from 'firebase/functions';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
-import type { SealedPayload } from '@/platform/privacy/deviceKeys';
 import { getFidSafeFirebaseFunctions } from './fidSafeFirebaseFunctions';
-
-type Request = { action: 'visit' } | { action: 'page'; after: string; devicePublicKey: string };
-interface Response {
-  visit: { settled: boolean };
-  page: { rows: Array<{ localDate: string; sealed: SealedPayload }> };
-}
 
 export function checkDeviceSession(scope: ClientSessionScope) {
   if (getClientSessionScope() !== scope || isClientSessionWriteBlocked(scope)
       || scope.accessMode !== 'member') throw new Error('DEVICE_SESSION_CHANGED');
 }
 
-export async function deviceRequest<R extends Request>(scope: ClientSessionScope, request: R): Promise<Response[R['action']]> {
+export async function settleDeviceVisit(scope: ClientSessionScope): Promise<void> {
   checkDeviceSession(scope);
-  const call = httpsCallable<unknown, Response[R['action']] & { action: string }>(
+  const call = httpsCallable<unknown, { action: string; settled: boolean }>(
     getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 95000 }
   );
-  const { data } = await call({ ...request, householdId: scope.householdId, memberId: scope.memberId });
+  const { data } = await call({ action: 'visit', householdId: scope.householdId, memberId: scope.memberId });
   checkDeviceSession(scope);
-  if (data?.action !== request.action) throw new Error('DEVICE_RESPONSE_INVALID');
-  return data;
+  if (data?.action !== 'visit' || data.settled !== true) throw new Error('DEVICE_VISIT_INCOMPLETE');
 }

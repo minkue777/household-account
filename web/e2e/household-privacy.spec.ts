@@ -1,7 +1,7 @@
 import { expect, test, type Request } from '@playwright/test';
 import {
   callEmulatorFunction, commitFixture, createEmulatorAccount, createHouseholdThroughUi,
-  readExpenseDocuments, readFirestoreCollection, resetTestAccount, writeFirestoreFixture,
+  executeHouseholdCommand, readExpenseDocuments, readFirestoreCollection, resetTestAccount, writeFirestoreFixture,
 } from './emulator';
 import { documentId, openAddTransaction, openExpenseEdit, seoulDate } from './finance-helpers';
 import { rawNotification, samsungMessage, submitRaw } from './payment-helpers';
@@ -63,6 +63,68 @@ test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 
   expect(after.encryptedHouseholdKey).toEqual(house.encryptedHouseholdKey);
   expect(after).not.toHaveProperty('devicePilotKey');
   expect((await readExpenseDocuments(request))[0].fields?.privateFieldsV1).toEqual(original);
+});
+
+test('미접속 3일의 자산 변동은 날짜별 확정 기록만 읽고 별도 마감을 요청하지 않는다', async ({ page, request }) => {
+  await resetTestAccount();
+  await commitFixture(request, [
+    { path: 'operations/householdPrivacy', value: { version: 1, encryptNewHouseholds: true } },
+  ]);
+  const scope = await createHouseholdThroughUi(page);
+  const { householdId } = scope;
+  const root = 'households/' + householdId;
+  const month = new Date(seoulDate().slice(0, 7) + '-01T00:00:00Z');
+  month.setUTCMonth(month.getUTCMonth() - 1);
+  const dates = ['01', '02', '03'].map(day => month.toISOString().slice(0, 7) + '-' + day);
+  await page.evaluate(() => localStorage.removeItem('household-account.signed-in-membership.v1'));
+  await page.goto('about:blank');
+  const house = (await readFirestoreCollection(request, 'households')).find(doc => documentId(doc) === householdId)!;
+  await writeFirestoreFixture(request, root, { ...house.fields, devicePilot: { booleanValue: true } });
+  await writeFirestoreFixture(request, 'operations/devicePrivacyPilot', {
+    householdId: { stringValue: householdId }, version: { integerValue: '1' },
+    enabledAt: { timestampValue: month.toISOString() },
+  });
+  for (let index = 0; index < dates.length; index++) {
+    const date = dates[index];
+    // 접속 없이 잔액이 바뀐 날과 그대로인 날을 모두 거칩니다.
+    if (index < 2) await executeHouseholdCommand(request, { ...scope, readModelVersion: 'privateFieldsV1', command: 'portfolio.create-asset.v1',
+      payload: { asset: { name: '예금 ' + index, type: 'savings', owner: '가구', ownerRef: { kind: 'household' },
+        currency: 'KRW', currentBalance: index === 0 ? 100_000 : 50_000, isActive: true, order: index + 1 } } });
+    if (index > 0) {
+      // 실제 예약일 간격을 압축해도 앞선 갱신의 중복 실행 제한은 그대로 지킵니다.
+      const cooldown = (await documents(request, root + '/operationLocks'))
+        .find(row => String(row.id).startsWith('market-refresh-cooldown-'));
+      const nextAllowedAt = Date.parse(String(cooldown?.nextAllowedAt));
+      expect(Number.isFinite(nextAllowedAt)).toBe(true);
+      await expect.poll(() => Date.now(), { timeout: 35_000 }).toBeGreaterThanOrEqual(nextAllowedAt);
+    }
+    await runScheduled('assetValuationDaily', date + 'T23:55:00+09:00', []);
+  }
+  const history = await documents(request, root + '/assetSnapshots');
+  expect(history.map(row => row.localDate).sort()).toEqual(dates);
+  for (const row of history) {
+    expect(row).toMatchObject({ finalized: true, privateFieldsV1: { total: expect.any(String) } });
+    expect(row).not.toHaveProperty('total');
+  }
+  expect(await documents(request, root + '/deviceAssetClosings')).toEqual([]);
+  const actions: string[] = [];
+  const fetched = new Set<string>();
+  page.on('request', req => {
+    if (req.method() !== 'POST') return;
+    if (req.url().endsWith('/syncDevicePrivacy')) actions.push(req.postDataJSON().data.action);
+    if (!req.url().endsWith('/executeHouseholdQuery')) return;
+    const { query, payload } = req.postDataJSON().data;
+    if (query !== 'privacy.open-fields.v1' || !payload.devicePublicKey) return;
+    for (const item of payload.items) if (item.path.startsWith(root + '/assetSnapshots/')) fetched.add(item.path);
+  });
+  await page.goto('/assets/stats');
+  const chart = page.locator('section').filter({ has: page.getByRole('heading', { name: '자산 변동 차트' }) }).last();
+  await chart.getByRole('button', { name: '이전 변동 기간' }).click();
+  await chart.getByRole('button', { name: '일별 자산 변동' }).click();
+  await expect(chart.getByRole('table').getByText('+50,000원', { exact: true })).toBeVisible();
+  expect(Array.from(fetched).sort()).toEqual(dates.map(date => root + '/assetSnapshots/' + date));
+  expect(actions).toEqual(['visit']);
+  expect(await documents(request, root + '/assetSnapshots')).toEqual(history);
 });
 
 test('보호 가구는 예약 작업에서 확정한 배당금과 연간 집계를 자산 통계에서 읽는다', async ({ page, request }) => {

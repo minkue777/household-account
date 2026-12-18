@@ -23,6 +23,7 @@ const PRODUCER_BY_EVENT = Object.freeze({
   "AssetValuationChanged.v1": "portfolio.core",
   "AssetLifecycleChanged.v1": "portfolio.core",
   "PositionChanged.v1": "portfolio.holdings",
+  "PositionQuoteRefreshed.v1": "portfolio.holdings",
   "AssetAutomationApplied.v1": "portfolio.automation",
   "DividendEventChanged.v1": "portfolio.dividends",
   "DividendEventRemoved.v1": "portfolio.dividends",

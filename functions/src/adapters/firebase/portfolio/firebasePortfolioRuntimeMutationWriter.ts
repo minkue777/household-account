@@ -25,6 +25,7 @@ export class FirebasePortfolioRuntimeMutationWriter {
     mutation: PortfolioRuntimeMutation,
   ): void {
     if (!mutation.writes) return;
+    const refresh = before.marketRefresh;
     const household = this.database
       .collection("households")
       .doc(metadata.householdId);
@@ -41,6 +42,16 @@ export class FirebasePortfolioRuntimeMutationWriter {
           canonicalReference,
           canonicalAssetDocument(asset, true),
         );
+      } else if (refresh && previous) {
+        // 시세 갱신으로 수량·메모 등을 재암호화하거나 구형 문서에 기본값을 덮어쓰지 않습니다.
+        transaction.update(canonicalReference, {
+          ...refresh.fieldsToProtect.get(canonicalReference.path),
+          ...(refresh.ownerRefRepairs.has(asset.assetId) ? { ownerRef: asset.ownerRef } : {}),
+          ...(asset.currentBalance === previous.currentBalance ? {} : { currentBalance: asset.currentBalance }),
+          ...(asset.costBasis === previous.costBasis ? {} : { costBasis: asset.costBasis ?? FieldValue.delete() }),
+          aggregateVersion: asset.aggregateVersion,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       } else {
         transaction.set(
           canonicalReference,
@@ -67,6 +78,18 @@ export class FirebasePortfolioRuntimeMutationWriter {
           canonicalReference,
           canonicalPositionDocument(position, true),
         );
+      } else if (refresh && previous) {
+        transaction.update(canonicalReference, {
+          ...refresh.fieldsToProtect.get(canonicalReference.path),
+          // 환율·달러 가격이 섞이지 않도록 시세 객체 전체를 바꾸고 구형 현재가를 지웁니다.
+          ...(stable(position.lastQuote) === stable(previous.lastQuote) ? {} : {
+            lastQuote: position.lastQuote ?? FieldValue.delete(),
+            currentPrice: FieldValue.delete(),
+          }),
+          ...(position.quoteAsOf === previous.quoteAsOf ? {} : { quoteAsOf: position.quoteAsOf ?? FieldValue.delete() }),
+          aggregateVersion: position.aggregateVersion,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       } else {
         // 종목과 시세는 한 묶음으로 교체해야 이전 달러 가격·환율 정보가 섞이지 않습니다.
         transaction.update(canonicalReference, canonicalPositionDocument(position, false));

@@ -62,6 +62,9 @@ export async function runScheduled(name: 'assetAutomationDaily' | 'dividendHourl
       globalThis.fetch = async (url, init) => {
         const target = new URL(String(url));
         if (target.hostname === '127.0.0.1' || target.hostname === 'localhost') return realFetch(url, init);
+        // 테스트 가구 키 처리는 미리 설치한 로컬 KMS 모의 전송기가 담당합니다.
+        if (target.origin === 'https://cloudkms.googleapis.com' &&
+            target.pathname.startsWith('/v1/projects/${E2E_PROJECT_ID}/')) return realFetch(url, init);
         urls.push(target.href);
         const fixture = fixtures.find(item => target.href.includes(item.urlIncludes));
         if (!fixture) throw new Error('UNEXPECTED_EXTERNAL_HTTP:' + target.href);

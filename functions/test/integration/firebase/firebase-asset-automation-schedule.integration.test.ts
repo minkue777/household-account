@@ -3,6 +3,7 @@ import { getFirestore, setLogFunction, type Firestore } from "firebase-admin/fir
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FirebaseAssetAutomationRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebaseAssetAutomationRuntimeStore";
+import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { createAssetAutomationScheduledApplication } from "../../../src/contexts/portfolio/automation/public";
 import { createPortfolioRuntimeApplication } from "../../../src/contexts/portfolio/core/application/portfolioRuntimeApplication";
@@ -165,6 +166,27 @@ describeWithFirestoreEmulator("Firebase asset automation scheduled runtime", () 
 
   afterAll(async () => {
     if (app !== undefined) await deleteApp(app);
+  });
+
+  it("[T-AUTO-003] 처리 대상 목록은 가구 키 없이 읽고 실제 납입 전에는 계획 암호문을 검증한다", async () => {
+    const { household, planId } = await seed({});
+    const plan = household.collection("assetAutomationPlans").doc(planId);
+    await household.update({ encryptionVersion: 1, encryptedHouseholdKey: "fixture" });
+    const kms = { wrap: async () => "fixture", unwrap: vi.fn(async () => Buffer.alloc(32, 1)) };
+    await privacyFirestore(database, kms).doc(plan.path).set((await plan.get()).data()!);
+    expect((await plan.get()).get("privateFieldsV1.amountInWon")).toEqual(expect.any(String));
+    kms.unwrap.mockClear();
+    const store = new FirebaseAssetAutomationRuntimeStore(privacyFirestore(database, kms));
+    const asOfDate = "2026-03-31";
+    const { plans } = await store.listDuePlans({ asOfDate, limit: 10 });
+    expect(plans).toMatchObject([{ planId, operation: "savings-contribution", assetId: ASSET_ID, nextDueDate: "2026-01-18" }]);
+    expect(kms.unwrap).not.toHaveBeenCalled();
+    await plan.update({ "privateFieldsV1.amountInWon": "corrupted" });
+    const result = await store.applyNextDue({ plan: plans[0], asOfDate, processedAt: "2026-03-31T00:00:00Z", occurrenceId: "visit" });
+    expect(result).toMatchObject({ kind: "retryable-failure", code: "AUTOMATION_UOW_COMMIT_FAILED" });
+    expect(kms.unwrap).toHaveBeenCalledTimes(1);
+    expect((await household.collection("assetAutomationExecutions").get()).empty).toBe(true);
+    expect((await household.collection("assets").doc(ASSET_ID).get()).get("currentBalance")).toBe(1_000_000);
   });
 
   it.each([

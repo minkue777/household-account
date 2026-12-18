@@ -68,7 +68,7 @@ export function createAssetSnapshotProjectionApplication(dependencies: {
           }),
           sourceCheckpoint: input.sourceCheckpoint,
         };
-        return await dependencies.store.upsert(snapshot, source);
+        return await dependencies.store.upsert(snapshot);
       } catch {
         return {
           kind: "retryable-failure",

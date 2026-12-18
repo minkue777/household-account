@@ -94,8 +94,9 @@ export function positionEvent(input: {
   const valuation = calculateAccountValuation(
     input.after === undefined ? [] : [valuationPosition(input.after)],
   );
+  const quoteOnly = input.operation === "quote-refreshed";
   return {
-    eventType: "PositionChanged.v1",
+    eventType: quoteOnly ? "PositionQuoteRefreshed.v1" : "PositionChanged.v1",
     aggregateId: current.positionId,
     aggregateVersion:
       input.after?.aggregateVersion ?? current.aggregateVersion + 1,
@@ -105,8 +106,10 @@ export function positionEvent(input: {
       positionKind: current.positionKind,
       instrumentCode: current.instrumentCode,
       operation: input.operation,
-      previousQuantity: input.before?.quantity ?? 0,
-      currentQuantity: input.after?.quantity ?? 0,
+      ...(quoteOnly ? {} : {
+        previousQuantity: input.before?.quantity ?? 0,
+        currentQuantity: input.after?.quantity ?? 0,
+      }),
       evaluatedAmountInWon: valuation.currentBalance,
       ...(input.after?.lastQuote === undefined
         ? {}

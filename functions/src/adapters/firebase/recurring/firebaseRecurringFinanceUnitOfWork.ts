@@ -14,9 +14,22 @@ import type {
 } from "../../../contexts/household-finance/recurring/domain/model/recurringProcessing";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
 import { recurringLedgerDocument } from "../ledger/ledgerDocumentMapping";
+import { privateFieldNames } from "../privacy/fieldPolicy";
+import { wasEncryptedField } from "../privacy/protectedFirestore";
 
 function hash(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function planChanges(snapshot: firestore.DocumentSnapshot, encrypted: boolean, next: firestore.DocumentData) {
+  const current = snapshot.data();
+  if (!current) return next;
+  const sensitive = encrypted ? privateFieldNames(snapshot.ref.path, next) : [];
+  const changes = Object.fromEntries(Object.entries(next).filter(([name, value]) =>
+    current[name] !== value || (sensitive.includes(name) && !wasEncryptedField(snapshot, name))));
+  // 최상위 구형 계획을 암호화할 때는 실제로 변경된 필드와 함께 소속도 전달합니다.
+  if (sensitive.some(name => name in changes)) changes.householdId = next.householdId;
+  return changes;
 }
 
 function text(
@@ -291,7 +304,7 @@ export class FirebaseRecurringFinanceUnitOfWork
           .at(-1)!;
         transaction.set(
           canonicalPlan,
-          {
+          planChanges(canonicalSnapshot, data.encryptionVersion === 1, {
             householdId: plan.householdId,
             planId: plan.planId,
             merchant: plan.merchant,
@@ -314,12 +327,12 @@ export class FirebaseRecurringFinanceUnitOfWork
             ...(canonicalSnapshot.exists
               ? {}
               : { createdAt: FieldValue.serverTimestamp() }),
-          },
+          }),
           { merge: true },
         );
         transaction.set(
           legacyPlan,
-          {
+          planChanges(legacySnapshot, data.encryptionVersion === 1, {
             householdId: plan.householdId,
             merchant: plan.merchant,
             amount: plan.amountInWon,
@@ -339,7 +352,7 @@ export class FirebaseRecurringFinanceUnitOfWork
             ...(legacySnapshot.exists
               ? {}
               : { createdAt: FieldValue.serverTimestamp() }),
-          },
+          }),
           { merge: true },
         );
         const outbox = new FirebaseTransactionalOutbox(this.database);

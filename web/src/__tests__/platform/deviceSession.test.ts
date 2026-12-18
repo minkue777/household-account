@@ -1,5 +1,7 @@
 /** @jest-environment node */
-import { clearClientSessionScope, requireClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
+import {
+  clearClientSessionScope, requireClientSessionScope, setClientSessionScope, setClientSessionWriteBlocked,
+} from '@/composition/clientSessionScope';
 import { visitDevice } from '@/platform/privacy/deviceSession';
 import { deviceBindings, prepareDevice, preparingDevice } from '@/platform/privacy/deviceBinding';
 import { getMemberProtectionHint, setHomeProtectionHint } from '@/platform/read-model/protectedHome';
@@ -24,28 +26,65 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(() => {
   newSession.mockReset().mockResolvedValue(initial);
-  mockCall.mockReset().mockImplementation(async (request: { action: string }) => {
-    if (request.action === 'page') return { data: { action: 'page', rows: [] } };
-    return { data: { action: request.action, settled: true } };
-  });
+  mockCall.mockReset().mockResolvedValue({ data: { action: 'visit', settled: true } });
   mockQuery.mockReset();
   setClientSessionScope(session);
 });
-afterEach(() => clearClientSessionScope());
+afterEach(() => {
+  jest.useRealTimers();
+  clearClientSessionScope();
+});
 
-it('회원 접속 시 등록 절차 없이 세션 하나로 정산하고 마감 조회에만 공개키를 보낸다', async () => {
+it('로그인 중 같은 날의 동시·반복 접속은 정기지출만 한 번 정산하고 자산 내역을 요청하지 않는다', async () => {
   const scope = requireClientSessionScope();
   prepareDevice(scope, true);
   prepareDevice(scope, true);
-  await Promise.all([visitDevice(scope), visitDevice(scope)]);
+  await Promise.all([visitDevice(scope), visitDevice(scope), preparingDevice(scope)]);
+  await visitDevice(scope);
   expect(newSession).toHaveBeenCalledTimes(1);
   expect(deviceBindings.get(scope)?.key.extractable).toBe(false);
   expect(mockCall.mock.calls.map(([data]) => data)).toEqual([
     { action: 'visit', householdId: 'home', memberId: 'member' },
-    { action: 'page', householdId: 'home', memberId: 'member', after: '', devicePublicKey: initial.publicKey },
   ]);
+  expect(mockQuery).not.toHaveBeenCalled();
   prepareDevice(scope, false);
   expect(deviceBindings.has(scope)).toBe(false);
+});
+
+it('서울 날짜가 바뀌거나 같은 회원이 다시 로그인하면 새로 정산한다', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-18T14:59:59Z') });
+  const scope = requireClientSessionScope();
+  await visitDevice(scope);
+  jest.setSystemTime(new Date('2026-12-18T15:00:00Z'));
+  await visitDevice(scope);
+  await visitDevice(scope);
+  expect(mockCall).toHaveBeenCalledTimes(2);
+  setClientSessionScope({ ...session, sessionGeneration: 2 });
+  await visitDevice(requireClientSessionScope());
+  expect(mockCall).toHaveBeenCalledTimes(3);
+});
+
+it('통신 실패·미완료 응답 뒤 재접속은 정산을 재시도하고 성공한 날만 기억한다', async () => {
+  const scope = requireClientSessionScope();
+  mockCall.mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ data: { action: 'visit', settled: false } })
+    .mockResolvedValueOnce({ data: { action: 'wrong', settled: true } });
+  await expect(visitDevice(scope)).rejects.toThrow('offline');
+  await expect(visitDevice(scope)).rejects.toThrow('DEVICE_VISIT_INCOMPLETE');
+  await expect(visitDevice(scope)).rejects.toThrow('DEVICE_VISIT_INCOMPLETE');
+  await visitDevice(scope);
+  await visitDevice(scope);
+  expect(mockCall).toHaveBeenCalledTimes(4);
+  setClientSessionWriteBlocked(scope, true);
+  await expect(visitDevice(scope)).rejects.toThrow('DEVICE_SESSION_CHANGED');
+});
+
+it('다른 사용자의 접속 중 이전 사용자 정산 응답이 와도 새 정산을 막지 않는다', async () => {
+  const previous = visitDevice(requireClientSessionScope());
+  setClientSessionScope({ ...session, principalUid: 'another', memberId: 'other' });
+  await expect(previous).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  await visitDevice(requireClientSessionScope());
+  expect(mockCall).toHaveBeenLastCalledWith({ action: 'visit', householdId: 'home', memberId: 'other' });
 });
 
 it('키 준비와 암호문 읽기를 병행하고 필드 키가 거절돼도 평문을 요청하지 않는다', async () => {

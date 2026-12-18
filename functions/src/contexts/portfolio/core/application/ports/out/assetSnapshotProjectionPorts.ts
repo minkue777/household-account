@@ -17,8 +17,5 @@ export interface AssetSnapshotProjectionStorePort {
     localDate: string;
   }): Promise<PreviousAssetSnapshotView | undefined>;
 
-  upsert(
-    snapshot: AssetSnapshotProjectionView,
-    source: AssetSnapshotSourceView,
-  ): Promise<AssetSnapshotWrite>;
+  upsert(snapshot: AssetSnapshotProjectionView): Promise<AssetSnapshotWrite>;
 }

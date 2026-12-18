@@ -132,6 +132,7 @@ Web·Functions의 자산·보유종목 조회와 Command는 위 canonical 경로
 | Event | 소유 모듈 | 주요 소비자 |
 |---|---|---|
 | `PositionChanged.v1` | Holdings | Position history, Reporting |
+| `PositionQuoteRefreshed.v1` | Holdings | Reporting |
 | `AssetValuationChanged.v1` | Portfolio Core | AssetSnapshotProjector, Reporting |
 | `AssetAutomationApplied.v1` | Automation | Reporting·운영 관측 |
 | `DividendEventChanged.v1`·`DividendEventRemoved.v1` | Dividends | Annual Projection, Reporting |

@@ -1,36 +1,20 @@
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import { getTodayLocalDate } from '@/lib/utils/date';
-import type { DeviceAssetDaily } from '@/platform/reporting/deviceAssetDaily';
-import { checkDeviceSession, deviceRequest } from '@/platform/functions-api/devicePrivacy';
-import { deviceBindings, preparingDevice } from './deviceBinding';
-import { syncDeviceDaily } from './deviceVault';
+import { checkDeviceSession, settleDeviceVisit } from '@/platform/functions-api/devicePrivacy';
 
-const visits = new WeakMap<ClientSessionScope, Promise<DeviceAssetDaily | undefined>>();
-const settledDay = new WeakMap<ClientSessionScope, string>();
+// 진행 중이거나 성공한 정산만 같은 로그인·서울 날짜 안에서 재사용합니다.
+const visits = new WeakMap<ClientSessionScope, { day: string; job: Promise<void> }>();
 
-async function sync(scope: ClientSessionScope) {
-  const today = getTodayLocalDate();
-  const { settled } = await deviceRequest(scope, { action: 'visit' });
-  await preparingDevice(scope);
+export async function visitDevice(scope: ClientSessionScope): Promise<void> {
   checkDeviceSession(scope);
-  const device = deviceBindings.get(scope);
-  if (!device) throw new Error('DEVICE_SESSION_KEY_UNAVAILABLE');
-  const latest = await syncDeviceDaily(scope, device, async after => {
-    if (deviceBindings.get(scope) !== device) throw new Error('DEVICE_SESSION_CHANGED');
-    const page = await deviceRequest(scope, { action: 'page', after, devicePublicKey: device.publicKey });
-    return page.rows;
+  const day = getTodayLocalDate();
+  const existing = visits.get(scope);
+  if (existing?.day === day) return existing.job;
+  const job = settleDeviceVisit(scope).catch(error => {
+    if (visits.get(scope)?.job === job) visits.delete(scope);
+    throw error;
   });
-  checkDeviceSession(scope);
-  if (settled !== true) throw new Error('DEVICE_VISIT_INCOMPLETE');
-  settledDay.set(scope, today);
-  return latest;
-}
-
-export function visitDevice(scope: ClientSessionScope) {
-  const pending = visits.get(scope);
-  if (pending) return pending;
-  const job = sync(scope).finally(() => visits.delete(scope));
-  visits.set(scope, job);
+  visits.set(scope, { day, job });
   return job;
 }
 
@@ -39,8 +23,8 @@ export function startDeviceVisits(scope: ClientSessionScope) {
   function onResume() {
     window.clearTimeout(timer);
     if (document.visibilityState === 'hidden') return;
-    if (settledDay.get(scope) !== getTodayLocalDate()) void visitDevice(scope).catch(() => {
-      // 다음 접속·온라인 복귀·서울 자정에 마지막으로 확인한 마감부터 재개합니다.
+    void visitDevice(scope).catch(() => {
+      // 다음 접속·온라인 복귀·서울 자정에 누락된 정기지출을 다시 확인합니다.
     });
     timer = window.setTimeout(onResume, 86400000 - ((Date.now() + 9 * 3600000) % 86400000) + 1000);
   }

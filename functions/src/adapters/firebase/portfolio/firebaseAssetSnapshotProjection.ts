@@ -3,7 +3,6 @@ import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import type {
   AssetSnapshotProjectionView,
-  AssetSnapshotSourceView,
   PreviousAssetSnapshotView,
 } from "../../../contexts/portfolio/core/public";
 import type {
@@ -144,41 +143,38 @@ export class FirebaseAssetSnapshotProjectionStore
     return result.empty ? undefined : previousSnapshot(result.docs[0]);
   }
 
-  async upsert(
-    snapshot: AssetSnapshotProjectionView,
-    source: AssetSnapshotSourceView,
-  ): Promise<AssetSnapshotWrite> {
-    const { householdId, localDate, calculatedAt, sourceCheckpoint } = snapshot;
+  async upsert(snapshot: AssetSnapshotProjectionView): Promise<AssetSnapshotWrite> {
+    const { householdId, localDate, calculatedAt } = snapshot;
     const household = this.database.collection("households").doc(householdId);
     const canonical = household.collection("assetSnapshots").doc(localDate);
-    const closingRef = household.collection("deviceAssetClosings").doc(localDate);
+    const legacyClosing = household.collection("deviceAssetClosings").doc(localDate);
     return this.database.runTransaction(async transaction => {
       const existing = (await transaction.get(canonical)).data();
+      // 구버전 마감은 존재 여부만 확인합니다. 새 기기용 사본은 쓰지 않습니다.
+      const hasLegacyClosing = async () =>
+        (await transaction.getAll(legacyClosing, { fieldMask: ["localDate"] }))[0].exists;
+      let finalized = false;
       if (existing) {
         const stored = canonicalProjection(existing);
-        // 기기와 한 쌍으로 마감한 날은 이후 잔액이 달라져도 최초 확정값을 반환합니다.
-        if (stable(stored) === stable(snapshot) || (await transaction.get(closingRef)).exists) {
+        if (existing.finalized === true || stable(stored) === stable(snapshot) || await hasLegacyClosing()) {
           return { kind: "replayed", snapshot: stored };
         }
       } else {
-        const [house, configuration] = await transaction.getAll(household, this.database.doc("operations/devicePrivacyPilot"));
+        const [house, configuration] = await transaction.getAll(household, this.database.doc("operations/devicePrivacyPilot"), {
+          fieldMask: ["householdId", "devicePilot", "encryptionVersion", "lifecycleState", "deletedAt", "version", "enabledAt"],
+        });
         const enabledAt = configuration.get("enabledAt");
-        // 지연 실행도 예약 시각에 활성화된 가구만 마감 근거를 남깁니다.
-        if (matchesDevicePilot(householdId, configuration.data(), house.data()) &&
-            enabledAt instanceof Timestamp && enabledAt.toMillis() <= Date.parse(calculatedAt)) {
-          const closing = {
-            localDate, calculatedAt, sourceCheckpoint,
-            assets: source.assets.filter(asset => asset.lifecycleState === "active"),
-            // 직전 마감 한 건만 열어도 사라진 명의와 유형의 0원을 이어갈 수 있습니다.
-            ownerDisplayNames: snapshot.ownerDisplayNames,
-            typeKeys: Object.keys(snapshot.byType),
-          };
-          transaction.create(closingRef, { localDate, closing });
+        finalized = matchesDevicePilot(householdId, configuration.data(), house.data()) &&
+          enabledAt instanceof Timestamp && enabledAt.toMillis() <= Date.parse(calculatedAt);
+        if (finalized && await hasLegacyClosing()) {
+          // 이전 마감 근거만 남은 날을 현재 잔액으로 덮어쓰지 않습니다.
+          throw new Error("ASSET_SNAPSHOT_MISSING");
         }
       }
 
       transaction.set(canonical, {
         ...canonicalProjection(snapshot),
+        ...(finalized ? { finalized: true } : {}),
         createdAt: existing?.createdAt ?? FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
         freshness: "fresh",

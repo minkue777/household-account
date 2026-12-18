@@ -82,7 +82,7 @@ describe("가구별 금융 문서의 저장 필드", () => {
       .toEqual(["sourceSummary", "expectedTargetSummary", "actualTargetSummary"]);
     expect(privateFieldNames("operationsMigrationPlans/p/candidates/c", { index: 1, targetData: {}, amountInWon: 0 }))
       .toEqual(["targetData", "amountInWon"]);
-    for (const eventType of ["AssetValuationChanged", "PositionChanged", "AssetAutomationApplied"]) {
+    for (const eventType of ["AssetValuationChanged", "PositionChanged", "PositionQuoteRefreshed", "AssetAutomationApplied"]) {
       expect(privateFieldNames("outboxEvents/e", { eventType, occurredAt: "now", payload: {} })).toEqual(["payload"]);
     }
     expect(privateFieldNames("outboxEvents/e", { eventType: "TransactionRecorded", payload: { transactionId: "t" } })).toEqual([]);
