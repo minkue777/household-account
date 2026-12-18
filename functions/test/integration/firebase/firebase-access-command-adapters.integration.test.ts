@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sha256 } from "../../../src/adapters/firebase/access/firebaseAccessPersistence";
 import { FirebaseGoogleOnboardingStore } from "../../../src/adapters/firebase/access/firebaseGoogleOnboardingStore";
@@ -435,10 +435,37 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
     });
     expect(await admin("remove-household-member", 1)).toMatchObject({ kind: "success" });
     expect(await resolveFirebaseSignedInUser(database, "removed-user")).toMatchObject({ kind: "first-visit-required" });
+
+    // 두 요청 모두 비어 있는 UID claim을 읽은 뒤 실제 Firestore commit을 경합시킨다.
+    const runTransaction = database.runTransaction.bind(database);
+    const attempts: number[] = [];
+    const prepared: unknown[] = [];
+    let release!: () => void;
+    const bothPrepared = new Promise<void>(resolve => { release = resolve; });
+    let finishFirst!: () => void;
+    const firstDone = new Promise<void>(resolve => { finishFirst = resolve; });
+    const observed = vi.spyOn(database, "runTransaction").mockImplementation((operation, options) => {
+      const index = attempts.push(0) - 1;
+      return runTransaction(async transaction => {
+        if (++attempts[index] > 1) {
+          // 양쪽 모두 중단되면 SDK 재시도끼리 다시 잠금을 잡지 않도록 첫 읽기 전에 기다린다.
+          if (index === 1) await firstDone;
+          return operation(transaction);
+        }
+        const result = await operation(transaction).catch(error => { release(); throw error; });
+        prepared.push(result);
+        if (prepared.length === 2) release();
+        await bothPrepared;
+        return result;
+      }, options).finally(() => { if (index === 0) finishFirst(); });
+    });
     const results = await Promise.all([
-      admin("restore-household-member", 2),
-      join(1).then(value => ({ kind: "success", data: value }), (error: { code: string }) => ({ kind: "error", code: error.code })),
-    ]);
+      admin("restore-household-member", 2).finally(release),
+      join(1).then(value => ({ kind: "success", data: value }), (error: { code: string }) => ({ kind: "error", code: error.code })).finally(release),
+    ]).finally(() => observed.mockRestore());
+    expect(prepared).toMatchObject([{ kind: "success" }, { kind: "success" }]);
+    expect(attempts).toHaveLength(2);
+    expect(attempts.some(count => count > 1)).toBe(true);
     expect(results.filter(result => result.kind === "success")).toHaveLength(1);
     expect(results.filter(result => result.kind !== "success")).toEqual([expect.objectContaining({ code: "PRINCIPAL_ALREADY_JOINED" })]);
     const claims = await database.collection("principalMembershipClaims").where("principalUid", "==", "removed-user").get();
@@ -446,6 +473,11 @@ describeWithFirestoreEmulator("Firebase Access command adapters", () => {
     expect(claims.docs[0]!.id).toBe(principalClaimId("removed-user"));
     const winner = claims.docs[0]!.data();
     expect(created.map(house => house.householdId)).toContain(winner.householdId);
+    const memberships = await database.getAll(...created.map(house =>
+      database.doc(`households/${house.householdId}/memberships/removed-user`)));
+    const active = memberships.filter(snapshot => snapshot.get("lifecycleState") === "active");
+    expect(active).toHaveLength(1);
+    expect(active[0].data()).toMatchObject({ householdId: winner.householdId, memberId: winner.memberId });
     expect(await resolveFirebaseSignedInUser(database, "removed-user")).toMatchObject({
       kind: "membership-found", membership: { householdId: winner.householdId, memberId: winner.memberId },
     });
