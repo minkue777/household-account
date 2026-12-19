@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { ChevronRight, ChevronUp, RefreshCw, Trash2 } from 'lucide-react';
+import { ChartCandlestick, ChevronRight, ChevronUp, RefreshCw, Trash2, WalletMinimal } from 'lucide-react';
 import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { calculateHoldingProfitLoss, calculateHoldingValue, isFundHolding } from '@/lib/assets/holdingValuation';
 import type { CryptoHolding, StockHolding } from '@/types/asset';
@@ -145,6 +145,8 @@ export function HoldingEditorCard({
   const quantityInputId = `holding-quantity-${holding.id}`;
   const avgPriceInputId = `holding-average-price-${holding.id}`;
   const amountInputId = `holding-amount-${holding.id}`;
+  const name = isCrypto ? holding.coinName : holding.stockName;
+  const code = isCrypto ? holding.marketCode : isManual ? getHoldingTypeLabel(holding) : holding.stockCode;
   const quote = isManual ? null : holding.currentPrice;
   const price = quote == null ? formatWon(calculateHoldingValue(holding))
     : isCrypto ? formatCoinValue(quote) : formatStockPrice(quote, holding.market);
@@ -157,23 +159,24 @@ export function HoldingEditorCard({
         type="button"
         aria-expanded="true"
         onClick={onClose}
-        className="block w-full rounded-xl bg-emerald-50/70 px-3 py-2.5 text-left"
+        className="block w-full overflow-hidden rounded-xl border border-[#cce3db] bg-white text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
       >
-        <span className="flex items-start justify-between gap-2">
-          <span className="text-balance text-[15px] font-bold leading-5 text-emerald-950 [overflow-wrap:anywhere]">
-            {isCrypto ? holding.coinName : holding.stockName}
+        <span className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+            <span className="text-balance text-base font-bold leading-5 text-[#192635]">{name}</span>
+            {code && code !== name && (
+              <span className="text-[13px] font-medium leading-[18px] tracking-normal text-slate-600">{code}</span>
+            )}
           </span>
-          <ChevronUp aria-hidden className="h-5 w-5 shrink-0 text-emerald-800" />
+          <ChevronUp aria-hidden className="h-[18px] w-[18px] shrink-0 text-emerald-800" />
         </span>
-        <span className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
-          <span className="text-[13px] font-medium text-slate-600">
-            {isCrypto ? holding.marketCode : isManual ? getHoldingTypeLabel(holding) : holding.stockCode}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#daece5] bg-[#eff8f4] px-3 py-2.5">
+          <span className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-[#12614e]">
+            {quote == null ? <WalletMinimal aria-hidden size={16} /> : <ChartCandlestick aria-hidden size={16} />}
+            {quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}
           </span>
-          <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right">
-            <span className="text-sm font-semibold text-emerald-800">{quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}</span>
-            <span className="text-xl font-bold leading-6 tracking-[-0.035em] text-[#162537]">
-              {price}<span className="ml-0.5 text-[15px] font-semibold">원</span>
-            </span>
+          <span className="ml-auto min-w-0 text-right text-[clamp(18px,5.2vw,20px)] font-bold leading-6 tracking-[-0.035em] text-[#162537] [overflow-wrap:anywhere]">
+            {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
           </span>
         </span>
       </button>

@@ -101,13 +101,13 @@ export default function AssetHistoryModal({
         aria-modal="true"
         className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white tracking-tight shadow-xl sm:max-h-[90dvh]"
       >
-        <div className="winter-dialog-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
-          <div className="mr-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
+        <div className="winter-dialog-header winter-asset-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
+          <div className="mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
             <AssetIcon type={asset.type} color={asset.color} size={28} />
           </div>
           <div className="min-w-0">
             <h3 className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>
-            <p className="mt-0.5 truncate text-[13px] text-emerald-50">
+            <p className="mt-0.5 truncate text-[13px] font-medium text-[#e0f5ed]">
               {[asset.subType || config.label, asset.owner].filter(Boolean).join(' · ')}
             </p>
           </div>
@@ -116,7 +116,7 @@ export default function AssetHistoryModal({
             <button
               type="button"
               onClick={onEditAsset}
-              className="winter-dialog-icon rounded-lg p-2.5 transition-colors"
+              className="winter-dialog-icon rounded-full transition-colors"
               title="수정"
               aria-label="자산 수정"
             >
@@ -125,7 +125,7 @@ export default function AssetHistoryModal({
             <button
               type="button"
               onClick={onClose}
-              className="winter-dialog-icon rounded-lg p-2.5 transition-colors"
+              className="winter-dialog-icon rounded-full transition-colors"
               aria-label="닫기"
             >
               <X className="h-5 w-5" />

@@ -3,7 +3,7 @@
   color: white;
   background:
     linear-gradient(90deg, #d6ae5f, #f2d59e, #ce9845) bottom / 100% 2px no-repeat,
-    url('/winter/stars.svg') right top / 90% 95% no-repeat,
+    var(--dialog-stars, url('/winter/stars.svg')) right top / 90% 95% no-repeat,
     var(--dialog-background, linear-gradient(105deg, #084e3d, #0e674c 58%, #074835));
 }
 
@@ -29,6 +29,25 @@
 }
 
 .winter-dialog-icon:is(:hover, :focus-visible) { background-color: #ffffff21; }
+
+.winter-asset-header {
+  --dialog-background: linear-gradient(105deg, #073f37, #0c6250 62%, #084a40);
+  /* 계좌명이 길어져도 별은 제목과 버튼 사이의 빈 공간에만 그립니다. */
+  --dialog-stars: none;
+}
+.winter-asset-header .winter-dialog-ornaments {
+  margin-bottom: -3px;
+  background:
+    url('/winter/baubles.svg') center top / contain no-repeat,
+    url('/winter/stars.svg') 90% top / auto 100% no-repeat;
+}
+.winter-asset-header .winter-dialog-icon {
+  border: 5px solid transparent;
+  background-clip: padding-box;
+  background-color: #ffffff1a;
+}
+.winter-asset-header .winter-dialog-icon:is(:active, :focus-visible) { background-color: #ffffff38; }
+
 .winter-dialog-primary:not(:disabled) { background-color: #096147; }
 .winter-dialog-primary:enabled:hover { background-color: #074835; }
 

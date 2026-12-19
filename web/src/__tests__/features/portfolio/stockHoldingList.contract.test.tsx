@@ -183,7 +183,9 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     await act(async () => {
       await user.click(screen.getByRole('button', { name: /예수금/ }));
     });
-    expect(screen.getByRole('button', { expanded: true })).toHaveTextContent(/평가금액\s*1,000,000원/);
+    const editor = screen.getByRole('button', { expanded: true });
+    expect(editor).toHaveTextContent(/평가금액\s*1,000,000원/);
+    expect(editor.textContent?.match(/예수금/g)).toHaveLength(1);
     const amountInput = screen.getByLabelText('금액');
     await act(async () => {
       await user.clear(amountInput);
