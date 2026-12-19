@@ -64,12 +64,12 @@
   filter: contrast(1.05) saturate(1.015);
 }
 
-.winter-page[data-transaction-type="expense"] .winter-mascot {
+.winter-page[data-transaction-type] .winter-mascot {
   width: clamp(66px, 55vw - 110px, 112px);
   margin-top: 14px;
 }
 
-.winter-page[data-transaction-type="expense"] .winter-mascot img {
+.winter-page[data-transaction-type] .winter-mascot img {
   aspect-ratio: 3 / 2;
   transform: none;
 }

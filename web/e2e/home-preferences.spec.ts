@@ -155,9 +155,15 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
     await expect.poll(() => mascot.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     for (const control of await header.locator('a, button').all()) await expectInsideViewport(control);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    return mascot.evaluate(async img => {
+      await document.fonts.ready;
+      const { x, y, width, height } = img.getBoundingClientRect();
+      const parent = img.closest('header')!.getBoundingClientRect();
+      return { left: x - parent.x, top: y - parent.y, width, height };
+    });
   };
 
-  await checkHeader('/', '지출');
+  const expenseMascot = await checkHeader('/', '지출');
   const winterMotion = () => page.evaluate(() => {
     const running = (selector: string) => document.querySelector(selector)?.getAnimations({ subtree: true })
       .some(animation => animation.playState === 'running');
@@ -174,7 +180,7 @@ test('모바일 크리스마스 헤더에서 제목으로 지출·수입을 전�
   await expect(page.getByPlaceholder(/지출처명/)).toBeVisible();
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await title.click();
-  await checkHeader('/income', '수입');
+  expect(await checkHeader('/income', '수입')).toEqual(expenseMascot);
   for (const period of ['월 수입', '년 수입']) {
     const card = page.getByRole('button', { name: new RegExp(period) });
     await expectInsideViewport(card);
