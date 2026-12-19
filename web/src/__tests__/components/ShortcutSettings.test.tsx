@@ -46,6 +46,9 @@ function startConnectionCheck(link: HTMLElement) {
   fireEvent.click(link);
 }
 
+// iCloud 공유본은 이름만 자모로 분리되어 있고 연결 확인 입력은 완성형입니다.
+const sharedCheckUrl = `shortcuts://run-shortcut?name=${'가계부 결제 자동등록'.normalize('NFD')}&input=text&text=[가계부 연결 확인]`;
+
 describe('iPhone 결제 자동 등록 설정', () => {
   const sharedUrl = 'https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6';
   const raw = 'hca-shortcut.v1.1cb48367-ba4b-4c47-986a-3333a0451300.' + 'a'.repeat(43);
@@ -109,9 +112,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       expect(screen.queryByText('서버 전송')).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(raw);
       const link = await openNotificationGuide();
-      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
-        'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
-      );
+      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(sharedCheckUrl);
       expect(screen.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
       expect(screen.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
       expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
@@ -282,9 +283,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
     });
     renderSettings();
     const link = await openNotificationGuide();
-    expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
-      'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
-    );
+    expect(decodeURIComponent(link.getAttribute('href')!)).toBe(sharedCheckUrl);
     startConnectionCheck(link);
     expect(mockStatus).toHaveBeenCalledTimes(1);
     fireEvent(document, new Event('visibilitychange'));
@@ -292,6 +291,33 @@ describe('iPhone 결제 자동 등록 설정', () => {
     expect(mockIssue).not.toHaveBeenCalled();
     expect(mockReissue).not.toHaveBeenCalled();
     expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
+  it('[IOS-017] 공유본을 찾지 못하면 직접 입력한 이름으로도 같은 자격의 연결을 확인한다', async () => {
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const credential = { credentialId: issued.credentialId, status: 'active' };
+    mockStatus.mockResolvedValue({ kind: 'found', credential });
+    renderSettings();
+    const link = await openNotificationGuide();
+    expect(screen.queryByRole('link', { name: '다른 이름 형식으로 확인' })).toBeNull();
+    jest.useFakeTimers();
+    try {
+      startConnectionCheck(link);
+      await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+      await act(async () => { await jest.advanceTimersByTimeAsync(2500); });
+      const retry = screen.getByRole('link', { name: '다른 이름 형식으로 확인' });
+      expect(decodeURIComponent(retry.getAttribute('href')!)).toBe(
+        'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
+      );
+      mockStatus.mockResolvedValue({ kind: 'found', credential: { ...credential, lastUsedAt: '2026-12-19T08:00:00Z' } });
+      startConnectionCheck(retry);
+      await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+      expect(screen.getByRole('status')).toHaveTextContent('서버 인증을 확인했어요.');
+      expect(screen.queryByRole('link', { name: '다른 이름 형식으로 확인' })).toBeNull();
+      expect(mockReissue).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('앱 복귀 조회가 실패한 뒤 다시 성공하면 연결 오류만 지우고 실제 인증 결과를 유지한다', async () => {
@@ -331,9 +357,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
       const link = await openNotificationGuide();
       expect(screen.getByRole('button', { name: '연결 정보 복사' })).toBeEnabled();
       expect(document.body.innerHTML).not.toContain(raw);
-      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(
-        'shortcuts://run-shortcut?name=가계부 결제 자동등록&input=text&text=[가계부 연결 확인]'
-      );
+      expect(decodeURIComponent(link.getAttribute('href')!)).toBe(sharedCheckUrl);
       expect(writeText).toHaveBeenCalledWith(connection);
       expect(link.getAttribute('href')).not.toContain(issued.credentialId);
       expect(link.getAttribute('href')).not.toContain('my-family-project');

@@ -24,6 +24,8 @@ firebase functions:secrets:set SHORTCUT_CREDENTIAL_PEPPER
 
 두 방식 모두 `shortcut-payment.v1`과 `message`를 JSON으로 POST합니다. `[가계부 연결 확인]` 입력에 대한 HTTP 204는 서버 인증 성공을 확인합니다. 실제 iPhone의 앱 선택 유지, 자동화 권한과 결제 수신은 별도로 확인합니다.
 
+현재 iCloud 공유본은 단축어 이름을 한글 자모 분리형(NFD)으로 저장합니다. 연결 확인 링크는 이름만 NFD로 맞추고 `[가계부 연결 확인]` 입력은 단축어의 조건과 같은 완성형(NFC)으로 유지합니다. 앱 복귀 후 새 인증 기록이 없으면 이름을 NFC로 입력한 기기에서도 다시 시도할 수 있습니다. 두 링크 모두 프로젝트 ID와 인증 키를 포함하지 않습니다.
+
 ## HTTP 경계
 
 - `SHORTCUT_CORS_ORIGINS`는 쉼표로 구분한 HTTPS origin allowlist이며 `*`는 허용하지 않습니다. Origin이 없는 iOS Shortcut 요청은 Bearer 검증을 그대로 거치고, CORS 성공을 인증으로 취급하지 않습니다.

@@ -15,6 +15,11 @@ import ShortcutAutomationGuide from './ShortcutAutomationGuide';
 
 type CredentialStatus = Awaited<ReturnType<typeof shortcutCredentials.status>>;
 type IssuedCredential = Extract<ShortcutCredentialIssueResult, { kind: 'issued' }>;
+const checkMessages = {
+  waiting: '단축어 실행 후 가계부로 돌아오세요.',
+  verified: '서버 인증을 확인했어요.',
+  missing: '새 인증 요청이 없어요. 단축어 이름과 연결 권한을 확인하세요.',
+};
 const cardStatus = {
   recorded: '카드 앱 알림 처리 확인',
   unregistered: '카드를 찾지 못했어요. 본인 카드 등록과 끝 번호를 확인하세요.',
@@ -65,7 +70,7 @@ export default function ShortcutSettings() {
   const [operation, setOperation] = useState<'issue' | 'copy' | null>(null);
   const working = operation !== null;
   const [error, setError] = useState<string | null>(null);
-  const [check, setCheck] = useState('');
+  const [check, setCheck] = useState<keyof typeof checkMessages | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const checking = useRef<{ id: string; lastUsedAt?: string } | null>(null);
   const active = status?.kind === 'found' && status.credential.status === 'active'
@@ -111,10 +116,10 @@ export default function ShortcutSettings() {
         if (pending) {
           const verified = current?.credentialId === pending.id && current.lastUsedAt &&
             current.lastUsedAt !== pending.lastUsedAt;
-          setCheck(verified ? '서버 인증을 확인했어요.' : '새 인증 요청이 없어요. 단축어 이름과 연결 권한을 확인하세요.');
+          setCheck(verified ? 'verified' : 'missing');
           checking.current = null;
         } else if (current?.credentialId !== active?.credentialId) {
-          setCheck('');
+          setCheck(null);
         }
         if (current?.credentialId !== active?.credentialId || current?.lastUsedAt) {
           setInstallation(null);
@@ -148,7 +153,7 @@ export default function ShortcutSettings() {
   const prepareInstallation = async (result: IssuedCredential, copying: Promise<boolean>) => {
     checking.current = null;
     setCheckFailed(false);
-    setCheck('');
+    setCheck(null);
     setInstallation(null);
     setStatus({
       kind: 'found',
@@ -308,7 +313,7 @@ export default function ShortcutSettings() {
 
       {(checkFailed || check) && (
         <p role="status" className="mt-2 break-keep text-[13px] text-slate-700">
-          {checkFailed ? '연결 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.' : check}
+          {checkFailed ? '연결 상태를 확인하지 못했어요. 잠시 후 다시 확인해 주세요.' : check && checkMessages[check]}
         </p>
       )}
       {active?.cardNotificationStatus === 'unsupported' && (
@@ -317,10 +322,10 @@ export default function ShortcutSettings() {
         </p>
       )}
       {active && (
-        <ShortcutAutomationGuide onCheck={() => {
+        <ShortcutAutomationGuide retry={check === 'missing' && !checkFailed} onCheck={() => {
           checking.current = { id: active.credentialId, lastUsedAt: active.lastUsedAt };
           setCheckFailed(false);
-          setCheck('단축어 실행 후 가계부로 돌아오세요.');
+          setCheck('waiting');
         }} />
       )}
       {error && <p role="alert" className="mt-3 break-keep text-sm text-red-700">{error}</p>}
