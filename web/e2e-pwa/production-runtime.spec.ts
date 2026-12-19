@@ -115,11 +115,23 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
       await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
       await expect(root).toHaveCSS('height', '852px');
-      positions.push(await root.evaluate((element, offset) =>
+      const screenPositions = (insetTop: number) => root.evaluate((element, offset) =>
         ['.startup-illustration', '.startup-title', '.startup-subtitle', '.startup-dots'].map(selector => {
           const rect = element.querySelector(selector)!.getBoundingClientRect();
           return [rect.x + rect.width / 2, rect.y + offset, rect.height];
-        }), inset));
+        }), insetTop);
+      positions.push(await screenPositions(inset));
+
+      // 설치 앱의 첫 문서가 열린 뒤 상태 표시줄이 자리를 차지할 수도 있습니다.
+      if (inset === 0) {
+        const session = await page.context().newCDPSession(page);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+          width: screen.width, height: screen.height - 59, screenWidth: screen.width, screenHeight: screen.height,
+          deviceScaleFactor: 3, mobile: true,
+        });
+        await expect.poll(() => page.evaluate(() => [screen.height, innerHeight])).toEqual([852, 793]);
+        expect(await screenPositions(59)).toEqual(positions[0]);
+      }
     } finally {
       await page.close();
     }
