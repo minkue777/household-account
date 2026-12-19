@@ -14,6 +14,8 @@ const android = (text: string, kakao: boolean) => createAndroidProviderParser().
 
 const wallet = "희망화성지역화폐_특례시기념 총 보유 잔액 96,500원";
 const receipt = "결제 완료 3,500원\n테스트약국\n" + wallet;
+const festival = "코리요 그랜드 페스티벌  3,500원";
+const festivalReceipt = receipt.replace(wallet, festival + "\n희망화성지역화폐_민트 총 보유 잔액 96,500원");
 const merchant = "테스트약국";
 
 describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경우", () => {
@@ -107,6 +109,7 @@ describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경
 
   it.each([
     [receipt, "경기지역화폐", 3500, "gyeonggi"],
+    [festivalReceipt, "경기지역화폐", 3500, "gyeonggi"],
     ["여민전\n결제 완료 3,500원\n테스트약국\n여민전 총 보유 잔액 0원", "세종지역화폐", 3500, "sejong"],
     ["온통대전 체크카드(1357) 승인 6,000원 12/15 17:04 테스트약국 잔액 44,000원", "대전사랑카드", 6000, "daejeon"],
   ] as const)("%s 승인만 보존한다", (body, company, amountInWon, localCurrencyType) => {
@@ -140,6 +143,15 @@ describe("[IOS-016][ING-007] 같은 원문을 서로 다른 채널로 받는 경
 
   it.each([
     "결제 완료 3,500원\n" + wallet,
+    festivalReceipt.replace("테스트약국\n", ""),
+    festivalReceipt.replace(festival, "코리요 그랜드 페스티벌 350원"),
+    festivalReceipt.replace(festival, "코리요 그랜드 페스티벌 3,5,00원"),
+    festivalReceipt.replace(festival, "다른 가맹점 3,500원"),
+    festivalReceipt.replace(festival, festival + "\n" + festival),
+    festivalReceipt.replace("결제 완료", "결제 취소"),
+    festivalReceipt.replace("희망화성지역화폐_민트", "여민전"),
+    festivalReceipt.split("\n").slice(0, 3).join("\n"),
+    festivalReceipt + "\n결제 완료 4,000원\n테스트마트",
     "경기지역화폐\n결제 완료 3,500원\n잔액 30,000원",
     "경기지역화폐\n그냥 잔액 30,000원",
     "경기지역화폐\n30,000원 출금\n잔액 812,340원",

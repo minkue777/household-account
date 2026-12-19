@@ -1,5 +1,5 @@
 import type { AndroidProviderParseResult } from "../model/androidProviderParser";
-import { bodyLines, type ProviderParserContext, type ProviderParserDefinition } from "./providerParsingSupport";
+import { amountInWon, bodyLines, type ProviderParserContext, type ProviderParserDefinition } from "./providerParsingSupport";
 import {
   daejeonLocalCurrencyProviderParser,
   gyeonggiLocalCurrencyProviderParser,
@@ -36,6 +36,7 @@ const SERVICE_PREFIX = /^\[?(?:[가-힣]+지역화폐(?:_\S+?)?|대전사랑카�
 const PAYMENT_LINE = /^(?:(?:결제(?:\s*(?:완료|취소))?|승인|사용\s*완료)\s*[\d,]+원|[\d,]+원\s*(?:결제|승인))$/u;
 const BALANCE_LINE = /^(?:총\s*)?(?:보유\s*)?잔액\s*[:：]?\s*[\d,]+원$/u;
 const DATE_LINE = /^(?:\d{4}\/)?\d{2}\/\d{2}\s+\d{2}:\d{2}$/u;
+const FESTIVAL_AMOUNT = /^코리요\s+그랜드\s+페스티벌\s+([\d,]+)원$/u;
 
 // 패키지를 확인할 수 없는 채널에서는 대화나 발신자를 가맹점으로 채우지 않습니다.
 // 금액·가맹점이 한 건의 결제 본문에 있어야 하며 지갑 안내 문구는 건너뜁니다.
@@ -43,7 +44,8 @@ export function completedLocalMessage(
   context: ProviderParserContext,
   result: AndroidProviderParseResult,
 ): boolean {
-  const lines = bodyLines(context.body).map(line => line.replace(/^\[Web발신\]\s*/u, "").replace(SERVICE_PREFIX, ""))
+  const original = bodyLines(context.body);
+  const lines = original.map(line => line.replace(/^\[Web발신\]\s*/u, "").replace(SERVICE_PREFIX, ""))
     .filter(Boolean);
   if (context.title && lines[0] === context.title && !PAYMENT_LINE.test(context.title)) lines.shift();
   if (result.kind !== "Parsed") {
@@ -53,6 +55,15 @@ export function completedLocalMessage(
   }
   const { payment } = result;
   if (!payment || payment.amountInWon <= 0 || /^알\s*수\s*없음$|(?:…|\.{3})$/u.test(payment.merchant)) return false;
+  // 경기지역화폐가 가맹점과 지갑 잔액 사이에 결제액을 한 번 더 표시합니다.
+  if (FESTIVAL_AMOUNT.test(payment.merchant)) return false;
+  const festival = FESTIVAL_AMOUNT.exec(lines[2] ?? "");
+  if (festival) {
+    return payment.localCurrencyType === "gyeonggi" && payment.type === "approval" &&
+      lines.length === 4 && /^결제\s*완료\s*[\d,]+원$/u.test(lines[0]) && lines[1] === payment.merchant &&
+      amountInWon(festival[1]) === payment.amountInWon &&
+      /^[가-힣]+지역화폐(?:_\S+)?\s+총\s*보유\s*잔액\s*[\d,]+원$/u.test(original[original.length - 1]);
+  }
   // 대전 체크카드는 시각·가맹점·잔액을 한 줄로 보냅니다.
   if (payment.localCurrencyType === "daejeon" && payment.maskedCardToken &&
       lines.length === 1 && /^(?:1Q\s*|농협\s*)?체크카드\(\d{4}\)\s+승인\s+.+\s+잔액\s*[\d,]+원$/u.test(lines[0])) return true;

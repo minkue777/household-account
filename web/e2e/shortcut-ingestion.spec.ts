@@ -407,6 +407,29 @@ test('[PARSE-GYEONGGI-001][IOS-016][ING-SAVE-005][CAN-003][BAL-003] 경기지역
   expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
 });
 
+test('[PARSE-GYEONGGI-001][IOS-016][IOS-014] 경기지역화폐 행사 금액이 함께 온 단축어 알림은 재전송해도 결제 한 건만 저장한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '경기지역화폐');
+  const { rawCredential } = await issueShortcut(request, actor);
+  const message = '[카드알림]\n결제 완료 3,500원\n테스트약국\n코리요 그랜드 페스티벌  3,500원\n희망화성지역화폐_민트 총 보유 잔액 96,500원';
+  const key = randomUUID();
+  const created = await submitShortcut(request, rawCredential, message, key);
+  expect(created).toMatchObject({ status: 200, body: { transaction: { kind: 'created' } } });
+  expect(await submitShortcut(request, rawCredential, message, key)).toMatchObject({
+    status: 200, body: { transaction: created.body.transaction },
+  });
+  const saved = await ledgerRecords(request);
+  expect(saved).toEqual([expect.objectContaining({
+    id: created.body.transaction.transactionId, creatorMemberId: actor.memberId, originChannel: 'ios-shortcut',
+    cardDisplay: '경기지역화폐', localCurrencyType: 'gyeonggi', merchant: '테스트약국', amountInWon: 3500,
+  })]);
+  expect(await records(request, 'notification_debug_logs')).toHaveLength(0);
+  expect(await records(request, `households/${actor.householdId}/localCurrencyBalances`)).toHaveLength(0);
+  const receipts = await records(request, 'shortcutHttpReceipts');
+  const outbox = await records(request, 'outboxEvents');
+  expect(JSON.stringify([saved, receipts, outbox])).not.toMatch(/\[카드알림\]|코리요 그랜드 페스티벌|총 보유 잔액|96,500원/);
+});
+
 test('[PARSE-GYEONGGI-001][IOS-016][ING-009][BAL-005] 단축어는 미등록 카드의 지출을 거절하고 잔액 단독 메시지와 은행 출금은 저장하지 않는다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   const { rawCredential } = await issueShortcut(request, actor);
