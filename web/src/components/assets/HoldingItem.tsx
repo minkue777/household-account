@@ -157,21 +157,25 @@ export function HoldingEditorCard({
         type="button"
         aria-expanded="true"
         onClick={onClose}
-        className="flex min-h-11 w-full items-center gap-2 text-left"
+        className="block w-full rounded-xl bg-emerald-50/70 px-3 py-2.5 text-left"
       >
-        <span className="min-w-0 flex-1">
-          <span className="block break-keep text-[15px] font-bold leading-5 text-emerald-900 [overflow-wrap:anywhere]">{isCrypto ? holding.coinName : holding.stockName}</span>
-          <span className="text-xs text-slate-600 [overflow-wrap:anywhere]">
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-balance text-[15px] font-bold leading-5 text-emerald-950 [overflow-wrap:anywhere]">
+            {isCrypto ? holding.coinName : holding.stockName}
+          </span>
+          <ChevronUp aria-hidden className="h-5 w-5 shrink-0 text-emerald-800" />
+        </span>
+        <span className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+          <span className="text-[13px] font-medium text-slate-600">
             {isCrypto ? holding.marketCode : isManual ? getHoldingTypeLabel(holding) : holding.stockCode}
           </span>
-        </span>
-        <span className="max-w-[48%] text-right [overflow-wrap:anywhere]">
-          <span className="block text-xs text-slate-600">{quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}</span>
-          <span className="text-base font-semibold text-slate-900">
-            {price}원
+          <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right">
+            <span className="text-sm font-semibold text-emerald-800">{quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}</span>
+            <span className="text-xl font-bold leading-6 tracking-[-0.035em] text-[#162537]">
+              {price}<span className="ml-0.5 text-[15px] font-semibold">원</span>
+            </span>
           </span>
         </span>
-        <ChevronUp aria-hidden className="h-4 w-4 shrink-0 text-emerald-800" />
       </button>
 
       <div className="mt-3 space-y-3">
@@ -185,7 +189,7 @@ export function HoldingEditorCard({
               type="text"
               value={editName}
               onChange={(event) => onChangeName(event.target.value)}
-              className={inputStyle}
+              className={`${inputStyle} text-ellipsis focus:text-clip`}
             />
           </div>
         )}

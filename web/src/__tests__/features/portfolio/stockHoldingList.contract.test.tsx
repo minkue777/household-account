@@ -95,6 +95,7 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     expect(row).toHaveTextContent('-19.00%');
     expect(row).toHaveTextContent('(-23,457원)');
     await user.click(row);
+    expect(screen.getByRole('button', { expanded: true })).toHaveTextContent(/MSFT\s*현재가\s*10,000원/);
     expect(screen.getByLabelText('평단')).toHaveValue('12,346');
     const quantity = screen.getByLabelText('수량');
     await user.clear(quantity);
@@ -128,6 +129,7 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     const user = userEvent.setup();
     render(<StockHoldingList holdings={[fund]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
     await user.click(screen.getByRole('button', { name: /테스트펀드/ }));
+    expect(screen.getByRole('button', { expanded: true })).toHaveTextContent(/기준가\s*80,000원/);
     const quantity = screen.getByLabelText('보유 좌수');
     const avg = screen.getByLabelText('매입 기준가');
     await user.clear(quantity);
@@ -181,6 +183,7 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     await act(async () => {
       await user.click(screen.getByRole('button', { name: /예수금/ }));
     });
+    expect(screen.getByRole('button', { expanded: true })).toHaveTextContent(/평가금액\s*1,000,000원/);
     const amountInput = screen.getByLabelText('금액');
     await act(async () => {
       await user.clear(amountInput);
