@@ -47,7 +47,19 @@ const iphoneScreens = [
   [320, 568, 2], [375, 667, 2], [414, 736, 3], [375, 812, 2], [375, 812, 3],
   [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 2], [414, 896, 3],
   [420, 912, 3], [428, 926, 3], [430, 932, 3], [440, 956, 3],
-]
+].map(([width, height, scale]) => ({
+  width, height,
+  media: `(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
+  href: `/launch/brand-v2-${width * scale}x${height * scale}.jpg`,
+}))
+
+// 시작 이미지와 같은 화면 규격으로 위치를 맞춥니다. WebKit의 첫 innerWidth가
+// 0 또는 980이어도 창 크기가 확정될 때 CSS가 다시 평가됩니다.
+const iphoneStartupStyles = iphoneScreens.map(({ width, height, media, href }) =>
+  `@media ${media} and (width: ${width}px) and (min-height: ${Math.ceil(height * .88)}px) {` +
+    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}")}` +
+  `}`
+).join('')
 
 export default function RootLayout({
   children,
@@ -63,10 +75,9 @@ export default function RootLayout({
         <link rel="preload" as="image" href={startupWide.src} media="(orientation: landscape)" />
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-pajamas-apple-touch.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
-        {iphoneScreens.map(([width, height, scale]) => (
-          <link key={`${width}-${height}-${scale}`} rel="apple-touch-startup-image"
-            media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`}
-            href={`/launch/brand-${width * scale}x${height * scale}.jpg`} />
+        <style dangerouslySetInnerHTML={{ __html: iphoneStartupStyles }} />
+        {iphoneScreens.map(({ media, href }) => (
+          <link key={href} rel="apple-touch-startup-image" media={media} href={href} />
         ))}
         {!isFirebaseEmulatorSuiteConfigured() && <>
           <link rel="preconnect" href="https://securetoken.googleapis.com" crossOrigin="anonymous" />

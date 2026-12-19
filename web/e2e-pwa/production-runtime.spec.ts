@@ -94,21 +94,30 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
 test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가구명이 달라도 시작 그림이 움직이지 않는다', async ({ browser, baseURL }) => {
   const screen = { width: 393, height: 852 };
   const positions = [];
-  for (const inset of [0, 59]) {
+  for (const [inset, initialWidth] of [[0, 393], [59, 393], [59, 980], [59, 0]]) {
     const page = await browser.newPage({
       ...devices['iPhone 13'], baseURL, screen, viewport: { width: screen.width, height: screen.height - inset },
       serviceWorkers: 'block', reducedMotion: 'reduce',
     });
     try {
-      await page.addInitScript(withName => {
+      await page.addInitScript(({ withName, initialWidth }) => {
         Object.defineProperty(navigator, 'standalone', { value: true });
+        // WebKit이 첫 인라인 스크립트 실행 후에 창 크기를 확정하는 경우입니다.
+        if (initialWidth !== 393) {
+          Object.defineProperty(window, 'innerWidth', { configurable: true, value: initialWidth });
+          Object.defineProperty(window, 'innerHeight', { configurable: true, value: 0 });
+          document.addEventListener('DOMContentLoaded', () => {
+            Reflect.deleteProperty(window, 'innerWidth');
+            Reflect.deleteProperty(window, 'innerHeight');
+          }, { once: true });
+        }
         if (withName) localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
           version: 5, principalUid: 'test', resolution: {
             kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
             household: { id: 'test', name: '한 줄로 보여야 하는 아주 긴 가구 이름' },
           },
         }));
-      }, inset > 0);
+      }, { withName: inset > 0, initialWidth });
       await page.route('**/*.js*', route => route.abort());
       await page.goto('/');
       const root = page.locator('[data-startup-ios]');
@@ -136,7 +145,7 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       await page.close();
     }
   }
-  expect(positions[1]).toEqual(positions[0]);
+  for (const position of positions.slice(1)) expect(position).toEqual(positions[0]);
 });
 
 test('[T-PWA-005][PWA-006][PWA-007] 알림 주소는 HTTP redirect로 편집 대상을 보존하고 CSP 차단 없이 화면을 연다', async ({ page, request }) => {
@@ -284,19 +293,19 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/brand-1170x2532.jpg',
+    href: '/launch/brand-v2-1170x2532.jpg',
   });
   expect(launches).toHaveLength(14);
   await Promise.all(launches.map(async ({ href, media }) => {
     const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
     const size = `${width * scale}x${height * scale}.jpg`;
-    expect(href).toBe(`/launch/brand-${size}`);
+    expect(href).toBe(`/launch/brand-v2-${size}`);
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
     expect(image.headers()['content-type']).toContain('image/jpeg');
     // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
     const background = await image.body();
-    for (const path of [`santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
+    for (const path of [`brand-${size}`, `santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
       const legacy = await request.get(`/launch/${path}`, { maxRedirects: 0 });
       expect(legacy.status(), path).toBe(200);
       expect((await legacy.body()).equals(background), path).toBe(true);

@@ -350,7 +350,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
     const name = '다솜바다네';
     await createHouseholdThroughUi(page, name);
     const local = page.locator('link[rel="apple-touch-startup-image"][href^="data:image/jpeg"]');
-    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-1170x2532.jpg"]');
+    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-v2-1170x2532.jpg"]');
     await expect(local).toHaveCount(1);
     await expect(common).toHaveCount(1);
     const prepared = await local.evaluate(async (link: HTMLLinkElement) => {
@@ -523,6 +523,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       });
       const restarted = await context.newPage();
       await observeIndexedDbOpens(restarted, true);
+      await restarted.setViewportSize({ width: 390, height: 844 });
       await restarted.addInitScript(() => {
         const phases: string[] = [];
         const titleFrames: string[] = [];
@@ -627,6 +628,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
         await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
+        await expect(restarted.locator('[data-startup-ios]')).toHaveCSS('background-image', /launch\/brand-v2-1170x2532\.jpg/);
         await expect(restarted.locator('.startup-title')).toBeHidden();
         await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();

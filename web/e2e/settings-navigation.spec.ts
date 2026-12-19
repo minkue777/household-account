@@ -55,6 +55,15 @@ test.describe('iPhone 자동 등록', () => {
     await expect(page.getByText(/메시지 조건에서도 자동화를 켜세요/)).toBeVisible();
     const check = page.getByRole('link', { name: '지출 없이 연결 확인' });
     await expect(check).toHaveAttribute('href', `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록'.normalize('NFD'))}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
+    const nameHelp = page.getByRole('button', { name: '단축어를 찾지 못했나요?' });
+    await expect(nameHelp).toHaveAttribute('aria-expanded', 'false');
+    await nameHelp.click();
+    await expect(page.getByRole('link', { name: '다른 이름 형식으로 확인' })).toHaveAttribute('href',
+      `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
+    await expect(page.getByRole('link', { name: 'GagegomPay로 확인' })).toHaveAttribute('href',
+      `shortcuts://run-shortcut?name=GagegomPay&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
+    await nameHelp.click();
+    await expect(page.getByRole('link', { name: 'GagegomPay로 확인' })).toBeHidden();
     await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
     await expect(page.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
     await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);

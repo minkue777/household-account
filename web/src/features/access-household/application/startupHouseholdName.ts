@@ -39,13 +39,6 @@ function prepareStartupScreen(readMode: () => string): void {
   if (mode !== 'brand') screen.setAttribute('data-startup-mode', mode);
   else if ((navigator as Navigator & { standalone?: boolean }).standalone) {
     screen.setAttribute('data-startup-ios', '');
-    // 첫 프레임 이후에 상태 표시줄이 나타나기도 하므로 처음 높이가 같아도 고정합니다.
-    // 작은 창이나 키보드가 열린 경우에는 실제 웹 높이를 사용합니다.
-    const { width, height } = window.screen;
-    if (/iPhone|iPod/.test(navigator.userAgent) && width === window.innerWidth && height > width &&
-        height >= window.innerHeight && height - window.innerHeight < height * 0.12) {
-      screen.style.setProperty('--startup-iphone-height', height + 'px');
-    }
   }
 }
 

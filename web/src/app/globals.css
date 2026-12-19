@@ -116,6 +116,10 @@
     bottom: 0;
     height: var(--startup-height);
   }
+  /* HTML이 제목 초기화 전에 나뉘어 도착해도 iOS와 같은 두 줄이 들어 있는 그림을 유지합니다. */
+  [data-startup-ios][data-startup-mode="pending"] {
+    background-image: var(--startup-poster, var(--startup-scene)), var(--startup-preview);
+  }
 }
 
 /* 첫 합성에서 곰만 별도 필터 레이어로 올라가지 않도록 글자와 같은 면에 그립니다. */

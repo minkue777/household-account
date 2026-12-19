@@ -77,7 +77,7 @@ const nextConfig = {
   },
   async rewrites() {
     // 기존 홈 화면 아이콘이 시작 이미지를 다시 요청할 때도 같은 완성본을 제공합니다.
-    return ['santa', 'sled', 'night'].map(name => ({
+    return ['santa', 'sled', 'night', 'brand-v2'].map(name => ({
       source: `/launch/${name}-:size(\\d+x\\d+).jpg`,
       destination: '/launch/brand-:size.jpg',
     }));
