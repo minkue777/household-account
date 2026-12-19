@@ -8,7 +8,7 @@ import type { StockHolding } from '@/types/asset';
 import { portfolioQueries } from '@/features/portfolio/application/portfolioQueries';
 import { getClientSessionMarker } from '@/composition/clientSessionScope';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { type HoldingListProps, HoldingEditorCard, HoldingSummaryCard, HoldingListHeader } from './HoldingItem';
+import { type HoldingListProps, useHoldingEditor, HoldingEditorCard, HoldingSummaryCard, HoldingListHeader } from './HoldingItem';
 import { stockQuantityDraft } from './assetDisplay';
 
 interface DividendInfo {
@@ -94,11 +94,9 @@ export default function StockHoldingList({
   isRefreshing,
   onRefresh,
   assetId,
-  accountName,
-  renderModal = content => content,
 }: HoldingListProps<StockHolding>) {
   const { showAlert } = useAppDialog();
-  const [editingHolding, setEditingHolding] = useState<StockHolding | null>(null);
+  const [editingHolding, setEditingHolding] = useHoldingEditor<StockHolding>();
   const [editName, setEditName] = useState('');
   const [editQuantity, setEditQuantity] = useState('');
   const [editAvgPrice, setEditAvgPrice] = useState('');
@@ -228,6 +226,26 @@ export default function StockHoldingList({
   const hasRefreshableHolding = stockHoldings.some((holding) => !!holding.stockCode);
 
   const renderHoldingItem = (holding: StockHolding) => {
+    if (editingHolding?.id === holding.id) {
+      return (
+        <HoldingEditorCard
+          key={holding.id}
+          holding={holding}
+          editName={editName}
+          editQuantity={editQuantity}
+          fractionalQuantity={!Number.isInteger(editingHolding.quantity)}
+          editAvgPrice={editAvgPrice}
+          isSubmitting={isSubmitting}
+          onChangeName={setEditName}
+          onChangeQuantity={setEditQuantity}
+          onChangeAvgPrice={setEditAvgPrice}
+          onClose={resetEditingState}
+          onDelete={() => setPendingDeleteHolding(holding)}
+          onSave={() => void handleSaveHolding()}
+        />
+      );
+    }
+
     const code = dividendCode(holding);
     return (
       <HoldingSummaryCard key={holding.id} holding={holding} onOpen={() => handleOpenHolding(holding)}>
@@ -236,8 +254,7 @@ export default function StockHoldingList({
     );
   };
 
-  const selected = editingHolding && holdings.find(item => item.id === editingHolding.id);
-  const list = !selected && (
+  return (
     <>
       <HoldingListHeader title="보유 항목" canRefresh={hasRefreshableHolding} onRefresh={onRefresh} isRefreshing={isRefreshing} />
 
@@ -248,31 +265,7 @@ export default function StockHoldingList({
       ) : (
         <div className="divide-y divide-slate-200">{orderedHoldings.map(renderHoldingItem)}</div>
       )}
-    </>
-  );
 
-  const editor = selected && (
-    <HoldingEditorCard
-      key={selected.id}
-      holding={selected}
-      accountName={accountName}
-      editName={editName}
-      fractionalQuantity={!Number.isInteger(editingHolding.quantity)}
-      onChangeName={setEditName}
-      editQuantity={editQuantity}
-      editAvgPrice={editAvgPrice}
-      isSubmitting={isSubmitting}
-      onChangeQuantity={setEditQuantity}
-      onChangeAvgPrice={setEditAvgPrice}
-      onClose={resetEditingState}
-      onDelete={() => setPendingDeleteHolding(selected)}
-      onSave={() => void handleSaveHolding()}
-    />
-  );
-
-  return (
-    <>
-      {editor ? renderModal(editor, resetEditingState) : renderModal(list)}
       <ConfirmDialog
         isOpen={!!pendingDeleteHolding}
         title="보유 항목 삭제"

@@ -5,7 +5,7 @@ import type { CryptoHolding } from '@/types/asset';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { deleteCryptoHolding, updateCryptoHolding } from '@/lib/assetService';
 import { useAppDialog } from '@/contexts/AppDialogContext';
-import { type HoldingListProps, HoldingEditorCard, HoldingListHeader, HoldingSummaryCard } from './HoldingItem';
+import { type HoldingListProps, useHoldingEditor, HoldingEditorCard, HoldingListHeader, HoldingSummaryCard } from './HoldingItem';
 
 export default function CryptoHoldingList({
   holdings,
@@ -14,11 +14,9 @@ export default function CryptoHoldingList({
   isRefreshing,
   onRefresh,
   assetId,
-  accountName,
-  renderModal = content => content,
 }: HoldingListProps<CryptoHolding>) {
   const { showAlert } = useAppDialog();
-  const [editingHolding, setEditingHolding] = useState<CryptoHolding | null>(null);
+  const [editingHolding, setEditingHolding] = useHoldingEditor<CryptoHolding>();
   const [editQuantity, setEditQuantity] = useState('');
   const [editAvgPrice, setEditAvgPrice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,8 +72,7 @@ export default function CryptoHoldingList({
     }
   };
 
-  const selected = editingHolding && holdings.find(item => item.id === editingHolding.id);
-  const list = !selected && (
+  return (
     <>
       <HoldingListHeader title="보유 코인" canRefresh={holdings.length > 0} onRefresh={onRefresh} isRefreshing={isRefreshing} />
 
@@ -85,33 +82,27 @@ export default function CryptoHoldingList({
         <div className="py-8 text-center text-slate-500">보유 코인이 없습니다.</div>
       ) : (
         <div className="divide-y divide-slate-200">
-          {holdings.map(holding => (
-            <HoldingSummaryCard key={holding.id} holding={holding} onOpen={() => handleEditHolding(holding)} />
-          ))}
+          {holdings.map((holding) =>
+            editingHolding?.id === holding.id ? (
+              <HoldingEditorCard
+                key={holding.id}
+                holding={holding}
+                editQuantity={editQuantity}
+                editAvgPrice={editAvgPrice}
+                isSubmitting={isSubmitting}
+                onChangeQuantity={setEditQuantity}
+                onChangeAvgPrice={setEditAvgPrice}
+                onClose={resetEditingState}
+                onDelete={() => setPendingDeleteHolding(holding)}
+                onSave={() => void handleSaveHolding()}
+              />
+            ) : (
+              <HoldingSummaryCard key={holding.id} holding={holding} onOpen={() => handleEditHolding(holding)} />
+            )
+          )}
         </div>
       )}
-    </>
-  );
 
-  const editor = selected && (
-    <HoldingEditorCard
-      key={selected.id}
-      holding={selected}
-      accountName={accountName}
-      editQuantity={editQuantity}
-      editAvgPrice={editAvgPrice}
-      isSubmitting={isSubmitting}
-      onChangeQuantity={setEditQuantity}
-      onChangeAvgPrice={setEditAvgPrice}
-      onClose={resetEditingState}
-      onDelete={() => setPendingDeleteHolding(selected)}
-      onSave={() => void handleSaveHolding()}
-    />
-  );
-
-  return (
-    <>
-      {editor ? renderModal(editor, resetEditingState) : renderModal(list)}
       <ConfirmDialog
         isOpen={!!pendingDeleteHolding}
         title="보유 코인 삭제"

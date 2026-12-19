@@ -1,32 +1,14 @@
+.holding-editor {
+  scroll-margin-block: 6px;
+}
+
 .holding-editor-header {
-  padding: 5px 20px 27px;
-  background:
-    linear-gradient(transparent, white) bottom / 100% 9px no-repeat,
-    url('/winter/drift.svg') center bottom / 100% 18px no-repeat,
-    url('/winter/night.svg') center top / cover no-repeat,
-    linear-gradient(#193957, #37638c);
+  color: white;
+  background: linear-gradient(112deg, #183853, #2b5376);
 }
 
-.holding-editor-header:focus-visible { outline: none; }
-.holding-editor-header:focus-visible svg {
-  outline: 2px solid white;
-  outline-offset: 4px;
-  border-radius: 4px;
-}
-
-.holding-editor-quote {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  margin-top: 8px;
-}
-
-.holding-editor-quote::after {
-  content: '';
-  flex: 0 0 35%;
-  height: 45px;
-  margin: 0 -6px -14px auto;
-  background: url('/winter/cabin.svg') right bottom / contain no-repeat;
+.holding-name:focus {
+  box-shadow: inset 0 -1px #b4d6ed;
 }
 
 .holding-name {

@@ -1,7 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronRight, Coins, Layers3, RefreshCw, Tag, Trash2, WalletMinimal } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronRight, ChevronUp, Coins, Layers3, Pencil, RefreshCw, Trash2, WalletMinimal } from 'lucide-react';
 import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { calculateHoldingProfitLoss, calculateHoldingValue, isFundHolding } from '@/lib/assets/holdingValuation';
 import type { CryptoHolding, StockHolding } from '@/types/asset';
@@ -18,8 +18,24 @@ export interface HoldingListProps<T extends Holding> {
   isRefreshing: boolean;
   onRefresh: () => void;
   assetId: string;
-  accountName?: string;
-  renderModal?: (content: ReactNode, onBack?: () => void) => ReactNode;
+}
+
+export function useHoldingEditor<T extends Holding>() {
+  const [holding, setHolding] = useState<T | null>(null);
+  const previousId = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const id = holding?.id ?? previousId.current;
+    previousId.current = holding?.id;
+    if (!id) return;
+    const row = document.getElementById(`holding-row-${id}`);
+    row?.focus({ preventScroll: true });
+    // 하단에서 펼쳤을 때 편집 버튼까지 보이도록 필요한 거리만 이동합니다.
+    const target = holding ? row?.closest('.holding-editor') : row;
+    target?.scrollIntoView?.({ block: 'nearest' });
+  }, [holding]);
+
+  return [holding, setHolding] as const;
 }
 
 export function HoldingListHeader({ title, canRefresh, onRefresh, isRefreshing }: {
@@ -52,7 +68,6 @@ interface HoldingSummaryCardProps {
 }
 
 interface HoldingEditorCardProps {
-  accountName?: string;
   holding: Holding;
   editName?: string;
   editQuantity: string;
@@ -139,7 +154,6 @@ export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummary
 }
 
 export function HoldingEditorCard({
-  accountName,
   holding,
   editName,
   editQuantity,
@@ -169,51 +183,56 @@ export function HoldingEditorCard({
   const unit = isCrypto ? holding.marketCode.split('-').pop() : isFund ? '좌' : '주';
 
   return (
-    <div className="min-h-0 overflow-y-auto overscroll-contain">
-      <h3 aria-label={accountName || '보유 목록'}>
+    <div
+      className="holding-editor py-3"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="holding-editor-header relative flex flex-col-reverse rounded-xl px-3">
         <button
+          id={`holding-row-${holding.id}`}
           type="button"
-          autoFocus
           aria-expanded="true"
-          aria-label={`${name} 편집 닫고 ${accountName || '보유'} 목록으로 돌아가기`}
+          aria-label={`${name} ${code === name ? '' : code} ${priceLabel} ${price}원 접기`}
           onClick={onClose}
-          aria-describedby={`holding-price-${holding.id}`}
-          className="holding-editor-header block w-full text-left text-white"
+          className="flex min-h-11 w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1 pb-3 pt-1 text-left after:absolute after:inset-0"
         >
-          <span className="flex min-h-11 items-center gap-1.5">
-            <ArrowLeft aria-hidden size={19} className="-ml-1 shrink-0" />
-            <span className="min-w-0 truncate text-[15px] font-semibold">{accountName || '보유 목록'}</span>
-            <span className="ml-auto max-w-[55%] truncate text-[13px] font-medium tracking-wide text-blue-100">{code}</span>
-          </span>
-          <span id={`holding-price-${holding.id}`} className="holding-editor-quote">
-            <span className="max-w-full">
-              <span className="block text-[13px] font-medium text-blue-100">{priceLabel}</span>
-              <span className="mt-0.5 block text-[clamp(22px,6.8vw,28px)] font-bold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
-                {price}<span className="ml-0.5 text-[.7em] font-semibold">원</span>
-              </span>
+          <ChevronUp aria-hidden className="absolute right-0 top-0 h-11 w-11 p-3" />
+          <span className={code === name ? 'sr-only' : 'max-w-full text-[13px] font-medium tracking-normal text-blue-100 [overflow-wrap:anywhere]'}>{code}</span>
+          <span className="ml-auto flex max-w-full flex-wrap items-baseline justify-end gap-x-2">
+            <span className="text-[13px] font-medium text-blue-100">{priceLabel}</span>
+            <span className="text-[clamp(18px,5vw,21px)] font-bold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
+              {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
             </span>
           </span>
         </button>
-      </h3>
-
-      <div className="px-5 pb-5 sm:px-6">
-        <div className="asset-entry">
-          <label className="asset-caption" htmlFor={nameInputId}>
-            <Tag aria-hidden />{isCrypto ? '코인명' : '종목명'}
-          </label>
+        <div className="mr-8 flex min-h-11 items-center gap-1.5">
           {onChangeName ? (
-            <textarea
-              id={nameInputId}
-              rows={1}
-              value={editName}
-              onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
-              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
-              className="holding-name col-span-2 w-full min-w-0 resize-none text-right text-base font-semibold leading-snug text-slate-900 outline-none"
-            />
+            <>
+              <textarea
+                id={nameInputId}
+                aria-label="종목명"
+                rows={1}
+                value={editName}
+                onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
+                className="holding-name relative min-w-0 flex-1 resize-none bg-transparent text-base font-semibold leading-snug outline-none"
+              />
+              <label htmlFor={nameInputId} className="relative grid h-11 w-10 cursor-text place-items-center self-start">
+                <Pencil aria-hidden size={14} />
+              </label>
+            </>
           ) : (
-            <output id={nameInputId} className="col-span-2 text-right text-base font-semibold text-slate-900">{name}</output>
+            <span className="text-base font-semibold [overflow-wrap:anywhere]">{name}</span>
           )}
         </div>
+      </div>
+
+      <div>
         {isManual ? (
           <div className="asset-entry">
             <label htmlFor={amountInputId} className="asset-caption"><WalletMinimal aria-hidden />금액</label>
@@ -279,7 +298,7 @@ export function HoldingEditorCard({
           </>
         )}
 
-        <div className="mt-5 flex items-center gap-2">
+        <div className="mt-3 flex items-center gap-2">
           <button type="button" onClick={onDelete} className="mr-2 flex min-h-11 items-center gap-1 text-sm font-medium text-rose-700">
             <Trash2 aria-hidden size={16} />삭제
           </button>

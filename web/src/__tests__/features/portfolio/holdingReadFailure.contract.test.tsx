@@ -36,7 +36,7 @@ function openHolding(name: RegExp) {
   fireEvent.click(row);
 }
 
-test.each(['stock', 'crypto'] as const)('%s 편집은 같은 계좌 창에서 선택한 항목만 보여 주고 접기와 취소로 목록에 돌아간다', type => {
+test.each(['stock', 'crypto'] as const)('%s 편집은 계좌와 목록을 유지하고 선택한 행 하나만 펼친다', type => {
   const first = { id: 'first', aggregateVersion: 1, householdId: 'house', assetId: asset.id,
     quantity: 2, avgPrice: 12000, currentPrice: 12345, createdAt: new Date(), updatedAt: new Date() };
   const second = { ...first, id: 'second', quantity: 3, currentPrice: 25000 };
@@ -55,35 +55,35 @@ test.each(['stock', 'crypto'] as const)('%s 편집은 같은 계좌 창에서 �
 
   const dialog = screen.getByRole('dialog', { name: account.name });
   const modal = within(dialog);
-  const search = type === 'stock' ? '종목명 입력' : '코인명 입력';
-  const expectList = () => {
+  const placeholder = type === 'stock' ? '종목명 입력' : '코인명 입력';
+  const search = modal.getByPlaceholderText(placeholder);
+  const expectAccount = () => {
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(dialog).toHaveAccessibleName(account.name);
+    expect(modal.getByRole('heading', { name: account.name })).toBeVisible();
     expect(modal.getByRole('definition', { name: '평가금액' })).toHaveTextContent('99,690원');
-    expect(modal.getByPlaceholderText(search)).toBeVisible();
+    expect(modal.getByPlaceholderText(placeholder)).toBe(search);
+    expect(search).toBeVisible();
     if (type === 'stock') expect(modal.getByRole('group', { name: '보유 항목 추가 방식' })).toBeVisible();
     expect(modal.getByRole('button', { name: '시세 갱신' })).toBeVisible();
     expect(modal.getByRole('button', { name: '자산 수정' })).toBeVisible();
+  };
+  const expectCollapsed = () => {
+    expectAccount();
     expect(modal.getByRole('button', { name: /첫 항목/, expanded: false })).toHaveTextContent('수량 2');
     expect(modal.getByRole('button', { name: /둘째 항목/, expanded: false })).toHaveTextContent('수량 3');
     expect(modal.queryByRole('button', { name: '저장' })).not.toBeInTheDocument();
   };
 
-  expectList();
+  expectCollapsed();
   openHolding(/첫 항목/);
-  expect(screen.getByRole('dialog')).toBe(dialog);
-  expect(dialog).toHaveAccessibleName(account.name);
-  expect(modal.getByRole('heading', { name: account.name })).toBeVisible();
-  expect(modal.getByText(account.name)).toBeVisible();
-  expect(modal.queryByRole('definition', { name: '평가금액' })).not.toBeInTheDocument();
-  expect(modal.queryByRole('textbox', { name: /종목 검색|코인 검색/ })).not.toBeInTheDocument();
-  expect(modal.queryByRole('group', { name: '보유 항목 추가 방식' })).not.toBeInTheDocument();
-  expect(modal.queryByRole('button', { name: '시세 갱신' })).not.toBeInTheDocument();
-  expect(modal.queryByRole('button', { name: '자산 수정' })).not.toBeInTheDocument();
-  expect(modal.queryByRole('button', { name: /둘째 항목/ })).not.toBeInTheDocument();
-
-  const back = modal.getByRole('button', { name: /첫 항목/, expanded: true });
-  expect(back).toHaveFocus();
-  expect(back).toHaveTextContent(/현재가\s*12,345원/);
-  expect(modal.getByText('첫 항목')).toBeVisible();
+  expectAccount();
+  expect(modal.getByRole('button', { name: /둘째 항목/, expanded: false })).toBeVisible();
+  const expanded = modal.getByRole('button', { name: /첫 항목/, expanded: true });
+  expect(expanded).toBeVisible();
+  expect(expanded).toHaveFocus();
+  expect(expanded).toHaveAccessibleName(/현재가/);
+  expect(expanded).toHaveTextContent(/현재가\s*12,345원/);
   const quantity = modal.getByLabelText('수량');
   expect(quantity).toHaveValue('2');
   expect(modal.getByLabelText(type === 'stock' ? '평단' : '평단 매수가')).toHaveValue('12,000');
@@ -93,20 +93,25 @@ test.each(['stock', 'crypto'] as const)('%s 편집은 같은 계좌 창에서 �
   }
   fireEvent.change(quantity, { target: { value: '9' } });
   expect(quantity).toHaveValue('9');
-  fireEvent.click(back);
-  expectList();
+  fireEvent.click(expanded);
+  expectCollapsed();
   expect(modal.getByRole('button', { name: /첫 항목/ })).toHaveFocus();
 
+  openHolding(/첫 항목/);
+  expect(modal.getByLabelText('수량')).toHaveValue('2');
+  fireEvent.change(modal.getByLabelText('수량'), { target: { value: '8' } });
   openHolding(/둘째 항목/);
+  expectAccount();
+  expect(modal.getByRole('button', { name: /첫 항목/, expanded: false })).toHaveTextContent('수량 2');
   expect(modal.getByRole('button', { name: /둘째 항목/, expanded: true })).toHaveTextContent(/현재가\s*25,000원/);
   expect(modal.getByLabelText('수량')).toHaveValue('3');
   fireEvent.click(modal.getByRole('button', { name: '취소' }));
-  expectList();
+  expectCollapsed();
   expect(modal.getByRole('button', { name: /둘째 항목/ })).toHaveFocus();
   expect(onClose).not.toHaveBeenCalled();
 });
 
-test('한글 조합 중에는 Esc를 무시하고 조합이 끝나면 Esc로 목록에 돌아간다', () => {
+test('한글 조합 중에는 Esc를 무시하고 조합이 끝나면 Esc로 편집 행만 접는다', () => {
   const onClose = jest.fn();
   render(<AssetHistoryModal isOpen asset={asset} onClose={onClose} onEditAsset={jest.fn()}
     stockHoldings={[holding]} cryptoHoldings={[]} stockHoldingsReady cryptoHoldingsReady />);
