@@ -1,5 +1,6 @@
 import {
   isAndroidHostAvailable,
+  readAndroidAppVersion,
   requestAndroidHost,
 } from '@/platform/android-host/androidHostBridge';
 
@@ -7,11 +8,7 @@ import {
 export const AndroidBridge = {
   isAvailable: isAndroidHostAvailable,
 
-  async getAppVersion(): Promise<string | null> {
-    if (!isAndroidHostAvailable()) return null;
-    const result = await requestAndroidHost('app.get-version', {});
-    return result.version;
-  },
+  getAppVersion: readAndroidAppVersion,
 
   async isQuickEditOverlayEnabled(householdId: string, memberId: string): Promise<boolean> {
     if (!isAndroidHostAvailable()) return true;

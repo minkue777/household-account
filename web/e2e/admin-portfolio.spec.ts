@@ -46,6 +46,17 @@ test('[ADM-005][ADM-006] 암호화 가구의 사용자별 접속과 앱 버전�
     const card = admin.locator('article').filter({ hasText: '하늘네' });
     await expect(card).toContainText('가입한 사용자');
     await expect(card.getByRole('button', { name: /키 복사|가계부 열기|관리/ })).toHaveCount(0);
+
+    // APK 업데이트 뒤 알림 재등록이 없어도 접속 기록만으로 두 목록 모두 갱신합니다.
+    const visitId = `app-visit-${randomUUID()}`;
+    await executeHouseholdCommand(request, {
+      ...scope, command: 'access.record-app-visit.v1', commandId: visitId, readModelVersion: 'privateFieldsV1',
+      payload: { visitId, platform: 'android', androidAppVersion: '2.1.9' },
+    });
+    await admin.getByRole('button', { name: '새로고침', exact: true }).click();
+    await expect(row).toContainText('v2.1.9');
+    await expect(row).not.toContainText('v2.1.5');
+    await expect(card).toContainText('v2.1.9');
   } finally {
     await admin.close();
   }

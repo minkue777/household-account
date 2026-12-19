@@ -43,6 +43,21 @@ function handler(dependencies: Parameters<
 }
 
 describe("member app visit startup latency", () => {
+  it.each([
+    ["android", "2.1.9", "2.1.9"],
+    ["android", "2.1.9-private", undefined],
+    ["android", { version: "2.1.9" }, undefined],
+    ["ios-pwa", "2.1.9", undefined],
+    ["web", "2.1.9", undefined],
+  ])("[T-ADM-005] %s 접속의 버전 %j 검증과 집계를 분리한다", async (platform, androidAppVersion, accepted) => {
+    const recordAccess = vi.fn().mockResolvedValue({ kind: "recorded", totalAccessCount: 1 });
+    await handler({ recordAccess }).execute(context({ visitId: "app-visit-1", platform, androidAppVersion }));
+    expect(recordAccess).toHaveBeenCalledExactlyOnceWith({
+      householdId: "household-sensitive", memberId: "member-sensitive", visitId: "app-visit-1",
+      accessedAt: "2026-07-30T00:00:00.000Z", platform, ...(accepted ? { androidAppVersion: accepted } : {}),
+    });
+  });
+
   it("[T-ADM-005][T-ANDROID-STARTUP-001] Android 상세 진단은 실제 logger까지 두 시계 그대로 한 번 전달된다", async () => {
     const logs = vi.spyOn(logger, "info").mockImplementation(() => {});
     const recordAccess = vi.fn().mockResolvedValueOnce({ kind: "recorded", totalAccessCount: 1 })

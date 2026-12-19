@@ -27,7 +27,7 @@ export function AdminMemberAccessPanel({ households }: Pick<AdminOperationsDashb
   return (
     <Panel
       title="사용자별 접속"
-      description="활성 사용자별 접속 현황 · Android 앱은 마지막 알림 등록 시 확인된 버전"
+      description="활성 사용자별 접속 현황 · Android 버전은 앱 접속이나 알림 등록 때 마지막으로 확인한 값입니다."
     >
       {rows.length === 0 ? (
         <EmptyState>접속 통계를 집계할 활성 사용자가 없습니다.</EmptyState>

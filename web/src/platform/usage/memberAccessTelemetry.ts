@@ -1,5 +1,5 @@
 import { getClientSessionScope } from '@/composition/clientSessionScope';
-import { isAndroidHostAvailable } from '@/platform/android-host/androidHostBridge';
+import { isAndroidHostAvailable, readAndroidAppVersion } from '@/platform/android-host/androidHostBridge';
 import {
   readCapturedClientStartupObservation,
 } from '@/platform/performance/clientStartupObservation';
@@ -31,15 +31,18 @@ export function recordCurrentAppVisit(): Promise<void> {
   visitPromise ??= (async () => {
     const scope = getClientSessionScope();
     if (!scope || scope.accessMode !== 'member') return;
-    const startupObservation = await readCapturedClientStartupObservation();
-    const { householdCommands } = await import(
-      '@/features/access-household/application/householdCommands'
-    );
+    const currentPlatform = platform();
+    const [startupObservation, { householdCommands }, androidAppVersion] = await Promise.all([
+      readCapturedClientStartupObservation(),
+      import('@/features/access-household/application/householdCommands'),
+      currentPlatform === 'android' ? readAndroidAppVersion().catch(() => null) : null,
+    ]);
     // 진단 응답이나 모듈을 기다리는 동안 가구가 바뀌면 이전 기동을 새 가구에 기록하지 않습니다.
     if (getClientSessionScope() !== scope) return;
     await householdCommands.recordAppVisit({
       visitId: currentVisitId,
-      platform: platform(),
+      platform: currentPlatform,
+      ...(androidAppVersion ? { androidAppVersion } : {}),
       ...(startupObservation === undefined
         ? {}
         : { clientStartupDurationMs: startupObservation.durationMs }),

@@ -55,6 +55,7 @@ export interface HouseholdCommandPayloads {
   'access.record-app-visit.v1': {
     visitId: string;
     platform: 'android' | 'ios-pwa' | 'web';
+    androidAppVersion?: string;
     clientStartupDurationMs?: number;
     clientStartupDiagnostics?: ClientStartupDiagnostics;
   };

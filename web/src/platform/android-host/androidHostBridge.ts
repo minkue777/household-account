@@ -127,6 +127,21 @@ export function isAndroidHostAvailable(): boolean {
   return getBridge() !== undefined;
 }
 
+// 같은 WebView에서는 설치 버전이 바뀌지 않습니다. 실패한 조회는 다음 요청에서 다시 시도합니다.
+const installedVersions = new WeakMap<HouseholdNativeBridgeObject, string>();
+
+export async function readAndroidAppVersion(): Promise<string | null> {
+  const bridge = getBridge();
+  if (!bridge) return null;
+  const cached = installedVersions.get(bridge);
+  if (cached) return cached;
+  const { version } = await requestAndroidHost('app.get-version', {});
+  const installed = version?.trim();
+  if (!installed || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(installed)) return null;
+  installedVersions.set(bridge, installed);
+  return installed;
+}
+
 export async function refreshAndroidHostSession(expected: {
   householdId: string;
   memberId: string;

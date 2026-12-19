@@ -60,7 +60,7 @@
 | Invitation | householdId, 5분 만료, 일회 소비 상태, code hash | 원문 코드는 생성 응답에서 한 번만 노출합니다. |
 | AssetOwnerProfile | householdId, profileId, 표시 이름, member/dependent 유형, linkedMemberId?, active/archived 상태, selectionVisibility | 로그인 Member와 분리한 자산 명의자 디렉터리입니다. Member 프로필은 1:1로 연결되고 dependent에는 로그인·권한·알림 의미가 없습니다. 수집 전용 Member의 연결 프로필은 active 상태를 유지하면서 신규 선택에서 숨길 수 있습니다. |
 | 관리자 주체 | 인증된 사용자와 관리자 권한 판정 결과 | OAuth 계정 정보는 외부 인증 Adapter가 소유합니다. |
-| 사용자 접속 통계 | householdId, memberId, 누적·최근 30일 일별 횟수, 최근 접속, 최근 visitId | 앱 사용의 운영 Read Model이며 인증·과금·권한 판정 근거로 사용하지 않습니다. |
+| 사용자 접속 통계 | householdId, memberId, 누적·최근 30일 일별 횟수, 최근 접속, 최근 visitId, 마지막으로 확인한 Android 앱 버전과 확인 시각 | 앱 사용의 운영 Read Model이며 인증·과금·권한 판정 근거로 사용하지 않습니다. |
 
 이 모듈은 `assets.owner`, `registered_cards.owner`, Notifications의 `NotificationEndpoint`, `expenses.createdBy`를 소유하지 않습니다. 현재 legacy `fcmTokens`도 Access의 소유 데이터가 아닙니다. 멤버 변경 시 해당 모듈에 안정적인 멤버 ID 기반 명령이나 이벤트를 전달해야 합니다.
 
@@ -88,7 +88,7 @@
 | `RequestPermanentHouseholdPurge` | 승인된 관리자·운영 주체, 삭제된 가구 ID, 확인 정보 | 수동 영구 삭제 Process 시작 결과 |
 | `RepairLegacyMembershipClaim` | 신원 확인을 마친 운영자·Agent, 정확한 UID·householdId·memberId | 기존 단일 UID claim의 원자 교정과 감사 결과 |
 | `AuthorizeHouseholdAction` | 주체, 가구 ID, 작업 | 허용 또는 권한 오류 |
-| `RecordAppVisit` | 현재 Membership, 앱 생명주기 visitId, 플랫폼, 선택적 첫 화면 전체 표시 시간 | 중복 없는 사용자 접속 집계와 모바일 앱 시작 성능 표본 |
+| `RecordAppVisit` | 현재 Membership, 앱 생명주기 visitId, 플랫폼, 선택적 첫 화면 전체 표시 시간과 Android 앱 버전 | 중복 없는 사용자 접속 집계와 모바일 앱 시작 성능 표본. 알림 재등록 없이도 Android 버전을 갱신하며 버전 누락이나 조회 실패는 접속 기록을 막지 않습니다. |
 | `GetAdminOperationsDashboard` | `systemAdmin`, 조회 일수 | 서버·예약 작업·공급자·가구·사용자 활동과 최근 24시간 모바일 첫 화면·Functions 로직별 처리 시간의 관리자 전용 snapshot |
 
 ### 내부 System Process 계약

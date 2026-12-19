@@ -66,12 +66,17 @@ function mapStats(
 ): MemberAccessStats {
   const fallback = emptyMemberAccessStats(householdId, memberId);
   if (data === undefined) return fallback;
+  const android = data.lastAndroidAppVersion;
   return {
     householdId,
     memberId,
     totalAccessCount: count(data.totalAccessCount),
     ...(typeof data.lastAccessAt === "string"
       ? { lastAccessAt: data.lastAccessAt }
+      : {}),
+    ...(typeof android?.version === "string" && typeof android.lastConfirmedAt === "string" &&
+      Number.isFinite(Date.parse(android.lastConfirmedAt))
+      ? { lastAndroidAppVersion: { version: android.version, lastConfirmedAt: android.lastConfirmedAt } }
       : {}),
     platformCounts: platformCounts(data.platformCounts),
     dailyAccessCounts: counts(data.dailyAccessCounts),

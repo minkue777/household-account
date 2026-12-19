@@ -11,9 +11,8 @@ const minimum = '2.1.0';
 const primaryAction = 'mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#086348] font-semibold text-white';
 type Decision = 'checking' | 'allowed' | 'failed' | { installed: string };
 
-function checkVersion(version: string | null): Decision {
-  const installed = version?.trim();
-  if (!installed || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(installed)) return 'failed';
+function checkVersion(installed: string | null): Decision {
+  if (!installed) return 'failed';
   const parts = installed.split('.').map(Number);
   const required = minimum.split('.').map(Number);
   for (let i = 0; i < required.length; i++) {

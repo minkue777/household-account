@@ -94,6 +94,7 @@ export function createMemberAccessHouseholdCommandHandlers(
               (key) =>
                 key !== "visitId" &&
                 key !== "platform" &&
+                key !== "androidAppVersion" &&
                 key !== "clientStartupDurationMs" &&
                 key !== "clientStartupDiagnostics" &&
                 // 이미 열린 이전 Web의 진단 필드는 수신만 허용하고 사용하지 않습니다.
@@ -109,6 +110,10 @@ export function createMemberAccessHouseholdCommandHandlers(
             throw new HouseholdCommandRejection("INVALID_PAYLOAD");
           }
           const platform = payload.platform as MemberAccessPlatform;
+          const androidAppVersion = platform === "android" &&
+            typeof payload.androidAppVersion === "string" &&
+            /^\d{1,9}\.\d{1,9}\.\d{1,9}$/u.test(payload.androidAppVersion)
+            ? payload.androidAppVersion : undefined;
           const durationMs = startupDuration(payload.clientStartupDurationMs);
           const diagnostics = platform !== "web" && durationMs !== undefined
             ? normalizeClientStartupDiagnostics(payload.clientStartupDiagnostics, durationMs, platform)
@@ -121,6 +126,7 @@ export function createMemberAccessHouseholdCommandHandlers(
             memberId: context.actor.actingMemberId,
             visitId: payload.visitId,
             platform,
+            ...(androidAppVersion ? { androidAppVersion } : {}),
             accessedAt: context.requestedAt,
           });
           const operation = startupOperation(platform);

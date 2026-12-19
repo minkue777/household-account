@@ -5,6 +5,7 @@ export interface MemberAccessStats {
   readonly memberId: string;
   readonly totalAccessCount: number;
   readonly lastAccessAt?: string;
+  readonly lastAndroidAppVersion?: { readonly version: string; readonly lastConfirmedAt: string };
   readonly platformCounts: Readonly<Record<MemberAccessPlatform, number>>;
   readonly dailyAccessCounts: Readonly<Record<string, number>>;
   readonly recentVisitIds: readonly string[];
@@ -15,6 +16,7 @@ export interface MemberAccessEvent {
   readonly memberId: string;
   readonly visitId: string;
   readonly platform: MemberAccessPlatform;
+  readonly androidAppVersion?: string;
   readonly accessedAt: string;
 }
 
@@ -67,8 +69,10 @@ export function recordMemberAccess(
     return { replayed: true, stats: current };
   }
 
+  const lastAccessAt = current.lastAccessAt && Date.parse(current.lastAccessAt) > Date.parse(event.accessedAt)
+    ? current.lastAccessAt : event.accessedAt;
   const today = seoulCalendarDate(event.accessedAt);
-  const floor = retainedDateFloor(today);
+  const floor = retainedDateFloor(seoulCalendarDate(lastAccessAt));
   const dailyAccessCounts = Object.fromEntries(
     Object.entries(current.dailyAccessCounts).filter(
       ([date, count]) =>
@@ -78,14 +82,22 @@ export function recordMemberAccess(
         count > 0,
     ),
   );
-  dailyAccessCounts[today] = (dailyAccessCounts[today] ?? 0) + 1;
+  if (today >= floor) dailyAccessCounts[today] = (dailyAccessCounts[today] ?? 0) + 1;
+
+  const previous = current.lastAndroidAppVersion;
+  const androidVersion = event.platform === "android" &&
+    (!previous || Date.parse(event.accessedAt) >= Date.parse(previous.lastConfirmedAt))
+    ? event.androidAppVersion : undefined;
 
   return {
     replayed: false,
     stats: {
       ...current,
       totalAccessCount: current.totalAccessCount + 1,
-      lastAccessAt: event.accessedAt,
+      lastAccessAt,
+      ...(androidVersion ? {
+        lastAndroidAppVersion: { version: androidVersion, lastConfirmedAt: event.accessedAt },
+      } : {}),
       platformCounts: {
         ...current.platformCounts,
         [event.platform]: current.platformCounts[event.platform] + 1,

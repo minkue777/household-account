@@ -257,7 +257,7 @@ export class FirebaseAdminDashboardReader {
         this.database.collectionGroup("members")
           .select("displayName", "lifecycleState", "linkedPrincipalUid").get(),
         operationsCollection(this.database, "memberAccessStats")
-          .select("householdId", "memberId", "dailyAccessCounts", "totalAccessCount", "lastAccessAt").get(),
+          .select("householdId", "memberId", "dailyAccessCounts", "totalAccessCount", "lastAccessAt", "lastAndroidAppVersion").get(),
         operationsCollection(this.database, "scheduledJobStatuses").get(),
         operationsCollection(this.database, "providerHealth").get(),
         operationsCollection(this.database, "scheduledJobIncidents")
@@ -278,16 +278,7 @@ export class FirebaseAdminDashboardReader {
 
     type AndroidAppVersion = NonNullable<AdminDashboardMemberActivity["androidAppVersions"]>[number];
     const androidVersionsByScope = new Map<string, Map<string, AndroidAppVersion>>();
-    for (const endpoint of androidEndpointsSnapshot.docs) {
-      const data = endpoint.data();
-      const householdId = string(data.householdId);
-      const memberId = string(data.memberId);
-      const expiresAt = instant(data.expiresAt);
-      if (data.status !== "active" || !householdId || !memberId
-        || (expiresAt !== undefined && Date.parse(expiresAt) <= Date.parse(input.generatedAt))) continue;
-      const version = string(data.deviceInfo?.appVersion);
-      const lastConfirmedAt = instant(data.lastConfirmedAt);
-      const scope = `${householdId}\u0000${memberId}`;
+    function rememberVersion(scope: string, version: string | undefined, lastConfirmedAt: string | undefined) {
       const versions = androidVersionsByScope.get(scope) ?? new Map<string, AndroidAppVersion>();
       const previous = versions.get(version ?? "");
       if (!previous || (lastConfirmedAt ?? "") > (previous.lastConfirmedAt ?? "")) {
@@ -298,17 +289,28 @@ export class FirebaseAdminDashboardReader {
       }
       androidVersionsByScope.set(scope, versions);
     }
+    for (const endpoint of androidEndpointsSnapshot.docs) {
+      const data = endpoint.data();
+      const householdId = string(data.householdId);
+      const memberId = string(data.memberId);
+      const expiresAt = instant(data.expiresAt);
+      if (data.status !== "active" || !householdId || !memberId
+        || (expiresAt !== undefined && Date.parse(expiresAt) <= Date.parse(input.generatedAt))) continue;
+      rememberVersion(`${householdId}\u0000${memberId}`, string(data.deviceInfo?.appVersion), instant(data.lastConfirmedAt));
+    }
 
-    const statsByScope = new Map(
-      statsSnapshot.docs.flatMap((document) => {
-        const data = document.data();
-        const householdId = string(data.householdId);
-        const memberId = string(data.memberId);
-        return householdId === undefined || memberId === undefined
-          ? []
-          : [[`${householdId}\u0000${memberId}`, data] as const];
-      }),
-    );
+    const statsByScope = new Map<string, firestore.DocumentData>();
+    for (const document of statsSnapshot.docs) {
+      const data = document.data();
+      const householdId = string(data.householdId);
+      const memberId = string(data.memberId);
+      if (!householdId || !memberId) continue;
+      const scope = `${householdId}\u0000${memberId}`;
+      statsByScope.set(scope, data);
+      const version = string(data.lastAndroidAppVersion?.version);
+      const confirmedAt = instant(data.lastAndroidAppVersion?.lastConfirmedAt);
+      if (version && confirmedAt) rememberVersion(scope, version, confirmedAt);
+    }
 
     // 전체 경로로 연결해야 다른 위치의 동명 컬렉션이나 삭제된 부모의 멤버가 섞이지 않습니다.
     const membersByParent = new Map<string, firestore.QueryDocumentSnapshot[]>();

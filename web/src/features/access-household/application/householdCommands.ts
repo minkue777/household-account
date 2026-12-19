@@ -1,5 +1,5 @@
 import { getHouseholdCommandClient } from '@/composition/webCommandRuntime';
-import type { ClientStartupDiagnostics } from '@/platform/functions-api/clientStartupDiagnosticsContract';
+import type { HouseholdCommandPayloads } from '@/platform/functions-api/householdCommandContract';
 import { decodeSignedInUserResolution } from './signedInUserResolution';
 
 export const householdCommands = {
@@ -10,12 +10,7 @@ export const householdCommands = {
     return resolution;
   },
 
-  recordAppVisit(input: {
-    visitId: string;
-    platform: 'android' | 'ios-pwa' | 'web';
-    clientStartupDurationMs?: number;
-    clientStartupDiagnostics?: ClientStartupDiagnostics;
-  }) {
+  recordAppVisit(input: HouseholdCommandPayloads['access.record-app-visit.v1']) {
     return getHouseholdCommandClient().execute(
       'access.record-app-visit.v1',
       input,
