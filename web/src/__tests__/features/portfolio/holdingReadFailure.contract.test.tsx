@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import AssetHistoryModal from '@/components/assets/AssetHistoryModal';
 import type { Asset, StockHolding } from '@/types/asset';
 jest.mock('@/lib/assetService', () => ({ addStockHolding: jest.fn(), addCryptoHolding: jest.fn(), refreshAssetMarketValues: jest.fn() }));
@@ -23,7 +23,9 @@ test('미국 주식은 원화 시세와 평가액을 각각 원 단위로 표시
   expect(row).toHaveTextContent('123,457원');
   expect(row).toHaveTextContent('+2.88%');
   fireEvent.click(row);
-  expect(screen.getByText('12,346원')).toBeVisible();
+  const editor = within(screen.getByRole('button', { name: /미국 종목/, expanded: true }));
+  expect(editor.getByText('현재가')).toBeVisible();
+  expect(editor.getByText((_, element) => element?.textContent === '12,346원')).toBeVisible();
   expect(screen.getByLabelText('평단')).toHaveValue('12,000');
   fireEvent.click(screen.getByRole('button', { name: '취소' }));
   expect(screen.getByRole('button', { name: /미국 종목/ })).toHaveTextContent('123,457원');
