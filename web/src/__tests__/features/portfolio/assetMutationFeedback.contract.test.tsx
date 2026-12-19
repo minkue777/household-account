@@ -19,8 +19,8 @@ jest.mock('@/lib/utils/useCryptoHoldingManager', () => ({
   useCryptoHoldingManager: jest.fn(),
 }));
 
-jest.mock('@/components/assets/StockHoldingList', () => () => null);
-jest.mock('@/components/assets/CryptoHoldingList', () => () => null);
+jest.mock('@/lib/assetService', () => ({}));
+jest.mock('@/features/portfolio/application/portfolioQueries', () => ({ portfolioQueries: {} }));
 
 const mockedUseAppDialog = jest.mocked(useAppDialog);
 const mockedUseStockHoldingManager = jest.mocked(useStockHoldingManager);

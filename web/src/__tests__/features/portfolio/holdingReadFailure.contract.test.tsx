@@ -31,6 +31,95 @@ test('미국 주식은 원화 시세와 평가액을 각각 원 단위로 표시
   expect(screen.getByRole('button', { name: /미국 종목/ })).toHaveTextContent('123,457원');
 });
 
+function openHolding(name: RegExp) {
+  const row = screen.getByRole('button', { name, expanded: false });
+  fireEvent.click(row);
+}
+
+test.each(['stock', 'crypto'] as const)('%s 편집은 같은 계좌 창에서 선택한 항목만 보여 주고 접기와 취소로 목록에 돌아간다', type => {
+  const first = { id: 'first', aggregateVersion: 1, householdId: 'house', assetId: asset.id,
+    quantity: 2, avgPrice: 12000, currentPrice: 12345, createdAt: new Date(), updatedAt: new Date() };
+  const second = { ...first, id: 'second', quantity: 3, currentPrice: 25000 };
+  const account = { ...asset, type, name: '투자 계좌' };
+  const onClose = jest.fn();
+  render(<AssetHistoryModal isOpen asset={account} onClose={onClose} onEditAsset={jest.fn()}
+    stockHoldings={type === 'stock' ? [
+      { ...first, market: 'US', stockCode: 'US:AAA', stockName: '첫 항목' },
+      { ...second, market: 'US', stockCode: 'US:BBB', stockName: '둘째 항목' },
+    ] : []}
+    cryptoHoldings={type === 'crypto' ? [
+      { ...first, marketCode: 'KRW-AAA', coinName: '첫 항목' },
+      { ...second, marketCode: 'KRW-BBB', coinName: '둘째 항목' },
+    ] : []}
+    stockHoldingsReady cryptoHoldingsReady />);
+
+  const dialog = screen.getByRole('dialog', { name: account.name });
+  const modal = within(dialog);
+  const search = type === 'stock' ? '종목명 입력' : '코인명 입력';
+  const expectList = () => {
+    expect(modal.getByRole('definition', { name: '평가금액' })).toHaveTextContent('99,690원');
+    expect(modal.getByPlaceholderText(search)).toBeVisible();
+    if (type === 'stock') expect(modal.getByRole('group', { name: '보유 항목 추가 방식' })).toBeVisible();
+    expect(modal.getByRole('button', { name: '시세 갱신' })).toBeVisible();
+    expect(modal.getByRole('button', { name: '자산 수정' })).toBeVisible();
+    expect(modal.getByRole('button', { name: /첫 항목/, expanded: false })).toHaveTextContent('수량 2');
+    expect(modal.getByRole('button', { name: /둘째 항목/, expanded: false })).toHaveTextContent('수량 3');
+    expect(modal.queryByRole('button', { name: '저장' })).not.toBeInTheDocument();
+  };
+
+  expectList();
+  openHolding(/첫 항목/);
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(dialog).toHaveAccessibleName(account.name);
+  expect(modal.getByRole('heading', { name: account.name })).toBeVisible();
+  expect(modal.getByText(account.name)).toBeVisible();
+  expect(modal.queryByRole('definition', { name: '평가금액' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('textbox', { name: /종목 검색|코인 검색/ })).not.toBeInTheDocument();
+  expect(modal.queryByRole('group', { name: '보유 항목 추가 방식' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('button', { name: '시세 갱신' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('button', { name: '자산 수정' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('button', { name: /둘째 항목/ })).not.toBeInTheDocument();
+
+  const back = modal.getByRole('button', { name: /첫 항목/, expanded: true });
+  expect(back).toHaveFocus();
+  expect(back).toHaveTextContent(/현재가\s*12,345원/);
+  expect(modal.getByText('첫 항목')).toBeVisible();
+  const quantity = modal.getByLabelText('수량');
+  expect(quantity).toHaveValue('2');
+  expect(modal.getByLabelText(type === 'stock' ? '평단' : '평단 매수가')).toHaveValue('12,000');
+  if (type === 'stock') expect(modal.getByLabelText('종목명')).toHaveValue('첫 항목');
+  for (const name of ['삭제', '저장', '취소']) {
+    expect(modal.getByRole('button', { name })).toBeEnabled();
+  }
+  fireEvent.change(quantity, { target: { value: '9' } });
+  expect(quantity).toHaveValue('9');
+  fireEvent.click(back);
+  expectList();
+  expect(modal.getByRole('button', { name: /첫 항목/ })).toHaveFocus();
+
+  openHolding(/둘째 항목/);
+  expect(modal.getByRole('button', { name: /둘째 항목/, expanded: true })).toHaveTextContent(/현재가\s*25,000원/);
+  expect(modal.getByLabelText('수량')).toHaveValue('3');
+  fireEvent.click(modal.getByRole('button', { name: '취소' }));
+  expectList();
+  expect(modal.getByRole('button', { name: /둘째 항목/ })).toHaveFocus();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('한글 조합 중에는 Esc를 무시하고 조합이 끝나면 Esc로 목록에 돌아간다', () => {
+  const onClose = jest.fn();
+  render(<AssetHistoryModal isOpen asset={asset} onClose={onClose} onEditAsset={jest.fn()}
+    stockHoldings={[holding]} cryptoHoldings={[]} stockHoldingsReady cryptoHoldingsReady />);
+  openHolding(/현금/);
+  const name = screen.getByLabelText('종목명');
+  name.focus();
+  fireEvent.keyDown(name, { key: 'Escape', isComposing: true });
+  expect(name).toHaveFocus();
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(screen.getByRole('button', { name: /현금/, expanded: false })).toHaveFocus();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 test.each(['stock', 'crypto'] as const)('최초 %s 조회 실패는 0원·빈 보유를 표시하지 않고 실제 빈 성공에서만 표시한다', type => {
   const retry = jest.fn();
   const props = { isOpen: true, onClose: jest.fn(), onEditAsset: jest.fn(), asset: { ...asset, type }, stockHoldings: [], cryptoHoldings: [],

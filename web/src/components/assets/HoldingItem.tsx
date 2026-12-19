@@ -1,14 +1,26 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { ChartCandlestick, ChevronRight, ChevronUp, RefreshCw, Trash2, WalletMinimal } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Coins, Layers3, RefreshCw, Tag, Trash2, WalletMinimal } from 'lucide-react';
 import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { calculateHoldingProfitLoss, calculateHoldingValue, isFundHolding } from '@/lib/assets/holdingValuation';
 import type { CryptoHolding, StockHolding } from '@/types/asset';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
 import { formatCoinValue, formatSignedWon, formatStockPrice, formatWon, profitColor, stockQuantityDraft } from './assetDisplay';
+import './asset-form.css';
 
 type Holding = CryptoHolding | StockHolding;
+
+export interface HoldingListProps<T extends Holding> {
+  holdings: T[];
+  isLoading: boolean;
+  readFailed?: boolean;
+  isRefreshing: boolean;
+  onRefresh: () => void;
+  assetId: string;
+  accountName?: string;
+  renderModal?: (content: ReactNode, onBack?: () => void) => ReactNode;
+}
 
 export function HoldingListHeader({ title, canRefresh, onRefresh, isRefreshing }: {
   title: string;
@@ -40,6 +52,7 @@ interface HoldingSummaryCardProps {
 }
 
 interface HoldingEditorCardProps {
+  accountName?: string;
   holding: Holding;
   editName?: string;
   editQuantity: string;
@@ -86,6 +99,7 @@ export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummary
   return (
     <button
       type="button"
+      id={`holding-row-${holding.id}`}
       aria-expanded="false"
       onClick={onOpen}
       className="block w-full py-3.5 text-left tabular-nums active:bg-emerald-50/60 [@media(hover:hover)]:hover:bg-emerald-50/40"
@@ -125,6 +139,7 @@ export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummary
 }
 
 export function HoldingEditorCard({
+  accountName,
   holding,
   editName,
   editQuantity,
@@ -150,61 +165,72 @@ export function HoldingEditorCard({
   const quote = isManual ? null : holding.currentPrice;
   const price = quote == null ? formatWon(calculateHoldingValue(holding))
     : isCrypto ? formatCoinValue(quote) : formatStockPrice(quote, holding.market);
-  const labelStyle = 'mb-1 block text-[13px] font-medium text-slate-600';
-  const inputStyle = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-base font-medium text-slate-900 outline-none focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700';
+  const priceLabel = quote == null ? '평가금액' : isFund ? '기준가' : '현재가';
+  const unit = isCrypto ? holding.marketCode.split('-').pop() : isFund ? '좌' : '주';
 
   return (
-    <div className="py-3 tabular-nums">
-      <button
-        type="button"
-        aria-expanded="true"
-        onClick={onClose}
-        className="block w-full overflow-hidden rounded-xl border border-[#cce3db] bg-white text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-      >
-        <span className="flex items-center justify-between gap-2 px-3 py-2.5">
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
-            <span className="text-balance text-base font-bold leading-5 text-[#192635]">{name}</span>
-            {code && code !== name && (
-              <span className="text-[13px] font-medium leading-[18px] tracking-normal text-slate-600">{code}</span>
-            )}
+    <div className="min-h-0 overflow-y-auto overscroll-contain">
+      <h3 aria-label={accountName || '보유 목록'}>
+        <button
+          type="button"
+          autoFocus
+          aria-expanded="true"
+          aria-label={`${name} 편집 닫고 ${accountName || '보유'} 목록으로 돌아가기`}
+          onClick={onClose}
+          aria-describedby={`holding-price-${holding.id}`}
+          className="holding-editor-header block w-full text-left text-white"
+        >
+          <span className="flex min-h-11 items-center gap-1.5">
+            <ArrowLeft aria-hidden size={19} className="-ml-1 shrink-0" />
+            <span className="min-w-0 truncate text-[15px] font-semibold">{accountName || '보유 목록'}</span>
+            <span className="ml-auto max-w-[55%] truncate text-[13px] font-medium tracking-wide text-blue-100">{code}</span>
           </span>
-          <ChevronUp aria-hidden className="h-[18px] w-[18px] shrink-0 text-emerald-800" />
-        </span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#daece5] bg-[#eff8f4] px-3 py-2.5">
-          <span className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-[#12614e]">
-            {quote == null ? <WalletMinimal aria-hidden size={16} /> : <ChartCandlestick aria-hidden size={16} />}
-            {quote != null ? (isFund ? '기준가' : '현재가') : '평가금액'}
+          <span id={`holding-price-${holding.id}`} className="holding-editor-quote">
+            <span className="max-w-full">
+              <span className="block text-[13px] font-medium text-blue-100">{priceLabel}</span>
+              <span className="mt-0.5 block text-[clamp(22px,6.8vw,28px)] font-bold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
+                {price}<span className="ml-0.5 text-[.7em] font-semibold">원</span>
+              </span>
+            </span>
           </span>
-          <span className="ml-auto min-w-0 text-right text-[clamp(18px,5.2vw,20px)] font-bold leading-6 tracking-[-0.035em] text-[#162537] [overflow-wrap:anywhere]">
-            {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
-          </span>
-        </span>
-      </button>
+        </button>
+      </h3>
 
-      <div className="mt-3 space-y-3">
-        {onChangeName && (
-          <div>
-            <label htmlFor={nameInputId} className={labelStyle}>
-              종목명
-            </label>
-            <input
+      <div className="px-5 pb-5 sm:px-6">
+        <div className="asset-entry">
+          <label className="asset-caption" htmlFor={nameInputId}>
+            <Tag aria-hidden />{isCrypto ? '코인명' : '종목명'}
+          </label>
+          {onChangeName ? (
+            <textarea
               id={nameInputId}
-              type="text"
+              rows={1}
               value={editName}
-              onChange={(event) => onChangeName(event.target.value)}
-              className={`${inputStyle} text-ellipsis focus:text-clip`}
+              onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
+              className="holding-name col-span-2 w-full min-w-0 resize-none text-right text-base font-semibold leading-snug text-slate-900 outline-none"
             />
+          ) : (
+            <output id={nameInputId} className="col-span-2 text-right text-base font-semibold text-slate-900">{name}</output>
+          )}
+        </div>
+        {isManual ? (
+          <div className="asset-entry">
+            <label htmlFor={amountInputId} className="asset-caption"><WalletMinimal aria-hidden />금액</label>
+            <FormattedIntegerInput
+              id={amountInputId}
+              value={editQuantity}
+              onValueChange={onChangeQuantity}
+              placeholder="0"
+              className="text-right"
+            />
+            <span className="text-sm text-slate-600">원</span>
           </div>
-        )}
-
-        {!isManual ? (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor={quantityInputId}
-                className={labelStyle}
-              >
-                {isFund ? '보유 좌수' : '수량'}
+        ) : (
+          <>
+            <div className="asset-entry">
+              <label htmlFor={quantityInputId} className="asset-caption">
+                <Layers3 aria-hidden />{isFund ? '보유 좌수' : '수량'}
               </label>
               {isFund || isCrypto || fractionalQuantity ? (
                 <input
@@ -212,23 +238,22 @@ export function HoldingEditorCard({
                   type="text"
                   inputMode="decimal"
                   value={formatNumericDraft(editQuantity)}
-                  onChange={(event) =>
-                    changeNumericDraft(event.target.value, onChangeQuantity, true)
-                  }
-                  className={inputStyle}
+                  onChange={event => changeNumericDraft(event.target.value, onChangeQuantity, true)}
+                  className="text-right"
                 />
               ) : (
                 <FormattedIntegerInput
                   id={quantityInputId}
                   value={editQuantity}
                   onValueChange={onChangeQuantity}
-                  className={inputStyle}
+                  className="text-right"
                 />
               )}
+              <span className="text-sm text-slate-600">{unit}</span>
             </div>
-            <div>
-              <label htmlFor={avgPriceInputId} className={labelStyle}>
-                {isCrypto ? '평단 매수가' : isFund ? '매입 기준가' : '평단'}
+            <div className="asset-entry">
+              <label htmlFor={avgPriceInputId} className="asset-caption">
+                <Coins aria-hidden />{isCrypto ? '평단 매수가' : isFund ? '매입 기준가' : '평단'}
               </label>
               {isFund ? (
                 <input
@@ -236,11 +261,9 @@ export function HoldingEditorCard({
                   type="text"
                   inputMode="decimal"
                   value={formatNumericDraft(editAvgPrice)}
-                  onChange={(event) =>
-                    changeNumericDraft(event.target.value, onChangeAvgPrice, true)
-                  }
+                  onChange={event => changeNumericDraft(event.target.value, onChangeAvgPrice, true)}
                   placeholder="0"
-                  className={inputStyle}
+                  className="text-right"
                 />
               ) : (
                 <FormattedIntegerInput
@@ -248,44 +271,28 @@ export function HoldingEditorCard({
                   value={editAvgPrice.includes('.') ? formatWon(Number(editAvgPrice)) : editAvgPrice}
                   onValueChange={onChangeAvgPrice}
                   placeholder="0"
-                  className={inputStyle}
+                  className="text-right"
                 />
               )}
+              <span className="text-sm text-slate-600">원</span>
             </div>
-          </div>
-        ) : (
-          <div>
-            <label htmlFor={amountInputId} className={labelStyle}>
-              금액
-            </label>
-            <FormattedIntegerInput
-              id={amountInputId}
-              value={editQuantity}
-              onValueChange={onChangeQuantity}
-              placeholder="0"
-              className={inputStyle}
-            />
-          </div>
+          </>
         )}
-      </div>
 
-      <div className="mt-4 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onDelete}
-          className="mr-auto flex h-11 items-center gap-1 px-1 text-sm font-medium text-rose-700"
-        >
-          <Trash2 aria-hidden className="h-4 w-4" />삭제
-        </button>
-        <button type="button" onClick={onClose} className="h-11 rounded-xl px-3 text-sm font-semibold text-slate-600">취소</button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={(editName !== undefined && !editName.trim()) || !editQuantity || !Number.isFinite(Number(editQuantity)) || !Number.isFinite(Number(editAvgPrice)) || isSubmitting}
-          className="h-11 min-w-[32%] rounded-xl bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900 disabled:bg-slate-300"
-        >
-          {isSubmitting ? '저장 중...' : '저장'}
-        </button>
+        <div className="mt-5 flex items-center gap-2">
+          <button type="button" onClick={onDelete} className="mr-2 flex min-h-11 items-center gap-1 text-sm font-medium text-rose-700">
+            <Trash2 aria-hidden size={16} />삭제
+          </button>
+          <button type="button" onClick={onClose} className="h-11 flex-1 rounded-xl bg-slate-100 text-[15px] font-semibold text-slate-700">취소</button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={(editName !== undefined && !editName.trim()) || !editQuantity || !Number.isFinite(Number(editQuantity)) || !Number.isFinite(Number(editAvgPrice)) || isSubmitting}
+            className="winter-dialog-primary flex h-11 flex-[1.4] items-center justify-center gap-1.5 rounded-xl text-[15px] font-semibold text-white disabled:bg-slate-300"
+          >
+            <Check aria-hidden size={17} />{isSubmitting ? '저장 중...' : '저장'}
+          </button>
+        </div>
       </div>
     </div>
   );

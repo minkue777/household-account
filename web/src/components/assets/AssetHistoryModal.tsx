@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Asset,
   ASSET_TYPE_CONFIG,
@@ -63,7 +63,17 @@ export default function AssetHistoryModal({
   });
   const [stockInputMode, setStockInputMode] = useState<'search' | 'manual'>('search');
 
+  const listPosition = useRef<{ top: number; row: string } | null>(null);
+  const restorePosition = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !listPosition.current) return;
+    const { top, row } = listPosition.current;
+    listPosition.current = null;
+    node.scrollTop = top;
+    document.getElementById(row)?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
+    listPosition.current = null;
     if (isOpen) {
       setStockInputMode('search');
     }
@@ -93,139 +103,175 @@ export default function AssetHistoryModal({
   const showHoldingProfitLoss = isHoldingManaged && investmentBase > 0 && !balanceUnavailable;
   const balanceLabel = isHoldingManaged ? '평가금액' : '현재 금액';
 
-  return (
-    <ModalOverlay onClose={onClose}>
+  const holdingsNotice = isHoldingManaged && !!holdingsError && (
+    <p role="alert" className="p-4 text-sm text-red-600">
+      보유 내역을 불러오지 못했습니다. {holdingsReady ? '마지막 확인값입니다. ' : ''}
+      <button className="underline" onClick={onRetryHoldings}>다시 시도</button>
+    </p>
+  );
+
+  const renderModal = (content: ReactNode, onBack?: () => void) => (
+    <ModalOverlay onClose={onBack ?? onClose}>
       <div
         role="dialog"
         aria-label={asset.name}
         aria-modal="true"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.stopPropagation();
+            (onBack ?? onClose)();
+          }
+        }}
         className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white tracking-tight shadow-xl sm:max-h-[90dvh]"
       >
-        <div className="winter-dialog-header winter-asset-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
-          <div className="mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
-            <AssetIcon type={asset.type} color={asset.color} size={28} />
-          </div>
-          <div className="min-w-0">
-            <h3 className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>
-            <p className="mt-0.5 truncate text-[13px] font-medium text-[#e0f5ed]">
-              {[asset.subType || config.label, asset.owner].filter(Boolean).join(' · ')}
-            </p>
-          </div>
-          <span className="winter-dialog-ornaments" aria-hidden="true" />
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={onEditAsset}
-              className="winter-dialog-icon rounded-full transition-colors"
-              title="수정"
-              aria-label="자산 수정"
-            >
-              <Edit2 className="h-[17px] w-[17px]" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="winter-dialog-icon rounded-full transition-colors"
-              aria-label="닫기"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="min-h-0 overflow-y-auto overscroll-contain">
-          <dl className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 px-5 py-4 tabular-nums sm:px-6">
-            <div className="min-w-0">
-              <dt className="text-[13px] font-medium text-slate-600">{balanceLabel}</dt>
-              <dd aria-label={balanceLabel} className="mt-1 text-[clamp(21px,6.5vw,27px)] font-bold leading-tight tracking-[-0.035em] text-[#162537] [overflow-wrap:anywhere]">
-                {balanceUnavailable ? '확인 불가' : <>{formatWon(signedBalance)}<span className="ml-0.5 text-[.72em] font-semibold">원</span></>}
-              </dd>
-            </div>
-            {showHoldingProfitLoss && (
-              <div className={`ml-auto min-w-0 text-right [overflow-wrap:anywhere] ${profitColor(holdingProfitLoss)}`}>
-                <dt className="sr-only">평가손익</dt>
-                <dd className="text-lg font-bold leading-tight">
-                  {holdingProfitLoss > 0 ? '+' : ''}{holdingProfitLossRate.toFixed(2)}%
-                </dd>
-                <dd className="mt-0.5 text-sm font-medium">{formatSignedWon(holdingProfitLoss)}원</dd>
-              </div>
-            )}
-          </dl>
-
-          {isHoldingManaged && !!holdingsError && <p role="alert" className="p-4 text-sm text-red-600">보유 내역을 불러오지 못했습니다. {holdingsReady ? '마지막 확인값입니다. ' : ''}<button className="underline" onClick={onRetryHoldings}>다시 시도</button></p>}
-          {isStock && (
-            <div role="group" aria-label="보유 항목 추가 방식" className="mx-5 flex rounded-xl bg-slate-100 p-1 sm:mx-6">
-              {(['search', 'manual'] as const).map(mode => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setStockInputMode(mode)}
-                  aria-pressed={stockInputMode === mode}
-                  className="min-h-10 flex-1 rounded-lg text-sm font-medium text-slate-600 aria-pressed:bg-white aria-pressed:font-bold aria-pressed:text-emerald-800 aria-pressed:shadow-sm"
-                >
-                  {mode === 'search' ? '종목 검색' : '수동 추가'}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {isHoldingManaged && (
-            <div className="px-5 pb-4 pt-3 sm:px-6">
-              {isStock && stockInputMode === 'manual' ? (
-                <ManualHoldingForm
-                  name={stockManager.manualName}
-                  onNameChange={stockManager.setManualName}
-                  currentValue={stockManager.manualCurrentValue}
-                  onCurrentValueChange={stockManager.setManualCurrentValueInput}
-                  isAdding={stockManager.isAddingManualHolding}
-                  onAdd={async () => {
-                    if (await stockManager.addManualHolding() === false) {
-                      await showAlert('보유 항목 추가에 실패했습니다.');
-                    }
-                  }}
-                />
-              ) : (
-                <HoldingSearchForm
-                  state={isCrypto ? cryptoManager : stockManager}
-                  isGoldEtf={isGoldEtf}
-                  onAdd={async () => {
-                    const added = await (isCrypto ? cryptoManager : stockManager).addHolding();
-                    if (added === false) {
-                      await showAlert(isCrypto ? '코인 추가에 실패했습니다.' : '보유 종목 추가에 실패했습니다.');
-                    }
-                  }}
-                />
-              )}
-            </div>
-          )}
-
-          <div className={`px-5 pb-4 pt-1 sm:px-6 ${isHoldingManaged ? 'border-t-[6px] border-slate-100' : ''}`}>
-            {isStock || isGoldEtf ? (
-              <StockHoldingList
-                holdings={stockManager.holdings}
-                isLoading={stockManager.isLoadingHoldings && !stockHoldingsError}
-                readFailed={!!stockHoldingsError}
-                isRefreshing={stockManager.isRefreshingPrices}
-                onRefresh={stockManager.refreshHoldingPrices}
-                assetId={asset.id}
-              />
-            ) : isCrypto ? (
-              <CryptoHoldingList
-                holdings={cryptoManager.holdings}
-                isLoading={cryptoManager.isLoadingHoldings && !cryptoHoldingsError}
-                readFailed={!!cryptoHoldingsError}
-                isRefreshing={cryptoManager.isRefreshingPrices}
-                onRefresh={cryptoManager.refreshHoldingPrices}
-                assetId={asset.id}
-              />
-            ) : (
-              <div className="py-8 text-center text-slate-400">
-                {asset.memo || '메모가 없습니다.'}
-              </div>
-            )}
-          </div>
-        </div>
+        {onBack ? <>{holdingsNotice}{content}</> : renderAccount(content)}
       </div>
     </ModalOverlay>
+  );
+
+  const renderAccount = (items: ReactNode) => (
+    <>
+      <div className="winter-dialog-header winter-asset-header flex shrink-0 items-center gap-2 pl-5 pr-3 py-3 sm:pl-6">
+        <div className="mr-1 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
+          <AssetIcon type={asset.type} color={asset.color} size={28} />
+        </div>
+        <div className="min-w-0">
+          <h3 className="line-clamp-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]" title={asset.name}>{asset.name}</h3>
+          <p className="mt-0.5 truncate text-[13px] font-medium text-[#e0f5ed]">
+            {[asset.subType || config.label, asset.owner].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <span className="winter-dialog-ornaments" aria-hidden="true" />
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            onClick={onEditAsset}
+            className="winter-dialog-icon rounded-full transition-colors"
+            title="수정"
+            aria-label="자산 수정"
+          >
+            <Edit2 className="h-[17px] w-[17px]" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="winter-dialog-icon rounded-full transition-colors"
+            aria-label="닫기"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={restorePosition}
+        onClickCapture={event => {
+          const row = event.target instanceof Element && event.target.closest('button[id^="holding-row-"]');
+          if (row) listPosition.current = { top: event.currentTarget.scrollTop, row: row.id };
+        }}
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        <dl className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 px-5 py-4 tabular-nums sm:px-6">
+          <div className="min-w-0">
+            <dt className="text-[13px] font-medium text-slate-600">{balanceLabel}</dt>
+            <dd aria-label={balanceLabel} className="mt-1 text-[clamp(21px,6.5vw,27px)] font-bold leading-tight tracking-[-0.035em] text-[#162537] [overflow-wrap:anywhere]">
+              {balanceUnavailable ? '확인 불가' : <>{formatWon(signedBalance)}<span className="ml-0.5 text-[.72em] font-semibold">원</span></>}
+            </dd>
+          </div>
+          {showHoldingProfitLoss && (
+            <div className={`ml-auto min-w-0 text-right [overflow-wrap:anywhere] ${profitColor(holdingProfitLoss)}`}>
+              <dt className="sr-only">평가손익</dt>
+              <dd className="text-lg font-bold leading-tight">
+                {holdingProfitLoss > 0 ? '+' : ''}{holdingProfitLossRate.toFixed(2)}%
+              </dd>
+              <dd className="mt-0.5 text-sm font-medium">{formatSignedWon(holdingProfitLoss)}원</dd>
+            </div>
+          )}
+        </dl>
+
+        {holdingsNotice}
+        {isStock && (
+          <div role="group" aria-label="보유 항목 추가 방식" className="mx-5 flex rounded-xl bg-slate-100 p-1 sm:mx-6">
+            {(['search', 'manual'] as const).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setStockInputMode(mode)}
+                aria-pressed={stockInputMode === mode}
+                className="min-h-10 flex-1 rounded-lg text-sm font-medium text-slate-600 aria-pressed:bg-white aria-pressed:font-bold aria-pressed:text-emerald-800 aria-pressed:shadow-sm"
+              >
+                {mode === 'search' ? '종목 검색' : '수동 추가'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {isHoldingManaged && (
+          <div className="px-5 pb-4 pt-3 sm:px-6">
+            {isStock && stockInputMode === 'manual' ? (
+              <ManualHoldingForm
+                name={stockManager.manualName}
+                onNameChange={stockManager.setManualName}
+                currentValue={stockManager.manualCurrentValue}
+                onCurrentValueChange={stockManager.setManualCurrentValueInput}
+                isAdding={stockManager.isAddingManualHolding}
+                onAdd={async () => {
+                  if (await stockManager.addManualHolding() === false) {
+                    await showAlert('보유 항목 추가에 실패했습니다.');
+                  }
+                }}
+              />
+            ) : (
+              <HoldingSearchForm
+                state={isCrypto ? cryptoManager : stockManager}
+                isGoldEtf={isGoldEtf}
+                onAdd={async () => {
+                  const added = await (isCrypto ? cryptoManager : stockManager).addHolding();
+                  if (added === false) {
+                    await showAlert(isCrypto ? '코인 추가에 실패했습니다.' : '보유 종목 추가에 실패했습니다.');
+                  }
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        <div className={`px-5 pb-4 pt-1 sm:px-6 ${isHoldingManaged ? 'border-t-[6px] border-slate-100' : ''}`}>
+          {items}
+        </div>
+      </div>
+    </>
+  );
+
+  if (isStock || isGoldEtf) return (
+    <StockHoldingList
+      holdings={stockManager.holdings}
+      isLoading={stockManager.isLoadingHoldings && !stockHoldingsError}
+      readFailed={!!stockHoldingsError}
+      isRefreshing={stockManager.isRefreshingPrices}
+      onRefresh={stockManager.refreshHoldingPrices}
+      key={asset.id}
+      assetId={asset.id}
+      accountName={asset.name}
+      renderModal={renderModal}
+    />
+  );
+  if (isCrypto) return (
+    <CryptoHoldingList
+      holdings={cryptoManager.holdings}
+      isLoading={cryptoManager.isLoadingHoldings && !cryptoHoldingsError}
+      readFailed={!!cryptoHoldingsError}
+      isRefreshing={cryptoManager.isRefreshingPrices}
+      onRefresh={cryptoManager.refreshHoldingPrices}
+      key={asset.id}
+      assetId={asset.id}
+      accountName={asset.name}
+      renderModal={renderModal}
+    />
+  );
+  return renderModal(
+    <div className="py-8 text-center text-slate-400">
+      {asset.memo || '메모가 없습니다.'}
+    </div>
   );
 }
