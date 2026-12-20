@@ -287,7 +287,7 @@ export function createAccessHouseholdCommandHandlers(
                 ),
                 requestedAt: context.requestedAt,
                 commandId: context.envelope.commandId,
-                mode: { kind: "join", invitationHash, memberId },
+                mode: { kind: "join", invitationHash, memberId, memberName: memberName.trim() },
               }),
               clock: { now: () => context.requestedAt },
               identities: {

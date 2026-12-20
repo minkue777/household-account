@@ -1,5 +1,5 @@
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
-import { checkDeviceSession, requestDevicePair } from '@/platform/functions-api/devicePrivacy';
+import { checkDeviceSession, requestDevicePair, requestInvitation } from '@/platform/functions-api/devicePrivacy';
 import { deviceBindings, preparingDevice } from './deviceBinding';
 import { canInviteDevice, unwrapEnrollmentKey, wrapForInvitedDevice } from './householdRecovery';
 import { activeRecoveryKey, hasRecoveryKey, installRecoveryKey, keyScope } from './recoverySession';
@@ -12,39 +12,74 @@ function check(scope: ClientSessionScope, signal: AbortSignal) {
 }
 
 function wait(signal: AbortSignal, delay: number) {
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<void>(resolve => {
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', cancel);
       resolve();
     }, delay);
     function cancel() {
       clearTimeout(timer);
-      reject(new Error('DEVICE_PAIR_CANCELLED'));
+      resolve();
     }
     if (signal.aborted) cancel();
     else signal.addEventListener('abort', cancel, { once: true });
   });
 }
 
-// 초대 코드는 두 기기의 요청을 연결하는 데만 쓰고, 가구 키는 수신 기기의 공개키로 감쌉니다.
+// 첫 방문자는 승인을 받은 다음에만 가입합니다. 일반 가구의 코드는 바로 가입할 수 있습니다.
+export async function waitForInvitation(
+  code: string, memberName: string, signal: AbortSignal, current: () => boolean, onPending: () => void,
+) {
+  if (!codeFormat.test(code)) throw new Error('초대 코드 8자리를 확인해 주세요.');
+  for (let attempt = 0; current() && !signal.aborted; attempt++) {
+    const result = await requestInvitation(code, memberName).catch(() => undefined);
+    if (!current() || signal.aborted) break;
+    if (!result) throw new Error('초대를 확인할 수 없습니다. 초대한 분에게 코드를 다시 요청해 주세요.');
+    if (result.state === 'standard') return false;
+    if (result.expires <= Date.now()) throw new Error('초대 코드가 만료되었습니다.');
+    if (result.state === 'approved') return true;
+    if (!attempt) onPending();
+    await wait(signal, attempt < 10 ? 1800 : 4000);
+  }
+  return false;
+}
+
+// 가구 키는 가입 여부가 확인된 수신 기기의 공개키로만 감쌉니다.
 export async function issueDeviceInvitation(
   scope: ClientSessionScope, signal: AbortSignal, onCode: (code: string, expiresAt: string) => void,
+  onApproval: (applicant: { memberName: string; email?: string }) => Promise<boolean>,
 ) {
   check(scope, signal);
   const issuer = await activeRecoveryKey(scope);
   if (!issuer || !canInviteDevice(issuer)) throw new Error('DEVICE_INVITE_UNAVAILABLE');
   check(scope, signal);
-  const { code, expiresAt } = await requestDevicePair(scope, { step: 'issue' });
+  const { code, expiresAt } = await requestDevicePair(scope, { step: 'invite' });
   if (typeof code !== 'string' || !codeFormat.test(code) || typeof expiresAt !== 'string' ||
       !Number.isFinite(Date.parse(expiresAt))) throw new Error('DEVICE_PAIR_INVALID');
-  let sent = false;
+  let completed = false;
   try {
     check(scope, signal);
     onCode(code, expiresAt);
     for (let attempt = 0; Date.now() < Date.parse(expiresAt); attempt++) {
       await wait(signal, attempt < 10 ? 1800 : 4000);
       check(scope, signal);
-      const { target } = await requestDevicePair(scope, { step: 'poll', code });
+      const { target, applicant } = await requestDevicePair(scope, { step: 'poll', code });
+      check(scope, signal);
+      if (applicant) {
+        const { principalUid, memberName, email } = applicant as Record<string, unknown>;
+        if (target !== null || typeof principalUid !== 'string' || !principalUid ||
+            typeof memberName !== 'string' || !memberName ||
+            (email !== undefined && typeof email !== 'string')) throw new Error('DEVICE_PAIR_INVALID');
+        const approved = await onApproval({ memberName, email });
+        check(scope, signal);
+        if (!approved) {
+          await requestDevicePair(scope, { step: 'cancel', code });
+          completed = true;
+          return;
+        }
+        await requestDevicePair(scope, { step: 'approve', code, principalUid });
+        continue;
+      }
       if (target === null) continue;
       if (!target || typeof target !== 'object') throw new Error('DEVICE_PAIR_INVALID');
       const { principalUid, memberId, keyId, devicePublicKey } = target as Record<string, unknown>;
@@ -57,12 +92,12 @@ export async function issueDeviceInvitation(
         { principalUid, memberId, keyId, devicePublicKey });
       check(scope, signal);
       await requestDevicePair(scope, { step: 'send', code, keyId, wrappedKey });
-      sent = true;
+      completed = true;
       return;
     }
     throw new Error('DEVICE_PAIR_EXPIRED');
   } finally {
-    if (!sent) void requestDevicePair(scope, { step: 'cancel', code }).catch(() => {});
+    if (!completed) void requestDevicePair(scope, { step: 'cancel', code }).catch(() => {});
   }
 }
 

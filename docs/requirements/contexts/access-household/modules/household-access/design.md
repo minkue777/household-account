@@ -229,6 +229,8 @@ Value Object는 `HouseholdName`, `MemberDisplayName`, `AssetOwnerProfileName`, `
 6. Invitation used 전이, 호출자 자기 Member, member 명의자 프로필, Membership, receipt, `MemberJoined.v1`을 한 transaction에서 생성합니다.
 7. 만료·재사용·경합·이미 가입은 Member를 만들지 않고 typed 실패를 반환합니다.
 
+기기 간 연결을 사용하는 가구에서는 코드 생성 시 가입과 기기 변경을 구분해 묻지 않습니다. `pair.invite`로 발급한 코드에 기존 회원이 먼저 기기 연결을 요청하면 가입 절차를 건너뜁니다. 첫 방문자가 먼저 신청하면 `syncDevicePrivacy`의 `invitation` 동작이 로그인 계정과 이름을 고정합니다. 발급자의 승인만으로 가입되지 않습니다. `JoinHouseholdAsSelf`가 승인받은 계정·이름, 발급자의 현재 권한, 남은 유효 시간을 다시 확인한 뒤 가입과 동시에 해당 코드의 가입 권한을 소진합니다. 가입한 기기는 같은 코드로 연결을 계속합니다. 일반 가입 전용 코드는 이 가구에 사용할 수 없습니다.
+
 ### 5.4 RenameSelf
 
 1. Actor의 Membership과 가구 active 상태를 검증하고 대상 memberId는 Membership에서만 가져옵니다.

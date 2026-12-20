@@ -113,7 +113,7 @@ interface HouseholdContextType {
   recoverRemoteSession: () => Promise<void>;
   confirmLegacyMembership: () => Promise<void>;
   createHouseholdForSelf: (householdName: string, memberName: string) => Promise<void>;
-  joinHouseholdAsSelf: (invitationCode: string, memberName: string) => Promise<void>;
+  joinHouseholdAsSelf: (invitationCode: string, memberName: string, signal: AbortSignal, onPending: () => void) => Promise<void>;
   logout: () => Promise<void>;
   renameMember: (memberId: string, name: string) => Promise<void>;
 }
@@ -261,6 +261,7 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       preserveResolvedSession?: boolean;
       membershipSource?: 'last-verified-cache' | 'authoritative-prefetch';
       startupDevice?: ReturnType<typeof warmDeviceKey>;
+      joiningDevice?: { householdId: string; memberId: string; code: string };
     } = {}
   ): Promise<RestoreSignedInUserOutcome> => {
     const resolutionGeneration = ++resolutionGenerationRef.current;
@@ -405,6 +406,20 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
       };
       setClientSessionWriteBlocked(scope, false);
       activateRemoteSession();
+      const joining = options.joiningDevice;
+      if (joining && joining.householdId === scope.householdId && joining.memberId === scope.memberId) {
+        // 승인된 가입 요청에 한해 같은 코드를 메모리에서 이어 씁니다. 연결이 끝난 다음 홈을 엽니다.
+        prepareDevice(scope, true);
+        const { joinDeviceInvitation } = await import('@/platform/privacy/deviceInvitation');
+        if (!current()) return;
+        try {
+          await joinDeviceInvitation(scope, joining.code, new AbortController().signal);
+        } catch {
+          // 가입은 이미 완료됐습니다. 홈의 기존 가구원 연결 안내에서 새 코드로 이어갈 수 있습니다.
+          if (current()) setSessionError('가입은 완료됐습니다. 새 초대 코드로 이 기기를 연결해 주세요.');
+        }
+        if (!current()) return;
+      }
       const persist = !restoredFromCache && resolvedHousehold !== undefined;
       applyHousehold(
         preservedScope === scope && !resolvedHousehold && householdRef.current
@@ -678,15 +693,15 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
   }, [beginAuthAction, legacyCandidate, restoreSignedInUser]);
 
   const enterHousehold = useCallback(async (
-    target: { householdName: string } | { invitationCode: string },
+    target: { householdName: string } | { invitationCode: string; signal: AbortSignal; onPending: () => void },
     memberName: string
   ) => {
     const user = activeUserRef.current;
     if (!user) throw new Error('Google 로그인이 필요합니다.');
     const current = beginAuthAction();
-    setSessionState('resolving');
     setSessionError(null);
     try {
+      if ('householdName' in target) setSessionState('resolving');
       const { householdCommands } = await import(
         '@/features/access-household/application/householdCommands'
       );
@@ -701,8 +716,29 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
           return;
         }
       } else {
-        await householdCommands.joinAsSelf(target.invitationCode.trim(), memberName.trim());
+        const code = target.invitationCode.trim().toUpperCase();
+        const { waitForInvitation } = await import('@/platform/privacy/deviceInvitation');
+        const connect = await waitForInvitation(code, memberName.trim(), target.signal, current, target.onPending);
+        if (!current() || target.signal.aborted) return;
+        setSessionState('resolving');
+        const joined = await householdCommands.joinAsSelf(code, memberName.trim()).catch(async error => {
+          if (!current()) throw error;
+          if (error?.code === 'INVITATION_EXPIRED_OR_USED') {
+            throw new Error('이미 사용했거나 만료된 초대 코드입니다. 새 코드를 요청해 주세요.');
+          }
+          // 가입 저장 직후 응답만 끊어진 경우에는 새 가입을 시도하지 않고 본인 회원 정보를 확인합니다.
+          if (!connect) throw error;
+          const result = await householdCommands.resolveSignedInUser();
+          if (result.kind !== 'membership-found') throw error;
+          return result.membership;
+        });
         if (!current()) return;
+        if (connect) {
+          await restoreSignedInUser(user, undefined, undefined, {
+            joiningDevice: { householdId: joined.householdId, memberId: joined.memberId, code },
+          });
+          return;
+        }
       }
       await restoreSignedInUser(user);
     } catch (error) {
@@ -719,7 +755,8 @@ export function HouseholdProvider({ children, sessionEnabled = true }: { childre
   );
 
   const joinHouseholdAsSelf = useCallback(
-    (invitationCode: string, memberName: string) => enterHousehold({ invitationCode }, memberName),
+    (invitationCode: string, memberName: string, signal: AbortSignal, onPending: () => void) =>
+      enterHousehold({ invitationCode, signal, onPending }, memberName),
     [enterHousehold]
   );
 

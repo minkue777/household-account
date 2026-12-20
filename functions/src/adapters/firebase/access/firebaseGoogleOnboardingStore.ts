@@ -15,6 +15,7 @@ import type {
 } from "../../../contexts/access/google-onboarding/domain/model/googleOnboarding";
 import { STANDARD_MEMBER_CAPABILITIES } from "../../../contexts/access/google-onboarding/domain/policies/googleOnboardingPolicy";
 import { FirebaseTransactionalOutbox } from "../outbox/firebaseTransactionalOutbox";
+import { findDeviceInvitation } from "../privacy/devicePairing";
 import {
   ACCESS_SCHEMA_VERSION,
   accessEventId,
@@ -40,6 +41,7 @@ export type FirebaseGoogleOnboardingMode =
       readonly kind: "join";
       readonly invitationHash: string;
       readonly memberId: string;
+      readonly memberName: string;
     };
 
 export interface FirebaseGoogleOnboardingStoreInput {
@@ -56,6 +58,7 @@ interface LoadedOnboardingState {
   readonly householdSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
   readonly memberSnapshots: ReadonlyMap<string, firestore.DocumentSnapshot>;
   readonly invitationSnapshot?: firestore.DocumentSnapshot;
+  readonly pairing?: firestore.DocumentReference;
 }
 
 function activeHousehold(
@@ -159,7 +162,17 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
     const invitationSnapshot = mode.kind === "join"
       ? await transaction.get(this.database.collection("householdInvitations").doc(mode.invitationHash))
       : undefined;
-    const invite = invitationSnapshot && invitation(invitationSnapshot);
+    let invite = invitationSnapshot && invitation(invitationSnapshot);
+    let pairing: firestore.DocumentReference | undefined;
+    if (mode.kind === "join" && !invitationSnapshot?.exists) {
+      const device = await findDeviceInvitation(this.database, transaction, mode.invitationHash);
+      if (device?.pair.approved === true && device.pair.applicant?.principalUid === this.input.principalUid &&
+          device.pair.applicant.memberName === mode.memberName) {
+        pairing = device.ref;
+        invite = { invitationHash: mode.invitationHash, householdId: device.root.id, status: "issued",
+          expiresAt: device.pair.expiresAt.toDate().toISOString() };
+      }
+    }
     const householdId = mode.kind === "join" ? invite?.householdId : mode.householdId;
     const memberId = mode.kind === "issue-invitation" ? undefined : mode.memberId;
 
@@ -173,7 +186,11 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
     if (householdId !== undefined) {
       householdSnapshots.set(householdId, householdSnapshot);
       const mappedHousehold = activeHousehold(householdSnapshot);
-      if (mappedHousehold !== undefined) households.push(mappedHousehold);
+      // 기기 연결 가구에서는 기존 가입 전용 API로 발급자의 승인을 건너뛸 수 없습니다.
+      const requiresPairing = householdSnapshot.data()?.devicePilot === true && mode.kind !== "create";
+      const canJoin = pairing && !membershipSnapshot.exists && !claimSnapshot.exists;
+      if (requiresPairing && !canJoin) invite = undefined;
+      else if (mappedHousehold !== undefined) households.push(mappedHousehold);
       const mappedMembership = membership(
         householdId,
         this.input.principalUid,
@@ -225,6 +242,7 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
       },
       householdSnapshots,
       memberSnapshots,
+      pairing,
       ...(invitationSnapshot === undefined ? {} : { invitationSnapshot }),
     };
   }
@@ -263,11 +281,8 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
 
       const loaded = await this.load(transaction);
       const mutation = operation(loaded.state);
-      this.persistMutation(
-        transaction,
-        loaded,
-        mutation.state,
-      );
+      // 거절된 신청은 기존 가구·회원·초대 문서를 다시 쓰지 않습니다.
+      if (mutation.state !== loaded.state) this.persistMutation(transaction, loaded, mutation.state);
 
       const safeResult =
         this.input.mode.kind === "issue-invitation" &&
@@ -303,6 +318,8 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
     const outbox = new FirebaseTransactionalOutbox(this.database);
 
     for (const household of state.households) {
+      // 초대와 가입은 이미 운영 중인 가구의 초기화 상태나 설정을 변경하지 않습니다.
+      if (this.input.mode.kind !== "create") continue;
       const reference = this.database.collection("households").doc(household.householdId);
       const existing = loaded.householdSnapshots.get(household.householdId);
       const initializationStatus = state.initializations.find(
@@ -392,6 +409,13 @@ export class FirebaseGoogleOnboardingStore implements GoogleOnboardingStorePort 
     }
 
     for (const invitationState of state.invitations) {
+      if (loaded.pairing && this.input.mode.kind === "join") {
+        if (invitationState.status === "used") {
+          // 가입과 코드 소진을 원자적으로 처리하고 방금 가입한 회원의 기기만 이어서 받습니다.
+          transaction.update(loaded.pairing, { joinedMemberId: this.input.mode.memberId });
+        }
+        continue;
+      }
       const reference = this.database
         .collection("householdInvitations")
         .doc(invitationState.invitationHash);

@@ -2,6 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import * as functions from "firebase-functions/v1";
 import { db, REGION } from "../config";
 import { accessDevicePilot, DeviceRequestError } from "../adapters/firebase/privacy/devicePilotStore";
+import { requestInvitation } from "../adapters/firebase/privacy/devicePairing";
 import { settleRecurringOnDeviceVisit } from "../operations/scheduling/recurringScheduledPages";
 import { isDeviceOnlyHousehold } from "../adapters/firebase/privacy/deviceOnly";
 import { receiveDeviceAnswer, withDeviceOperation } from "./deviceOperation";
@@ -40,12 +41,15 @@ export const syncDevicePrivacy = functions.region(REGION).runWith({ memory: "512
     let reported = false;
     try {
       const uid = context.auth.uid;
-      if (data?.action === "enroll" || data?.action === "pair") {
+      if (data?.action === "enroll" || data?.action === "pair" || data?.action === "invitation") {
         // 장기 보관할 키를 내릴 때만 로그인 취소와 계정 사용 중지를 추가로 확인합니다.
         const token = context.auth.rawToken;
         const verified = token && await getAuth().verifyIdToken(token, true).catch(() => undefined);
         if (!verified || verified.uid !== uid || verified.firebase.sign_in_provider === "anonymous") {
           throw new DeviceRequestError("permission-denied");
+        }
+        if (data.action === "invitation") {
+          return await requestInvitation(db, uid, data, verified.email_verified ? verified.email : undefined);
         }
         // 기기 작업용 추가 필드도 허용하지 않도록 원래 요청을 그대로 검사합니다.
         const result = await accessDevicePilot(db, uid, data);

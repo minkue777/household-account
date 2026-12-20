@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import HouseholdAccessPanel from './HouseholdAccessPanel';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { isFirebaseEmulatorTestLoginEnabled } from '@/platform/firebase/firebaseEmulatorConfig';
@@ -28,6 +28,9 @@ export default function HouseholdLogin() {
   const [memberName, setMemberName] = useState('');
   const [invitationCode, setInvitationCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [awaitingApproval, setAwaitingApproval] = useState(false);
+  const joining = useRef<AbortController | null>(null);
+  useEffect(() => () => joining.current?.abort(), []);
   const [localError, setLocalError] = useState<string | null>(null);
   const [testLoginEnabled, setTestLoginEnabled] = useState(false);
 
@@ -62,8 +65,15 @@ export default function HouseholdLogin() {
 
   const submitJoin = async (event: FormEvent) => {
     event.preventDefault();
-    if (!invitationCode.trim() || !memberName.trim()) return;
-    await run(() => joinHouseholdAsSelf(invitationCode, memberName));
+    if (joining.current || !invitationCode.trim() || !memberName.trim()) return;
+    const request = new AbortController();
+    joining.current = request;
+    try {
+      await run(() => joinHouseholdAsSelf(invitationCode, memberName, request.signal, () => setAwaitingApproval(true)));
+    } finally {
+      joining.current = null;
+      setAwaitingApproval(false);
+    }
   };
 
   const error = localError ?? sessionError;
@@ -213,6 +223,7 @@ export default function HouseholdLogin() {
         <form onSubmit={(event) => void submitJoin(event)} className="space-y-3">
           <h2 className="text-center font-semibold text-slate-800">초대받은 가계부 참여</h2>
           <input
+            disabled={isSubmitting}
             value={invitationCode}
             onChange={(event) => setInvitationCode(event.target.value)}
             placeholder="5분 동안 유효한 초대 코드"
@@ -221,20 +232,29 @@ export default function HouseholdLogin() {
             autoFocus
           />
           <input
+            disabled={isSubmitting}
             value={memberName}
             onChange={(event) => setMemberName(event.target.value)}
             placeholder="내 이름"
             className="w-full rounded-xl border border-slate-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-emerald-700"
           />
+          {awaitingApproval && (
+            <p role="status" className="break-keep text-center text-sm text-emerald-800">
+              초대한 분이 승인하면 자동으로 연결됩니다. 이 화면을 열어 두세요.
+            </p>
+          )}
           <button
             type="submit"
             disabled={isSubmitting || !invitationCode.trim() || !memberName.trim()}
             className="w-full rounded-xl winter-dialog-primary bg-slate-300 py-3 font-semibold text-white disabled:bg-slate-300"
           >
-            {isSubmitting ? '참여 중...' : '참여하기'}
+            {awaitingApproval ? '승인 대기 중…' : isSubmitting ? '참여 중...' : '참여하기'}
           </button>
-          <button type="button" onClick={() => setMode('choose')} className="w-full py-2 text-sm text-slate-500">
-            이전
+          <button type="button" onClick={() => {
+            joining.current?.abort();
+            setMode('choose');
+          }} className="w-full py-2 text-sm text-slate-500">
+            {awaitingApproval ? '대기 중단' : '이전'}
           </button>
         </form>
       )}

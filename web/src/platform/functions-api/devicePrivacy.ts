@@ -24,11 +24,25 @@ export async function requestDeviceEnrollment(
 }
 
 type PairRequest =
-  | { step: 'issue' }
+  | { step: 'invite' }
+  | { step: 'approve'; code: string; principalUid: string }
   | { step: 'claim'; code: string; devicePublicKey: string }
   | { step: 'poll' | 'cancel'; code: string }
   | { step: 'send'; code: string; keyId: string; wrappedKey: string }
   | { step: 'receive'; code: string; keyId: string };
+
+// 첫 로그인에는 회원 세션이 아직 없습니다. 계정은 서버가 로그인 토큰에서 확인합니다.
+export async function requestInvitation(code: string, memberName: string) {
+  const call = httpsCallable<unknown, Record<string, unknown>>(
+    getFidSafeFirebaseFunctions(), 'syncDevicePrivacy', { timeout: 20000 }
+  );
+  const { data } = await call({ action: 'invitation', code, memberName });
+  if (data?.action !== 'invitation') throw new Error('INVALID_INVITATION');
+  if (data.state === 'standard') return { state: data.state } as const;
+  if ((data.state !== 'pending' && data.state !== 'approved') || typeof data.expiresAt !== 'string'
+      || !Number.isFinite(Date.parse(data.expiresAt))) throw new Error('INVALID_INVITATION');
+  return { state: data.state, expires: Date.parse(data.expiresAt) } as const;
+}
 
 export async function requestDevicePair(scope: ClientSessionScope, request: PairRequest) {
   checkDeviceSession(scope);

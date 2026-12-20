@@ -8,12 +8,14 @@ import { openMap } from "../../../src/adapters/firebase/privacy/fieldCipher";
 import { settleDeviceVisit } from "../../../src/operations/scheduling/deviceVisit";
 import { FirebaseHouseholdCommandMembershipAdapter } from "../../../src/adapters/firebase/commands/firebaseHouseholdCommandInfrastructure";
 import { runWithKmsAccount } from "../../../src/adapters/firebase/privacy/deviceOnly";
+import { requestInvitation } from "../../../src/adapters/firebase/privacy/devicePairing";
 import { accessDevicePilot, DeviceRequestError } from "../../../src/adapters/firebase/privacy/devicePilotStore";
 import { privacyFirestore } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { createSessionKey, openDevicePayload } from "../../../../web/src/platform/privacy/deviceKeys";
 import { createInboxReceiver } from "../../../../web/src/platform/privacy/deviceInbox";
 import { processDeviceBatch } from "../../../../web/src/platform/privacy/deviceWorkFields";
 import { receiveDeviceAnswer, withDeviceOperation } from "../../../src/bootstrap/deviceOperation";
+import { createAccessHouseholdCommandHandlers } from "../../../src/bootstrap/commands/accessHouseholdCommandHandlers";
 import { createHouseholdQueryRouter } from "../../../src/bootstrap/queries/householdQueryRouter";
 import { privateFieldsQuery } from "../../../src/bootstrap/queries/privateFieldsQuery";
 import { createHash, randomBytes } from "node:crypto";
@@ -248,23 +250,132 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("가구 키를 사용하�
     const connect = (step: string, args: Record<string, unknown> = {}, side = "a") =>
       accessDevicePilot(db, "account-" + side, { action: "pair", householdId, memberId: "member-" + side, step, ...args });
     const pairs = () => raw.collection(root + "/devicePairings");
-    const issue = async () => {
-      const result = await connect("issue");
-      if (result.action !== "pair" || result.step !== "issue") throw new Error();
+    const issueCode = async (step: "issue" | "invite") => {
+      const result = await connect(step);
+      if (result.action !== "pair" || result.step !== step) throw new Error();
       expect(result.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
       const [doc] = (await pairs().get()).docs;
       const data = doc.data();
       expect(JSON.stringify(data)).not.toContain(result.code);
       expect(data.expiresAt.toMillis() - data.issuedAt.toMillis()).toBe(300000);
       expect(result.expiresAt).toBe(data.expiresAt.toDate().toISOString());
-      return result.code;
+      return result;
     };
+    const issue = async () => (await issueCode("issue")).code;
     beforeEach(() => {
       vi.stubEnv("DEVICE_ONLY_HOUSEHOLD_ID", householdId);
       const noKey = async () => { throw new Error("KMS_MUST_NOT_RUN"); };
       db = privacyFirestore(raw, { wrap: noKey, unwrap: noKey });
     });
     afterEach(() => { vi.unstubAllEnvs(); });
+
+    describe("새 가구원 초대", () => {
+      const principalUid = "account-c";
+      const memberName = "하늘";
+      const email = "applicant@example.test";
+      const apply = (code: string, applicant = principalUid, name = memberName) =>
+        requestInvitation(db, applicant, { action: "invitation", code, memberName: name }, email);
+      const join = (invitationCode: string, commandId: string, applicant = principalUid, name = memberName) => {
+        const command = "access.join-household-as-self.v1";
+        return createAccessHouseholdCommandHandlers(db).get(command)!.execute({
+          principalUid: applicant, requestedAt: new Date().toISOString(),
+          envelope: { contractVersion: "household-command.v1", command, commandId, idempotencyKey: commandId,
+            payload: { invitationCode, memberName: name } },
+        });
+      };
+      const unavailable = { code: "INVITATION_EXPIRED_OR_USED" };
+      const denied = { code: "permission-denied" };
+      beforeEach(async () => {
+        await raw.doc(root).update({ name: "테스트네" });
+      });
+
+      it("기존 연결 코드와 잘못된 신청을 거부하고, 먼저 신청한 계정만 발급자에게 표시한다", async () => {
+        await expect(apply(await issue())).rejects.toMatchObject({ code: "failed-precondition" });
+        const { code, expiresAt } = await issueCode("invite");
+        await expect(apply("invalid")).rejects.toMatchObject({ code: "invalid-argument" });
+        await expect(apply(code, "account-b")).rejects.toMatchObject(denied);
+        await expect(apply(code, principalUid, "  ")).rejects.toMatchObject({ code: "invalid-argument" });
+        await expect(requestInvitation(db, principalUid, { action: "invitation", code, memberName, email }))
+          .rejects.toMatchObject({ code: "invalid-argument" });
+        const pending = { action: "invitation", state: "pending", expiresAt };
+        await expect(apply(code)).resolves.toEqual(pending);
+        await expect(apply(code)).resolves.toEqual(pending);
+        await expect(apply(code, "account-d")).rejects.toMatchObject(denied);
+        await expect(connect("claim", { code, devicePublicKey: first.publicKey }, "b")).rejects.toMatchObject(denied);
+        await expect(connect("poll", { code }, "b")).rejects.toMatchObject(denied);
+        await expect(connect("approve", { code, principalUid }, "b")).rejects.toMatchObject(denied);
+        await expect(connect("approve", { code, principalUid: "account-d" })).rejects.toMatchObject(denied);
+        await expect(connect("poll", { code })).resolves.toEqual({
+          action: "pair", step: "poll", target: null, applicant: { principalUid, memberName, email },
+        });
+      });
+
+      it("기기 전용 가구에 남아 있는 일반 초대 코드로 승인을 건너뛸 수 없다", async () => {
+        const code = "ABCDEFGH";
+        const hash = createHash("sha256").update(code).digest("hex");
+        const invitation = raw.doc("householdInvitations/" + hash);
+        await invitation.set({ householdId, status: "issued", expiresAt: Timestamp.fromMillis(Date.now() + 300000) });
+        await expect(join(code, "legacy")).rejects.toMatchObject(unavailable);
+        expect((await invitation.get()).get("status")).toBe("issued");
+        expect((await raw.doc(root + "/memberships/" + principalUid).get()).exists).toBe(false);
+      });
+
+      it("발급자가 승인한 계정과 이름으로만 가입하고 그 회원만 기기 키를 등록한다", async () => {
+        const original = (await raw.doc(root).get()).data();
+        const { code, expiresAt } = await issueCode("invite");
+        await apply(code);
+        await expect(join(code, "before-approval")).rejects.toMatchObject(unavailable);
+        await connect("approve", { code, principalUid });
+        await expect(connect("poll", { code })).resolves.toEqual({ action: "pair", step: "poll", target: null });
+        await expect(apply(code)).resolves.toEqual({ action: "invitation", state: "approved", expiresAt });
+        await expect(apply(code, principalUid, "다른 이름")).rejects.toMatchObject(denied);
+        await expect(join(code, "other-account", "account-d")).rejects.toMatchObject(unavailable);
+        await expect(join(code, "other-name", principalUid, "다른 이름")).rejects.toMatchObject(unavailable);
+        expect((await raw.collection(root + "/memberships").get()).size).toBe(2);
+
+        const joined = await join(code, "approved") as { householdId: string; memberId: string };
+        expect(joined).toEqual({ householdId, memberId: expect.any(String) });
+        expect((await raw.doc(root).get()).data()).toEqual(original);
+        await expect(join(code, "approved")).resolves.toEqual(joined);
+        expect((await raw.doc(root + "/members/" + joined.memberId).get()).data())
+          .toMatchObject({ linkedPrincipalUid: principalUid, displayName: memberName });
+        await expect(join(code, "reused", "account-d")).rejects.toMatchObject(unavailable);
+        await expect(connect("claim", { code, devicePublicKey: first.publicKey }, "b")).rejects.toMatchObject(denied);
+        const devicePublicKey = second.publicKey;
+        await expect(accessDevicePilot(db, principalUid, { action: "pair", step: "claim", ...joined, code, devicePublicKey }))
+          .resolves.toEqual({ action: "pair", step: "claim" });
+        await expect(connect("poll", { code })).resolves.toEqual({
+          action: "pair", step: "poll", target: { principalUid, memberId: joined.memberId, devicePublicKey, keyId: second.keyId },
+        });
+      });
+
+      it.each(["재발급", "취소", "만료"])("%s 후에는 승인된 신청도 이전 코드로 가입할 수 없다", async reason => {
+        const { code } = await issueCode("invite");
+        await apply(code);
+        await connect("approve", { code, principalUid });
+        if (reason === "재발급") await issueCode("invite");
+        else if (reason === "취소") await connect("cancel", { code });
+        else {
+          const now = Date.now();
+          await (await pairs().get()).docs[0].ref.update({
+            issuedAt: Timestamp.fromMillis(now - 300000), expiresAt: Timestamp.fromMillis(now),
+          });
+        }
+        await expect(apply(code)).rejects.toMatchObject({ code: "failed-precondition" });
+        await expect(join(code, "revoked")).rejects.toMatchObject(unavailable);
+        expect((await raw.doc(root + "/memberships/" + principalUid).get()).exists).toBe(false);
+      });
+
+      it("승인 이후에도 가입 시점에 발급자의 현재 권한을 확인한다", async () => {
+        const { code } = await issueCode("invite");
+        await apply(code);
+        await connect("approve", { code, principalUid });
+        await raw.doc(binding).update({ capabilities: ["household.read"] });
+        await expect(apply(code)).rejects.toMatchObject(denied);
+        await expect(join(code, "issuer-revoked")).rejects.toMatchObject(denied);
+        expect((await raw.doc(root + "/memberships/" + principalUid).get()).exists).toBe(false);
+      });
+    });
 
     it.each(["a", "b"])("기존 기기에서 회원 %s의 최초 공개키로 보낸 봉투만 한 번 중계한다", async side => {
       const code = await issue();

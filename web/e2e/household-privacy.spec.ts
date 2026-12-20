@@ -106,8 +106,8 @@ test('로그인 때 한 번 등록한 키로 다시 접속해 지출과 카테�
   expect((await readCatalog()).privateFieldsV1).toEqual(catalog.privateFieldsV1);
 });
 
-test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 연결하고 재접속해 지출을 읽는다', async ({ page, browser, request, baseURL }) => {
-  const { householdId, memberId, uid, original } = await createPilotExpense(page, request, 'enroll');
+async function issueDeviceInvitation(page: Page, request: APIRequestContext) {
+  const owner = await createPilotExpense(page, request, 'enroll');
   const enrollments: string[] = [];
   const trackEnrollment = (req: Request) => { if (deviceAction(req) === 'enroll') enrollments.push(req.url()); };
   page.on('request', trackEnrollment);
@@ -118,6 +118,35 @@ test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 �
   const pilot = (await readFirestoreCollection(request, 'operations')).find(doc => documentId(doc) === 'devicePrivacyPilot')!;
   await writeFirestoreFixture(request, 'operations/devicePrivacyPilot', { ...pilot.fields, inboxReady: { booleanValue: true } });
 
+  await page.goto('/settings');
+  await page.getByRole('button', { name: '코드 생성', exact: true }).click();
+  const code = await page.locator('code').filter({ hasText: /^[A-Z0-9]{8}$/ }).innerText();
+  await expect(page.getByRole('button', { name: /새 가구원 초대|기존 가구원 연결/ })).toHaveCount(0);
+  await expect(page.getByText('이 기기 관리', { exact: true })).toHaveCount(0);
+  return { owner, code, enrollments, trackEnrollment };
+}
+
+async function expectLinkedExpense(page: Page, householdId: string, memberId: string, uid: string) {
+  await page.goto('about:blank');
+  const remoteReads: string[] = [];
+  page.on('request', req => {
+    if (req.method() !== 'POST' || !req.url().endsWith('/executeHouseholdQuery')) return;
+    const { query } = req.postDataJSON().data;
+    if (query === 'privacy.open-fields.v1' || query === 'ledger.get-home-month.v1') remoteReads.push(query);
+  });
+  const access = page.waitForResponse(res => deviceAction(res.request()) === 'authorize');
+  await page.goto('/');
+  expect((await (await access).json()).result).toEqual({ action: 'authorize', householdId, memberId, principalUid: uid });
+  await page.getByTestId('calendar-day-' + seoulDate()).click();
+  const row = page.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' });
+  await expect(row).toContainText('12,720');
+  await expect(row.getByRole('img', { name: '식비', exact: true })).toBeVisible();
+  expect(remoteReads).toEqual([]);
+}
+
+test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 연결하고 재접속해 지출을 읽는다', async ({ page, browser, request, baseURL }) => {
+  const { owner, code, enrollments, trackEnrollment } = await issueDeviceInvitation(page, request);
+  const { householdId, memberId, uid, original } = owner;
   const context = await browser.newContext({ baseURL, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   try {
     const other = await context.newPage();
@@ -126,43 +155,85 @@ test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 �
     const visit = other.waitForResponse(res => deviceAction(res.request()) === 'visit');
     await other.getByRole('button', { name: '테스트 계정으로 로그인' }).click();
     expect((await (await visit).json()).result).toEqual({ action: 'visit', settled: true });
-    for (const device of [other, page]) {
-      await device.goto('/settings');
-      await device.getByRole('button', { name: '코드 생성', exact: true }).click();
-      await device.getByRole('button', { name: '기존 가구원 연결', exact: true }).click();
-      await expect(device.getByText('이 기기 관리', { exact: true })).toHaveCount(0);
-    }
-    const input = other.getByLabel('초대 코드', { exact: true });
-    await expect(input).toBeVisible();
-    await page.getByRole('button', { name: '초대 코드 생성', exact: true }).click();
-    const code = await page.locator('code').filter({ hasText: /^[A-Z0-9]{8}$/ }).innerText();
-    await input.fill(code);
+    await other.goto('/settings');
+    await other.getByRole('button', { name: '코드 생성', exact: true }).click();
+    await expect(other.getByText('이 기기 관리', { exact: true })).toHaveCount(0);
+    await other.getByLabel('초대 코드', { exact: true }).fill(code);
     await other.getByRole('button', { name: '연결하기', exact: true }).click();
     await expect(page.getByText('새 기기에 연결 승인을 보냈습니다.')).toBeVisible();
     await expect(other.getByText('이 기기가 가계부에 연결되었습니다.')).toBeVisible();
     expect(await readFirestoreCollection(request, 'households/' + householdId + '/devicePairings')).toEqual([]);
+    expect(await readFirestoreCollection(request, 'households/' + householdId + '/members')).toHaveLength(1);
 
-    await other.goto('about:blank');
-    const remoteReads: string[] = [];
-    other.on('request', req => {
-      if (req.method() !== 'POST' || !req.url().endsWith('/executeHouseholdQuery')) return;
-      const { query } = req.postDataJSON().data;
-      if (query === 'privacy.open-fields.v1' || query === 'ledger.get-home-month.v1') remoteReads.push(query);
-    });
-    const access = other.waitForResponse(res => deviceAction(res.request()) === 'authorize');
-    await other.goto('/');
-    expect((await (await access).json()).result).toEqual({ action: 'authorize', householdId, memberId, principalUid: uid });
-    await other.getByTestId('calendar-day-' + seoulDate()).click();
-    const row = other.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' });
-    await expect(row).toContainText('12,720');
-    await expect(row.getByRole('img', { name: '식비', exact: true })).toBeVisible();
-    expect(remoteReads).toEqual([]);
+    await expectLinkedExpense(other, householdId, memberId, uid);
     expect(enrollments).toHaveLength(1);
     expect((await readExpenseDocuments(request))[0].fields?.privateFieldsV1).toEqual(original);
   } finally {
     await context.close();
   }
 });
+
+for (const lostReply of [false, true]) {
+  test('새 가구원은 승인 후 초대 코드 재입력 없이 가입하고 기존 지출을 읽는다' + (lostReply ? ' (가입 응답 유실)' : ''), async ({ page, browser, request, baseURL }) => {
+    const { owner, code, enrollments, trackEnrollment } = await issueDeviceInvitation(page, request);
+    const { householdId, original } = owner;
+    const email = 'invited@household.test';
+    const account = await createEmulatorAccount(request, email);
+    const members = () => readFirestoreCollection(request, 'households/' + householdId + '/members');
+    const context = await browser.newContext({ baseURL, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+    try {
+      const guest = await context.newPage();
+      guest.on('request', trackEnrollment);
+      let dropped = false;
+      if (lostReply) {
+        await guest.route('**/executeHouseholdCommand', async route => {
+          const req = route.request();
+          if (req.method() !== 'POST' || req.postDataJSON().data.command !== 'access.join-household-as-self.v1') {
+            return route.continue();
+          }
+          // 서버에 한 번 반영한 뒤 브라우저에 전달할 응답만 끊습니다.
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          expect(dropped).toBe(false);
+          dropped = true;
+          await route.abort('connectionreset');
+        });
+      }
+      await guest.goto('/?e2eEmail=' + encodeURIComponent(email));
+      await guest.getByRole('button', { name: '테스트 계정으로 로그인' }).click();
+      await guest.getByRole('button', { name: '초대 코드 입력하기' }).click();
+      await guest.getByPlaceholder('5분 동안 유효한 초대 코드').fill(code);
+      await guest.getByPlaceholder('내 이름').fill('새봄');
+      await guest.getByRole('button', { name: '참여하기', exact: true }).click();
+
+      await expect(guest.getByRole('status').filter({ hasText: '초대한 분이 승인하면' })).toBeVisible();
+      await expect(page.getByText('가구원 가입 요청', { exact: true })).toBeVisible();
+      await expect(page.getByText('새봄')).toBeVisible();
+      await expect(guest.locator('.calendar-glass')).toHaveCount(0);
+      expect(await members()).toHaveLength(1);
+      expect(await executeHouseholdCommand(request, {
+        idToken: account.idToken, command: 'access.resolve-signed-in-user.v1', payload: {},
+      })).toMatchObject({ kind: 'first-visit-required' });
+
+      await page.getByRole('button', { name: '승인', exact: true }).click();
+      await expect(page.getByText('가입 요청을 승인했습니다.')).toBeVisible();
+      expect(dropped).toBe(lostReply);
+      await expect(guest.locator('.calendar-glass')).toHaveAttribute('aria-busy', 'false');
+      await guest.getByTestId('calendar-day-' + seoulDate()).click();
+      await expect(guest.getByTestId('expense-item').filter({ hasText: '세션 확인 서점' })).toContainText('12,720');
+      const joined = await members();
+      expect(joined).toHaveLength(2);
+      const member = joined.find(doc => doc.fields?.linkedPrincipalUid?.stringValue === account.uid);
+      expect(member?.fields?.displayName?.stringValue).toBe('새봄');
+
+      await expectLinkedExpense(guest, householdId, documentId(member!), account.uid);
+      expect(enrollments).toHaveLength(1);
+      expect((await readExpenseDocuments(request))[0].fields?.privateFieldsV1).toEqual(original);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('기존 가구 키와 지출 암호문을 그대로 두고 로그인마다 새 세션에서 읽는다', async ({ page, request }) => {
   const { path, original, readHouse, house } = await createPilotExpense(page, request, 'session');

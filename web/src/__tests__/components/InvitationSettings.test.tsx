@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SettingsPage from '@/app/settings/page';
 import {
   clearClientSessionScope, requireClientSessionScope, setClientSessionScope, setClientSessionWriteBlocked, type ClientSessionScope,
@@ -57,26 +58,25 @@ beforeEach(() => {
 
 afterEach(clearClientSessionScope);
 
-function chooseInvitation() {
+function openInvitation() {
   expect(screen.getByText('가구원 초대')).toBeVisible();
+  expect(screen.getByText('5분간 유효한 초대 코드')).toBeVisible();
   expect(screen.queryByText(/이 기기 관리/)).toBeNull();
-  fireEvent.click(buttonNamed('코드 생성'));
-  expect(buttonNamed('새 가구원 초대')).toBeEnabled();
-  expect(buttonNamed('기존 가구원 연결')).toBeEnabled();
-  expect(householdCommands.createInvitation).not.toHaveBeenCalled();
   expect(hasRecoveryKey).not.toHaveBeenCalled();
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
+  fireEvent.click(buttonNamed('코드 생성'));
+  expect(document.body.textContent).not.toMatch(/새 가구원 초대|기존 가구원 연결|초대 코드 생성/);
+  expect(householdCommands.createInvitation).not.toHaveBeenCalled();
 }
 
-async function open(saved = false) {
-  jest.mocked(hasRecoveryKey).mockResolvedValue(saved);
-  const view = render(<SettingsPage />);
-  chooseInvitation();
-  fireEvent.click(buttonNamed('기존 가구원 연결'));
-  await screen.findByRole('button', { name: saved ? '초대 코드 생성' : '연결하기' });
+async function open() {
+  render(<SettingsPage />);
+  openInvitation();
+  await screen.findByRole('button', { name: '연결하기' });
   expect(hasRecoveryKey).toHaveBeenCalledWith(scope);
   expect(householdCommands.createInvitation).not.toHaveBeenCalled();
-  expect(document.body.textContent).not.toMatch(/이 기기 관리|복구 정보|복구 코드|복구 파일|암호화/);
-  return view;
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toMatch(/이 기기 관리|복구 정보|복구 코드|복구 파일|암호화|기존 가구원 연결/);
 }
 
 it.each([
@@ -106,16 +106,10 @@ it('세션이 없거나 읽기 전용 또는 쓰기 차단 상태이면 초대�
   expect(hasRecoveryKey).not.toHaveBeenCalled();
 });
 
-it.each([true, false])('새 가구원 초대는 기기 연결 요청 없이 가입 코드만 발급한다 (시범 가구 %s)', async pilot => {
-  if (!pilot) mockHousehold.mockReturnValue({ ...enabled, household: { id: 'home' } });
+it('일반 가구는 기기 연결 요청 없이 기존 가입 코드만 발급한다', async () => {
+  mockHousehold.mockReturnValue({ ...enabled, household: { id: 'home' } });
   render(<SettingsPage />);
-  if (pilot) {
-    chooseInvitation();
-    fireEvent.click(buttonNamed('새 가구원 초대'));
-  } else {
-    fireEvent.click(buttonNamed('코드 생성'));
-    expect(screen.queryByRole('button', { name: '기존 가구원 연결' })).toBeNull();
-  }
+  fireEvent.click(buttonNamed('코드 생성'));
   expect(await screen.findByText('T5SMR6BN')).toBeVisible();
   expect(householdCommands.createInvitation).toHaveBeenCalledTimes(1);
   expect(householdCommands.createInvitation).toHaveBeenCalledWith('home');
@@ -128,23 +122,24 @@ it('코드 입력 중 자동 연결이 끝나면 입력창을 닫고 초대 가�
   fill('초대 코드', 'ABCD');
   jest.mocked(hasRecoveryKey).mockResolvedValue(true);
   act(() => { window.dispatchEvent(new Event(RECOVERY_CHANGE_EVENT)); });
-  expect(await screen.findByRole('button', { name: '초대 코드 생성' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: '코드 생성' })).toBeEnabled();
+  expect(screen.getByText(/가계부에 연결되었습니다/)).toBeVisible();
   expect(screen.queryByLabelText('초대 코드')).toBeNull();
   expect(ensureAutomaticRecovery).not.toHaveBeenCalled();
   expect(joinDeviceInvitation).not.toHaveBeenCalled();
   expect(issueDeviceInvitation).not.toHaveBeenCalled();
 });
 
-it('연결을 해제했던 기기만 기존 가구원 연결을 선택했을 때 한 번 재시도하고 저장을 확인한다', async () => {
+it('연결을 해제했던 기기는 코드 생성 시 한 번 재연결하고 저장을 확인한 뒤 발급한다', async () => {
   jest.mocked(recoveryStatus).mockResolvedValue('removed');
   jest.mocked(ensureAutomaticRecovery).mockImplementationOnce(async () => {
     jest.mocked(hasRecoveryKey).mockResolvedValue(true);
   });
+  mockInvitation();
   render(<SettingsPage />);
-  chooseInvitation();
   expect(ensureAutomaticRecovery).not.toHaveBeenCalled();
-  fireEvent.click(buttonNamed('기존 가구원 연결'));
-  expect(await screen.findByRole('button', { name: '초대 코드 생성' })).toBeEnabled();
+  openInvitation();
+  expect(await screen.findByText(invitationCode)).toBeVisible();
   expect(ensureAutomaticRecovery).toHaveBeenCalledTimes(1);
   expect(ensureAutomaticRecovery).toHaveBeenCalledWith(scope, true);
   expect(hasRecoveryKey).toHaveBeenCalledTimes(2);
@@ -164,35 +159,47 @@ it('자동 재연결 후에도 저장된 키가 없으면 직접 코드로 연�
 it('저장 상태를 확인할 수 없으면 발급과 입력을 모두 막고 내부 오류는 숨긴다', async () => {
   jest.mocked(hasRecoveryKey).mockRejectedValueOnce(new Error('private-storage-error'));
   render(<SettingsPage />);
-  chooseInvitation();
-  fireEvent.click(buttonNamed('기존 가구원 연결'));
+  openInvitation();
   expect(await screen.findByRole('alert')).toHaveTextContent('연결을 확인하지 못했습니다');
   expect(document.body.textContent).not.toContain('private-storage-error');
   expect(screen.queryByLabelText('초대 코드')).toBeNull();
-  expect(screen.queryByRole('button', { name: '초대 코드 생성' })).toBeNull();
+  expect(buttonNamed('코드 생성')).toBeEnabled();
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
   expect(ensureAutomaticRecovery).not.toHaveBeenCalled();
 });
 
 const invitationCode = 'A7P2B8X5';
 
-function startInvitation() {
+function mockInvitation() {
   let finish!: () => void;
   jest.mocked(issueDeviceInvitation).mockImplementationOnce((_scope, _signal, onCode) => {
     onCode(invitationCode, new Date(Date.now() + 300_000).toISOString());
     return new Promise<void>(resolve => { finish = resolve; });
   });
-  expect(screen.getByText(/코드는 5분간 유효/)).toBeVisible();
-  expect(issueDeviceInvitation).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '초대 코드 생성' }));
-  expect(screen.getByText(invitationCode)).toBeVisible();
-  expect(screen.getByText('새 기기가 연결될 때까지 이 화면을 열어 두세요.')).toBeVisible();
-  expect(issueDeviceInvitation).toHaveBeenCalledTimes(1);
-  return { signal: jest.mocked(issueDeviceInvitation).mock.calls[0][1], finish };
+  return () => finish();
 }
 
-it('연결된 기기에서는 요청했을 때만 8자리 코드를 발급하고 승인 후 화면에서 지운다', async () => {
-  await open(true);
-  const { finish } = startInvitation();
+async function startInvitation() {
+  jest.mocked(hasRecoveryKey).mockResolvedValue(true);
+  const finish = mockInvitation();
+  const view = render(<StrictMode><SettingsPage /></StrictMode>);
+  await act(async () => openInvitation());
+  expect(await screen.findByText(invitationCode)).toBeVisible();
+  expect(screen.getByText(/초대가 완료될 때까지/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: '승인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '거절' })).toBeNull();
+  expect(householdCommands.createInvitation).not.toHaveBeenCalled();
+  expect(issueDeviceInvitation).toHaveBeenCalledTimes(1);
+  const [owner, signal, , onApproval] = jest.mocked(issueDeviceInvitation).mock.calls[0];
+  expect(owner).toBe(scope);
+  return { view, signal, finish, onApproval };
+}
+
+it('코드 생성 한 번으로 하나만 발급하고 기존 회원의 연결은 별도 승인 없이 완료한다', async () => {
+  const { finish, view } = await startInvitation();
+  view.rerender(<StrictMode><SettingsPage /></StrictMode>);
+  await act(async () => { window.dispatchEvent(new Event(RECOVERY_CHANGE_EVENT)); });
+  expect(issueDeviceInvitation).toHaveBeenCalledTimes(1);
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -210,11 +217,109 @@ it('연결된 기기에서는 요청했을 때만 8자리 코드를 발급하고
   expect(screen.queryByRole('button', { name: '초대 코드 복사' })).toBeNull();
 });
 
-it('초대 코드는 5분이 지나면 지우고 승인 대기를 중단한다', async () => {
-  await open(true);
+const applicant = { memberName: '가구원', email: 'member@example.com' };
+
+it.each([['승인', true], ['거절', false]] as const)('신규 가입에만 신청자를 확인한 뒤 %s한다', async (choice, allowed) => {
+  const { finish, onApproval } = await startInvitation();
+  let decision!: Promise<boolean>;
+  act(() => { decision = onApproval(applicant); });
+  expect(screen.getByText('가구원 가입 요청')).toBeVisible();
+  expect(screen.getByText(applicant.memberName)).toBeVisible();
+  expect(screen.getByText(applicant.email)).toBeVisible();
+  expect(screen.queryByText(invitationCode)).toBeNull();
+  expect(screen.queryByRole('button', { name: '초대 코드 복사' })).toBeNull();
+  expect(buttonNamed('승인')).toBeEnabled();
+  expect(buttonNamed('거절')).toBeEnabled();
+  fireEvent.click(buttonNamed(choice));
+  await expect(decision).resolves.toBe(allowed);
+  expect(screen.queryByText(applicant.email)).toBeNull();
+  expect(screen.queryByRole('button', { name: choice })).toBeNull();
+  expect(screen.queryByText(/가입 요청을 .*했습니다/)).toBeNull();
+  if (allowed) expect(screen.getByRole('status')).toHaveTextContent('가구원이 연결될 때까지');
+  await act(async () => finish());
+  expect(screen.getByRole('status')).toHaveTextContent(`가입 요청을 ${choice}했습니다.`);
+  expect(buttonNamed('코드 생성')).toBeEnabled();
+});
+
+it.each(['닫기', '화면 이탈', '페이지 이동', '만료'])('신규 가입 판단 전 %s 시 승인 대기와 개인정보를 지운다', async action => {
   jest.useFakeTimers();
   try {
-    const { signal, finish } = startInvitation();
+    const { signal, view, onApproval, finish } = await startInvitation();
+    let decision!: Promise<boolean>;
+    act(() => { decision = onApproval({ memberName: applicant.memberName }); });
+    expect(screen.getByText(applicant.memberName)).toBeVisible();
+    if (action === '닫기') fireEvent.click(buttonNamed(action));
+    if (action === '화면 이탈') fireEvent(window, new Event('pagehide'));
+    if (action === '페이지 이동') view.unmount();
+    if (action === '만료') act(() => { jest.advanceTimersByTime(300_000); });
+    expect(signal.aborted).toBe(true);
+    await expect(decision).resolves.toBe(false);
+    await act(async () => finish());
+    expect(screen.queryByText(applicant.memberName)).toBeNull();
+    expect(screen.queryByRole('button', { name: '승인' })).toBeNull();
+    expect(screen.queryByText(/가입 요청을 .*했습니다/)).toBeNull();
+    if (action === '만료') expect(screen.getByRole('alert')).toHaveTextContent(/만료/);
+  } finally { jest.useRealTimers(); }
+});
+
+it('브라우저가 만료 처리를 지연해도 기한이 지난 뒤에는 승인하지 않는다', async () => {
+  jest.useFakeTimers();
+  try {
+    const { signal, onApproval } = await startInvitation();
+    let decision!: Promise<boolean>;
+    act(() => { decision = onApproval(applicant); });
+    jest.setSystemTime(Date.now() + 300_001);
+    fireEvent.click(buttonNamed('승인'));
+    await expect(decision).resolves.toBe(false);
+    expect(signal.aborted).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(/만료/);
+    expect(screen.queryByText(applicant.email)).toBeNull();
+  } finally { jest.useRealTimers(); }
+});
+
+it('초대를 다시 연 뒤 도착한 이전 신청과 성공 응답은 새 초대를 바꾸지 않는다', async () => {
+  const { signal, onApproval, finish } = await startInvitation();
+  fireEvent.click(buttonNamed('닫기'));
+  expect(signal.aborted).toBe(true);
+  mockInvitation();
+  fireEvent.click(buttonNamed('코드 생성'));
+  expect(await screen.findByText(invitationCode)).toBeVisible();
+  await expect(onApproval(applicant)).resolves.toBe(false);
+  await act(async () => finish());
+  expect(screen.queryByText(applicant.email)).toBeNull();
+  expect(screen.getByText(invitationCode)).toBeVisible();
+  expect(issueDeviceInvitation).toHaveBeenCalledTimes(2);
+});
+
+it('발급 실패를 알리고 같은 버튼으로 바로 재시도한다', async () => {
+  jest.mocked(hasRecoveryKey).mockResolvedValue(true);
+  jest.mocked(issueDeviceInvitation).mockRejectedValueOnce(new Error('private-failure'));
+  render(<SettingsPage />);
+  openInvitation();
+  expect(await screen.findByRole('alert')).toHaveTextContent('초대하지 못했습니다');
+  expect(document.body.textContent).not.toContain('private-failure');
+  mockInvitation();
+  fireEvent.click(buttonNamed('코드 생성'));
+  expect(await screen.findByText(invitationCode)).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(issueDeviceInvitation).toHaveBeenCalledTimes(2);
+});
+
+it('기기 확인 도중 닫으면 이후 저장 상태를 받아도 발급하지 않는다', async () => {
+  let finish!: (saved: boolean) => void;
+  jest.mocked(hasRecoveryKey).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<SettingsPage />);
+  openInvitation();
+  await waitFor(() => expect(hasRecoveryKey).toHaveBeenCalledTimes(1));
+  fireEvent.click(buttonNamed('닫기'));
+  await act(async () => finish(true));
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
+});
+
+it('초대 코드는 5분이 지나면 지우고 승인 대기를 중단한다', async () => {
+  jest.useFakeTimers();
+  try {
+    const { signal, finish } = await startInvitation();
     act(() => { jest.advanceTimersByTime(299_999); });
     expect(signal.aborted).toBe(false);
     act(() => { jest.advanceTimersByTime(1); });
@@ -226,9 +331,8 @@ it('초대 코드는 5분이 지나면 지우고 승인 대기를 중단한다',
   } finally { jest.useRealTimers(); }
 });
 
-it.each(['취소', '닫기', '화면 이탈'])('%s 시 초대를 중단하고 지연된 응답을 버린다', async action => {
-  await open(true);
-  const { signal, finish } = startInvitation();
+it.each(['닫기', '화면 이탈'])('%s 시 초대를 중단하고 지연된 응답을 버린다', async action => {
+  const { signal, finish } = await startInvitation();
   if (action === '화면 이탈') fireEvent(window, new Event('pagehide'));
   else fireEvent.click(buttonNamed(action));
   expect(signal.aborted).toBe(true);
@@ -280,11 +384,10 @@ it('초대 실패 원문과 코드를 숨기고 세션 교체 뒤에는 연결 �
 });
 
 it('초대 대기 중 회원이 바뀌면 코드를 지우고 이전 회원의 승인 응답을 무시한다', async () => {
-  const view = await open(true);
-  const { signal, finish } = startInvitation();
+  const { view, signal, finish } = await startInvitation();
   setClientSessionScope({ ...scope, memberId: 'member2', principalUid: 'user2', sessionGeneration: 2 });
   mockHousehold.mockReturnValue({ ...enabled, currentMember: { id: 'member2' } });
-  view.rerender(<SettingsPage />);
+  view.rerender(<StrictMode><SettingsPage /></StrictMode>);
   expect(signal.aborted).toBe(true);
   expect(screen.queryByText(invitationCode)).toBeNull();
   await act(async () => finish());
@@ -305,6 +408,5 @@ it('코드로 연결하다 닫은 경우 진행 중인 요청을 취소하고 �
   await act(async () => finish());
   expect(screen.queryByText(/가계부에 연결되었습니다/)).toBeNull();
   fireEvent.click(buttonNamed('코드 생성'));
-  fireEvent.click(buttonNamed('기존 가구원 연결'));
   expect(await screen.findByLabelText('초대 코드')).toHaveValue('');
 });
