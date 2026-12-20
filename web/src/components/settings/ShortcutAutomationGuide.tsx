@@ -1,23 +1,11 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import Image from 'next/image';
-import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import sharedShortcut from '@/features/payment-capture/application/sharedShortcut.json';
 
-const englishName = 'GagegomPay';
-
-// iCloud 공유본은 이름만 자모로 분리되어 있습니다. 단축어가 검사하는 입력은 그대로 보냅니다.
-function checkUrl(name: string) {
-  return `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`;
-}
-
-export default function ShortcutAutomationGuide({ onCheck, checkResult, nameHelpOpen, onToggleNameHelp }: {
-  onCheck: () => void;
-  checkResult: ReactNode;
-  nameHelpOpen: boolean;
-  onToggleNameHelp: () => void;
-}) {
+export default function ShortcutAutomationGuide() {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={event => setOpen(event.currentTarget.open)}
@@ -44,33 +32,6 @@ export default function ShortcutAutomationGuide({ onCheck, checkResult, nameHelp
             </li>
           </ol>
           <p className="mt-2">문자도 등록하려면 아래 메시지 조건에서도 자동화를 켜세요.</p>
-          <a href={checkUrl(sharedShortcut.name.normalize('NFD'))} onClick={onCheck} className="mt-3 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-emerald-900/15 bg-white text-sm font-semibold text-[#126047]">
-            지출 없이 연결 확인 <ArrowUpRight aria-hidden size={15} />
-          </a>
-          {checkResult}
-          <button type="button" aria-expanded={nameHelpOpen} onClick={onToggleNameHelp}
-            className="flex min-h-11 w-full items-center justify-center gap-1 text-slate-600">
-            단축어를 찾지 못했나요?
-            <ChevronDown aria-hidden size={15} className={nameHelpOpen ? 'rotate-180' : ''} />
-          </button>
-          {nameHelpOpen && (
-            <div className="mb-2">
-              <p>‘파일이 존재하지 않습니다’가 뜨면 먼저 아래 링크를 누르세요.</p>
-              <a href={checkUrl(sharedShortcut.name.normalize('NFC'))} onClick={onCheck} className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#126047] underline underline-offset-4">
-                다른 이름 형식으로 확인 <ArrowUpRight aria-hidden size={15} />
-              </a>
-              <p>계속 안 열리면 단축어 앱에서 <strong>··· → 상단 ▾ → 이름 변경</strong>을 눌러 이름만 <strong>{englishName}</strong>로 바꾸세요.</p>
-              <a href={checkUrl(englishName)} onClick={onCheck} className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#126047] underline underline-offset-4">
-                {englishName}로 확인 <ArrowUpRight aria-hidden size={15} />
-              </a>
-            </div>
-          )}
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-emerald-900/10 pt-2">
-            <dt className="font-medium">서버 전송</dt>
-            <dd>선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)</dd>
-            <dt className="font-medium">진단 저장</dt>
-            <dd>해석하지 못한 알림과 문자의 원문만</dd>
-          </dl>
         </div>
       )}
     </details>

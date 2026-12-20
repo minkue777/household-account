@@ -1,21 +1,26 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { commitFixture, createHouseholdThroughUi, resetTestAccount } from './emulator';
 import { iphoneSafari27, iphoneWebKit, issueShortcut, paymentCommand, submitShortcut } from './payment-helpers';
 
 test.beforeEach(resetTestAccount);
 
+async function expectExistingShortcut(page: Page) {
+  const header = page.getByTestId('shortcut-settings-header');
+  await expect(header.getByRole('button', { name: '재발급', exact: true })).toBeVisible();
+  await expect(header.getByText('iOS 27부터 지원합니다.')).toBeVisible();
+  await expect(page.locator('a[href^="shortcuts:"]')).toHaveCount(0);
+  await expect(page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' })).toBeVisible();
+  await expect(page.getByText(/지출 없이 연결 확인|연결 확인 대기|마지막 수신|서버 전송|진단 저장/)).toHaveCount(0);
+}
+
 test.describe('iPhone 구버전', () => {
   test.use({ userAgent: `${iphoneWebKit} Version/26.5 Mobile/15E148 Safari/604.1` });
 
-  test('[IOS-013] iOS 26에서도 안내와 재발급 버튼을 표시하고 연결 확인을 제공한다', async ({ page, request }) => {
+  test('[IOS-013] iOS 26에서도 지원 버전과 재발급 버튼만 표시한다', async ({ page, request }) => {
     const actor = await createHouseholdThroughUi(page);
     await issueShortcut(request, actor);
     await page.goto('/settings');
-    await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
-    await expect(page.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
-    await expect(page.getByRole('button', { name: '재발급', exact: true })).toBeVisible();
-    await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
-    await expect(page.getByRole('link', { name: '지출 없이 연결 확인' })).toBeVisible();
+    await expectExistingShortcut(page);
   });
 });
 
@@ -27,21 +32,20 @@ test.describe('iPhone 홈 화면 앱', () => {
     const actor = await createHouseholdThroughUi(page);
     await issueShortcut(request, actor);
     await page.goto('/settings');
-    await page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' }).click();
-    await expect(page.getByRole('link', { name: '지출 없이 연결 확인' })).toBeVisible();
+    await expectExistingShortcut(page);
   });
 });
 
 test.describe('iPhone 자동 등록', () => {
   test.use({ userAgent: iphoneSafari27 });
 
-  test('[IOS-016][IOS-017] 기존 키로 연결 안내를 열고 새 카드사 알림의 미지원 상태와 수신 시각을 확인한다', async ({ page, request }) => {
+  test('[IOS-016][IOS-017] 미지원 알림이 와도 설정에는 진단 정보와 연결 확인 링크가 나타나지 않는다', async ({ page, request }) => {
     const actor = await createHouseholdThroughUi(page);
     const credential = await issueShortcut(request, actor);
     await page.goto('/settings');
-    await expect(page.getByTestId('shortcut-settings-header')).toContainText('연결 확인 대기');
-    await expect(page.getByText(/설치 질문에 복사한|재발급하면 이전 키/)).toHaveCount(0);
-    await expect(page.getByText('서버 전송')).toHaveCount(0);
+    await expectExistingShortcut(page);
+    await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
+    await expect(page.locator('code')).toHaveCount(0);
     const guide = page.locator('summary').filter({ hasText: '카드사 앱 알림 연결' });
     const arrow = page.getByRole('img', { name: /파란 화살표 위치/ });
     const toggle = page.getByRole('img', { name: /자동화 스위치/ });
@@ -53,36 +57,17 @@ test.describe('iPhone 자동 등록', () => {
       await expect.poll(() => illustration.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     }
     await expect(page.getByText(/메시지 조건에서도 자동화를 켜세요/)).toBeVisible();
-    const check = page.getByRole('link', { name: '지출 없이 연결 확인' });
-    await expect(check).toHaveAttribute('href', `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록'.normalize('NFD'))}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
-    const nameHelp = page.getByRole('button', { name: '단축어를 찾지 못했나요?' });
-    await expect(nameHelp).toHaveAttribute('aria-expanded', 'false');
-    await nameHelp.click();
-    await expect(page.getByRole('link', { name: '다른 이름 형식으로 확인' })).toHaveAttribute('href',
-      `shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
-    await expect(page.getByRole('link', { name: 'GagegomPay로 확인' })).toHaveAttribute('href',
-      `shortcuts://run-shortcut?name=GagegomPay&input=text&text=${encodeURIComponent('[가계부 연결 확인]')}`);
-    await nameHelp.click();
-    await expect(page.getByRole('link', { name: 'GagegomPay로 확인' })).toBeHidden();
-    await expect(page.getByText('선택한 앱 알림과 ‘원’ 포함 문자(모든 발신자)')).toBeVisible();
-    await expect(page.getByText('해석하지 못한 알림과 문자의 원문만')).toBeVisible();
-    await expect(page.getByRole('link', { name: '새 단축어 열기' })).toHaveCount(0);
-    await expect(page.getByText('iOS 27 이상인지 확인해 주세요.')).toBeVisible();
-    await expect(page.getByRole('radio', { name: /단축어/ })).toHaveCount(0);
-    await expect(page.getByText('직접 만들기', { exact: false })).toHaveCount(0);
-    await expect(page.locator('code')).toHaveCount(0);
+    await expectExistingShortcut(page);
+    await expect(guide.locator('..').locator('a, button')).toHaveCount(0);
     await guide.click();
     await expect(toggle).toHaveCount(0);
-    await expect(check).toBeHidden();
 
     const sample = '[카드알림]\n새카드\n새카드1234 승인 6,500원 10/12 10:22 가맹점';
     const result = await submitShortcut(request, credential.rawCredential, sample);
     expect(result).toMatchObject({ status: 422, body: { error: { code: 'UNSUPPORTED_MESSAGE' } } });
     await page.reload();
-    const header = page.getByTestId('shortcut-settings-header');
-    await expect(header).toContainText('마지막 수신');
-    await expect(header).toContainText('제목과 본문');
-    await expect(page.getByText(/알림 화면의 개인정보를 가려/)).toBeVisible();
+    await expectExistingShortcut(page);
+    await expect(page.getByText(/제목과 본문|알림 화면의 개인정보를 가려/)).toHaveCount(0);
     await expect(page.getByText('새카드1234', { exact: false })).toHaveCount(0);
   });
 });
