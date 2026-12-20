@@ -31,6 +31,7 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     })));
     await page.reload({ waitUntil: 'commit' });
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
+    await expect(startup.locator('.startup-sky-edge')).toBeHidden();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
@@ -124,6 +125,16 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
       await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
       await expect(root).toHaveCSS('height', '852px');
+      const sky = root.locator('.startup-sky-edge');
+      await expect(sky).toHaveCSS('position', 'fixed');
+      await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
+      await expect(sky).toHaveCSS('background-image', /startup-night/);
+      const checkSky = async (offset: number) => {
+        expect(await sky.boundingBox()).toEqual({ x: 0, y: 0, width: screen.width, height: 12 });
+        // 원본과 인라인 미리보기 모두 같은 위치에 그려집니다.
+        await expect(sky).toHaveCSS('background-position-y', `${-offset}px, ${-offset}px`);
+      };
+      await checkSky(inset);
       const screenPositions = (insetTop: number) => root.evaluate((element, offset) =>
         ['.startup-illustration', '.startup-title', '.startup-subtitle', '.startup-dots'].map(selector => {
           const rect = element.querySelector(selector)!.getBoundingClientRect();
@@ -139,6 +150,7 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
           deviceScaleFactor: 3, mobile: true,
         });
         await expect.poll(() => page.evaluate(() => [screen.height, innerHeight])).toEqual([852, 793]);
+        await checkSky(59);
         expect(await screenPositions(59)).toEqual(positions[0]);
       }
     } finally {

@@ -628,7 +628,18 @@ test.describe('첫 홈 별도 서버 조회', () => {
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
         await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
-        await expect(restarted.locator('[data-startup-ios]')).toHaveCSS('background-image', /launch\/brand-v2-1170x2532\.jpg/);
+        const startup = restarted.locator('[data-startup-ios]');
+        await expect(startup).toHaveCSS('background-image', /launch\/brand-v2-1170x2532\.jpg/);
+        await expect(startup).toHaveAttribute('data-startup-name', householdName);
+        const posterTitle = await startup.evaluate(screen => {
+          const title = getComputedStyle(screen, '::after');
+          return { content: title.content, background: title.backgroundImage, top: parseFloat(title.top) / screen.clientHeight };
+        });
+        expect(posterTitle.content).toContain(householdName);
+        expect(posterTitle.background).toContain('data:image/webp');
+        expect(posterTitle.top).toBeCloseTo(.54);
+        const sky = startup.locator('.startup-sky-edge');
+        await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
         await expect(restarted.locator('.startup-title')).toBeHidden();
         await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
@@ -636,6 +647,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
+        await expect(startup).not.toHaveAttribute('data-startup-name');
+        await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
         await expect(restarted.locator('.startup-subtitle')).toBeVisible();
         await expect(restarted.locator('.startup-illustration-frame')).toBeVisible();
         await expect(restarted.locator('.startup-dots')).toBeVisible();
@@ -787,6 +800,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect.poll(() => restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
         const frames = await restarted.evaluate(() => (window as typeof window & { homeStartupFrames: string[] }).homeStartupFrames);
         expect(frames, '인증 대기부터 첫 홈까지 빈 화면이나 다른 로딩 단계를 거치면 안 됩니다.').toEqual(['loading', 'home']);
+        await expect(restarted.locator('.startup-sky-edge')).toHaveCount(0);
         const allTitles = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         expect(Array.from(new Set(allTitles))).toEqual([householdName]);
         await expect(restarted.getByText('로딩중...', { exact: true })).toHaveCount(0);

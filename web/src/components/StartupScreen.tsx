@@ -18,6 +18,7 @@ export default function StartupScreen() {
 
   return (
     <div role="status" aria-busy="true" data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center overflow-hidden p-6">
+      <div className="startup-sky-edge" aria-hidden="true" />
       <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: STARTUP_DISPLAY_SCRIPT }} />
       <div className="startup-village" aria-hidden="true" />
       <div className="startup-brand flex max-w-full flex-col items-center text-center">

@@ -58,6 +58,7 @@ const iphoneScreens = [
 const iphoneStartupStyles = iphoneScreens.map(({ width, height, media, href }) =>
   `@media ${media} and (width: ${width}px) and (min-height: ${Math.ceil(height * .88)}px) {` +
     `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}")}` +
+    `[data-startup-ios][data-startup-name]::after{content:attr(data-startup-name)}` +
   `}`
 ).join('')
 

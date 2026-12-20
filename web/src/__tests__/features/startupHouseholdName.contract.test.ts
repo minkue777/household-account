@@ -60,11 +60,33 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     remember(name);
     expect(readStartupHouseholdName()).toBe(name);
     expect(STARTUP_HOUSEHOLD_NAME_SCRIPT).not.toContain(name);
+    expect(STARTUP_DISPLAY_SCRIPT).not.toContain(name);
     paintFirstFrame();
     expect(document.querySelector('h1')?.textContent).toBe(name);
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('h1')?.childElementCount).toBe(0);
     expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', 'brand');
+  });
+
+  it('설치된 iPhone은 제목 HTML이 도착하기 전부터 같은 가구명을 사용하고 임시 속성을 지운다', () => {
+    const saved = Object.getOwnPropertyDescriptor(navigator, 'standalone');
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    try {
+      remember('다솜바다네');
+      document.body.innerHTML = '<div data-startup-screen data-startup-mode="pending"></div>';
+      const screen = document.body.firstElementChild!;
+      window.eval(STARTUP_DISPLAY_SCRIPT);
+      expect(screen).toHaveAttribute('data-startup-ios');
+      expect(screen).toHaveAttribute('data-startup-name', '다솜바다네');
+      screen.innerHTML = '<h1 class="startup-title">모두의 가계부</h1>';
+      window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
+      expect(screen).not.toHaveAttribute('data-startup-name');
+      expect(screen).toHaveAttribute('data-startup-mode', 'brand');
+      expect(screen.querySelector('h1')).toHaveTextContent('다솜바다네');
+    } finally {
+      if (saved) Object.defineProperty(navigator, 'standalone', saved);
+      else Reflect.deleteProperty(navigator, 'standalone');
+    }
   });
 
   it('로그아웃·손상·다른 가구 ID·탈퇴 Membership·알 수 없는 저장 형식에는 표시하지 않는다', () => {
