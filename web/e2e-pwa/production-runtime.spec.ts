@@ -32,6 +32,7 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     await page.reload({ waitUntil: 'commit' });
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
     await expect(startup.locator('.startup-sky-edge')).toBeHidden();
+    await expect(startup.locator('.startup-iphone-subtitle')).toBeHidden();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
@@ -120,6 +121,8 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
         }));
       }, { withName: inset > 0, initialWidth });
       await page.route('**/*.js*', route => route.abort());
+      const missingPoster = initialWidth === 0;
+      if (missingPoster) await page.route('**/launch/brand-*.jpg', route => route.abort());
       await page.goto('/');
       const root = page.locator('[data-startup-ios]');
       await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
@@ -135,6 +138,34 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
         await expect(sky).toHaveCSS('background-position-y', `${-offset}px, ${-offset}px`);
       };
       await checkSky(inset);
+      // DOM 위치가 같아도 기기 글꼴로 다시 그리면 글자 폭과 획이 달라집니다.
+      // 상태 표시줄 유무에 따라 실제 화면의 밝은 글자 픽셀을 시작 그림과 대조합니다.
+      const frame = await page.screenshot({ scale: 'device' });
+      const { bright, changed } = await page.evaluate(async ({ png, inset, fallback }) => {
+        const scale = window.devicePixelRatio;
+        const width = window.screen.width * scale, height = window.screen.height * scale;
+        const strip = async (src: string, offset: number) => {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = width * .5;
+          canvas.height = height * .04;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, -Math.round(width * .25), -Math.round(height * .612) + offset * scale);
+          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        };
+        const visible = await strip('data:image/png;base64,' + png, inset);
+        const original = fallback ? null : await strip(`/launch/brand-v2-${width}x${height}.jpg`, 0);
+        let bright = 0, changed = 0;
+        for (let i = 0; i < visible.length; i += 4) {
+          if (visible[i] > 185) bright++;
+          if (original && (original[i] > 185) !== (visible[i] > 185)) changed++;
+        }
+        return { bright, changed };
+      }, { png: frame.toString('base64'), inset, fallback: missingPoster });
+      expect(bright).toBeGreaterThan(1000);
+      if (!missingPoster) expect(changed).toBeLessThan(bright * .02);
       const screenPositions = (insetTop: number) => root.evaluate((element, offset) =>
         ['.startup-illustration', '.startup-title', '.startup-subtitle', '.startup-dots'].map(selector => {
           const rect = element.querySelector(selector)!.getBoundingClientRect();
@@ -314,6 +345,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     expect(href).toBe(`/launch/brand-v2-${size}`);
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
+    expect(image.headers()['cache-control']).toContain('max-age=604800');
     expect(image.headers()['content-type']).toContain('image/jpeg');
     // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
     const background = await image.body();

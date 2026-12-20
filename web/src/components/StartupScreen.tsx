@@ -21,6 +21,7 @@ export default function StartupScreen() {
       <div className="startup-sky-edge" aria-hidden="true" />
       <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: STARTUP_DISPLAY_SCRIPT }} />
       <div className="startup-village" aria-hidden="true" />
+      <div aria-hidden="true" className="startup-iphone-subtitle" />
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         <p className="startup-subtitle order-3">가계부 · 자산관리</p>

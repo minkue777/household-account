@@ -85,6 +85,11 @@ const nextConfig = {
   async headers() {
     if (process.env.NODE_ENV === 'development') return [];
     return [
+      // 버전이 붙은 공용 시작 그림은 다음 실행 시 부제 표시를 위해 다시 받아오지 않습니다.
+      {
+        source: '/launch/brand-v2-:size(\\d+x\\d+).jpg',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }],
+      },
       {
         source: '/(.*)',
         headers: require('./scripts/productionSecurityPolicy.cjs').securityHeaders(),
