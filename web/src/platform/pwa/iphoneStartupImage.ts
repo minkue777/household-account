@@ -26,7 +26,8 @@ export async function prepareIphoneStartupImage(name: string, signal: AbortSigna
   const fallback = Array.from(links).find(link =>
     link.getAttribute('href')?.startsWith('/launch/brand-') && window.matchMedia(link.media).matches
   );
-  if (!fallback || signal.aborted) return;
+  const publicImage = fallback?.getAttribute('href');
+  if (!fallback || !publicImage || signal.aborted) return;
 
   const [scene, sky] = await Promise.all([loadImage(fallback.href), loadImage(night.src)]);
   if (signal.aborted) return;
@@ -64,10 +65,12 @@ export async function prepareIphoneStartupImage(name: string, signal: AbortSigna
   const baseline = height * .574 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
   ctx.fillText(title, width / 2, baseline);
 
-  // iOS가 기기에서 만든 이미지를 채택하지 않는 경우를 위해 정적 링크도 그대로 둡니다.
-  const local = fallback.cloneNode(false) as HTMLLinkElement;
-  local.href = await encodeImage(canvas);
-  if (signal.aborted || !local.href.startsWith('data:image/jpeg;')) return;
-  fallback.before(local);
-  signal.addEventListener('abort', () => local.remove(), { once: true });
+  // 같은 기기 규격에 두 장을 등록하면 공용 제목이 선택될 수 있습니다.
+  // 기기에서 완성본을 열 수 있을 때만 해당 규격의 주소 하나를 교체합니다.
+  const localImage = await encodeImage(canvas);
+  if (signal.aborted || !localImage.startsWith('data:image/jpeg;')) return;
+  const prepared = await loadImage(localImage);
+  if (signal.aborted || prepared.naturalWidth !== width || prepared.naturalHeight !== height) return;
+  fallback.setAttribute('href', localImage);
+  signal.addEventListener('abort', () => fallback.setAttribute('href', publicImage), { once: true });
 }

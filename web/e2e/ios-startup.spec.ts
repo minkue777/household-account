@@ -340,7 +340,7 @@ test.beforeEach(async () => { await resetTestAccount(); });
 test.describe('첫 홈 별도 서버 조회', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 홈을 연 뒤 기기에서만 가구명 이미지를 준비하고 로그아웃하면 공용본만 남긴다', async ({ page }) => {
+  test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 해당 화면 크기에 가구명 이미지 하나만 지정하고 로그아웃하면 공용본을 복원한다', async ({ page }) => {
     await observeIndexedDbOpens(page, true);
     await page.setViewportSize({ width: 390, height: 844 });
     const imageRequests: string[] = [];
@@ -351,8 +351,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
     await createHouseholdThroughUi(page, name);
     const local = page.locator('link[rel="apple-touch-startup-image"][href^="data:image/jpeg"]');
     const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-v2-1170x2532.jpg"]');
+    const links = page.locator('link[rel="apple-touch-startup-image"]');
+    const matching = () => links.evaluateAll(elements => elements
+      .filter(link => matchMedia((link as HTMLLinkElement).media).matches)
+      .map(link => link.getAttribute('href')?.startsWith('data:') ? 'local' : link.getAttribute('href')));
     await expect(local).toHaveCount(1);
-    await expect(common).toHaveCount(1);
+    await expect(links).toHaveCount(14);
+    await expect(common).toHaveCount(0);
+    expect(await matching()).toEqual(['local']);
     const prepared = await local.evaluate(async (link: HTMLLinkElement) => {
       const image = new Image();
       image.src = link.href;
@@ -371,10 +377,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
     expect(prepared.white).toBeGreaterThan(1000);
     expect(imageRequests.some(url => url.includes(encodeURIComponent(name)))).toBe(false);
     await page.getByRole('link', { name: '설정', exact: true }).click();
+    await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
+    expect(await matching()).toEqual(['local']);
     await page.getByRole('button', { name: '로그아웃', exact: true }).click();
     await expect(page.getByRole('button', { name: '테스트 계정으로 로그인' })).toBeVisible();
     await expect(local).toHaveCount(0);
     await expect(common).toHaveCount(1);
+    await expect(links).toHaveCount(14);
+    expect(await matching()).toEqual(['/launch/brand-v2-1170x2532.jpg']);
   });
 
   test('[T-LED-001] 가구명이 없는 첫 시작은 앱 이름을 JS 청크보다 먼저 표시한다', async ({ page }) => {
