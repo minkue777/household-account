@@ -40,6 +40,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("기기 보유 키로 미�
       await raw.doc("operations/devicePrivacyPilot").set({ version: 1, householdId, enabledAt: Timestamp.fromMillis(1000),
         inboxReady: true, inboxPublicKey: receiver.publicKey });
       await raw.doc(base).set({ householdId, encryptionVersion: 1, encryptedHouseholdKey: "fixture", devicePilot: true });
+      await raw.doc(base + "/memberships/user").set({ householdId, memberId: subject.memberId,
+        principalUid: subject.uid, lifecycleState: "active", status: "active" });
+      await raw.doc(base + "/members/member").set({ householdId, memberId: subject.memberId,
+        linkedPrincipalUid: subject.uid, lifecycleState: "active" });
       await initial.doc(base + "/assets/gold").set({ householdId, type: "gold", subType: "physical",
         currentBalance: 999, quantity: 2, aggregateVersion: 1, lifecycleState: "active" });
       await initial.doc(base + "/recurringPlans/phone").set({ householdId, creatorMemberId: "member",

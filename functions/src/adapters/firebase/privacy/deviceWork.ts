@@ -3,7 +3,7 @@ import { createDecipheriv, randomBytes } from "node:crypto";
 import { Timestamp, type Firestore, type DocumentData } from "firebase-admin/firestore";
 import { isDeviceOnlyHousehold, seal, usesDeviceKey } from "./deviceOnly";
 import { restorePrivateValue, serializePrivateValue, fieldBytes } from "./fieldCipher";
-import { matchesDevicePilot } from "./devicePilot";
+import { readDeviceAccess } from "./devicePilotAccess";
 
 type FieldSession = Pick<DeviceWork, "read" | "write" | "publicClassificationReady"> & {
   subject: Omit<Subject, "session">;
@@ -193,11 +193,12 @@ export function withDeviceFields<T>(work: FieldSession, operation: () => Promise
 }
 
 export async function runDeviceWork<T>(db: Firestore, subject: Subject, operation: () => Promise<T>): Promise<T> {
-  const { householdId } = subject;
-  const [config, house] = await db.getAll(db.doc("operations/devicePrivacyPilot"), db.doc("households/" + householdId));
-  const policy = config.data();
-  if (!matchesDevicePilot(householdId, policy, house.data()) || policy?.inboxReady !== true ||
-      typeof policy.inboxPublicKey !== "string") throw error();
+  const { householdId, uid, memberId } = subject;
+  const policy = await db.runTransaction(async tx => {
+    const { config } = await readDeviceAccess(db, tx, householdId, uid, memberId, "authorize");
+    return config.data();
+  }, { readOnly: true });
+  if (policy?.inboxReady !== true || typeof policy.inboxPublicKey !== "string") throw error();
   const work = new DeviceWork(db, subject, policy.inboxPublicKey, policy.publicClassificationReady === true);
   try { return await sessions.run(work, operation); }
   finally { work.close(); }

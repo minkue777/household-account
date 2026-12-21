@@ -128,7 +128,9 @@ export async function settleDeviceDividends(db: Firestore, id: string, asOfDate:
   const cycle = asOfDate + (recordDateClosed(asOfDate, observedAt) ? ":closed" : ":open");
   const cursor = state.get("cycle") === cycle ? state.get("cursor") : null;
   const pendingCursor = state.get("cycle") === cycle ? state.get("pendingCursor") : null;
-  const pending = await root.collection(collection).where("status", "==", "pending").orderBy("__name__").get();
+  const queue = root.collection(collection).where("status", "==", "pending").orderBy("__name__");
+  // 처음부터 처리하면 다음 한 건으로 잔여 공시를 판별합니다. 이어갈 때는 앞선 보류 건도 지급 차단에 필요합니다.
+  const pending = await (cursor || pendingCursor ? queue : queue.limit(limit + 1)).get();
   const held = new Map<string, string>();
   const ready = pending.docs.filter(doc => {
     const eventId = doc.get("heldEventId");
@@ -176,7 +178,8 @@ export async function settleDeviceDividends(db: Firestore, id: string, asOfDate:
         const heldEventId = held.get(doc.id);
         tx.update(doc.ref, heldEventId ? { heldEventId } : { status: "settled" });
       }
-      tx.set(progress, { cycle, cursor: null, pendingCursor: more ? batch.at(-1)!.id : null }, { merge: true });
+      // 완료 건은 대기열에서 빠지므로 보류 건을 건너뛸 때만 위치를 남깁니다.
+      tx.set(progress, { cycle, cursor: null, pendingCursor: more && held.size ? batch.at(-1)!.id : null }, { merge: true });
       return true;
     });
     if (!saved || more) return false;

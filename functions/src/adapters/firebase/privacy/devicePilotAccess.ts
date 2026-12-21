@@ -1,6 +1,7 @@
-import type { DocumentSnapshot, Transaction } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore, Transaction } from "firebase-admin/firestore";
 import { memberCapabilities, membershipGeneration, sha256 } from "../access/firebaseAccessPersistence";
-import type { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
+import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
+import { matchesDevicePilot } from "./devicePilot";
 
 export class DeviceRequestError extends Error {
   constructor(readonly code: "invalid-argument" | "permission-denied" | "failed-precondition") {
@@ -18,6 +19,24 @@ export function deviceRequest(value: unknown, keys: string[]): Record<string, un
 
 export function validDeviceId(part: unknown): part is string {
   return typeof part === "string" && !!part.trim() && part.length <= 256 && !/[/\x00]/.test(part) && part !== "." && part !== "..";
+}
+
+/** 권한과 해당 기기 작업의 설정은 한 트랜잭션에서 읽습니다. 요청 간에는 재사용하지 않습니다. */
+export async function readDeviceAccess(
+  db: Firestore, transaction: Transaction, householdId: string, uid: string, memberId: string, action: string,
+) {
+  if (!validDeviceId(uid) || !validDeviceId(householdId) || !validDeviceId(memberId)) invalid();
+  const adapter = new FirebaseHouseholdCommandMembershipAdapter(db);
+  const root = db.collection("households").doc(householdId);
+  const [config, house, binding, profile, claim] = await transaction.getAll(
+    db.doc("operations/devicePrivacyPilot"), root, root.collection("memberships").doc(uid),
+    root.collection("members").doc(memberId), adapter.claimReference(uid));
+  const data = house.data();
+  if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId) {
+    throw new DeviceRequestError("permission-denied");
+  }
+  const caller = await checkDeviceMember(adapter, transaction, householdId, uid, memberId, action, binding, profile, claim);
+  return { config, root, binding, claim, adapter, caller };
 }
 
 export async function checkDeviceMember(

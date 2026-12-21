@@ -14,8 +14,10 @@ export async function withDeviceOperation<T>(db: Firestore, uid: string | undefi
   if (typeof session !== "string" || !/^[a-f0-9]{64}$/.test(session) || typeof memberId !== "string" ||
       (request.memberId !== undefined && request.memberId !== memberId)) throw new DeviceRequestError("invalid-argument");
   if (!isDeviceOnlyHousehold(householdId)) return execute(request);
-  await accessDevicePilot(db, uid, { householdId, action: "authorize", memberId });
-  if (isKmsAccount(householdId, uid, memberId)) return execute(request);
+  if (isKmsAccount(householdId, uid, memberId)) {
+    await accessDevicePilot(db, uid, { householdId, action: "authorize", memberId });
+    return execute(request);
+  }
   return runDeviceWork(db, { uid, householdId, memberId, session }, () => execute(request));
 }
 

@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { FieldPath, Timestamp, type Firestore } from "firebase-admin/firestore";
-import { FirebaseHouseholdCommandMembershipAdapter } from "../commands/firebaseHouseholdCommandInfrastructure";
 import { parseLocalDate, resolveSeoulMonthBoundary } from "../../../platform/shared-kernel/seoulDateTime";
-import { matchesDevicePilot, parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
+import { parseDevicePublicKey, sealDevicePayload } from "./devicePilot";
 import { isDeviceOnlyHousehold, isKmsAccount, seal } from "./deviceOnly";
 import { wrapDeviceEnrollmentKey } from "./householdPrivacy";
-import { checkDeviceMember, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
+import { readDeviceAccess, deviceRequest, DeviceRequestError, invalid, validDeviceId } from "./devicePilotAccess";
 import { pairDevice, pairingFields } from "./devicePairing";
 import { membershipGeneration } from "../access/firebaseAccessPersistence";
 import { quickEditRef, takeQuickEdits } from "../payment-capture/deviceQuickEdits";
@@ -36,17 +35,9 @@ export async function accessDevicePilot(db: Firestore, uid: string, input: unkno
   if (!validDeviceId(uid) || !validDeviceId(householdId) || !validDeviceId(memberId)) invalid();
   if (action === "page" && (typeof after !== "string" || (after && parseLocalDate(after).kind !== "success"))) invalid();
 
-  const adapter = new FirebaseHouseholdCommandMembershipAdapter(db);
-  const root = db.collection("households").doc(householdId);
   return db.runTransaction(async transaction => {
-    const [config, house, binding, profile, claim] = await transaction.getAll(
-      db.doc("operations/devicePrivacyPilot"), root, root.collection("memberships").doc(uid),
-      root.collection("members").doc(memberId), adapter.claimReference(uid));
-    const data = house.data();
-    if (!matchesDevicePilot(householdId, config.data(), data) || data?.householdId !== householdId) {
-      throw new DeviceRequestError("permission-denied");
-    }
-    const caller = await checkDeviceMember(adapter, transaction, householdId, uid, memberId, action, binding, profile, claim);
+    const { config, root, binding, claim, adapter, caller } =
+      await readDeviceAccess(db, transaction, householdId, uid, memberId, action);
     if (action === "pair") return pairDevice(transaction, root, adapter, caller!, request);
     // 등록 기기는 매 묶음의 읽기 권한만 확인한다. 키 조회와 정산을 실행하지 않는다.
     if (action === "authorize") return { action, householdId, memberId, principalUid: uid } as const;

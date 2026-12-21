@@ -6,8 +6,22 @@
       "ignore": [
         "node_modules",
         ".git",
-        "firebase-debug.log",
-        "firebase-debug.*.log"
+        "*.log",
+        ".env",
+        ".env.*",
+        ".secret.local*",
+        "private",
+        "*.gk1",
+        "*.dpapi",
+        "household.backup",
+        "src",
+        "scripts",
+        "test",
+        "coverage",
+        "tsconfig*.json",
+        "vitest.config.ts",
+        "*.tsbuildinfo",
+        "quality-*.json"
       ],
       "predeploy": [
         "node \"$PROJECT_DIR/functions/scripts/deploy-firebase.mjs\" --guard"
@@ -19,8 +33,14 @@
       "ignore": [
         "node_modules",
         ".git",
-        "firebase-debug.log",
-        "firebase-debug.*.log"
+        "*.log",
+        ".env",
+        ".env.*",
+        ".secret.local*",
+        "private",
+        "*.gk1",
+        "*.dpapi",
+        "household.backup"
       ],
       "predeploy": [
         "node \"$PROJECT_DIR/functions/scripts/deploy-firebase.mjs\" --guard"
@@ -32,8 +52,14 @@
       "ignore": [
         "node_modules",
         ".git",
-        "firebase-debug.log",
-        "firebase-debug.*.log"
+        "*.log",
+        ".env",
+        ".env.*",
+        ".secret.local*",
+        "private",
+        "*.gk1",
+        "*.dpapi",
+        "household.backup"
       ],
       "predeploy": [
         "node \"$PROJECT_DIR/functions/scripts/deploy-firebase.mjs\" --guard"

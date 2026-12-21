@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordDeviceMarketClosing } from "../../../src/adapters/firebase/portfolio/deviceMarketClosings";
 import { FirebasePortfolioRuntimeStore } from "../../../src/adapters/firebase/portfolio/firebasePortfolioRuntimeStore";
 import { DeviceWork, runDeviceWork } from "../../../src/adapters/firebase/privacy/deviceWork";
+import { principalClaimId } from "../../../src/adapters/firebase/access/firebaseAccessPersistence";
+import { withDeviceOperation } from "../../../src/bootstrap/deviceOperation";
 import { openMap, sealField } from "../../../src/adapters/firebase/privacy/fieldCipher";
 import { privacyFirestore, readMemberCategoryCatalog } from "../../../src/adapters/firebase/privacy/householdPrivacy";
 import { readPublicCaptureConfiguration } from "../../../src/adapters/firebase/payment-capture/firebaseCaptureConfigurationQuery";
@@ -49,6 +51,10 @@ async function fixture() {
     Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, sealField(key, id, path, name, value)])));
   raw.seed("operations/devicePrivacyPilot", { version: 1, householdId: id, inboxReady: true, inboxPublicKey: "synthetic" });
   raw.seed(root, { ...active, devicePilot: true, encryptionVersion: 1, encryptedHouseholdKey: "offline" });
+  const member = { ...active, principalUid: session.uid, memberId: session.memberId, status: "active" };
+  raw.seed("principalMembershipClaims/" + principalClaimId(session.uid), member);
+  raw.seed(root + "/memberships/user", member);
+  raw.seed(root + "/members/member", { ...active, memberId: session.memberId, linkedPrincipalUid: session.uid });
   const device = <T>(operation: () => Promise<T>) => runDeviceWork(db, session, operation);
   const read = (path: string) => device(async () => (await db.doc(path).get()).data());
   const visit = () => device(() => settleDeviceVisit(db, id, now));
@@ -71,6 +77,28 @@ async function fixture() {
 }
 
 describe("기기 전용 가구 예약과 접속 정산", () => {
+  it("기기 작업마다 권한과 가구 설정을 함께 한 번 읽고 다음 요청의 변경은 즉시 반영한다", async () => {
+    const { raw, db, kms } = await fixture();
+    const observed = vi.spyOn(raw, "document");
+    const config = "operations/devicePrivacyPilot";
+    const execute = vi.fn(async () => "ok");
+    const run = () => withDeviceOperation(db, session.uid, {
+      householdId: id, deviceOperation: { memberId: session.memberId, session: session.session },
+    }, execute);
+    await expect(run()).resolves.toBe("ok");
+    for (const path of [root, config, root + "/memberships/user", root + "/members/member",
+      "principalMembershipClaims/" + principalClaimId(session.uid)]) {
+      expect(observed.mock.calls.filter(([key]) => key === path)).toHaveLength(1);
+    }
+    raw.seed(config, { ...raw.document(config), inboxReady: false });
+    await expect(run()).rejects.toThrow("DEVICE_WORK_UNAVAILABLE");
+    raw.seed(config, { ...raw.document(config), inboxReady: true });
+    raw.remove(root + "/members/member");
+    await expect(run()).rejects.toMatchObject({ code: "permission-denied" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(kms).not.toHaveBeenCalled();
+  });
+
   it("갱신된 기기가 분류만 공개하고 예산과 거래 메모는 원래 암호문으로 유지한다", async () => {
     const { raw, db, key, device, visit, reads, writes, kms } = await fixture();
     const config = "operations/devicePrivacyPilot";

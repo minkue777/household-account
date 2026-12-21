@@ -341,6 +341,9 @@ describe("결제 예외 재처리", () => {
     // 수신 후 발신자가 예외 계정이 되어도 재생은 동반 기기의 권한과 키만 사용한다.
     vi.stubEnv("DEVICE_KMS_ACCOUNT_HASH", sha256(JSON.stringify([householdId, "user", "member"])));
     expect(() => replay(caller, request)).toThrow("PRIVATE_DEVICE_KEY_REQUIRED");
+    // 유효한 다른 회원으로 접속하더라도 원래 회원을 대신해 재생할 수 없습니다.
+    raw.seed(root + "/memberships/user2", { ...membership, principalUid: "user2", memberId: "member2" });
+    raw.seed(root + "/members/member2", { ...profile, linkedPrincipalUid: "user2", memberId: "member2" });
     await expect(runDeviceWork(db, { householdId, uid: "user2", memberId: "member2", session: "b".repeat(64) },
       () => replay(caller, request))).rejects.toThrow(CaptureMembershipLost);
     const applied = await replayDeviceCapture(caller, request);

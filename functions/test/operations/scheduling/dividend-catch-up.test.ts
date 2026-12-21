@@ -142,6 +142,47 @@ describe("기기 키 가구 배당 정산", () => {
     expect(raw.document(annual)?.monthlyAmounts).toMatchObject([...Array(11).fill(0), 300]);
   });
 
+  it("대기 공시가 많아도 네 건과 다음 한 건만 읽고 마지막 취소까지 적용한 뒤 지급한다", async () => {
+    const { raw, event, visit } = setup();
+    const normal = event(1, "fixed");
+    const cancelled = event(22, "fixed");
+    for (let i = 10; i <= 22; i++) {
+      raw.seed(disclosurePath + i, { status: "pending", observedAt: scheduled, sourceAssetIds: ["stock"],
+        disclosure: { ...fact(i), disclosureState: "cancelled" } });
+    }
+    const query = raw.collection(root + "/deviceDividendDisclosures").orderBy("__name__");
+    const reads = vi.spyOn(Object.getPrototypeOf(query) as typeof query, "get");
+    for (let i = 0; i < 3; i++) {
+      expect(await visit()).toBe(false);
+      expect(raw.document(normal)?.status).toBe("fixed");
+      expect(raw.document(cancelled)?.status).toBe("fixed");
+    }
+    expect(await visit()).toBe(true);
+    const pages = await Promise.all(reads.mock.results.map(call => call.value));
+    const pending = pages.filter(page => page.docs[0]?.ref.parent.path === query.collectionPath);
+    expect(pending.map(page => page.size)).toEqual([5, 5, 5, 1]);
+    expect(raw.document(cancelled)).toBeUndefined();
+    expect(raw.document(normal)?.status).toBe("paid");
+    expect(raw.document(annual)?.monthlyAmounts).toMatchObject([...Array(11).fill(0), 50]);
+  });
+
+  it("보류된 정정 다섯 건 뒤의 취소 공시를 찾아 적용하고 보류 건은 지급하지 않는다", async () => {
+    const { raw, event, visit } = setup();
+    for (let i = 0; i < 5; i++) {
+      event(i, "fixed");
+      raw.seed(disclosurePath + i, { status: "pending", observedAt: scheduled, sourceAssetIds: ["stock"],
+        heldEventId: "event" + i, disclosure: { ...fact(i), perShareAmount: 20, sourceReferenceHash: "changed" } });
+    }
+    const cancelled = event(5, "fixed");
+    raw.seed(disclosurePath + 5, { status: "pending", observedAt: scheduled, sourceAssetIds: ["stock"],
+      disclosure: { ...fact(5), disclosureState: "cancelled" } });
+    raw.seed(root + "/deviceSignals/dividends", { cycle: day + ":closed", pendingCursor: "4" });
+    expect(await visit()).toBe(false);
+    expect(raw.document(cancelled)).toBeUndefined();
+    expect(await visit()).toBe(true);
+    for (let i = 0; i < 5; i++) expect(raw.document("dividend_events/" + i)?.status).toBe("fixed");
+  });
+
   it("보유 이력이 없는 첫 네 건을 건너뛰고 이후 지급 건을 마감한다", async () => {
     const { raw, event, visit } = setup();
     for (let i = 0; i < 4; i++) event(i, "announced");
