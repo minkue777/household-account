@@ -1,5 +1,6 @@
 import { hasScheduledJobRecovered } from "./scheduledJobIncidentRecovery";
 import type {
+  ExpectedScheduledOccurrence,
   JobIncident,
   JobMonitorResult,
   MonitoredJobStatus,
@@ -17,6 +18,7 @@ function after(observedAt: string, deadlineAt: string): boolean {
 export function createScheduledJobMonitorApplication(dependencies: {
   readonly repository: ScheduledJobMonitorRepositoryPort;
   readonly incidentIds: JobIncidentIdentityPort;
+  readonly recoverMissing?: (expected: ExpectedScheduledOccurrence) => Promise<void>;
 }): ScheduledJobMonitorInputPort {
   return {
     async detectMissingOrOverdueRuns(input) {
@@ -29,6 +31,7 @@ export function createScheduledJobMonitorApplication(dependencies: {
       const transitions: JobMonitorResult["transitions"][number][] = [];
       const openedIncidentIds: string[] = [];
       const resolvedIncidentIds: string[] = [];
+      const missing: ExpectedScheduledOccurrence[] = [];
 
       for (const { expected, run: observed, openIncident: incident } of entries) {
         let run = observed;
@@ -49,6 +52,12 @@ export function createScheduledJobMonitorApplication(dependencies: {
               resolvedIncidentIds.push(resolved.incidentId);
             }
           }
+          continue;
+        }
+
+        // 장애 기록 후 전달이 중단된 경우에만 열린 미시작 회차를 다시 전달합니다.
+        if (run?.status === "MISSING" && incident?.state === "OPEN" && incident.reason === "MISSING") {
+          missing.push(expected);
           continue;
         }
 
@@ -97,7 +106,17 @@ export function createScheduledJobMonitorApplication(dependencies: {
           to: run.status,
           reason,
         });
-        if (saved === "opened" && opening) openedIncidentIds.push(opening.incidentId);
+        if (saved === "opened" && opening) {
+          openedIncidentIds.push(opening.incidentId);
+          if (reason === "MISSING") missing.push(expected);
+        }
+      }
+
+      // 경보를 모두 저장한 후 독립적으로 전달합니다. 실패하면 완료 영수증을 남기지 않아 재시도할 수 있습니다.
+      const { recoverMissing } = dependencies;
+      if (recoverMissing) {
+        const attempts = await Promise.allSettled(missing.map(async expected => recoverMissing(expected)));
+        if (attempts.some(attempt => attempt.status === "rejected")) throw new Error("MISSING_JOB_DISPATCH_FAILED");
       }
 
       const result: JobMonitorResult = {

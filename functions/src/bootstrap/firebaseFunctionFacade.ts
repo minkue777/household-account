@@ -1,10 +1,10 @@
 // Firebase deploy surface. Stable deployed names are composed directly from their
 // bounded-context bootstrap adapters.
 export { addExpenseFromMessage } from "./firebaseShortcutHttp";
-export { assetValuationDaily } from "./firebaseAssetValuationScheduledJob";
-export { billingCostRefresh } from "./firebaseBillingCostScheduledJob";
-export { dividendHourly } from "./firebaseDividendScheduledJob";
-export { assetAutomationDaily } from "./firebaseAssetAutomationScheduledJob";
+export { runAssetValuationDaily } from "./firebaseAssetValuationScheduledJob";
+export { runBillingCostRefresh } from "./firebaseBillingCostScheduledJob";
+export { runDividendHourly } from "./firebaseDividendScheduledJob";
+export { runAssetAutomationDaily } from "./firebaseAssetAutomationScheduledJob";
 export { executeHouseholdCommand } from "./firebaseHouseholdCommand";
 export { executeHouseholdQuery } from "./firebaseHouseholdQuery";
 export { executeAdminAccess } from "./firebaseAdminAccess";
@@ -16,7 +16,8 @@ export {
 export { submitNotificationDiagnostic } from "./firebaseNotificationDiagnostic";
 export { consumeNotificationOutbox, reconcileNotificationDeliveries } from "./firebaseNotificationOutbox";
 export {
-  instrumentCatalogDaily,
-  recurringDaily,
+  runInstrumentCatalogDaily,
+  runRecurringDaily,
   scheduledJobMonitor,
 } from "./firebaseScheduledJobs";
+export { dispatchBusinessSchedule } from "./firebaseBusinessTasks";

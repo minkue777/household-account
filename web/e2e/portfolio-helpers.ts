@@ -76,7 +76,7 @@ export async function runScheduled(name: 'assetAutomationDaily' | 'dividendHourl
       };
     }
     const job = require(process.argv[1])[process.argv[2]];
-    job.run({ jobName: 'e2e-scheduler', scheduleTime: process.argv[3], context: { eventId: 'e2e-' + process.argv[2] + '-' + process.argv[3] } })
+    job(process.argv[3], 'e2e-' + process.argv[2] + '-' + process.argv[3])
       .then(() => { console.log('HTTP_E2E_RECORD:' + JSON.stringify(urls)); process.exit(0); })
       .catch(error => { console.error(error); process.exit(1); });
   `;

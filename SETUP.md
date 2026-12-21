@@ -53,6 +53,7 @@ npm --prefix tools/independent run deploy -- PROJECT_ID --confirm PROJECT_ID
 ### 설치 확인
 
 - **에이전트**는 종료 코드 0과 `설치 완료`를 확인하고 배포한 커밋과 전용 주소를 전달합니다. 콘솔에서 게시된 [Firestore 규칙](firestore.rules)·[Storage 규칙](storage.rules)과 [색인](firestore.indexes.json) 상태를 확인합니다.
+- **예약 작업**은 설치·갱신 후 서울 리전의 Cloud Scheduler 예약 3개와 Cloud Tasks 큐 6개를 확인합니다. 기본 Compute Engine 서비스 계정의 [큐 등록·인증·함수 호출 권한](docs/architecture/cloud-scheduled-operations.md#11-예약-작업-권한)도 확인합니다.
 - **소유자**는 전용 주소에서 Google로 로그인합니다. **새 가계부 만들기**를 눌러 가계부 이름과 내 이름을 입력하고, 새로고침 후 같은 가계부가 열리는지 확인합니다. [초대받은 경우](README.md#초대-코드로-참여)에는 코드를 입력합니다.
 
 <p align="center">

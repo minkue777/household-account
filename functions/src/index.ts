@@ -2,19 +2,20 @@
 // 전용 codebase인 결제 수집과 Android WebView 세션은 여기서 공개하지 않습니다.
 const target = process.env.FUNCTION_TARGET || process.env.FUNCTION_NAME;
 const handlers = {
+  dispatchBusinessSchedule: () => require("./bootstrap/firebaseBusinessTasks").dispatchBusinessSchedule,
   syncDevicePrivacy: () => require("./bootstrap/firebaseDevicePrivacy").syncDevicePrivacy,
-  assetAutomationDaily: () => require("./bootstrap/firebaseAssetAutomationScheduledJob").assetAutomationDaily,
-  assetValuationDaily: () => require("./bootstrap/firebaseAssetValuationScheduledJob").assetValuationDaily,
-  billingCostRefresh: () => require("./bootstrap/firebaseBillingCostScheduledJob").billingCostRefresh,
+  runAssetAutomationDaily: () => require("./bootstrap/firebaseAssetAutomationScheduledJob").runAssetAutomationDaily,
+  runAssetValuationDaily: () => require("./bootstrap/firebaseAssetValuationScheduledJob").runAssetValuationDaily,
+  runBillingCostRefresh: () => require("./bootstrap/firebaseBillingCostScheduledJob").runBillingCostRefresh,
   consumeNotificationOutbox: () => require("./bootstrap/firebaseNotificationOutbox").consumeNotificationOutbox,
   reconcileNotificationDeliveries: () => require("./bootstrap/firebaseNotificationOutbox").reconcileNotificationDeliveries,
-  dividendHourly: () => require("./bootstrap/firebaseDividendScheduledJob").dividendHourly,
+  runDividendHourly: () => require("./bootstrap/firebaseDividendScheduledJob").runDividendHourly,
   executeAdminAccess: () => require("./bootstrap/firebaseAdminAccess").executeAdminAccess,
   executeHouseholdCommand: () => require("./bootstrap/firebaseHouseholdCommand").executeHouseholdCommand,
   executeHouseholdQuery: () => require("./bootstrap/firebaseHouseholdQuery").executeHouseholdQuery,
   submitNotificationDiagnostic: () => require("./bootstrap/firebaseNotificationDiagnostic").submitNotificationDiagnostic,
-  instrumentCatalogDaily: () => require("./bootstrap/firebaseScheduledJobs").instrumentCatalogDaily,
-  recurringDaily: () => require("./bootstrap/firebaseScheduledJobs").recurringDaily,
+  runInstrumentCatalogDaily: () => require("./bootstrap/firebaseScheduledJobs").runInstrumentCatalogDaily,
+  runRecurringDaily: () => require("./bootstrap/firebaseScheduledJobs").runRecurringDaily,
   scheduledJobMonitor: () => require("./bootstrap/firebaseScheduledJobs").scheduledJobMonitor,
 };
 

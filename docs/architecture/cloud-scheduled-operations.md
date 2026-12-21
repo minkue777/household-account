@@ -1,63 +1,52 @@
-# Cloud 예약 작업 목표 설계와 운영 검증 기준
+# Cloud 예약 작업과 운영 검증 기준
 
-> 상태: 운영 중 — 요구사항 구현·테스트·운영 배포 완료  
-> 기준일: 2026-08-02  
-> 대상 프로젝트: `PROJECT_ID`  
-> 기준 시간대: `Asia/Seoul`  
-> 상위 설계: [목표 Clean Architecture](target-clean-architecture.md)  
-> 운영 공통 계약: [외부 연동·운영 상세 설계](../requirements/supporting-platform/modules/external-operations/design.md)
+2026-12-21 기준 · 서울 시간(`Asia/Seoul`) · [예약 정의](../../contracts/fixtures/operations/scheduled-job-definitions.v1.json) · [외부 연동·운영 상세 설계](../requirements/supporting-platform/modules/external-operations/design.md)
 
-## 1. 결론
+## 1. Cloud Scheduler 예약 3개
 
-요구사항을 모두 반영한 목표 구조에는 **업무 예약 작업 5개**, **운영 비용 집계 작업 1개**와 **독립 운영 감시 작업 1개**가 필요합니다.
+| 예약 함수 | 실행 주기 | 역할 |
+|---|---|---|
+| `dispatchBusinessSchedule` | `0,55 0,6,12,18,19,23 * * *` | 해당 시각에 실행할 업무만 각각의 Cloud Tasks 큐에 등록 |
+| `scheduledJobMonitor` | 매시간 정각 | 누락·정체·복구 감시, 당일 미시작 업무 재전달, 자산 마감 사전 예약 |
+| `reconcileNotificationDeliveries` | 5분마다 | 중단된 알림 전송 복구 |
 
-2026-08-02 기준 아래 7개 작업을 운영 프로젝트의 versioned schedule manifest로 관리합니다. 구형 `dailyAssetSnapshot`과 `dailyDividendSnapshot` 함수 및 연결 Scheduler는 중복 실행을 방지하기 위해 제거했습니다.
+[공통 예약](../../functions/src/operations/scheduling/businessSchedule.ts)은 하루 12번 호출됩니다. 예를 들어 06:00에는 종목과 비용 집계를 각각 등록하고 06:55에는 등록할 일이 없어 종료합니다. 독립 감시와 알림 복구는 공통 예약을 거치지 않습니다.
 
-| 서울 시각 | 목표 job | 소유 기능 | 호출할 Application Input Port | 핵심 결과 |
-|---|---|---|---|---|
-| 매일 00:00 | `recurring-daily` | Household Finance / Recurring | `ProcessDueRecurringPlans` | 실행일이 도래한 정기지출과 과거 누락 월을 월별 한 건으로 생성 |
-| 매일 00:00 | `asset-automation-daily` | Portfolio / Asset Automation | `ProcessDueAssetAutomation` | 적금 납입·대출 상환의 due 월을 오래된 순서로 반영 |
-| 매일 06:00 | `instrument-catalog-daily` | Portfolio / Holdings·Market Data | `PublishInstrumentCatalog` | 국내·미국 주식·ETF·ETN 검색 snapshot 발행 |
-| 평일 19:00 | `dividend-hourly` | Portfolio / Dividends | `RefreshDividendEvents` | KRX ETF 공시 discovery와 기존 Event lifecycle sweep |
-| 매일 23:55 | `asset-valuation-daily` | Portfolio / Holdings·Market Data | `RunDailyAssetValuation` | 전체 시세 갱신·평가 후 당일 자산 Snapshot 요청 |
-| 6시간마다 | `billing-cost-refresh` | Supporting Platform / External Operations | `RefreshBillingCostSummary` | Standard Billing Export의 이번 달 누적·월말 추정·서비스별 비용 최신 Snapshot |
-| 매시간 정각 | `scheduled-job-monitor` | Supporting Platform / External Operations | `DetectMissingOrOverdueRuns` | 미시작 `Missing`, 정체 `Overdue`, 복구 감지와 경보 |
+### 1.1 예약 작업 권한
 
-`scheduled-job-monitor`는 현재 소규모 운영 규모와 비용을 고려해 매시간 정각 실행합니다. 기능 job의 cron과 monitor 간격, job별 grace·deadline·heartbeat timeout은 유한한 versioned 배포 설정으로 관리하고 실제 실행시간을 바탕으로 조정합니다.
+[Firebase CLI가 첫 배포 때 큐를 생성합니다](https://firebase.google.com/docs/functions/task-functions). 설치·갱신 후 기본 Compute Engine 서비스 계정에 다음 권한이 있는지 확인합니다. 부족한 권한은 해당 리소스에만 부여하고 업무 함수는 비공개로 유지합니다.
 
-같은 00:00에 시작하는 정기지출과 자산 자동화는 하나의 함수로 합치지 않습니다. 서로 다른 기능의 공개 Port를 호출하는 독립 job이며, 어느 한쪽의 실패·재시도·배포가 다른 쪽의 실행 상태를 바꾸지 않아야 합니다.
+| 대상 | 권한 | 용도 |
+|---|---|---|
+| 업무별 Cloud Tasks 큐 | [`cloudtasks.tasks.create`](https://docs.cloud.google.com/tasks/docs/access-control) | 공통 예약과 감시 함수에서 작업 등록 |
+| 작업 인증에 지정한 서비스 계정 | [`iam.serviceAccounts.actAs`](https://docs.cloud.google.com/tasks/docs/reference/rest/v2/OidcToken) | 등록할 작업에 인증 계정 지정 |
+| 업무 함수별 Cloud Run 서비스 | [`run.routes.invoke`](https://docs.cloud.google.com/run/docs/reference/iam/roles) | 큐에서 해당 계정으로 비공개 함수 호출 |
 
-## 2. 하루 실행 시간선
+## 2. 업무별 실행 시각
 
-```text
-00:00  recurring-daily ───────────────┐
-       asset-automation-daily ────────┤ 서로 독립적으로 실행
-06:00  instrument-catalog-daily       │
-19:00  dividend-hourly (월~금)        │
-23:55  asset-valuation-daily ── 모든 page terminal ── AssetSnapshot 요청
-00/06/12/18 billing-cost-refresh ── Billing Export 집계·최신 성공 Snapshot 교체
+서울 리전(`asia-northeast3`)의 업무별 큐 6개가 각각 비공개 Firebase 함수(`onTaskDispatched`)를 호출합니다. 자정에 함께 시작하는 정기지출·자산 자동화·비용 집계도 독립적으로 처리합니다.
 
-매시간 정각 scheduled-job-monitor ── 위 occurrence의 미시작·heartbeat 정체·복구 감시
-```
+| 서울 시각 | 업무 | 작업 이름 | 큐에서 호출하는 함수 |
+|---|---|---|---|
+| 매일 00:00 | 정기지출 | `recurring-daily` | `runRecurringDaily` |
+| 매일 00:00 | 적금 납입·대출 상환 | `asset-automation-daily` | `runAssetAutomationDaily` |
+| 매일 06:00 | 종목 목록 갱신 | `instrument-catalog-daily` | `runInstrumentCatalogDaily` |
+| 평일 19:00 | 배당 공시 조회·정산 | `dividend-hourly` | `runDividendHourly` |
+| 매일 23:55 | 자산 평가·마감 | `asset-valuation-daily` | `runAssetValuationDaily` |
+| 매일 00·06·12·18시 | 비용 집계 | `billing-cost-refresh` | `runBillingCostRefresh` |
 
-모든 업무 날짜는 함수가 실제로 끝난 시각이 아니라 Scheduler occurrence의 `scheduledFor`를 `Asia/Seoul` LocalDate로 변환해 얻습니다. 예를 들어 23:55 평가가 자정을 넘어 끝나도 Snapshot의 `asOfDate`는 시작 occurrence의 날짜입니다.
+업무 날짜와 실행 키는 최초 예약 시각(`scheduledFor`)을 서울 시간으로 변환해 결정합니다. 23:55에 시작한 평가가 자정을 넘어 끝나도 마감일은 그대로입니다.
 
 ## 3. 공통 실행 아키텍처
 
-모든 예약 함수는 같은 얇은 Inbound Adapter 형태를 사용합니다.
-
 ```text
-Cloud Scheduler
-  → Scheduled Function Adapter
-    → scheduler credential을 최소 Capability의 SystemActor로 변환
-    → RunScheduledJob(jobName, executionKey, checkpoint)
-      → 기능 Application Input Port
-        → 기능별 Domain Policy와 Unit of Work
-      → JobRun / target result / heartbeat / checkpoint 저장
-    → COMPLETE | PARTIAL_FAILURE | FAILED를 Cloud 실행 결과에 반영
+Cloud Scheduler → dispatchBusinessSchedule → 업무별 Cloud Tasks 큐
+  → 비공개 업무 함수 → RunScheduledJob(jobName, executionKey, checkpoint)
+    → 기능별 처리와 결과 저장
+    → JobRun 상태, heartbeat, checkpoint 갱신
 ```
 
-Scheduler Adapter가 해서는 안 되는 일:
+공통 예약과 감시 함수는 다음 작업을 수행하지 않습니다.
 
 - Firestore 업무 컬렉션을 직접 조회하거나 수정
 - due 날짜·금액·배당 상태·시세 Provider를 직접 결정
@@ -89,15 +78,17 @@ Scheduler Adapter가 해서는 안 되는 일:
 | `MISSING` | grace가 지났는데 해당 occurrence의 JobRun이 없음 |
 | `OVERDUE` | JobRun은 시작했지만 heartbeat timeout 또는 deadline을 넘김 |
 
-함수 process가 `ok`로 끝났다는 사실과 업무 job이 `COMPLETE`라는 사실을 분리합니다. `PARTIAL_FAILURE`·`FAILED`를 최상위 성공으로 축약하지 않으며, 구조화된 실패 범위와 retryability를 JobRun에 남기고 Scheduler/재개 경로가 실패를 인식하게 합니다.
+공통 예약의 성공은 큐 등록까지 보장합니다. 업무 완료 여부는 JobRun에서 별도로 확인합니다. `PARTIAL_FAILURE`·`FAILED`는 실패 범위와 재시도 가능 여부를 기록하고 해당 큐에 실패로 반환합니다.
 
-### 3.3 재시도는 새 일일 job이 아니다
+### 3.3 전달 실패와 실행 실패
 
 - Provider의 retryable HTTP 실패는 같은 target 실행 안에서 정해진 횟수만 재시도합니다. 시세 갱신은 최초 시도 포함 총 3회입니다.
 - page 중단·lease 만료·일부 target 실패는 같은 occurrence execution key와 checkpoint를 사용하는 `ResumeJob`으로 이어갑니다. 별도의 `retry-daily` cron을 만들지 않습니다.
-- 초기 Adapter는 Scheduled Function 재전달과 JobRun lease로 구현하고, 실행량이나 lease 경합이 커질 때만 동일 계약 뒤의 지연 실행 Adapter를 Cloud Tasks로 교체할 수 있습니다.
+- 공통 예약은 큐 등록에 실패했을 때만 재시도합니다. 같은 실행의 작업 ID가 이미 큐에 있으면 등록된 것으로 처리합니다.
+- 업무 함수가 실패하면 해당 큐에서 최초 시도 포함 최대 3회 실행합니다. 비용 집계는 1회만 시도합니다.
+- 서울 날짜가 바뀐 이전 회차는 새로 시작하지 않습니다. 비용 집계는 같은 날이라도 6시간이 지나면 건너뛰어 최신 결과를 보호합니다.
 - 다음 날 정기지출·자산 자동화 occurrence도 여전히 due인 누락 월을 찾으므로 최종 복구 안전망이 됩니다. 이미 성공한 월은 execution claim 때문에 다시 반영되지 않습니다.
-- monitor는 실패 run을 표시하고 경보할 뿐 업무 handler를 직접 재실행하지 않습니다.
+- 감시 함수는 실행 기록이 없는 경우에만 아래 4.6의 기준에 따라 큐로 재전달합니다. 이미 시작한 업무의 복구는 각 업무가 담당합니다.
 
 ## 4. job별 상세 동작
 
@@ -130,9 +121,9 @@ Scheduler Adapter가 해서는 안 되는 일:
 
 이 job은 정기지출 job과 같은 시각에 실행되지만 데이터 소유권과 UoW가 다르므로 실행 순서 의존성이 없습니다.
 
-Functions의 실제 export 이름은 `assetAutomationDaily`입니다. page cursor는
+페이지 커서는
 `nextDueDate + canonical document path`를 versioned opaque 값으로 보존하고,
-SDK의 예약 함수 제한 안에서 `scheduledFunctionTimeoutSeconds`를 사용합니다.
+함수 제한 시간은 `scheduledFunctionTimeoutSeconds`로 계산합니다.
 기존 데이터는 배포 전에 legacy 자동화 설정과 last month를 canonical
 Plan/Revision으로 backfill하고 reconciliation해야 합니다. 일일 job 자체는 due
 Plan만 조회하며 legacy Asset 전체 scan을 backfill 수단으로 사용하지 않습니다.
@@ -199,12 +190,11 @@ Provider Health는 instrument 응답마다 바꾸지 않습니다. target receip
 
 개별 자산 수동 갱신과 자산 메인 페이지 진입 시 가구 전체 갱신은 같은 평가 Workflow를 재사용하지만 Cloud 예약 작업 수에는 포함하지 않습니다.
 
-Repository의 production composition에서는 `assetValuationDaily`가 위 계약을 담당합니다.
+자산 마감 함수는 `runAssetValuationDaily`입니다.
 tracked run의 첫 phase는 active 가구별 동일 refresh Workflow를 호출하고, 모든 가구 cursor가
 terminal이 된 뒤 두 번째 phase에서 Canonical Portfolio를 다시 읽어 Snapshot을 투영합니다.
 Provider retry를 모두 소진한 target은 마지막 성공값 유지로 terminal 처리하되 Provider Health와
-구조화 로그에는 실패 run을 남깁니다. 이 구현 상태는 아래 2026-07-19의 실제 배포 상태 감사와
-별개이며, 배포 전에는 운영 함수가 바뀐 것으로 간주하지 않습니다.
+구조화 로그에는 실패 run을 남깁니다.
 
 ### 4.5.1 `billing-cost-refresh` — 6시간마다
 
@@ -227,6 +217,10 @@ Provider retry를 모두 소진한 target은 마지막 성공값 유지로 termi
 4. 만료 lease의 run은 재개 후보로 표시하지만 monitor가 업무 handler나 업무 Repository를 직접 호출하지 않습니다.
 5. 이후 정상 완료되면 같은 alert identity에 `recoveredAt`을 기록하고 복구 알림을 보냅니다.
 6. monitor 자체가 2회 연속 실행되지 않아 2시간 10분 동안 heartbeat가 없으면 Cloud Monitoring의 별도 absence metric/alarm으로 감지합니다. 정각 실행과 경보 평가가 겹치는 오탐을 피하기 위해 10분 여유를 둡니다.
+
+**누락 복구**는 최근 48시간을 감시하되 업무별로 서울 기준 당일의 가장 최근 예약이 `MISSING`일 때만 큐에 재전달합니다. 복구용 작업 ID를 따로 쓰고 원래 업무 실행 키는 유지합니다. 이미 시작한 작업이나 더 오래된 회차는 재전달하지 않습니다.
+
+**자산 마감**은 다음 날 시세가 섞이지 않도록 누락 재전달에서 제외합니다. 대신 23:00 감시가 당일 23:55 실행을 미리 큐에 넣습니다. 23:55 공통 예약도 같은 작업 ID를 사용하므로 한 경로에서 등록에 실패해도 다른 경로로 등록할 수 있습니다.
 
 ## 5. 외부 Provider와 장애 경보
 
@@ -305,22 +299,11 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 | Projection | 예약 함수가 snapshot을 merge | Event consumer 단일 Writer가 canonical map 전체 재계산 |
 | 관측 | 문자열 로그와 Cloud process 성공 여부 | JobRun·target·Health·Missing/Overdue·장애/복구 경보 |
 
-## 9. 구현·전환 순서
+## 9. 통합 예약으로 전환
 
-예약 함수를 일곱 개 동시에 다시 쓰지 않고 공통 실행 뼈대를 먼저 검증한 뒤 기능별로 전환합니다.
-
-아래 구현은 2026-07-21 로컬 소스에서 완료됐습니다. 운영에서는 migration dry-run·reconciliation과 외부 설정 확인 후 같은 순서로 Writer를 하나씩 활성화합니다.
-
-1. `JobRunStore`, execution claim, heartbeat, lease, checkpoint와 `RunScheduledJob`을 구현합니다.
-2. `scheduled-job-monitor`와 Cloud Monitoring의 monitor-absence 경보를 먼저 연결합니다.
-3. 현재 23:55 자산 job을 `RunDailyAssetValuation`으로 전환해 page·부분 실패·Provider Health·Snapshot 후행 조건을 검증합니다.
-4. 배당 작업은 서울 시각 평일 19:00에 실행하고 `DISCOVERY`와 `LIFECYCLE_SWEEP`으로 분리합니다.
-5. 00:00 정기지출 job을 추가하고 화면 방문 자동 처리를 제거합니다.
-6. 00:00 자산 자동화 job을 추가하고 화면 방문 자동 처리를 제거합니다.
-7. 06:00 종목 카탈로그 발행을 추가하고 shadow 검증 뒤 `stocks.json` reader와 파일을 제거합니다.
-8. 6시간 간격 Cloud Billing 비용 집계를 추가하고, 모든 job에서 최상위 성공 축약을 제거해 Cloud Monitoring 장애·복구 이메일을 실제로 시험합니다.
-
-각 단계는 기존 Writer와 신규 Writer를 동시에 활성화하지 않습니다. 먼저 Characterization/목표 테스트와 shadow read로 결과를 비교하고, 한 기능의 단일 Writer를 전환한 뒤 다음 job으로 이동합니다.
+1. [공통 예약과 기존 정의의 일주일치 실행 시각·실행 키](../../functions/test/operations/scheduling/business-schedule.test.ts)가 일치하는지 확인합니다.
+2. 새 업무 함수와 큐 6개, 공통 예약, 독립 감시를 배포하고 권한과 재시도 설정을 확인합니다.
+3. 새 경로를 확인한 뒤 기존 업무별 예약 6개를 제거합니다. 감시와 알림 복구 예약은 유지합니다. 전환 중 두 경로가 겹쳐도 같은 업무 실행 키와 완료 기록을 사용합니다.
 
 ## 10. 필수 테스트와 배포 검증
 
@@ -351,7 +334,7 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 
 ### 10.3 배포 후 운영 검증
 
-1. 배포된 함수 목록과 실제 Scheduler job의 cron·timezone·enabled 상태가 이 문서와 일치하는지 확인합니다.
+1. 예약 3개의 주기·시간대·활성 상태와 업무 큐 6개의 대상·권한·재시도 설정을 확인합니다. 아래 장애 주입 검증은 격리된 테스트 환경에서 진행합니다.
 2. 각 job을 비업무 fixture 또는 안전한 dry-run 대상으로 수동 실행해 JobRun이 생성되는지 확인합니다.
 3. 같은 execution key 재실행에서 완료 target과 업무 데이터가 중복되지 않는지 확인합니다.
 4. 의도적으로 한 Provider를 실패시켜 `PARTIAL_FAILURE`, Health 증가, 재시도 범위를 확인합니다.
@@ -377,4 +360,4 @@ Firebase CLI로 실제 배포 상태와 최근 Cloud Logging을 읽기 전용 �
 | billing-cost-refresh | 5분 | 2분 | 1분 30초 | 3분 | 1 × 1 |
 | scheduled-job-monitor | 2분 | 4분 | 2분 | 5분 | 200 × 20 |
 
-현재 설치된 `firebase-functions` 7.x는 `onSchedule`을 event function으로 검증하며 배포 timeout 상한을 540초로 제한합니다. 따라서 업무 처리 deadline은 480초, 결과·checkpoint 저장을 포함한 함수 timeout은 510초로 둡니다. Google Cloud의 더 긴 플랫폼 상한에 기대어 SDK 검증을 우회하지 않습니다. 한 occurrence가 이 예산에 수렴하지 않으면 deadline을 늘리지 않고 checkpoint를 보존한 continuation으로 분리합니다. 실측 결과에 따라 다음 버전에서 조정할 수 있지만 0·무한값이나 코드 곳곳의 개별 하드코딩은 허용하지 않습니다. catalog/KIND/SafeExternalHttpClient의 최대 응답 byte와 provider별 rate quota도 같은 배포 설정 경계에서 관리합니다. Cloud Monitoring notification channel은 프로젝트 소유자의 알림 주소에 연결하되 주소를 애플리케이션 코드나 Firestore에 저장하지 않습니다.
+업무 함수와 큐 요청에는 각 업무 제한 시간에 결과 저장용 30초를 더합니다. 비용 집계는 150초, 나머지 업무는 510초입니다. 제한 시간을 넘긴 업무는 저장한 체크포인트부터 재개합니다. Cloud Monitoring 알림 주소는 알림 채널에서만 관리합니다.
