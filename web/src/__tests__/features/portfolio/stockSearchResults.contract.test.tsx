@@ -83,6 +83,7 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
       searchResults: [], currentPrice: 12345.6789, currentPriceInfo: { code: 'US:AAA', name: '미국 종목',
         currency: 'KRW', sourceCurrency: 'USD', sourcePrice: 9.23, price: 12345.6789, previousClose: 12300, change: 45.6789, changePercent: 0.37 } });
     const view = render(<HoldingSearchForm state={us} onAdd={jest.fn()} />);
+    expect(screen.getByText('미국 · AAA')).toBeVisible();
     expect(screen.getByText('12,346원')).toBeVisible();
     expect(screen.getByText('$9.23')).toBeVisible();
     const fund = state({ selectedStock: { name: '펀드', code: 'FUND:123', market: 'KOFIA_FUND', instrumentType: 'fund' },

@@ -209,6 +209,7 @@ export default function AssetHistoryModal({
             {isStock || isGoldEtf ? (
               <StockHoldingList
                 key={asset.id}
+                isGoldEtf={isGoldEtf}
                 holdings={stockManager.holdings}
                 isLoading={stockManager.isLoadingHoldings && !stockHoldingsError}
                 readFailed={!!stockHoldingsError}

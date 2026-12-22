@@ -13,6 +13,12 @@ export function formatStockPrice(price: number, market: StockHolding['market']) 
   return market === 'US' ? formatWon(price) : price.toLocaleString('ko-KR', { maximumFractionDigits: 4 });
 }
 
+export function formatHoldingCode(code: string, market?: StockHolding['market']) {
+  if (code === 'FUND:K55301EW0012') return '펀드 · EW001';
+  if (market === 'US' && code.startsWith('US:')) return `미국 · ${code.slice(3)}`;
+  return code;
+}
+
 export function profitColor(amount: number) {
   return amount > 0 ? 'text-red-500' : amount < 0 ? 'text-blue-500' : 'text-slate-600';
 }

@@ -89,12 +89,13 @@ function DividendSummary({ dividendInfo }: { dividendInfo?: DividendInfo | null 
 
 export default function StockHoldingList({
   holdings,
+  isGoldEtf,
   isLoading,
   readFailed = false,
   isRefreshing,
   onRefresh,
   assetId,
-}: HoldingListProps<StockHolding>) {
+}: HoldingListProps<StockHolding> & { isGoldEtf?: boolean }) {
   const { showAlert } = useAppDialog();
   const [editingHolding, setEditingHolding] = useHoldingEditor<StockHolding>();
   const [editName, setEditName] = useState('');
@@ -231,6 +232,7 @@ export default function StockHoldingList({
         <HoldingEditorCard
           key={holding.id}
           holding={holding}
+          isGoldEtf={isGoldEtf}
           editName={editName}
           editQuantity={editQuantity}
           fractionalQuantity={!Number.isInteger(editingHolding.quantity)}

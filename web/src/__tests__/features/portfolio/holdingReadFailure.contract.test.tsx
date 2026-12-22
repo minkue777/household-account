@@ -24,6 +24,7 @@ test('미국 주식은 원화 시세와 평가액을 각각 원 단위로 표시
   expect(row).toHaveTextContent('+2.88%');
   fireEvent.click(row);
   const editor = within(screen.getByRole('button', { name: /미국 종목/, expanded: true }));
+  expect(editor.getByText('미국 · AAA')).toBeVisible();
   expect(editor.getByText('현재가')).toBeVisible();
   expect(editor.getByText((_, element) => element?.textContent === '12,346원')).toBeVisible();
   expect(screen.getByLabelText('평단')).toHaveValue('12,000');

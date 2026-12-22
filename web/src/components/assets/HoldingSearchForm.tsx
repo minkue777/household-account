@@ -1,10 +1,11 @@
 'use client';
 
 import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
-import { CircleCheck, Layers, Loader2, Plus, Search, WalletMinimal } from 'lucide-react';
+import { Layers, Loader2, Plus, Search, WalletMinimal } from 'lucide-react';
 import { AssetEntry } from './AssetFormFields';
+import HoldingSelectionCard from './HoldingSelectionCard';
 import FormattedIntegerInput from '@/components/common/FormattedIntegerInput';
-import { formatCoinValue, formatStockPrice } from './assetDisplay';
+import { formatCoinValue, formatHoldingCode, formatStockPrice } from './assetDisplay';
 import { useRef, useState } from 'react';
 import type { CryptoSearchResult, StockPriceInfo, StockSearchResult } from '@/types/asset';
 
@@ -43,30 +44,15 @@ interface HoldingSearchFormProps {
 const THEME_STYLES = {
   emerald: {
     accent: 'text-emerald-700',
-    selectedCard: 'border-emerald-600',
     focus: 'focus:ring-emerald-600',
     button: 'winter-dialog-primary',
   },
   amber: {
     accent: 'text-amber-700',
-    selectedCard: 'border-amber-600',
     focus: 'focus:ring-amber-500',
     button: 'bg-amber-700 enabled:hover:bg-amber-800',
   },
 } as const;
-
-function getDisplayCode(stock: StockSearchResult | CryptoSearchResult) {
-  if (!('market' in stock)) return stock.code;
-  if (stock.code === 'FUND:K55301EW0012') {
-    return '펀드 · EW001';
-  }
-
-  if (stock.market === 'US' && stock.code.startsWith('US:')) {
-    return `미국 · ${stock.code.replace(/^US:/, '')}`;
-  }
-
-  return stock.code;
-}
 
 function formatUsdPrice(price?: number) {
   if (typeof price !== 'number' || !Number.isFinite(price)) {
@@ -108,7 +94,7 @@ function SearchResults<T extends StockSearchResult | CryptoSearchResult>({ resul
           className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-slate-50"
         >
           <span className="min-w-0 break-keep text-[15px] font-medium text-slate-800 [overflow-wrap:anywhere]">{item.name}</span>
-          <span className="max-w-[42%] text-right text-xs text-slate-500 [overflow-wrap:anywhere]">{getDisplayCode(item)}</span>
+          <span className="max-w-[42%] text-right text-xs text-slate-500 [overflow-wrap:anywhere]">{formatHoldingCode(item.code, 'market' in item ? item.market : undefined)}</span>
         </button>
       ))}
       {visibleCount < results.length && (
@@ -192,39 +178,27 @@ export default function HoldingSearchForm({
 
       {selected && (
         <>
-          <div className={`flex items-center gap-2 rounded-xl border bg-white py-3 pl-3 pr-1 ${themeStyle.selectedCard}`}>
-            <CircleCheck aria-hidden className={`h-[18px] w-[18px] shrink-0 ${themeStyle.accent}`} />
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 break-keep [overflow-wrap:anywhere]">
-              <div className="min-w-0">
-                <p className="text-[15px] font-semibold leading-5 text-slate-900">{selected.name}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{getDisplayCode(selected)}</p>
-              </div>
-              {isLoadingPrice ? (
-                <Loader2 className={`h-4 w-4 animate-spin ${themeStyle.accent}`} />
-              ) : currentPrice != null ? (
-                <div className="min-w-0 text-right tabular-nums">
-                  <p className="font-semibold text-slate-900">
-                    {isFund ? '기준가 ' : ''}
-                    {stock ? formatStockPrice(currentPrice, stock.market) : formatCoinValue(currentPrice)}원
-                  </p>
-                  {isFund && priceInfo?.quoteAsOf ? (
-                    <p className="text-xs text-slate-600">{priceInfo.quoteAsOf} 기준</p>
-                  ) : null}
-                  {usdPriceLabel && (
-                    <p className="text-xs text-slate-600">{usdPriceLabel}</p>
-                  )}
-                </div>
-              ) : <span role="status" className="text-xs text-amber-800">시세 조회 실패 · 평단 기준으로 평가합니다.</span>}
-            </div>
-            <button
-              type="button"
-              aria-label={`${selected.name} 변경`}
-              className={`min-h-11 min-w-11 shrink-0 rounded-lg text-[13px] font-semibold hover:bg-slate-50 ${themeStyle.accent}`}
-              onClick={changeSelection}
-            >
-              변경
-            </button>
-          </div>
+          <HoldingSelectionCard
+            name={selected.name}
+            code={formatHoldingCode(selected.code, stock?.market)}
+            isGoldEtf={isGoldEtf}
+            actionLabel={`${selected.name} 변경`}
+            onAction={changeSelection}
+            quote={isLoadingPrice ? (
+              <Loader2 className={`h-4 w-4 animate-spin ${themeStyle.accent}`} />
+            ) : currentPrice != null ? (
+              <>
+                <span className="block">
+                  {isFund ? '기준가 ' : ''}
+                  {stock ? formatStockPrice(currentPrice, stock.market) : formatCoinValue(currentPrice)}원
+                </span>
+                {isFund && priceInfo?.quoteAsOf && (
+                  <span className="block text-xs font-normal text-slate-600">{priceInfo.quoteAsOf} 기준</span>
+                )}
+                {usdPriceLabel && <span className="block text-xs font-normal text-slate-600">{usdPriceLabel}</span>}
+              </>
+            ) : <span role="status" className="text-xs font-normal text-amber-800">시세 조회 실패 · 평단 기준으로 평가합니다.</span>}
+          />
 
           <div className="holding-fields">
             <AssetEntry icon={Layers} label={isFund ? '보유 좌수' : '보유 수량'} unit={isCrypto ? undefined : isFund ? '좌' : '주'}>
