@@ -3,12 +3,26 @@
 }
 
 .holding-editor-header {
-  color: #192635;
-  background: #f1f5f9;
+  color: #103f35;
+  background:
+    linear-gradient(90deg, #d3aa61, #f3dca4, #d3aa61) bottom / 100% 2px no-repeat,
+    url('/winter/flakes.svg') 65% center / 106px auto no-repeat,
+    linear-gradient(110deg, #edf7f0, #cce9dc);
+}
+
+.holding-editor-header::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: -7px;
+  right: 0;
+  width: 28px;
+  height: 21px;
+  background: url('/winter/holly.svg') center / contain no-repeat;
 }
 
 .holding-editor-header svg {
-  color: #64748b;
+  color: #357060;
 }
 
 .holding-name:focus {
