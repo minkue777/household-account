@@ -202,9 +202,9 @@ export function HoldingEditorCard({
           className="flex min-h-11 w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1 pb-3 pt-1 text-left after:absolute after:inset-0"
         >
           <ChevronUp aria-hidden className="absolute right-0 top-0 h-11 w-11 p-3" />
-          <span className={code === name ? 'sr-only' : 'max-w-full text-[13px] font-medium tracking-normal text-blue-100 [overflow-wrap:anywhere]'}>{code}</span>
+          <span className={code === name ? 'sr-only' : 'max-w-full text-[13px] font-medium tracking-normal text-slate-600 [overflow-wrap:anywhere]'}>{code}</span>
           <span className="ml-auto flex max-w-full flex-wrap items-baseline justify-end gap-x-2">
-            <span className="text-[13px] font-medium text-blue-100">{priceLabel}</span>
+            <span className="text-[13px] font-medium text-slate-600">{priceLabel}</span>
             <span className="text-[clamp(18px,5vw,21px)] font-bold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
               {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
             </span>

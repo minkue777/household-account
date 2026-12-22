@@ -3,12 +3,16 @@
 }
 
 .holding-editor-header {
-  color: white;
-  background: linear-gradient(112deg, #183853, #2b5376);
+  color: #192635;
+  background: #f1f5f9;
+}
+
+.holding-editor-header svg {
+  color: #64748b;
 }
 
 .holding-name:focus {
-  box-shadow: inset 0 -1px #b4d6ed;
+  box-shadow: inset 0 -1px #126047;
 }
 
 .holding-name {
