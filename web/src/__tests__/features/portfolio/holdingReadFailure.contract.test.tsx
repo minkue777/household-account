@@ -85,6 +85,7 @@ test.each(['stock', 'crypto'] as const)('%s 편집은 계좌와 목록을 유지
   expect(expanded).toHaveFocus();
   expect(expanded).toHaveAccessibleName(/현재가/);
   expect(expanded).toHaveTextContent(/현재가\s*12,345원/);
+  expect(expanded.querySelector('svg')).toBeNull();
   const quantity = modal.getByLabelText('수량');
   expect(quantity).toHaveValue('2');
   expect(modal.getByLabelText(type === 'stock' ? '평단' : '평단 매수가')).toHaveValue('12,000');
@@ -94,7 +95,7 @@ test.each(['stock', 'crypto'] as const)('%s 편집은 계좌와 목록을 유지
   }
   fireEvent.change(quantity, { target: { value: '9' } });
   expect(quantity).toHaveValue('9');
-  fireEvent.click(expanded);
+  fireEvent.click(within(expanded).getByText('12,345원'));
   expectCollapsed();
   expect(modal.getByRole('button', { name: /첫 항목/ })).toHaveFocus();
 

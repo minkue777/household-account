@@ -212,12 +212,8 @@ export function HoldingEditorCard({
         ) : name}
         code={code}
         hideCode={code === (editName ?? name)}
-        quote={
-          <>
-            <span className="holding-price-label text-xs font-normal text-slate-500">{priceLabel}</span>
-            <span>{price}원</span>
-          </>
-        }
+        priceLabel={priceLabel}
+        quote={<span>{price}원</span>}
       />
 
       <div className="holding-fields">

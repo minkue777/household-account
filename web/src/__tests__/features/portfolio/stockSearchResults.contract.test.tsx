@@ -70,11 +70,13 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
     const selected = state({ selectedStock: results[0], searchResults: [], quantity: '2', isLoadingPrice: true });
     const view = render(<HoldingSearchForm state={selected} onAdd={onAdd} />);
     const add = screen.getByRole('button', { name: '종목 추가' });
+    expect(screen.queryByText('현재가')).not.toBeInTheDocument();
     expect(add).toBeDisabled();
     fireEvent.click(add);
     expect(onAdd).not.toHaveBeenCalled();
     view.rerender(<HoldingSearchForm state={{ ...selected, isLoadingPrice: false }} onAdd={onAdd} />);
     expect(screen.getByText(/시세 조회 실패/)).toBeVisible();
+    expect(screen.queryByText('현재가')).not.toBeInTheDocument();
     expect(add).toBeEnabled();
   });
 
@@ -83,13 +85,19 @@ describe('[MARKET-003][T-MARKET-005] 모든 검색 결과에 접근', () => {
       searchResults: [], currentPrice: 12345.6789, currentPriceInfo: { code: 'US:AAA', name: '미국 종목',
         currency: 'KRW', sourceCurrency: 'USD', sourcePrice: 9.23, price: 12345.6789, previousClose: 12300, change: 45.6789, changePercent: 0.37 } });
     const view = render(<HoldingSearchForm state={us} onAdd={jest.fn()} />);
-    expect(screen.getByText('미국 · AAA')).toBeVisible();
-    expect(screen.getByText('12,346원')).toBeVisible();
-    expect(screen.getByText('$9.23')).toBeVisible();
+    const selected = screen.getByRole('button', { name: '미국 종목 변경' });
+    expect(selected).not.toHaveTextContent('변경');
+    expect(selected).toHaveAccessibleDescription(/미국 · AAA.*현재가.*12,346원.*\$9\.23/);
+    expect(within(selected).getByText('미국 · AAA')).toBeVisible();
+    expect(within(selected).getByText('현재가')).toBeVisible();
+    expect(within(selected).getByText('12,346원')).toBeVisible();
+    expect(within(selected).getByText('$9.23')).toBeVisible();
     const fund = state({ selectedStock: { name: '펀드', code: 'FUND:123', market: 'KOFIA_FUND', instrumentType: 'fund' },
       searchResults: [], currentPrice: 1234.5678 });
     view.rerender(<HoldingSearchForm state={fund} onAdd={jest.fn()} />);
-    expect(screen.getByText('기준가 1,234.5678원')).toBeVisible();
+    const fundCard = within(screen.getByRole('button', { name: '펀드 변경' }));
+    expect(fundCard.getByText('기준가')).toBeVisible();
+    expect(fundCard.getByText('1,234.5678원')).toBeVisible();
   });
 
   test('스크롤과 더 보기로 마지막 묶음까지 확장하고 마지막 종목을 선택한다', () => {

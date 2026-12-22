@@ -184,14 +184,12 @@ export default function HoldingSearchForm({
             isGoldEtf={isGoldEtf}
             actionLabel={`${selected.name} 변경`}
             onAction={changeSelection}
+            priceLabel={isLoadingPrice || currentPrice == null ? undefined : isFund ? '기준가' : '현재가'}
             quote={isLoadingPrice ? (
               <Loader2 className={`h-4 w-4 animate-spin ${themeStyle.accent}`} />
             ) : currentPrice != null ? (
               <>
-                <span className="block">
-                  {isFund ? '기준가 ' : ''}
-                  {stock ? formatStockPrice(currentPrice, stock.market) : formatCoinValue(currentPrice)}원
-                </span>
+                <span>{stock ? formatStockPrice(currentPrice, stock.market) : formatCoinValue(currentPrice)}원</span>
                 {isFund && priceInfo?.quoteAsOf && (
                   <span className="block text-xs font-normal text-slate-600">{priceInfo.quoteAsOf} 기준</span>
                 )}
