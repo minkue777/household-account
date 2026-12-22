@@ -3,30 +3,35 @@
 }
 
 .holding-editor-header {
-  color: #103f35;
+  overflow: hidden;
+  color: #183753;
   background:
-    linear-gradient(90deg, #d3aa61, #f3dca4, #d3aa61) bottom / 100% 2px no-repeat,
-    url('/winter/flakes.svg') 65% center / 106px auto no-repeat,
-    linear-gradient(110deg, #edf7f0, #cce9dc);
+    url('/winter/flakes.svg') right 48px top 4px / 92px auto no-repeat,
+    url('/winter/snow.svg') center 12% / 100% 124px no-repeat,
+    linear-gradient(106deg, #f2f8ff, #c5e0f8 53%, #edf6ff);
+  box-shadow: inset 0 0 0 1px #b9d3e95e;
+}
+
+/* 시세가 다음 줄로 넘어가도 마을은 시세 왼쪽의 빈 공간에만 표시합니다. */
+.holding-editor-quote::before {
+  content: '';
+  flex: 1;
+  min-width: 48px;
+  align-self: stretch;
+  background: url('/winter/cabin.svg') center bottom / min(100%, 97px) auto no-repeat;
 }
 
 .holding-editor-header::after {
   content: '';
   position: absolute;
   pointer-events: none;
-  top: -7px;
-  right: 0;
-  width: 28px;
-  height: 21px;
-  background: url('/winter/holly.svg') center / contain no-repeat;
-}
-
-.holding-editor-header svg {
-  color: #357060;
+  inset: auto 0 -2px;
+  height: 13px;
+  background: url('/winter/drift.svg') center / 102% 100% no-repeat;
 }
 
 .holding-name:focus {
-  box-shadow: inset 0 -1px #126047;
+  box-shadow: inset 0 -1px #2b526c;
 }
 
 .holding-name {

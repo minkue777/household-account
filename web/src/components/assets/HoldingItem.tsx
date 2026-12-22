@@ -198,14 +198,16 @@ export function HoldingEditorCard({
           aria-expanded="true"
           aria-label={`${name} ${code === name ? '' : code} ${priceLabel} ${price}원 접기`}
           onClick={onClose}
-          className="flex min-h-11 w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1 pb-3 pt-1 text-left after:absolute after:inset-0"
+          className="flex min-h-11 w-full flex-wrap items-baseline gap-x-1 gap-y-1 pb-1.5 pt-1 text-left text-[#365574] after:absolute after:inset-0"
         >
-          <ChevronUp aria-hidden className="absolute right-0 top-0 h-11 w-11 p-3" />
-          <span className={code === name ? 'sr-only' : 'max-w-full text-[13px] font-medium tracking-normal text-slate-600 [overflow-wrap:anywhere]'}>{code}</span>
-          <span className="ml-auto flex max-w-full flex-wrap items-baseline justify-end gap-x-2">
-            <span className="text-[13px] font-medium text-slate-600">{priceLabel}</span>
-            <span className="text-[clamp(18px,5vw,21px)] font-bold leading-tight tracking-[-0.035em] [overflow-wrap:anywhere]">
-              {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
+          <ChevronUp aria-hidden className="absolute right-0 top-0 h-11 w-11 p-3 text-[#2b526c]" />
+          <span className={code === name ? 'sr-only' : 'max-w-full text-[13px] font-medium tracking-normal [overflow-wrap:anywhere]'}>{code}</span>
+          <span className="holding-editor-quote flex max-w-full flex-auto items-baseline gap-1">
+            <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 pb-2.5">
+              <span className="text-[13px] font-medium">{priceLabel}</span>
+              <span className="text-[clamp(18px,5vw,21px)] font-bold leading-tight tracking-[-0.035em] text-[#152f47] [overflow-wrap:anywhere]">
+                {price}<span className="ml-0.5 text-[.75em] font-semibold">원</span>
+              </span>
             </span>
           </span>
         </button>
@@ -217,7 +219,7 @@ export function HoldingEditorCard({
               value={editName}
               onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
               onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
-              className="holding-name relative min-w-0 flex-1 resize-none bg-transparent text-base font-semibold leading-snug outline-none"
+              className="holding-name relative min-w-0 flex-1 resize-none bg-transparent text-base font-[650] leading-snug outline-none"
             />
           ) : (
             <span className="text-base font-semibold [overflow-wrap:anywhere]">{name}</span>
