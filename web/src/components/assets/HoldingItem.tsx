@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, ChevronUp, Coins, Layers3, Pencil, RefreshCw, Trash2, WalletMinimal } from 'lucide-react';
+import { Check, ChevronRight, ChevronUp, Coins, Layers3, RefreshCw, Trash2, WalletMinimal } from 'lucide-react';
 import { changeNumericDraft, formatNumericDraft } from '@/lib/utils/decimalInput';
 import { calculateHoldingProfitLoss, calculateHoldingValue, isFundHolding } from '@/lib/assets/holdingValuation';
 import type { CryptoHolding, StockHolding } from '@/types/asset';
@@ -170,7 +170,6 @@ export function HoldingEditorCard({
   const isCrypto = 'coinName' in holding;
   const isManual = !isCrypto && holding.holdingType && holding.holdingType !== 'stock';
   const isFund = !isCrypto && isFundHolding(holding);
-  const nameInputId = `holding-name-${holding.id}`;
   const quantityInputId = `holding-quantity-${holding.id}`;
   const avgPriceInputId = `holding-average-price-${holding.id}`;
   const amountInputId = `holding-amount-${holding.id}`;
@@ -210,22 +209,16 @@ export function HoldingEditorCard({
             </span>
           </span>
         </button>
-        <div className="mr-8 flex min-h-11 items-center gap-1.5">
+        <div className="mr-8 flex min-h-11 items-center">
           {onChangeName ? (
-            <>
-              <textarea
-                id={nameInputId}
-                aria-label="종목명"
-                rows={1}
-                value={editName}
-                onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
-                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
-                className="holding-name relative min-w-0 flex-1 resize-none bg-transparent text-base font-semibold leading-snug outline-none"
-              />
-              <label htmlFor={nameInputId} className="relative grid h-11 w-10 cursor-text place-items-center self-start">
-                <Pencil aria-hidden size={14} />
-              </label>
-            </>
+            <textarea
+              aria-label="종목명"
+              rows={1}
+              value={editName}
+              onChange={event => onChangeName(event.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
+              className="holding-name relative min-w-0 flex-1 resize-none bg-transparent text-base font-semibold leading-snug outline-none"
+            />
           ) : (
             <span className="text-base font-semibold [overflow-wrap:anywhere]">{name}</span>
           )}
