@@ -48,15 +48,15 @@ const iphoneScreens = [
   [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 2], [414, 896, 3],
   [420, 912, 3], [428, 926, 3], [430, 932, 3], [440, 956, 3],
 ].map(([width, height, scale]) => ({
-  width, height,
+  height,
   media: `(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
   href: `/launch/brand-v2-${width * scale}x${height * scale}.jpg`,
 }))
 
-// 시작 이미지와 같은 화면 규격으로 위치를 맞춥니다. WebKit의 첫 innerWidth가
-// 0 또는 980이어도 창 크기가 확정될 때 CSS가 다시 평가됩니다.
-const iphoneStartupStyles = iphoneScreens.map(({ width, height, media, href }) =>
-  `@media ${media} and (width: ${width}px) and (min-height: ${Math.ceil(height * .88)}px) {` +
+// 상태 표시줄이 자리 잡는 동안 웹 창 크기가 바뀌어도 iOS가 선택한 그림과
+// 같은 기기 규격을 유지합니다. 창 높이로 다시 맞추면 달과 썰매가 아래로 밀립니다.
+const iphoneStartupStyles = iphoneScreens.map(({ height, media, href }) =>
+  `@media ${media} {` +
     `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}");--startup-effect-layer:2}` +
     `[data-startup-ios] .startup-iphone-poster{display:block}` +
   `}`

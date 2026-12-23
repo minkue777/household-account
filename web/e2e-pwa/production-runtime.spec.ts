@@ -198,14 +198,47 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
         }), insetTop);
       positions.push(await screenPositions(inset));
 
-      // 설치 앱의 첫 문서가 열린 뒤 상태 표시줄이 자리를 차지할 수도 있습니다.
+      // JS의 innerWidth만 바꾸면 CSS 미디어 쿼리가 그대로입니다. 기기 규격을 고정하고
+      // 실제 웹 창을 줄였다가 복원하면서 화면 위에서 달까지의 거리를 비교합니다.
       if (inset === 0) {
         const session = await page.context().newCDPSession(page);
-        await session.send('Emulation.setDeviceMetricsOverride', {
-          width: screen.width, height: screen.height - 59, screenWidth: screen.width, screenHeight: screen.height,
-          deviceScaleFactor: 3, mobile: true,
-        });
-        await expect.poll(() => page.evaluate(() => [screen.height, innerHeight])).toEqual([852, 793]);
+        const moonTop = async (offset: number) => {
+          // Playwright의 CSS 배율 캡처가 임시 창 크기를 복원하지 않도록 CDP로 직접 읽습니다.
+          const { data } = await session.send('Page.captureScreenshot', { format: 'png' });
+          const top = await page.evaluate(async png => {
+            const image = new Image();
+            image.src = 'data:image/png;base64,' + png;
+            await image.decode();
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            ctx.canvas.width = 90;
+            ctx.canvas.height = 175;
+            ctx.drawImage(image, -250, 0, innerWidth, innerHeight);
+            const { width, height, data: pixels } = ctx.getImageData(0, 0, 90, 175);
+            for (let y = 0; y < height; y++) {
+              let yellow = 0;
+              for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                if (pixels[i] > 215 && pixels[i + 1] > 175 && pixels[i + 2] < 216) yellow++;
+              }
+              if (yellow >= 10) return y;
+            }
+            throw new Error('달을 찾지 못했습니다.');
+          }, data);
+          return offset + top;
+        };
+        const initialMoon = await moonTop(0);
+        for (const [width, offset] of [[392, 59], [393, 105], [393, 59]]) {
+          const height = screen.height - offset;
+          await session.send('Emulation.setDeviceMetricsOverride', {
+            width, height, screenWidth: screen.width, screenHeight: screen.height,
+            deviceScaleFactor: 3, mobile: true,
+          });
+          await expect.poll(() => page.evaluate(() => [screen.width, screen.height, innerWidth, innerHeight]))
+            .toEqual([screen.width, screen.height, width, height]);
+          expect(Math.abs(await moonTop(offset) - initialMoon)).toBeLessThanOrEqual(1);
+          await expect(poster).toBeVisible();
+          await expect(root).toHaveCSS('height', '852px');
+        }
         await checkSky(59);
         expect(await screenPositions(59)).toEqual(positions[0]);
       }
