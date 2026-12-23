@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
 import {
   callEmulatorFunction, commitFixture, createEmulatorAccount, createHouseholdThroughUi,
-  executeHouseholdCommand, readExpenseDocuments, readFirestoreCollection, resetTestAccount, writeFirestoreFixture,
+  executeHouseholdCommand, observeIndexedDbOpens, readExpenseDocuments, readFirestoreCollection, resetTestAccount, writeFirestoreFixture,
 } from './emulator';
 import { documentId, openAddTransaction, openExpenseEdit, seoulDate } from './finance-helpers';
 import { rawNotification, samsungMessage, submitRaw } from './payment-helpers';
@@ -171,6 +171,49 @@ test('자동 등록 종료 후 초대 코드로 같은 계정의 새 기기를 �
   } finally {
     await context.close();
   }
+});
+
+test('PWA 재설치 후 홈에서 안내를 한 번만 표시하고 초대 코드로 바로 연결한다', async ({ page, browser, request, baseURL }) => {
+  const { owner, code, enrollments, trackEnrollment } = await issueDeviceInvitation(page, request);
+  const context = await browser.newContext({
+    baseURL, locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    const other = await context.newPage();
+    await observeIndexedDbOpens(other, true);
+    other.on('request', trackEnrollment);
+    // 에뮬레이터의 임시 가구에만 기기 연결이 필요한 방문 정책을 적용합니다.
+    await other.route('**/syncDevicePrivacy', async route => {
+      if (deviceAction(route.request()) !== 'visit') return route.continue();
+      const response = await route.fetch();
+      expect((await response.json()).result).toEqual({ action: 'visit', settled: true });
+      await route.fulfill({ response, json: { result: { action: 'visit', deviceInbox: true, settled: false } } });
+    });
+    await other.goto('/');
+    await other.getByRole('button', { name: '테스트 계정으로 로그인' }).click();
+    const input = other.getByLabel('초대 코드', { exact: true });
+    // Next.js가 화면 이동을 알리기 위해 두는 빈 알림 영역은 제외합니다.
+    const alerts = other.getByRole('alert').filter({ hasText: /\S/ });
+    await expect(input).toBeVisible();
+    await expect(other.getByRole('main')).toHaveCount(1);
+    await expect(other.getByRole('heading', { name: '가계부 다시 연결' })).toBeVisible();
+    await expect(other.getByRole('link', { name: '설정 열기' })).toBeInViewport();
+    await expect(alerts).toHaveCount(0);
+    await expect(other.locator('.calendar-glass')).toHaveCount(0);
+    await other.setViewportSize({ width: 320, height: 568 });
+    await input.fill('bad');
+    await other.getByRole('button', { name: '연결하기' }).click();
+    await expect(alerts).toHaveText('초대 코드 8자리를 입력해 주세요.');
+    expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await input.fill(code);
+    await expect(alerts).toHaveCount(0);
+    await input.press('Enter');
+    await expect(page.getByText('새 기기에 연결 승인을 보냈습니다.')).toBeVisible();
+    await expect(other.getByTestId('calendar-day-' + seoulDate())).toBeVisible();
+    await expect(input).toHaveCount(0);
+    await expectLinkedExpense(other, owner.householdId, owner.memberId, owner.uid);
+    expect(enrollments).toHaveLength(1);
+  } finally { await context.close(); }
 });
 
 for (const lostReply of [false, true]) {

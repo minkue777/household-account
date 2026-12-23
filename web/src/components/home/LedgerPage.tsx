@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import { useLedgerHomeReadiness } from '@/features/ledger/useLedgerHomeReadiness';
 import { useLedgerEditLink } from '@/features/ledger/useLedgerEditLink';
 import Calendar from '@/components/Calendar';
@@ -54,6 +55,7 @@ type LedgerInput = { session: ClientSessionScope | undefined } & (
 const FIRST_HOME_DATA_TIMEOUT_MS = 20_000;
 
 export default function LedgerPage({ transactionType }: LedgerPageProps) {
+  const deviceAccess = useContext(DeviceAccessContext);
   const startupDisplayReady = useStartupDisplayReady();
   useEffect(() => scheduleAfterWebFirstHomeCompletePaint(() => {
     // Optional code preparation: a failed preload is retried on actual first use.
@@ -292,7 +294,9 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   };
 
   if (!homeVisible) {
-    if (!initialReadFailed) return (
+    // 새 기기는 연결 필요 여부가 확인되기 전에 첫 조회가 먼저 실패할 수 있습니다.
+    const checkingDevice = deviceAccess === 'checking' && timedOutHousehold !== householdKey && navigator.onLine;
+    if (!initialReadFailed || checkingDevice) return (
       <>
         <AppLoadingScreen />
         {homeReady && !startupDisplayReady && <>

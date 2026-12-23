@@ -4,16 +4,18 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, Settings } from 'lucide-react';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { useHousehold } from '@/contexts/HouseholdContext';
 import { AndroidBridge } from '@/lib/bridges/androidBridge';
 import { scheduleAfterWebFirstHomeCompletePaint } from '@/platform/performance/webStartupPerformance';
 import { startDeviceVisits, type DeviceVisitIssue } from '@/platform/privacy/deviceSession';
+import HouseholdAccessPanel from './HouseholdAccessPanel';
 
 const DeviceInvitationForm = dynamic(() => import('./settings/DeviceInvitation').then(module => module.DeviceInvitationForm),
-  { ssr: false });
+  { ssr: false, loading: () => <div className="h-56 rounded-xl bg-slate-50" aria-busy="true" /> });
 
 const notices = {
-  missing: '이미 연결된 가족의 휴대폰에서 초대 코드를 받아 가계부를 연결해 주세요.',
   unsupported: '이 브라우저에서는 결제 알림을 열 수 없습니다. 다른 등록 기기에서 확인해 주세요.',
   retry: '결제 내역을 동기화하지 못했습니다.',
   settlement: '가계부 정산을 완료하지 못했습니다.',
@@ -26,11 +28,14 @@ function editing() {
     || new URLSearchParams(window.location.search).has('edit');
 }
 
-export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope }) {
+export default function DeviceVisitStatus({ scope, onCheck }: {
+  scope: ClientSessionScope;
+  onCheck?: (check?: { scope: ClientSessionScope; missing: boolean }) => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
+  const { household } = useHousehold();
   const [issue, setIssue] = useState<DeviceVisitIssue>();
-  const [joining, setJoining] = useState(false);
   const [queue, setQueue] = useState<{ ids: string[]; auto?: boolean }>({ ids: [] });
   const visits = useRef<ReturnType<typeof startDeviceVisits> | undefined>(undefined);
 
@@ -41,7 +46,7 @@ export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope
       if (!current()) return;
       visits.current = startDeviceVisits(scope, problem => {
         if (!current()) return;
-        if (problem !== 'missing') setJoining(false);
+        onCheck?.({ scope, missing: problem === 'missing' });
         setIssue(problem);
       }, ids => {
         if (!current() || !AndroidBridge.isAvailable()) return;
@@ -63,8 +68,9 @@ export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope
       cancel();
       visits.current?.stop();
       visits.current = undefined;
+      onCheck?.();
     };
-  }, [scope]);
+  }, [scope, onCheck]);
 
   // 자동 편집은 새로 들어온 묶음의 최신 한 건만 시작합니다. 다른 입력이 있거나
   // 여러 건이 이어지면 기존 편집을 덮지 않고 다음 내역을 직접 열 수 있게 둡니다.
@@ -85,18 +91,15 @@ export default function DeviceVisitStatus({ scope }: { scope: ClientSessionScope
   }
 
   // 전환 후 아직 가계부를 읽을 수 없는 기기에서도 설정 로딩을 기다리지 않고 연결합니다.
-  if (issue === 'missing' && pathname !== '/settings') {
+  if (issue === 'missing') {
+    if (pathname === '/settings') return null;
     return (
-      <div role="status" className="sticky top-0 z-[70] space-y-2 bg-amber-50 px-4 py-2 text-sm text-amber-950">
-        <p>{notices.missing}</p>
-        {joining && <DeviceInvitationForm scope={scope} onConnected={() => window.location.reload()} />}
-        <div className="flex items-center justify-between gap-2 font-semibold">
-          <button type="button" className="min-h-11" onClick={() => setJoining(!joining)}>
-            {joining ? '닫기' : '초대 코드 입력'}
-          </button>
-          <Link href="/settings" className="underline">설정 열기</Link>
-        </div>
-      </div>
+      <HouseholdAccessPanel title="가계부 다시 연결" householdName={household?.name}>
+        <DeviceInvitationForm scope={scope} onConnected={() => window.location.reload()} />
+        <Link href="/settings" className="mx-auto -mb-3 mt-3 flex min-h-11 w-fit items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-slate-600">
+          <Settings aria-hidden size={16} /> 설정 열기 <ChevronRight aria-hidden size={15} />
+        </Link>
+      </HouseholdAccessPanel>
     );
   }
 

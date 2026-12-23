@@ -11,10 +11,12 @@ const mockStart = jest.fn();
 const mockRetry = jest.fn();
 const mockStop = jest.fn();
 const mockAfterPaint = jest.fn();
+jest.mock('@/platform/privacy/deviceInvitation', () => ({}));
+jest.mock('@/platform/privacy/recoverySession', () => ({}));
 jest.mock('@/contexts/HouseholdContext', () => ({
   useHousehold: () => ({
     isAuthenticated: true, isSessionVerified: true,
-    household: { id: 'home', devicePilot: true }, currentMember: { id: 'member' },
+    household: { id: 'home', name: '테스트네', devicePilot: true }, currentMember: { id: 'member' },
     adminHouseholdView: null,
   }),
 }));
@@ -67,7 +69,15 @@ it('개인 가계부의 기기 연결 안내와 동기화는 관리자 화면에
   await waitFor(() => expect(mockAfterPaint).toHaveBeenCalledTimes(1));
   act(() => mockAfterPaint.mock.calls[0][0]());
   report('missing');
-  expect(screen.getByRole('button', { name: '초대 코드 입력' })).toBeVisible();
+  expect(screen.getByRole('main')).toHaveTextContent('테스트네');
+  expect(await screen.findByRole('textbox', { name: '초대 코드' })).toBeVisible();
+  expect(screen.queryByText('/')).toBeNull();
+  view.rerender(page('/settings'));
+  expect(screen.getByRole('main')).toHaveTextContent('/settings');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  view.rerender(page('/'));
+  expect(screen.getByRole('heading', { name: '가계부 다시 연결' })).toBeVisible();
 
   view.rerender(page('/admin'));
   expect(mockStop).toHaveBeenCalledTimes(1);
@@ -78,15 +88,17 @@ it('개인 가계부의 기기 연결 안내와 동기화는 관리자 화면에
   await waitFor(() => expect(mockAfterPaint).toHaveBeenCalledTimes(2));
 });
 
-it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', () => {
+it('첫 화면을 기다렸다가 복구 키 미등록과 일시적 실패를 구별해 안내하고 화면 종료 시 정리한다', async () => {
   const view = mount();
   report('missing');
-  expect(screen.getByRole('status')).toHaveTextContent('초대 코드');
-  expect(screen.getByRole('status')).not.toHaveTextContent('이 기기 관리');
-  expect(screen.getByRole('status')).not.toHaveTextContent('복구 키');
+  expect(await screen.findByRole('textbox', { name: '초대 코드' })).toBeVisible();
+  expect(screen.getByRole('main')).not.toHaveTextContent('이 기기 관리');
+  expect(screen.getByRole('main')).not.toHaveTextContent('복구 키');
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('link', { name: '설정 열기' })).toHaveAttribute('href', '/settings');
-  expect(screen.getByRole('button', { name: '초대 코드 입력' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '연결하기' })).toBeVisible();
   report('connect');
+  expect(screen.queryByRole('main')).toBeNull();
   expect(screen.getByRole('status')).toHaveTextContent('자동으로 연결하지 못했습니다');
   expect(screen.getByRole('status')).not.toHaveTextContent('결제 내역을 동기화');
   report('unsupported');

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronRight, Clock3, Copy, Link2, LoaderCircle } from 'lucide-react';
 import type { ClientSessionScope } from '@/composition/clientSessionScope';
 import { getRecoverySession, hasRecoveryKey } from '@/platform/privacy/recoverySession';
 import { RECOVERY_CHANGE_EVENT, recoveryStatus } from '@/platform/privacy/recoveryMarker';
@@ -186,6 +186,7 @@ export function DeviceInvitationForm({ scope, onConnected }: {
   onConnected: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const errorId = useId();
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -230,22 +231,31 @@ export function DeviceInvitationForm({ scope, onConnected }: {
   }
 
   return (
-    <div className="space-y-2 text-sm text-slate-800">
-      <fieldset className="min-w-0 space-y-2" disabled={busy}>
-        <label className="block font-medium">
-          초대 코드
-          <input ref={input} type="text" autoComplete="off" autoCapitalize="characters" autoCorrect="off"
+    <div className="text-sm text-slate-800">
+      <fieldset className="min-w-0" disabled={busy}>
+        <div className="mb-2 flex items-center justify-between">
+          <label htmlFor={errorId + '-code'} className="text-[15px] font-semibold">초대 코드</label>
+          <span className="flex items-center gap-1 text-[13px] text-slate-500"><Clock3 size={14} aria-hidden />5분간 유효</span>
+        </div>
+        <input id={errorId + '-code'} ref={input} type="text" autoComplete="off" autoCapitalize="characters" autoCorrect="off"
+            aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
             spellCheck={false} placeholder="영문과 숫자 8자리" enterKeyHint="done"
+            onChange={() => setError('')}
             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); join(); } }}
-            className="mt-1.5 block min-h-11 w-full rounded-xl border border-slate-200 px-3 text-center text-base font-semibold uppercase tracking-widest placeholder:font-normal placeholder:tracking-normal" />
-        </label>
-        <p className="break-keep text-[13px] text-slate-600">다른 가구원의 기기에서 설정 → 가구원 초대 → 코드 생성을 눌러 주세요.</p>
-        <button type="button" className={primary + ' w-full'} onClick={join}>
+            className="block h-14 w-full rounded-xl border border-slate-300 px-3 text-center text-xl font-bold uppercase tracking-[0.2em] text-[#193650] placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-500 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-100 aria-[invalid=true]:border-rose-600" />
+        {error && <p id={errorId} role="alert" className="mt-2 break-keep text-rose-700">{error}</p>}
+        <button type="button" className="winter-dialog-primary mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl text-base font-semibold text-white disabled:bg-emerald-800/70" onClick={join}>
+          {busy ? <LoaderCircle aria-hidden size={18} className="motion-safe:animate-spin" /> : <Link2 aria-hidden size={19} />}
           {busy ? '연결 중…' : '연결하기'}
         </button>
       </fieldset>
-      {busy && <button type="button" className={cancel + ' w-full'} onClick={stop}>취소</button>}
-      {error && <p role="alert" className="break-keep text-red-700">{error}</p>}
+      {busy && <button type="button" className={cancel + ' mt-2 w-full'} onClick={stop}>취소</button>}
+      <div className="mt-5 rounded-xl bg-[#f1f6fb] px-2 py-3 text-center">
+        <p className="break-keep text-[13px] text-slate-600">이미 연결된 기기에서 코드를 만들어 주세요.</p>
+        <p className="mt-1 flex items-center justify-center gap-1 font-semibold text-[#234666]">
+          설정 <ChevronRight aria-hidden size={14} /> 가구원 초대 <ChevronRight aria-hidden size={14} /> 코드 생성
+        </p>
+      </div>
     </div>
   );
 }

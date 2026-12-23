@@ -1,10 +1,11 @@
 'use client';
 
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { getClientSessionScope } from '@/composition/clientSessionScope';
+import { getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import AppLoadingScreen from './AppLoadingScreen';
 import { useStartupDisplayReady } from '@/contexts/StartupDisplayContext';
 
@@ -13,6 +14,7 @@ const HouseholdLogin = dynamic(loadLogin, { loading: AppLoadingScreen });
 const DeviceVisitStatus = dynamic(() => import('./DeviceVisitStatus'), { ssr: false });
 
 export default function HouseholdGuard({ children }: { children: React.ReactNode }) {
+  const [deviceCheck, setDeviceCheck] = useState<{ scope: ClientSessionScope; missing: boolean }>();
   const {
     isLoading, isAuthenticated, sessionError, remoteSessionStatus, retrySession,
     household, currentMember, isSessionVerified, adminHouseholdView,
@@ -44,14 +46,18 @@ export default function HouseholdGuard({ children }: { children: React.ReactNode
     return <HouseholdLogin />;
   }
 
-  const deviceSession = household?.devicePilot && isSessionVerified && !adminHouseholdView
+  const degraded = remoteSessionStatus === 'degraded' && sessionError;
+  const session = household?.devicePilot && isSessionVerified && !adminHouseholdView && !degraded
     ? getClientSessionScope() : undefined;
-  return <>
-    {deviceSession?.accessMode === 'member' && deviceSession.householdId === household?.id &&
-      deviceSession.memberId === currentMember?.id && (
-        <DeviceVisitStatus key={deviceSession.sessionGeneration} scope={deviceSession} />
-      )}
-    {remoteSessionStatus === 'degraded' && sessionError && (
+  const deviceSession = session?.accessMode === 'member' && session.householdId === household?.id &&
+    session.memberId === currentMember?.id ? session : undefined;
+  const checking = deviceSession && deviceCheck?.scope !== deviceSession;
+  const missing = deviceSession && deviceCheck?.scope === deviceSession && deviceCheck.missing;
+  return <DeviceAccessContext.Provider value={checking ? 'checking' : missing ? 'missing' : 'checked'}>
+    {deviceSession && (
+      <DeviceVisitStatus key={deviceSession.sessionGeneration} scope={deviceSession} onCheck={setDeviceCheck} />
+    )}
+    {degraded && (
       <div role="alert" className="sticky top-0 z-[70] flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-950">
         <span>{sessionError}</span>
         <button type="button" className="shrink-0 font-semibold underline" onClick={() => void retrySession()}>
@@ -59,6 +65,6 @@ export default function HouseholdGuard({ children }: { children: React.ReactNode
         </button>
       </div>
     )}
-    {content}
-  </>;
+    {(!missing || pathname === '/settings') && content}
+  </DeviceAccessContext.Provider>;
 }

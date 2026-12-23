@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SettingsPage from '@/app/settings/page';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import {
   clearClientSessionScope, requireClientSessionScope, setClientSessionScope, setClientSessionWriteBlocked, type ClientSessionScope,
 } from '@/composition/clientSessionScope';
@@ -339,6 +340,26 @@ it.each(['닫기', '화면 이탈'])('%s 시 초대를 중단하고 지연된 �
   await act(async () => finish());
   expect(screen.queryByText(invitationCode)).toBeNull();
   expect(screen.queryByText(/연결 승인을 보냈습니다/)).toBeNull();
+});
+
+it('재연결이 필요한 기기의 설정에는 초대 코드 입력과 로그아웃을 바로 제공한다', async () => {
+  render(<DeviceAccessContext.Provider value="missing"><SettingsPage /></DeviceAccessContext.Provider>);
+  expect(await screen.findByLabelText('초대 코드')).toBeVisible();
+  expect(screen.getByRole('button', { name: '로그아웃' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '코드 생성' })).toBeNull();
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
+});
+
+it('설정에서 초대 코드를 입력하는 중 연결 확인이 끝나도 입력값을 유지한다', async () => {
+  const page = (value: 'checking' | 'missing') =>
+    <DeviceAccessContext.Provider value={value}><SettingsPage /></DeviceAccessContext.Provider>;
+  const view = render(page('checking'));
+  fireEvent.click(buttonNamed('코드 생성'));
+  const input = await screen.findByLabelText('초대 코드');
+  fireEvent.change(input, { target: { value: 'A7P2' } });
+  view.rerender(page('missing'));
+  expect(screen.getByLabelText('초대 코드')).toHaveValue('A7P2');
+  expect(issueDeviceInvitation).not.toHaveBeenCalled();
 });
 
 it('새 기기는 잘못된 코드는 거절하고 유효한 코드를 대문자로 한 번만 접수한다', async () => {

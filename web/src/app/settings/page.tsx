@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { House, LogOut } from 'lucide-react';
 import WinterPageHeader from '@/components/WinterPageHeader';
 import { useCategoryContext } from '@/contexts/CategoryContext';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import { useHousehold } from '@/contexts/HouseholdContext';
 import NotificationSettings from '@/components/NotificationSettings';
 import { isIOS } from '@/lib/pushNotificationService';
@@ -52,6 +53,7 @@ function LogoutButton() {
 }
 
 export default function SettingsPage() {
+  const access = useContext(DeviceAccessContext);
   const { isLoading } = useCategoryContext();
   const { currentMember, household } = useHousehold();
 
@@ -67,7 +69,7 @@ export default function SettingsPage() {
       .catch(() => setAppVersionLabel('현재 앱 버전: 알 수 없음'));
   }, []);
 
-  if (isLoading) {
+  if (isLoading && access !== 'missing') {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-slate-400">로딩 중...</div>

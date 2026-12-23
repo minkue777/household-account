@@ -110,6 +110,7 @@ jest.mock('@/components/search/SearchModal', () => ({
 
 import LedgerPage from '@/components/home/LedgerPage';
 import HouseholdGuard from '@/components/HouseholdGuard';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import { StartupDisplayProvider } from '@/contexts/StartupDisplayContext';
 import { StartupHandoff } from '@/contexts/StartupHandoff';
 import { Platform } from '@/lib/utils/platform';
@@ -389,6 +390,18 @@ describe('first home complete paint contract', () => {
       expect(markWebFirstHomeCompletePaint).not.toHaveBeenCalled();
     },
   );
+
+  it('기기 연결을 확인하는 중에는 첫 조회 오류를 겹쳐 표시하지 않고 확인 뒤에는 재시도를 제공한다', () => {
+    prepareHome();
+    ledgerRead = { ...ledgerRead, serverSnapshotReady: false, readError: new Error('unavailable') };
+    const page = (value: 'checking' | 'checked') =>
+      <DeviceAccessContext.Provider value={value}><LedgerPage transactionType="expense" /></DeviceAccessContext.Provider>;
+    const view = render(page('checking'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
+    view.rerender(page('checked'));
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeVisible();
+  });
 
   it('[T-LED-001] 일부 응답에도 전체 대기 20초를 연장하지 않고 오류 뒤 늦은 정상 응답으로 복구한다', () => {
     jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });

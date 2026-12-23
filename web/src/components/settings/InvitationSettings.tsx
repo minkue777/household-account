@@ -1,13 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Copy, UserPlus } from 'lucide-react';
 import { useHousehold } from '@/contexts/HouseholdContext';
+import { DeviceAccessContext } from '@/contexts/DeviceAccessContext';
 import { getClientSessionScope, isClientSessionWriteBlocked, type ClientSessionScope } from '@/composition/clientSessionScope';
 import { householdCommands } from '@/features/access-household/application/householdCommands';
 
 const DeviceInvitation = dynamic(() => import('./DeviceInvitation').then(module => module.DeviceInvitation),
+  { ssr: false, loading: () => <p role="status">확인 중…</p> });
+const DeviceInvitationForm = dynamic(() => import('./DeviceInvitation').then(module => module.DeviceInvitationForm),
   { ssr: false, loading: () => <p role="status">확인 중…</p> });
 
 interface InvitationView {
@@ -26,6 +29,7 @@ export default function InvitationSettings() {
 }
 
 function InvitationPanel({ householdKey, scope }: { householdKey?: string | null; scope?: ClientSessionScope }) {
+  const access = useContext(DeviceAccessContext);
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [invitation, setInvitation] = useState<InvitationView | null>(null);
@@ -86,6 +90,16 @@ function InvitationPanel({ householdKey, scope }: { householdKey?: string | null
       setCopyResult({ target: invitation, success: false });
     }
   };
+
+  // 설정이 먼저 열려 이미 입력 중인 코드는 방문 확인이 늦게 끝나도 유지합니다.
+  if (scope && access === 'missing' && !open && !notice) {
+    return (
+      <div className="p-4">
+        <h2 className="mb-4 text-lg font-bold text-[#193650]">가계부 다시 연결</h2>
+        <DeviceInvitationForm scope={scope} onConnected={() => window.location.reload()} />
+      </div>
+    );
+  }
 
   return (
     <div className="p-4">
