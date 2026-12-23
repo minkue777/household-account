@@ -124,6 +124,8 @@ test('[CAT-001][CAT-002] 모바일 25색 선택창은 이름 없이 5열로 보�
   const names = Object.keys(categoryColors);
   expect(names).toHaveLength(25);
   await expect(palette).toHaveCount(names.length);
+  const usedDots = palette.locator('span[aria-hidden]:visible');
+  await expect(usedDots).toHaveCount(5);
   const choices = await palette.evaluateAll(buttons => buttons.map(button => ({
     name: button.getAttribute('aria-label')!, badge: getComputedStyle(button).backgroundColor,
     labelText: button.textContent?.trim(), x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().top,
@@ -155,6 +157,8 @@ test('[CAT-001][CAT-002] 모바일 25색 선택창은 이름 없이 5열로 보�
   await expect(picker.getByRole('img')).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(list.getByRole('img', { name: '생활비', exact: true })).toHaveCSS('background-color', 'rgb(0, 138, 0)');
   await picker.click();
+  await expect(petrol).toHaveAttribute('aria-pressed', 'true');
+  await expect(petrol.locator('span[aria-hidden]')).toBeHidden();
   const cocoa = page.getByRole('button', { name: '코코아 브라운', exact: true });
   await expect(cocoa.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(116, 81, 71)');
   await expect(cocoa).toHaveCSS('background-color', 'rgb(116, 81, 71)');
@@ -191,13 +195,21 @@ test('[CAT-001][CAT-002] 모바일 25색 선택창은 이름 없이 5열로 보�
   await page.getByPlaceholder('예산 없음').fill('60000');
   await page.getByRole('button', { name: '카테고리 색상 선택' }).click();
   await expect(cocoa).toHaveAttribute('aria-pressed', 'true');
+  await expect(usedDots).toHaveCount(6);
+  await expect(cocoa.locator('span[aria-hidden]')).toBeVisible();
   const olive = page.getByRole('button', { name: '올리브', exact: true });
+  await expect(olive.locator('span[aria-hidden]')).toBeHidden();
   await expect(olive.locator('span[aria-hidden]')).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await expect(olive).toHaveCSS('background-color', 'rgb(87, 103, 0)');
   await olive.click();
   const preview = page.getByRole('button', { name: '카테고리 색상 선택' }).getByRole('img', { name: '간식과 커피' });
   await expect(preview).toHaveText('간식');
   await expect(preview).toHaveCSS('background-color', 'rgb(87, 103, 0)');
+  await picker.click();
+  await expect(cocoa.locator('span[aria-hidden]')).toBeHidden();
+  await expect(olive.locator('span[aria-hidden]')).toBeVisible();
+  await expect(usedDots).toHaveCount(6);
+  await page.getByRole('button', { name: '색상 선택 닫기' }).click();
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(list.locator('[data-category-id]').filter({ hasText: '간식과 커피' })).toContainText('월 예산: 60,000원');
   await expect(list.getByRole('img', { name: '간식과 커피' })).toHaveCSS('background-color', 'rgb(87, 103, 0)');
@@ -230,6 +242,7 @@ for (const [start, end] of [[0, 12], [12, 25]]) {
       await edit.click();
       await picker.click();
       await expect(selected).toHaveAttribute('aria-label', name);
+      await expect(selected.locator('span[aria-hidden]')).toBeVisible();
       await expect(selected.locator('svg')).toBeVisible();
       await expect(selected.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
       await expect(palette.locator('button[aria-pressed="false"] svg')).toHaveCount(0);

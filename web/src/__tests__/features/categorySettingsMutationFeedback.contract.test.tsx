@@ -219,6 +219,34 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(updateCategory).toHaveBeenCalledWith(travel.id, { label: '여행비', color: '#818CF8', budget: null }, 1);
   });
 
+  test('사용 중인 색은 편집 즉시 옮기고 다른 카테고리와 공유한 색은 마지막 사용이 끝날 때 지운다', () => {
+    const food = category();
+    const other = category({ id: 'other', key: 'other', label: '기타', color: '#00883F' });
+    showCategories(food, other);
+    const view = render(<CategorySettings />);
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const used = () => within(screen.getByRole('dialog', { name: '카테고리 색상' })).getAllByRole('button')
+      .filter(button => button.getAttribute('aria-description') === '사용 중')
+      .map(button => button.getAttribute('aria-label'));
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    click('식비 수정');
+    click('카테고리 색상 선택');
+    expect(used()).toEqual(['초록']);
+    click('숲');
+    click('카테고리 색상 선택');
+    expect(used()).toEqual(['초록', '숲']);
+    expect(screen.getByRole('button', { name: '숲', pressed: true })).toBeVisible();
+
+    showCategories(food);
+    view.rerender(<CategorySettings />);
+    expect(used()).toEqual(['숲']);
+    click('색상 선택 닫기');
+    click('취소');
+    click('새 카테고리 추가');
+    click('카테고리 색상 선택');
+    expect(used()).toEqual(['초록']);
+  });
+
   test('편집 도중 카테고리 조회가 실패해도 초안을 유지하고 재시도와 취소를 허용한다', () => {
     const state = mockedUseCategoryContext();
     const view = render(<CategorySettings />);

@@ -12,15 +12,21 @@ import {
 interface ColorPickerProps {
   label: string;
   value: string;
+  editingId: string | null;
   onChange: (color: string) => void;
 }
 
-export default function ColorPicker({ label, value, onChange }: ColorPickerProps) {
+export default function ColorPicker({ label, value, editingId, onChange }: ColorPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { activeCategories } = useCategoryContext();
   const name = label.trim() || '예시';
   const selected = categoryBadgeStyle(value, name, activeCategories).backgroundColor;
+  const usedBadges = new Set(activeCategories.map(category =>
+    category.id === editingId
+      ? selected
+      : categoryBadgeStyle(category.color, category.label, activeCategories).backgroundColor
+  ));
   const close = () => {
     setIsOpen(false);
     trigger.current?.focus({ preventScroll: true });
@@ -30,11 +36,13 @@ export default function ColorPicker({ label, value, onChange }: ColorPickerProps
     const { badge, label, value } = option;
     const dot = option.accent ?? value;
     const checked = selected === badge;
+    const used = usedBadges.has(badge);
     return (
       <button
         key={value}
         type="button"
         aria-label={label}
+        aria-description={used ? '사용 중' : undefined}
         aria-pressed={checked}
         onClick={() => {
           if (!checked) onChange(selectedCategoryColor(option));
@@ -45,7 +53,8 @@ export default function ColorPicker({ label, value, onChange }: ColorPickerProps
       >
         <span
           aria-hidden="true"
-          className={`absolute bottom-1 right-1 h-2 w-2 rounded-full ${dot !== badge ? 'ring-1 ring-white/80' : ''}`}
+          hidden={!used}
+          className="absolute bottom-1 right-1 h-2 w-2 rounded-full ring-1 ring-white"
           style={{ backgroundColor: dot }}
         />
         {checked && <Check aria-hidden size={22} strokeWidth={3} />}

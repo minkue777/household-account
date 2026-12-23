@@ -197,7 +197,12 @@ function CategorySettingsEditor() {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <ColorPicker label={label} value={creating ? newColor : editColor} onChange={creating ? setNewColor : setEditColor} />
+          <ColorPicker
+            label={label}
+            value={creating ? newColor : editColor}
+            editingId={creating ? null : editingId}
+            onChange={creating ? setNewColor : setEditColor}
+          />
           <input
             type="text"
             aria-label="카테고리명"
