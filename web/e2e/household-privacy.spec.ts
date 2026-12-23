@@ -178,8 +178,8 @@ test('PWA 재설치 후 홈에서 안내를 한 번만 표시하고 초대 코�
   const context = await browser.newContext({
     baseURL, locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
   });
+  const other = await context.newPage();
   try {
-    const other = await context.newPage();
     await observeIndexedDbOpens(other, true);
     other.on('request', trackEnrollment);
     // 에뮬레이터의 임시 가구에만 기기 연결이 필요한 방문 정책을 적용합니다.
@@ -213,7 +213,11 @@ test('PWA 재설치 후 홈에서 안내를 한 번만 표시하고 초대 코�
     await expect(input).toHaveCount(0);
     await expectLinkedExpense(other, owner.householdId, owner.memberId, owner.uid);
     expect(enrollments).toHaveLength(1);
-  } finally { await context.close(); }
+  } finally {
+    // 재접속 때 지출이 먼저 그려져도 진행 중인 방문 응답 검증을 마친 뒤 창을 닫습니다.
+    await other.unrouteAll({ behavior: 'wait' });
+    await context.close();
+  }
 });
 
 for (const lostReply of [false, true]) {
