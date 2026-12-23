@@ -289,11 +289,24 @@ test('[T-PWA-INSTALL-001] iPhone 창 높이까지 늦게 확정돼도 이전 실
     const expected = { x: 0, y: -59, width: 393, height: 852 };
     expect(await poster.boundingBox()).toEqual(expected);
     const session = await page.context().newCDPSession(page);
-    await session.send('Emulation.setDeviceMetricsOverride', {
-      width: 393, height: 793, screenWidth: 393, screenHeight: 852, deviceScaleFactor: 3, mobile: true,
-    });
-    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(793);
-    expect(await poster.boundingBox()).toEqual(expected);
+    // 상단은 59px로 고정된 채 하단 영역까지 잠깐 줄었다가 돌아오는 경우입니다.
+    // 화면 전체의 높이 차이를 상단 여백으로 사용하면 달·곰·제목이 46px씩 움직입니다.
+    await page.waitForLoadState('load');
+    let first: string | undefined;
+    for (const height of [852, 793, 747, 793]) {
+      await session.send('Emulation.setDeviceMetricsOverride', {
+        width: 393, height, screenWidth: 393, screenHeight: 852, deviceScaleFactor: 3, mobile: true,
+      });
+      await expect.poll(() => page.evaluate(() => innerHeight)).toBe(height);
+      expect(await poster.boundingBox()).toEqual(expected);
+      expect(await page.locator('.startup-sky-edge').evaluate(el => getComputedStyle(el).backgroundPositionY))
+        .toBe('-59px, -59px');
+      const { data } = await session.send('Page.captureScreenshot', {
+        format: 'png', captureBeyondViewport: false, clip: { x: 0, y: 0, width: 393, height: 700, scale: 1 },
+      });
+      first ??= data;
+      expect(data === first, `창 높이 ${height}px에서 시작 그림이 달라졌습니다.`).toBe(true);
+    }
   } finally {
     await page.close();
   }
@@ -432,6 +445,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
   expect(manifest).toMatchObject({ start_url: '/', display: 'standalone', orientation: 'portrait' });
   expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(expect.arrayContaining(['192x192', '512x512']));
   expect(manifest.background_color).toBe('#061944');
+  expect(manifest.theme_color).toBe(manifest.background_color);
   const appleIcon = page.locator('link[rel="apple-touch-icon"]');
   await expect(appleIcon).toHaveAttribute('sizes', '180x180');
   const iconUrl = await appleIcon.getAttribute('href');

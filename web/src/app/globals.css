@@ -9,7 +9,7 @@ html:has([data-startup-ios]) {
   --page-scheme: dark;
 }
 body:has([data-startup-ios]) {
-  background: #061944;
+  background: var(--page-canvas);
   transition: none;
 }
 
@@ -63,6 +63,15 @@ body:has([data-startup-ios]) {
 
 /* 설치 앱의 내부 이동에는 밤하늘을 노출하지 않습니다. 새 실행은 iOS의 배경을 이어 씁니다. */
 @media (display-mode: standalone) {
+  /* 첫 스크립트가 표시 모드를 결정하기 전 그림이 숨겨져 있어도 밝은 본문이 비치지 않습니다. */
+  html:has([data-startup-mode="pending"]) {
+    --page-canvas: #061944;
+    --page-scheme: dark;
+  }
+  body:has([data-startup-mode="pending"]) {
+    background: var(--page-canvas);
+    transition: none;
+  }
   [data-startup-mode="pending"]:not([data-startup-ios]) { visibility: hidden; }
 }
 
@@ -124,10 +133,7 @@ body:has([data-startup-ios]) {
 @media (orientation: portrait) {
   [data-startup-ios][data-startup-screen] {
     --startup-height: var(--startup-iphone-height, 100dvh);
-    /* 상태 표시줄 아래에서 고정 레이어의 아래쪽 경계가 한 프레임 늦게 줄어들 수 있습니다.
-       창 높이도 아직 전체 화면이면 같은 기기에서 확인한 여백을 먼저 적용합니다. */
-    --startup-top: min(calc(100dvh - var(--startup-height)), var(--startup-last-top, 0px));
-    top: var(--startup-top);
+    top: var(--startup-top, 0px);
     bottom: auto;
     height: var(--startup-height);
   }
@@ -141,7 +147,7 @@ body:has([data-startup-ios]) {
     background: inherit;
     background-color: #0d2453;
     background-size: 100% var(--startup-height);
-    background-position: center var(--startup-top);
+    background-position: center var(--startup-top, 0px);
     pointer-events: none;
   }
   /* 첫 HTML부터 홈이 열릴 때까지 같은 시작 그림을 유지합니다.

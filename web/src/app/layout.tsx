@@ -63,11 +63,12 @@ const initialCanvas = {
   colorScheme: 'var(--page-scheme, if(media(display-mode: standalone): dark; else: normal))',
 }
 
-// 상태 표시줄이 자리 잡는 동안 웹 창 크기가 바뀌어도 iOS가 선택한 그림과
-// 같은 기기 규격을 유지합니다. 창 높이로 다시 맞추면 달과 썰매가 아래로 밀립니다.
+// 같은 화면에서 확인한 상단 여백이 있으면 창 하단이 움직여도 그림을 옮기지 않습니다.
+// 첫 실행에만 전체 높이와 창 높이 차이를 사용합니다. 지원 규격 밖에서는 웹 배치를 유지합니다.
 const iphoneStartupStyles = iphoneScreens.map(({ height, media, href }) =>
   `@media ${media} {` +
-    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}");--startup-effect-layer:2}` +
+    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-top:var(--startup-last-top,calc(100dvh - ${height}px));` +
+      `--startup-poster:url("${href}");--startup-effect-layer:2}` +
     `[data-startup-ios] .startup-iphone-poster{display:block}` +
   `}`
 ).join('')
