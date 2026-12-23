@@ -137,6 +137,7 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       const root = page.locator('[data-startup-ios]');
       await expect(page.locator('meta[name="theme-color"][media="(display-mode: standalone)"]')).toHaveAttribute('content', '#061944');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
       for (const selector of ['html', 'body']) {
         const canvas = page.locator(selector);
         await expect(canvas).toHaveCSS('background-color', 'rgb(6, 25, 68)');
@@ -251,12 +252,51 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
         }
         await checkSky(59);
         expect(await screenPositions(59)).toEqual(positions[0]);
+
+        // 웹 창은 이미 줄었지만 fixed 레이어의 기준 영역은 전체 높이인 첫 프레임입니다.
+        await page.evaluate(() => {
+          document.body.style.transform = 'translateZ(0)';
+          document.body.style.height = '852px';
+        });
+        expect(Math.abs(await moonTop(59) - initialMoon)).toBeLessThanOrEqual(1);
+        expect(await screenPositions(59)).toEqual(positions[0]);
+        await page.evaluate(() => {
+          document.body.style.removeProperty('transform');
+          document.body.style.removeProperty('height');
+        });
+        expect(Math.abs(await moonTop(59) - initialMoon)).toBeLessThanOrEqual(1);
       }
     } finally {
       await page.close();
     }
   }
   for (const position of positions.slice(1)) expect(position).toEqual(positions[0]);
+});
+
+test('[T-PWA-INSTALL-001] iPhone 창 높이까지 늦게 확정돼도 이전 실행과 같은 위치에서 시작한다', async ({ browser, baseURL }) => {
+  const screen = { width: 393, height: 852 };
+  const page = await browser.newPage({
+    ...devices['iPhone 13'], baseURL, screen, viewport: screen, serviceWorkers: 'block', reducedMotion: 'reduce',
+  });
+  try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      localStorage.setItem('household.pwa.startup-inset.v1', JSON.stringify({ width: 393, height: 852, inset: 59 }));
+    });
+    await page.route('**/*.js*', route => route.abort());
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const poster = page.locator('.startup-iphone-poster');
+    const expected = { x: 0, y: -59, width: 393, height: 852 };
+    expect(await poster.boundingBox()).toEqual(expected);
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: 393, height: 793, screenWidth: 393, screenHeight: 852, deviceScaleFactor: 3, mobile: true,
+    });
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(793);
+    expect(await poster.boundingBox()).toEqual(expected);
+  } finally {
+    await page.close();
+  }
 });
 
 test('[T-PWA-005][PWA-006][PWA-007] 알림 주소는 HTTP redirect로 편집 대상을 보존하고 CSP 차단 없이 화면을 연다', async ({ page, request }) => {

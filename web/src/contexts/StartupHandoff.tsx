@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import StartupScreen from '@/components/StartupScreen';
+import { rememberIphoneStartupInset } from '@/features/access-household/application/startupDisplayMode';
+import { Platform } from '@/lib/utils/platform';
 import { isAndroidHostAvailable, requestAndroidHost } from '@/platform/android-host/androidHostBridge';
 import { nativeStartupElapsed } from './StartupDisplayContext';
 
@@ -35,6 +37,10 @@ export function StartupHandoff({ children }: { children: React.ReactNode }) {
       setComplete(true);
     });
   }, [complete, shared]);
+
+  useEffect(() => {
+    if (complete && Platform.isIOSPWA()) rememberIphoneStartupInset();
+  }, [complete]);
 
   // 공통 시작 화면이 실제 DOM에서 내려간 뒤에만 네이티브에 인계합니다.
   useEffect(() => {

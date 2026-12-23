@@ -1,6 +1,6 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from './adminHouseholdViewSelection';
 import { SIGNED_IN_MEMBERSHIP_STORAGE_KEY } from './signedInMembershipCache';
-import { APP_PAGE_EXIT_KEY, readStartupDisplayMode } from './startupDisplayMode';
+import { APP_PAGE_EXIT_KEY, IPHONE_INSET_KEY, readStartupDisplayMode } from './startupDisplayMode';
 
 /**
  * 표시용 이름만 읽습니다. 인증 scope를 복원하지 않습니다.
@@ -32,7 +32,7 @@ export function readStartupHouseholdName(
   }
 }
 
-function prepareStartupScreen(readMode: () => string, readName: () => string): void {
+function prepareStartupScreen(readMode: () => string, readName: () => string, insetKey: string): void {
   const screen = document.querySelector<HTMLElement>('[data-startup-screen]');
   if (!screen) return;
   const mode = readMode();
@@ -45,6 +45,15 @@ function prepareStartupScreen(readMode: () => string, readName: () => string): v
   if ((navigator as Navigator & { standalone?: boolean }).standalone) {
     if (name) screen.querySelector('.startup-iphone-poster')?.setAttribute('data-startup-name', name);
     screen.setAttribute('data-startup-ios', '');
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(insetKey) ?? 'null');
+      if (saved?.width === window.screen.width && saved.height === window.screen.height &&
+          Number.isInteger(saved.inset) && saved.inset > 0 && saved.inset <= 80) {
+        screen.style.setProperty('--startup-last-top', `-${saved.inset}px`);
+      }
+    } catch {
+      // 저장된 여백이 없어도 이름과 그림은 그대로 표시합니다.
+    }
   }
 }
 
@@ -62,5 +71,5 @@ function paintStartupHouseholdName(): void {
 const adminKey = JSON.stringify(ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY);
 const readMode = `()=>(${readStartupDisplayMode.toString()})(${adminKey},${JSON.stringify(APP_PAGE_EXIT_KEY)})`;
 const readName = `()=>(${readStartupHouseholdName.toString()})(${JSON.stringify(SIGNED_IN_MEMBERSHIP_STORAGE_KEY)},${adminKey})`;
-export const STARTUP_DISPLAY_SCRIPT = `(${prepareStartupScreen.toString()})(${readMode},${readName})`;
+export const STARTUP_DISPLAY_SCRIPT = `(${prepareStartupScreen.toString()})(${readMode},${readName},${JSON.stringify(IPHONE_INSET_KEY)})`;
 export const STARTUP_HOUSEHOLD_NAME_SCRIPT = `(${paintStartupHouseholdName.toString()})()`;

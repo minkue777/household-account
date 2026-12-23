@@ -58,7 +58,10 @@ const iphoneScreens = [
 
 // WebKit은 외부 CSS를 받기 전까지 뒤따르는 <style>도 보류합니다.
 // 설치 앱에서만 첫 문서에 밤하늘색을 칠하고, 이후에는 globals.css가 결정합니다.
-const initialCanvas = 'var(--page-canvas, if(media(display-mode: standalone): #061944; else: transparent))'
+const initialCanvas = {
+  backgroundColor: 'var(--page-canvas, if(media(display-mode: standalone): #061944; else: transparent))',
+  colorScheme: 'var(--page-scheme, if(media(display-mode: standalone): dark; else: normal))',
+}
 
 // 상태 표시줄이 자리 잡는 동안 웹 창 크기가 바뀌어도 iOS가 선택한 그림과
 // 같은 기기 규격을 유지합니다. 창 높이로 다시 맞추면 달과 썰매가 아래로 밀립니다.
@@ -75,7 +78,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="ko" className={startupFont.variable} style={{ backgroundColor: initialCanvas }}>
+    <html lang="ko" className={startupFont.variable} style={initialCanvas}>
       <head>
         {/* CSS가 도착하기 전에 현재 화면에 필요한 겨울 배경 한 장만 요청합니다. */}
         <link rel="preload" as="image" href={startupNight.src} media="(aspect-ratio < 2/3)" />

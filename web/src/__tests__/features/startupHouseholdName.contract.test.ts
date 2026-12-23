@@ -1,7 +1,7 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from '@/features/access-household/application/adminHouseholdViewSelection';
 import { SIGNED_IN_MEMBERSHIP_STORAGE_KEY, writeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
 import { readStartupHouseholdName, STARTUP_DISPLAY_SCRIPT, STARTUP_HOUSEHOLD_NAME_SCRIPT } from '@/features/access-household/application/startupHouseholdName';
-import { readStartupDisplayMode } from '@/features/access-household/application/startupDisplayMode';
+import { IPHONE_INSET_KEY, readStartupDisplayMode, rememberIphoneStartupInset } from '@/features/access-household/application/startupDisplayMode';
 
 function remember(name: string) {
   writeSignedInMembershipCache('uid-1', {
@@ -84,6 +84,37 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
       expect(screen).toHaveAttribute('data-startup-mode', 'brand');
       expect(screen.querySelector('h1')).toHaveTextContent('다솜바다네');
     } finally {
+      if (saved) Object.defineProperty(navigator, 'standalone', saved);
+      else Reflect.deleteProperty(navigator, 'standalone');
+    }
+  });
+
+  it('같은 세로 화면에서 확인한 여백만 재사용하고 키보드 높이나 손상된 값은 무시한다', () => {
+    const saved = Object.getOwnPropertyDescriptor(navigator, 'standalone');
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    const size = jest.spyOn(window, 'screen', 'get').mockReturnValue({ width: 393, height: 852 } as Screen);
+    const width = jest.replaceProperty(window, 'innerWidth', 393);
+    const height = jest.replaceProperty(window, 'innerHeight', 793);
+    try {
+      rememberIphoneStartupInset();
+      height.replaceValue(450);
+      rememberIphoneStartupInset();
+      height.replaceValue(852);
+      const firstTop = () => {
+        paintFirstFrame();
+        return document.querySelector<HTMLElement>('[data-startup-screen]')!.style.getPropertyValue('--startup-last-top');
+      };
+      expect(firstTop()).toBe('-59px');
+      size.mockReturnValue({ width: 390, height: 844 } as Screen);
+      expect(firstTop()).toBe('');
+      for (const value of ['broken', JSON.stringify({ width: 390, height: 844, inset: 394 })]) {
+        localStorage.setItem(IPHONE_INSET_KEY, value);
+        expect(firstTop()).toBe('');
+      }
+    } finally {
+      width.restore();
+      height.restore();
+      size.mockRestore();
       if (saved) Object.defineProperty(navigator, 'standalone', saved);
       else Reflect.deleteProperty(navigator, 'standalone');
     }

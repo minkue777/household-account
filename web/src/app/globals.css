@@ -3,10 +3,10 @@
 @tailwind utilities;
 
 /* 첫 HTML에서 이어받은 배경은 iPhone의 시작 그림과 함께 해제합니다. */
-html { --page-canvas: transparent; }
+html { --page-canvas: transparent; --page-scheme: normal; }
 html:has([data-startup-ios]) {
   --page-canvas: #061944;
-  color-scheme: dark;
+  --page-scheme: dark;
 }
 body:has([data-startup-ios]) {
   background: #061944;
@@ -124,8 +124,11 @@ body:has([data-startup-ios]) {
 @media (orientation: portrait) {
   [data-startup-ios][data-startup-screen] {
     --startup-height: var(--startup-iphone-height, 100dvh);
-    top: auto;
-    bottom: 0;
+    /* 상태 표시줄 아래에서 고정 레이어의 아래쪽 경계가 한 프레임 늦게 줄어들 수 있습니다.
+       창 높이도 아직 전체 화면이면 같은 기기에서 확인한 여백을 먼저 적용합니다. */
+    --startup-top: min(calc(100dvh - var(--startup-height)), var(--startup-last-top, 0px));
+    top: var(--startup-top);
+    bottom: auto;
     height: var(--startup-height);
   }
   /* 화면보다 큰 고정 배경은 WebKit의 상태 표시줄 색상 판정에서 제외될 수 있습니다.
@@ -138,7 +141,7 @@ body:has([data-startup-ios]) {
     background: inherit;
     background-color: #0d2453;
     background-size: 100% var(--startup-height);
-    background-position: center calc(100dvh - var(--startup-height));
+    background-position: center var(--startup-top);
     pointer-events: none;
   }
   /* 첫 HTML부터 홈이 열릴 때까지 같은 시작 그림을 유지합니다.
