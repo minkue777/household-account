@@ -188,6 +188,8 @@ describe("가구별 보호 저장", () => {
     }
     await expect(handler.execute(request({ ...recurring, path: "recurring_expenses/plan/nested/doc" })))
       .rejects.toThrow("INVALID_PAYLOAD");
+    const balance = await item("households/alpha/localCurrencyBalances/android-member", { balanceInWon: 15000 });
+    await expect(handler.execute(request(balance))).rejects.toThrow("INVALID_PAYLOAD");
     await expect(handler.execute({
       ...request(notice), actor: undefined, administrator: { principalRef: "uid", capabilities: ["admin.household-data.read"] },
     })).rejects.toThrow("FORBIDDEN");

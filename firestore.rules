@@ -159,6 +159,37 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      match /localCurrencyBalances/{balanceId} {
+        function isBalanceViewer() {
+          let home = get(/databases/$(database)/documents/households/$(householdId)).data;
+          let member = get(/databases/$(database)/documents/households/$(householdId)/memberships/$(request.auth.uid)).data;
+          return home.devicePilot == true && home.encryptionVersion == 1
+            && member.get('principalUid', request.auth.uid) == request.auth.uid
+            && member.get('householdId', householdId) == householdId
+            && member.get('status', 'active') == 'active'
+            && member.get('removedAt', null) == null && member.get('deletedAt', null) == null
+            && member.memberId is string && member.memberId.size() > 0
+            && home.androidBalance.viewerMemberId == member.memberId
+            && balanceId == 'android-' + member.memberId;
+        }
+
+        function sealedBalance(data) {
+          return data.keys().hasOnly(['householdId', 'updatedAt', 'lastObservationId', 'privateFieldsV1'])
+            && data.householdId == householdId && data.updatedAt is timestamp
+            && data.lastObservationId is string
+            && data.privateFieldsV1.keys().hasOnly(['balanceInWon'])
+            && data.privateFieldsV1.balanceInWon is string
+            // 기기 수신용 필드의 최소 77바이트(0원 포함)를 Base64로 저장합니다.
+            && data.privateFieldsV1.balanceInWon.size() >= 104
+            && data.privateFieldsV1.balanceInWon.matches('[A-Za-z0-9+/]+={0,2}');
+        }
+
+        // 첫 알림이 오기 전에도 지정된 가구원만 자기 문서를 구독할 수 있습니다.
+        allow get: if activeMembership(householdId) && isBalanceViewer()
+          && (resource == null || sealedBalance(resource.data));
+        allow list, write: if false;
+      }
+
       // Membership claim, receipt, Outbox, delivery와 운영 상태는 client 비공개입니다.
       match /{serverOnlyCollection}/{document=**} {
         allow read, write: if false;

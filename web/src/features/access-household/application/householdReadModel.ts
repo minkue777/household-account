@@ -13,6 +13,7 @@ export function householdFromResolution(
     createdAt: new Date(value.createdAt),
     protectedHome: value.protectedHome,
     ...(value.devicePilot ? { devicePilot: value.devicePilot } : {}),
+    ...(value.androidBalanceViewerId ? { androidBalanceViewerId: value.androidBalanceViewerId } : {}),
     categoryCatalogVersion: value.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: value.homeSummaryConfigVersion ?? 0,
     initializationStatus: value.initializationStatus,
@@ -35,6 +36,7 @@ export function householdToResolutionView(
     createdAt: household.createdAt.toISOString(),
     protectedHome: household.protectedHome,
     ...(household.devicePilot ? { devicePilot: household.devicePilot } : {}),
+    ...(household.androidBalanceViewerId ? { androidBalanceViewerId: household.androidBalanceViewerId } : {}),
     categoryCatalogVersion: household.categoryCatalogVersion ?? 0,
     homeSummaryConfigVersion: household.homeSummaryConfigVersion ?? 0,
     initializationStatus: household.initializationStatus,
@@ -54,6 +56,7 @@ export function sameHousehold(left: Household | null, right: Household): boolean
     || left.id !== right.id
     || left.protectedHome !== right.protectedHome
     || left.devicePilot !== right.devicePilot
+    || left.androidBalanceViewerId !== right.androidBalanceViewerId
     || left.name !== right.name
     || left.createdAt.getTime() !== right.createdAt.getTime()
     || left.defaultCategoryKey !== right.defaultCategoryKey

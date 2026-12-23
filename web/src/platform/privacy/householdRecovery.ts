@@ -88,6 +88,10 @@ function readablePath(path: string, householdId: string) {
   if (!parts.every(validSegment)) return false;
   if (parts.length === 2) return ['recurring_expenses', 'dividend_events', 'dividend_snapshots'].includes(parts[0]);
   if (parts[0] !== 'households' || parts[1] !== householdId) return false;
+  if (parts.length === 4 && parts[2] === 'localCurrencyBalances') {
+    const scope = getClientSessionScope();
+    return scope?.accessMode === 'member' && scope.householdId === householdId && parts[3] === 'android-' + scope.memberId;
+  }
   if (parts.length === 4) return collections.has(parts[2]) || (parts[2] === 'categoryCatalog' && parts[3] === 'current');
   return parts.length === 6 && parts[2] === 'assets' && ['positions', 'positionHistory'].includes(parts[4]);
 }

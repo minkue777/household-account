@@ -6,6 +6,7 @@ import { isKmsAccountRequest, usesDeviceKey } from "../adapters/firebase/privacy
 import { deviceWorkFor } from "../adapters/firebase/privacy/deviceWork";
 import { recordedEventId } from "../adapters/firebase/payment-capture/firebaseCaptureApproval";
 import { submitDeviceCapture, runAsCaptureSender } from "../adapters/firebase/payment-capture/deviceCapture";
+import { saveAndroidBalance } from "../adapters/firebase/payment-capture/androidBalance";
 import { applyDeviceCapture, type DeviceReplayActor, type DeviceReplayInput } from "../adapters/firebase/payment-capture/deviceCaptureReplay";
 import {
   CoalescingCaptureConfigurationQuery,
@@ -406,6 +407,14 @@ const rawNotificationSubmissionHandler =
       submissions: captureSubmissions,
       payloads: new Sha256AndroidRawNotificationHasher(),
       clock: { now: () => new Date().toISOString() },
+      async saveAndroidBalance(actor, observationId, postedAt, balanceInWon) {
+        try {
+          await saveAndroidBalance(db, actor, observationId, postedAt, balanceInWon);
+        } catch {
+          // 부가 표시 실패로 이미 처리한 거래와 바로 편집 응답을 유실하지 않습니다.
+          functions.logger.warn("ANDROID_BALANCE_UPDATE_FAILED");
+        }
+      },
       configurationPrefetch: {
         prefetch(input) {
           if (!usesDeviceKey(input.householdId)) captureConfiguration.prefetch(input);

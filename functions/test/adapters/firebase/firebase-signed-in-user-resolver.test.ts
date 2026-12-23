@@ -139,6 +139,19 @@ function activeFixture(
 
 describe("Firebase signed-in user resolver", () => {
   afterEach(() => vi.unstubAllEnvs());
+  it.each([memberId, "other"])("안드로이드 잔액 구독 표시는 지정된 본인의 세션에만 넣는다 (%s)", async viewerMemberId => {
+    const fixture = activeFixture({ household: {
+      name: "테스트네", createdAt: new Date("2026-12-01T00:00:00Z"),
+      devicePilot: true, encryptionVersion: 1, members: [{ id: memberId, name: "도윤" }],
+      androidBalance: { sourceMemberId: "sender", viewerMemberId },
+    } });
+    const result = await resolveFirebaseSignedInUser(database(fixture), principalUid);
+    expect(result).toMatchObject({ household: { devicePilot: true } });
+    if (viewerMemberId === memberId) expect(result).toHaveProperty("household.androidBalanceViewerId", memberId);
+    else expect(result).not.toHaveProperty("household.androidBalanceViewerId");
+    expect(result).not.toHaveProperty("household.androidBalance");
+  });
+
   it.each([true, false])("active view가 없으면 first visit과 legacy 전환 허용=%s를 반환한다", async enabled => {
     vi.stubEnv('LEGACY_MEMBERSHIP_CLAIM_ENABLED', String(enabled));
     await expect(

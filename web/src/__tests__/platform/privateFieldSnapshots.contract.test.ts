@@ -13,6 +13,10 @@ import { subscribeToRecurringExpenses } from '@/lib/recurringExpenseService';
 import { isClientStartupInProgress } from '@/platform/performance/clientStartupDiagnostics';
 
 const mockExecute = jest.fn();
+const mockReadLocalFields = jest.fn();
+jest.mock('@/platform/privacy/recoverySession', () => ({
+  readLocalFields: (...args: unknown[]) => mockReadLocalFields(...args),
+}));
 jest.mock('@/platform/performance/clientStartupDiagnostics', () => ({
   ...jest.requireActual('@/platform/performance/clientStartupDiagnostics'),
   isClientStartupInProgress: jest.fn(),
@@ -566,6 +570,52 @@ it('카테고리 표시용 목록으로 기기 키를 검증하거나 다른 가
   for (const invalid of [display, { ...encrypted, householdId: 'other' }, { ...encrypted, categories: [] }]) {
     await expect(read(invalid)).rejects.toThrow('RECOVERY_CHALLENGE_INVALID');
   }
+});
+
+it('개인 잔액 한 건만 기기에서 열고 평문·삭제·오류 또는 이전 세션의 응답은 표시하지 않는다', async () => {
+  setClientSessionScope({ ...member, accessMode: 'member' });
+  const scope = requireClientSessionScope();
+  const publish = jest.fn();
+  const unsubscribe = live.subscribeAndroidBalance(scope, publish);
+  expect(sdk.onSnapshot).toHaveBeenCalledTimes(1);
+  const [ref, , emit, fail] = (sdk.onSnapshot as jest.Mock).mock.calls[0];
+  const path = 'households/home/localCurrencyBalances/android-member';
+  expect(ref.path).toBe(path);
+  const fields = { balanceInWon: 'encrypted' };
+  const data = { householdId: 'home', updatedAt: sdk.Timestamp.now(), privateFieldsV1: fields };
+  const event = (value: unknown, fromCache = false) => emit({ metadata: { fromCache }, data: () => value });
+  await event(data, true);
+  expect(publish).not.toHaveBeenCalled();
+  for (const invalid of [undefined, { ...data, balanceInWon: 20 }, { ...data, privateFieldsV1: null },
+    { ...data, householdId: 'other' }, { ...data, updatedAt: null }]) {
+    await event(invalid);
+    expect(publish).toHaveBeenLastCalledWith();
+  }
+  expect(mockReadLocalFields).not.toHaveBeenCalled();
+  mockReadLocalFields.mockResolvedValueOnce({ items: [{ balanceInWon: 0 }] });
+  await event(data);
+  expect(mockReadLocalFields).toHaveBeenCalledWith(scope, [{ path, fields }]);
+  expect(publish).toHaveBeenLastCalledWith(0);
+  mockReadLocalFields.mockRejectedValueOnce(new Error('RECOVERY_KEY_MISSING'));
+  await event(data);
+  expect(publish).toHaveBeenLastCalledWith(undefined);
+  mockReadLocalFields.mockResolvedValue({ items: [{ balanceInWon: 100 }] });
+  publish.mockClear();
+  const previous = event(data);
+  await event(undefined);
+  await previous;
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(publish).toHaveBeenLastCalledWith();
+  fail(new Error('permission-denied'));
+  expect(publish).toHaveBeenCalledTimes(2);
+  unsubscribe();
+  const stopAgain = live.subscribeAndroidBalance(scope, publish);
+  const pending = (sdk.onSnapshot as jest.Mock).mock.calls[1][2]({ metadata: {}, data: () => data });
+  setClientSessionScope({ ...member, accessMode: 'member', sessionGeneration: 2 });
+  await pending;
+  expect(publish).toHaveBeenCalledTimes(2);
+  expect(mockExecute).not.toHaveBeenCalled();
+  stopAgain();
 });
 
 it('회원 가구의 공개 규칙에서만 키워드를 읽고 금액·예산과 기존 규칙은 계속 보호한다', async () => {

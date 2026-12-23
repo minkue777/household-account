@@ -1,10 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { useHomePreferences } from '@/features/home-preferences/homePreferences';
 import { subscribeToHomePreferencesDocument } from '@/platform/read-model/homePreferencesReadModel';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { DEFAULT_HOME_SUMMARY_CONFIG, type HomeSummaryConfig } from '@/types/household';
 
 const mockListen = jest.fn();
+const mockBalance = jest.fn();
 let mockHousehold: { householdKey: string; remoteReadEpoch: number; household: {
   homeSummaryConfig: HomeSummaryConfig; homeSummaryConfigVersion: number;
 } };
@@ -12,6 +13,7 @@ jest.mock('@/contexts/HouseholdContext', () => ({ useHousehold: () => mockHouseh
 jest.mock('@/platform/read-model/firestoreReadModel', () => ({
   db: {}, doc: (...parts: unknown[]) => parts,
   onDocumentSnapshot: (...args: unknown[]) => mockListen(...args),
+  subscribeAndroidBalance: (...args: unknown[]) => mockBalance(...args),
 }));
 jest.mock('@/platform/read-model/initialHomeRead', () => ({
   subscribeWithInitialHomeRead: ({ listen }: { listen(): () => void }) => listen(),
@@ -31,11 +33,42 @@ function next(index: number, data?: Record<string, unknown>, fromCache = false) 
 }
 beforeEach(() => {
   mockListen.mockReset().mockReturnValue(jest.fn());
+  mockBalance.mockReset().mockReturnValue(jest.fn());
   mockHousehold = { householdKey: 'house-a', remoteReadEpoch: 0,
     household: { homeSummaryConfig: DEFAULT_HOME_SUMMARY_CONFIG, homeSummaryConfigVersion: 0 } };
   setClientSessionScope({ principalUid: 'user', memberId: 'member', householdId: 'house-a', sessionGeneration: 1 });
 });
 afterEach(clearClientSessionScope);
+
+it('검증된 수신자의 지출 화면에서만 잔액을 구독하고 재로그인하면 이전 값을 버린다', () => {
+  const scope = { principalUid: 'user', memberId: 'member', householdId: 'house-a', sessionGeneration: 1 } as const;
+  Object.assign(mockHousehold.household, { id: 'house-a', protectedHome: true, devicePilot: true, androidBalanceViewerId: 'member' });
+  Object.assign(mockHousehold, { currentMember: { id: 'member' }, isAuthenticated: true, isSessionVerified: false });
+  setClientSessionScope({ ...scope, accessMode: 'member' });
+  const home = renderHook((type: 'expense' | 'income') => useHomePreferences(type), { initialProps: 'expense' as 'expense' | 'income' });
+  Object.assign(mockHousehold, { isSessionVerified: true });
+  home.rerender('income');
+  setClientSessionScope({ ...scope, accessMode: 'administrator-readonly' });
+  home.rerender('expense');
+  setClientSessionScope({ ...scope, accessMode: 'member' });
+  Object.assign(mockHousehold.household, { androidBalanceViewerId: 'other' });
+  home.rerender('expense');
+  expect(mockBalance).not.toHaveBeenCalled();
+  Object.assign(mockHousehold.household, { androidBalanceViewerId: 'member' });
+  home.rerender('expense');
+  expect(mockBalance).toHaveBeenCalledTimes(1);
+  const publish = mockBalance.mock.calls[0][1];
+  act(() => publish(0));
+  expect(home.result.current.androidBalance).toBe(0);
+  setClientSessionScope({ ...scope, accessMode: 'member', sessionGeneration: 2 });
+  home.rerender('expense');
+  expect(mockBalance.mock.results[0].value).toHaveBeenCalled();
+  expect(home.result.current.androidBalance).toBeUndefined();
+  act(() => mockBalance.mock.calls[1][1](98765));
+  expect(home.result.current.androidBalance).toBe(98765);
+  home.rerender('income');
+  expect(home.result.current.androidBalance).toBeUndefined();
+});
 
 it('[T-HOME-003] 실제 조회 hook이 기본값에서 전달받은 canonical 구성·버전으로 갱신한다', () => {
   render(<Probe />);

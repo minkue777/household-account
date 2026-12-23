@@ -14,6 +14,24 @@ import {
 
 const WALLET_SUMMARY = /(?:잔액\s*|보유\s*잔액\s*[:\s]*)[\d,]+원/u;
 
+const GYEONGGI_BALANCE_LINE =
+  /^(?:(?:[가-힣]+지역화폐(?:_\S+)?\s+)?총\s*보유\s*)?잔액\s*[:：]?\s*([\d,]+)\s*원$/u;
+
+export function androidGyeonggiBalance(packageName: string, body: string): number | undefined {
+  if (packageName !== "gov.gyeonggi.ggcard") return undefined;
+
+  let balance: number | undefined;
+  for (const line of bodyLines(body)) {
+    if (!line.includes("잔액") || /^잔액\s*안내$/u.test(line)) continue;
+    const match = GYEONGGI_BALANCE_LINE.exec(line);
+    if (!match) return undefined;
+    const amount = amountInWon(match[1]);
+    if (amount === undefined || (balance !== undefined && balance !== amount)) return undefined;
+    balance = amount;
+  }
+  return balance;
+}
+
 const PAYMENT_PATTERNS = [
   /결제\s*완료\s*([\d,]+)원/u,
   /결제\s*([\d,]+)원/u,

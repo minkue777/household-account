@@ -26,6 +26,7 @@ export interface Household {
   createdAt: Date;
   protectedHome?: boolean;
   devicePilot?: boolean;
+  androidBalanceViewerId?: string;
   defaultCategoryKey?: string;
   categoryCatalogVersion?: number;
   initializationStatus?: 'pending' | 'failed' | 'completed';

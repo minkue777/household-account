@@ -45,7 +45,8 @@ import {
   subscribeToMonthlyTransactions,
 } from '@/lib/expenseService';
 import { getHousehold } from '@/lib/householdService';
-import { householdFromResolution, mergeHouseholdMembers } from '@/features/access-household/application/householdReadModel';
+import { householdFromResolution, householdToResolutionView, mergeHouseholdMembers, sameHousehold } from '@/features/access-household/application/householdReadModel';
+import { decodeSignedInUserResolution } from '@/features/access-household/application/signedInUserResolution';
 
 function listenerArguments() {
   const [, options, next, error] = mockOnSnapshot.mock.calls.at(-1) as [
@@ -110,6 +111,24 @@ describe('가계부 첫 화면 server-first 조회 계약', () => {
     const expected = { leftCard: 'yearlySpent', rightCard: 'monthlyRemainingBudget' };
     expect(restored?.homeSummaryConfig).toEqual(expected);
     expect((await getHousehold(household.id)).homeSummaryConfig).toEqual(expected);
+  });
+
+  it('가구 직접 조회와 로그인 응답에서 같은 잔액 수신자를 복원하고 지정 해제도 감지한다', async () => {
+    const householdId = 'household-1', memberId = 'member-1';
+    const data = {
+      name: '가계부', createdAt: new Date(0), members: [{ id: memberId, name: '회원', aggregateVersion: 1 }],
+      devicePilot: true, encryptionVersion: 1, androidBalance: { viewerMemberId: memberId },
+    };
+    mockGetDocFromServer.mockResolvedValue({ id: householdId, exists: () => true, data: () => data });
+    const direct = await getHousehold(householdId);
+    expect(direct.androidBalanceViewerId).toBe(memberId);
+    const decoded = decodeSignedInUserResolution({
+      kind: 'membership-found', household: householdToResolutionView(direct),
+      membership: { householdId, memberId, displayName: '회원', aggregateVersion: 1, status: 'active', capabilities: [] },
+    });
+    if (decoded?.kind !== 'membership-found') throw new Error('회원 응답 복원 실패');
+    expect(householdFromResolution(decoded)?.androidBalanceViewerId).toBe(memberId);
+    expect(sameHousehold(direct, { ...direct, androidBalanceViewerId: undefined })).toBe(false);
   });
 
   it('월 원장은 지출과 수입을 하나로 구독하고 cache가 아닌 서버 snapshot부터 방출한다', () => {

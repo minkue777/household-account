@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useMemo } from 'react';
-import { Calendar, CalendarDays, ChevronRight, Wallet, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, ChevronRight, CreditCard, Wallet, type LucideIcon } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { Expense, TransactionType } from '@/types/expense';
 import { HomeSummaryCardKey, HomeSummaryConfig } from '@/types/household';
@@ -13,17 +13,18 @@ interface BalanceCardsProps {
   expenses: Expense[];
   yearlySpent: number | null;
   summaryConfig: HomeSummaryConfig;
+  androidBalance?: number;
   transactionType: TransactionType;
   ledgerReady?: boolean;
   categoriesReady?: boolean;
-  sourceErrors?: Partial<Record<HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome', boolean>>;
+  sourceErrors?: Partial<Record<SummaryCardContent['key'], boolean>>;
   className?: string;
   onMonthlyIncomeClick?: (expenses: Expense[]) => void;
   onYearlyIncomeClick?: () => void;
 }
 
 interface SummaryCardContent {
-  key: HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome';
+  key: HomeSummaryCardKey | 'monthlyIncome' | 'yearlyIncome' | 'androidBalance';
   label: string;
   value: number | '-';
   icon: LucideIcon;
@@ -36,6 +37,7 @@ export default memo(function BalanceCards({
   expenses,
   yearlySpent,
   summaryConfig,
+  androidBalance,
   transactionType,
   ledgerReady = true,
   categoriesReady = true,
@@ -78,7 +80,12 @@ export default memo(function BalanceCards({
           onClick: onYearlyIncomeClick,
         },
       ]
-    : [expenseCard(summaryConfig.leftCard), expenseCard(summaryConfig.rightCard)];
+    : [
+        androidBalance === undefined
+          ? expenseCard(summaryConfig.leftCard)
+          : { key: 'androidBalance', label: '지역화폐 잔액', icon: CreditCard, value: androidBalance },
+        expenseCard(summaryConfig.rightCard),
+      ];
 
   return (
     <div className={`grid grid-cols-2 gap-2.5 ${className}`}>

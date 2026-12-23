@@ -82,7 +82,8 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [autoEditExpenseId, setAutoEditExpenseId] = useState<string | null>(null);
   const [incomeSummaryMode, setIncomeSummaryMode] = useState<'monthly' | 'yearly' | null>(null);
-  const { configuration: homeSummaryConfig, ready: preferencesReady, error: preferencesError } = useHomePreferences();
+  const { configuration: homeSummaryConfig, ready: preferencesReady, error: preferencesError,
+    androidBalance } = useHomePreferences(transactionType);
   const needsYearlyTotal =
     isIncome ||
     homeSummaryConfig.leftCard === 'yearlySpent' ||
@@ -383,6 +384,7 @@ export default function LedgerPage({ transactionType }: LedgerPageProps) {
             expenses={expenses}
             yearlySpent={yearlyTotal}
             summaryConfig={homeSummaryConfig}
+            androidBalance={androidBalance}
             transactionType={transactionType}
             ledgerReady={serverSnapshotReady}
             categoriesReady={!categoriesLoading}

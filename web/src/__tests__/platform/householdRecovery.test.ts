@@ -2,6 +2,7 @@
 import { createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
 import { clearClientSessionScope, setClientSessionScope } from '@/composition/clientSessionScope';
 import { createSessionKey } from '@/platform/privacy/deviceKeys';
+import { createInboxReceiver } from '@/platform/privacy/deviceInbox';
 import {
   canInviteDevice, openLocalFields, readRecoveryKey, saveRecoveryKey, unwrapEnrollmentKey,
   type RecoveryScope,
@@ -11,8 +12,9 @@ jest.mock('firebase-admin/firestore', () => ({
   Timestamp: jest.requireActual('firebase/firestore/lite').Timestamp,
 }), { virtual: true });
 jest.mock('../../../../functions/src/observability/interactiveLatency', () => ({}));
-const { sealField } = jest.requireActual<{
+const { sealField, sealCaptureFields } = jest.requireActual<{
   sealField(key: Buffer, id: string, path: string, name: string, value: unknown): string;
+  sealCaptureFields(publicKey: string, id: string, path: string, fields: Record<string, unknown>): Record<string, string>;
 }>('../../../../functions/src/adapters/firebase/privacy/fieldCipher');
 
 const scope = { projectId: 'demo', householdId: 'home', principalUid: 'uid', memberId: 'member' };
@@ -35,6 +37,19 @@ function login(user: RecoveryScope = scope, readOnly = false) {
 }
 beforeEach(() => login());
 afterEach(clearClientSessionScope);
+
+it('안드로이드 수신 공개키로 저장된 개인 잔액은 본인 문서만 기기에서 연다', async () => {
+  const key = await unwrapEnrollmentKey(scope, device, wrap());
+  const { publicKey } = await createInboxReceiver(key, 'home');
+  const balance = (id: string) => {
+    const path = 'households/home/localCurrencyBalances/' + id;
+    return { path, fields: sealCaptureFields(publicKey, 'home', path, { balanceInWon: 98765 }) };
+  };
+  await expect(openLocalFields(key, 'home', [balance('android-member')])).resolves.toEqual({ items: [{ balanceInWon: 98765 }] });
+  for (const id of ['android-other', 'gyeonggi']) {
+    await expect(openLocalFields(key, 'home', [balance(id)])).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  }
+});
 
 it('기존 서버 암호문을 읽고 가구 키는 내보내거나 원시 비트로 파생할 수 없다', async () => {
   const key = await unwrapEnrollmentKey(scope, device, wrap());

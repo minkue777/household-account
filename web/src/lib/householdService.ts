@@ -29,8 +29,8 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
   if (!docSnap.exists()) return null;
 
   const data = docSnap.data();
+  const scope = getClientSessionScope();
   if (data.encryptionVersion !== undefined) {
-    const scope = getClientSessionScope();
     if (scope?.householdId !== docSnap.id || scope.accessMode === 'administrator-readonly') {
       throw new Error('보호된 가계부는 가구원으로 로그인한 경우에만 열 수 있습니다.');
     }
@@ -39,7 +39,8 @@ function mapHouseholdSnapshot(docSnap: DocumentSnapshot<DocumentData>): Househol
     id: docSnap.id,
     protectedHome: data.encryptionVersion === 1,
     ...(data.devicePilot === true && data.encryptionVersion === 1
-      ? { devicePilot: true } : {}),
+      ? { devicePilot: true, ...(scope?.memberId && data.androidBalance?.viewerMemberId === scope.memberId
+        ? { androidBalanceViewerId: scope.memberId } : {}) } : {}),
     name: data.name,
     createdAt: timestampToDate(data.createdAt) || new Date(),
     defaultCategoryKey: data.defaultCategoryKey,

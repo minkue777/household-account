@@ -188,6 +188,71 @@ async function readyForImmediateCapture() {
   return { ...fixture, rows, decode, root, connect, inboxPage, retryNotifications };
 }
 
+describe("지정된 가구원에게만 보내는 안드로이드 경기지역화폐 잔액", () => {
+  async function routed() {
+    const fixture = await readyForImmediateCapture();
+    const { root, memory, context, submitAndroidRawNotification } = fixture;
+    const house = root.slice(0, -1);
+    const route = (sourceMemberId: string) => memory.seed(house, { ...memory.document(house),
+      androidBalance: { sourceMemberId, viewerMemberId: "viewer" } });
+    route("member");
+    memory.seed(root + "members/viewer", { householdId: id, memberId: "viewer", lifecycleState: "active" });
+    const sendBalance = (observationId: string, balance: string, seconds: number, title = "잔액 안내") =>
+      submitAndroidRawNotification.run({ ...raw, observationId, packageName: "gov.gyeonggi.ggcard", notification: {
+        postedAt: new Date(Date.now() + seconds * 1000).toISOString(), title,
+        textLines: ["테스트약국", "희망화성지역화폐_민트 총 보유 잔액 " + balance + "원"],
+      } }, context);
+    return { ...fixture, sendBalance, route, path: root + "localCurrencyBalances/android-viewer" };
+  }
+
+  it("아이폰이 먼저 등록한 결제와 중복이어도 안드로이드 잔액만 기기 공개키로 보관한다", async () => {
+    const { shortcut, path, memory, rows, sendBalance, decode, unavailable } = await routed();
+    await expect(shortcut("[카드알림]\n결제 완료 3,500원\n테스트약국\n희망화성지역화폐 총 보유 잔액 50,000원"))
+      .resolves.toMatchObject({ status: 204 });
+    expect(memory.document(path)).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+    await sendBalance("android", "96,500", 0, "결제 완료 3,500원");
+    expect(rows()).toHaveLength(1);
+    expect(memory.document(path)).toEqual({ householdId: id, updatedAt: new Date(),
+      lastObservationId: "android", privateFieldsV1: { balanceInWon: expect.any(String) } });
+    expect(decode(path)).toMatchObject({ balanceInWon: 96500 });
+    await shortcut("[카드알림]\n결제 완료 1,000원\n테스트카페\n희망화성지역화폐 총 보유 잔액 49,000원", "ios-next");
+    expect(decode(path)).toMatchObject({ balanceInWon: 96500 });
+    await sendBalance("cancel", "100,000", 1, "결제 취소 3,500원");
+    expect(decode(path)).toMatchObject({ balanceInWon: 100000 });
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("시각 역전·재전송·불완전한 알림은 무시하고 0원 안내도 지출 없이 반영한다", async () => {
+    const { sendBalance, path, memory, root, rows, decode, unavailable } = await routed();
+    await sendBalance("latest", "1,234", 0);
+    const first = memory.document(path);
+    expect(decode(path)).toMatchObject({ balanceInWon: 1234 });
+    await sendBalance("late", "8,765", -3);
+    await sendBalance("latest", "1,234", 0);
+    await sendBalance("invalid", "1,2", 1);
+    await sendBalance("promotion", "2,000", 2, "(광고) 혜택 안내");
+    await sendBalance("future", "3,456", 86400);
+    expect(memory.document(path)).toEqual(first);
+    await sendBalance("empty", "0", 3);
+    expect(decode(path)).toMatchObject({ balanceInWon: 0 });
+    expect(memory.documentsInCollection(root + "localCurrencyBalances")).toHaveLength(1);
+    expect(rows()).toHaveLength(0);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("발신 가구원이 다르거나 수신자가 탈퇴하면 잔액을 남기지 않는다", async () => {
+    const { sendBalance, path, route, memory, root } = await routed();
+    route("other");
+    await sendBalance("other", "3,456", 0);
+    expect(memory.document(path)).toBeUndefined();
+    route("member");
+    memory.seed(root + "members/viewer", { householdId: id, memberId: "viewer", lifecycleState: "removed" });
+    await sendBalance("removed", "3,455", 1);
+    expect(memory.document(path)).toBeUndefined();
+  });
+});
+
 describe("기기 방문 후 공개키만으로 처리하는 결제", () => {
   it("앱을 닫은 동안 승인·분류·상세 알림을 끝내고 기기에서 같은 지출을 다시 만들지 않는다", async () => {
     const { shortcut, memory, root, rows, decode, send, inboxPage, unavailable } = await readyForImmediateCapture();

@@ -7,7 +7,9 @@ const marker = Buffer.from("hca-x25519-v1!!!");
 export type QuickEditGrant = {
   token: string; uid: string; memberId: string; membershipGeneration: string; transactionId: string;
 };
-const writers = new WeakMap<Transaction, { householdId: string; publicKey: string; grant?: QuickEditGrant }>();
+const writers = new WeakMap<Transaction, {
+  householdId: string; publicKey: string; grant?: QuickEditGrant; balancePath?: string;
+}>();
 
 /** 회원과 가구 수신 공개키를 확인한 결제 트랜잭션만 새 문서를 봉인할 수 있습니다. */
 export function enableCaptureWrites(tx: Transaction, householdId: string, publicKey: string, grant?: QuickEditGrant) {
@@ -18,6 +20,12 @@ export function enableCaptureWrites(tx: Transaction, householdId: string, public
   writers.set(tx, { householdId, publicKey, grant });
 }
 
+// 잔액 덮어쓰기는 수신자를 확인한 별도 트랜잭션의 문서 한 건에 한정합니다.
+export function enableAndroidBalanceWrite(tx: Transaction, householdId: string, publicKey: string, viewer: string) {
+  enableCaptureWrites(tx, householdId, publicKey);
+  writers.get(tx)!.balancePath = `households/${householdId}/localCurrencyBalances/android-${viewer}`;
+}
+
 export function captureWriteKey(tx: Transaction | undefined, id: string, path: string, mode: string) {
   const writer = tx && writers.get(tx);
   if (!writer) return;
@@ -25,7 +33,10 @@ export function captureWriteKey(tx: Transaction | undefined, id: string, path: s
   const local = root === "households" && owner === id && !!doc && extra === undefined;
   const target = local && ["ledgerTransactions", "captureRecords", "ledgerDedupKeys"].includes(collection);
   const receipt = /^commandReceipts\/payment-capture-ledger\/receipts\/[^/]+$/.test(path);
-  if (!usesDeviceKey(id) || writer.householdId !== id || mode !== "create" || !(target || receipt)) {
+  const permitted = writer.balancePath
+    ? mode === "set" && path === writer.balancePath && local
+    : mode === "create" && (target || receipt);
+  if (!usesDeviceKey(id) || writer.householdId !== id || !permitted) {
     throw new Error("PRIVATE_CAPTURE_SCOPE_INVALID");
   }
   const grant = writer.grant;

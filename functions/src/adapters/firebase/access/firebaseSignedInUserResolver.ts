@@ -16,6 +16,7 @@ export interface SignedInUserHouseholdView {
   readonly createdAt: string;
   readonly protectedHome: boolean;
   readonly devicePilot?: boolean;
+  readonly androidBalanceViewerId?: string;
   readonly defaultCategoryKey?: string;
   readonly categoryCatalogVersion?: number;
   readonly homeSummaryConfigVersion?: number;
@@ -88,6 +89,7 @@ function isoDate(value: unknown): string | undefined {
 
 function householdView(
   householdId: string,
+  memberId: string,
   data: FirebaseFirestore.DocumentData | undefined,
 ): SignedInUserHouseholdView | undefined {
   const name = stringField(data, "name");
@@ -133,7 +135,8 @@ function householdView(
     createdAt,
     protectedHome: data.encryptionVersion === 1,
     ...(data.devicePilot === true && data.encryptionVersion === 1
-      ? { devicePilot: true } : {}),
+      ? { devicePilot: true, ...(data.androidBalance?.viewerMemberId === memberId
+        ? { androidBalanceViewerId: memberId } : {}) } : {}),
     ...(defaultCategoryKey === undefined ? {} : { defaultCategoryKey }),
     categoryCatalogVersion: Number.isInteger(data.categoryCatalogVersion) ? data.categoryCatalogVersion : 0,
     homeSummaryConfigVersion: Number.isInteger(data.homeSummaryConfigVersion) ? data.homeSummaryConfigVersion : 0,
@@ -205,7 +208,7 @@ export async function resolveFirebaseSignedInUser(
 
   const membershipData = canonicalMembership.data();
   const memberData = member.data();
-  const resolvedHousehold = householdView(householdId, household.data());
+  const resolvedHousehold = householdView(householdId, memberId, household.data());
   if (
     !canonicalMembership.exists ||
     membershipData?.lifecycleState !== "active" ||

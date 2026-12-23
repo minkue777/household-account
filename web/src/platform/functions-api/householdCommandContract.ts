@@ -220,6 +220,7 @@ export interface HouseholdCommandResults {
           categoryCatalogVersion?: number;
           protectedHome?: boolean;
           devicePilot?: boolean;
+          androidBalanceViewerId?: string;
           initializationStatus?: 'pending' | 'failed' | 'completed';
           homeSummaryConfig?: {
             leftCard: string;

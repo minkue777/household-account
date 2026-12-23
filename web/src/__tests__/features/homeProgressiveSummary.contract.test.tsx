@@ -70,6 +70,26 @@ describe('요약 카드의 준비·실패·값 표시 계약', () => {
     expect(card('7월 지출').getByText('조회 실패')).toHaveTextContent(/^조회 실패$/);
   });
 
+  test('개인 잔액은 지출 홈 왼쪽만 바꾸고 0원도 유지한다', () => {
+    const props = {
+      currentYear: 2026, currentMonth: 7, yearlySpent: 0, transactionType: 'expense' as const,
+      summaryConfig: { leftCard: 'monthlySpent', rightCard: 'monthlyRemainingBudget' } as const,
+      expenses: [expense],
+    };
+    const { rerender } = render(<BalanceCards {...props} androidBalance={98000} />);
+    expect(card('지역화폐 잔액').getByText('98,000')).toHaveTextContent('98,000원');
+    expect(card('7월 잔여 예산').getByText('100')).toBeInTheDocument();
+    expect(screen.queryByText('7월 지출')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    rerender(<BalanceCards {...props} androidBalance={0} />);
+    expect(card('지역화폐 잔액').getByText('0')).toHaveTextContent('0원');
+    rerender(<BalanceCards {...props} />);
+    expect(card('7월 지출').getByText('100')).toBeInTheDocument();
+    rerender(<BalanceCards {...props} transactionType="income" androidBalance={98000} />);
+    expect(screen.queryByText('지역화폐 잔액')).not.toBeInTheDocument();
+    expect(screen.getByText('7월 수입')).toBeInTheDocument();
+  });
+
   test('월 이동 중 수입 상세를 빈 내역으로 열지 않고 확인된 0원은 열 수 있다', () => {
     const onMonthlyIncomeClick = jest.fn();
     const props = {

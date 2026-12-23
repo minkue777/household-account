@@ -1,5 +1,7 @@
 import { v1ReceiptSuffix } from "./captureSubmissionApplication";
 import { buildNotificationEnvelope } from "../domain/policies/buildNotificationEnvelope";
+import { androidGyeonggiBalance } from "../domain/parsers/localCurrencyProviderParsers";
+import { isPaymentPromotion } from "../domain/parsers/paymentMessageParser";
 import { parseCityGasNotification } from "../domain/policies/parseCityGasBill";
 import { KAKAO_TALK_FINANCIAL_SOURCE } from "../domain/policies/kakaoTalkPaymentKindPolicy";
 import type { AndroidProviderParseResult } from "../domain/model/androidProviderParser";
@@ -33,6 +35,9 @@ export interface AndroidRawNotificationSubmissionDependencies {
   readonly registry?: readonly AndroidPaymentSourceRegistryEntry[];
   readonly configurationPrefetch?: CaptureConfigurationPrefetchPort;
   readonly exchangeRates?: PaymentExchangeRatePort;
+  readonly saveAndroidBalance?: (
+    actor: SubmitAndroidRawNotificationCommand["actor"], observationId: string, postedAt: string, balanceInWon: number,
+  ) => Promise<void>;
 }
 
 function terminalIgnored(observationId: string): CaptureSubmissionOutcome {
@@ -262,9 +267,34 @@ class DefaultAndroidRawNotificationSubmissionApplication
       result,
       this.dependencies.payloads,
     );
-    if (parsed === undefined) {
-      return terminalIgnored(command.input.observationId);
+    const currency = parsed?.envelope.paymentObservation?.localCurrencyType;
+    const balanceNotice = result.kind === "Ignored" && result.notice?.kind === "information"
+      && result.notice.reason === "local-currency";
+    const sourceText = (currency || balanceNotice) && buildNotificationEnvelope({
+      ...command.input.notification, packageName: command.input.packageName,
+    });
+    const text = sourceText && sourceText.kind === "Built" ? sourceText.envelope.parseText : undefined;
+    const suffix = currency && text ? v1ReceiptSuffix(text, currency) : undefined;
+    const { actor, input } = command;
+    const outcome = parsed
+      ? await this.submitPayment(command, parsed, suffix, foreignPayment)
+      : terminalIgnored(input.observationId);
+    // 거래 중복이나 잔액 전용 안내도 실제 지갑의 최신 잔액일 수 있습니다.
+    // 구형 봉투나 단축어는 이 원문 접수 경로를 이용하지 않습니다.
+    if (outcome.kind === "success" && source.localCurrencyType === "gyeonggi" && text
+        && this.dependencies.saveAndroidBalance && !isPaymentPromotion(text)) {
+      const balance = androidGyeonggiBalance(source.packageName, text);
+      if (balance !== undefined) {
+        await this.dependencies.saveAndroidBalance(actor, input.observationId, input.notification.postedAt, balance);
+      }
     }
+    return outcome;
+  }
+
+  private submitPayment(
+    command: SubmitAndroidRawNotificationCommand, parsed: ParsedAndroidCapture,
+    suffix: string | undefined, foreignPayment: ForeignPayment | undefined,
+  ) {
     if (
       parsed.envelope.paymentObservation !== undefined &&
       command.actor.householdId !== undefined &&
@@ -275,11 +305,6 @@ class DefaultAndroidRawNotificationSubmissionApplication
         actingMemberId: command.actor.actingMemberId,
       });
     }
-    const currency = parsed.envelope.paymentObservation?.localCurrencyType;
-    const sourceText = currency && buildNotificationEnvelope({
-      ...command.input.notification, packageName: command.input.packageName,
-    });
-    const suffix = currency && sourceText?.kind === "Built" ? v1ReceiptSuffix(sourceText.envelope.parseText, currency) : undefined;
     return this.dependencies.submissions.submit({
       ...(suffix ? { v1ReceiptSuffix: suffix } : {}),
       actor: command.actor,

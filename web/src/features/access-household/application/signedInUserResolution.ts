@@ -13,7 +13,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function decodeHousehold(
   value: unknown,
-  householdId: string
+  householdId: string,
+  memberId: string,
 ): MembershipFoundResolution['household'] {
   if (
     !isRecord(value)
@@ -66,6 +67,8 @@ function decodeHousehold(
     // 이전 배포의 미등록 표시도 같은 가구로 복원해 첫 조회부터 기기에서 엽니다.
     ...(value.protectedHome === true && (value.devicePilot === true ||
       (isRecord(value.devicePilot) && value.devicePilot.keyId === null)) ? { devicePilot: true } : {}),
+    ...(value.protectedHome === true && value.devicePilot === true && value.androidBalanceViewerId === memberId
+      ? { androidBalanceViewerId: memberId } : {}),
     ...(typeof value.defaultCategoryKey === 'string'
       ? { defaultCategoryKey: value.defaultCategoryKey }
       : {}),
@@ -113,7 +116,7 @@ export function decodeSignedInUserResolution(value: unknown): SignedInUserResolu
   ) {
     return undefined;
   }
-  const household = decodeHousehold(value.household, membership.householdId);
+  const household = decodeHousehold(value.household, membership.householdId, membership.memberId);
   return {
     kind: 'membership-found',
     membership: {

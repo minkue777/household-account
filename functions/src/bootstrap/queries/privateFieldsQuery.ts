@@ -5,6 +5,8 @@ import { openMemberFields } from "../../adapters/firebase/privacy/householdPriva
 import { requirePrivateReadActor, HouseholdQueryRejection, type HouseholdQueryHandler } from "./householdQuery";
 
 function memberReadPath(path: string, householdId: string): boolean {
+  // 개인용 안드로이드 잔액은 지정된 가구원의 기기에서만 엽니다.
+  if (path.startsWith(`households/${householdId}/localCurrencyBalances/android-`)) return false;
   // 최상위 정기 지출·배당 문서는 openMemberFields가 가구 키와 원래 문서 경로로 검증합니다.
   return webReadablePrivatePath(path) && (path.startsWith("households/" + householdId + "/")
     || /^(?:recurring_expenses|dividend_events|dividend_snapshots)\/[^/]+$/.test(path));

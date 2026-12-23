@@ -138,6 +138,71 @@ describeWithFirestoreEmulator("서버 권위형 Firestore Rules", () => {
     }
   });
 
+  it("Android 잔액은 지정된 활성 가구원만 첫 알림 전과 후에 자기 문서 한 건을 읽는다", async () => {
+    const householdId = "balance-household";
+    const home = `households/${householdId}`;
+    const balances = home + "/localCurrencyBalances";
+    const target = balances + "/android-member-a";
+    const viewerPath = home + "/memberships/" + MEMBER_UID;
+    const household = { lifecycleState: "active", devicePilot: true, encryptionVersion: 1,
+      androidBalance: { viewerMemberId: "member-a" } };
+    const membership = { householdId, memberId: "member-a", principalUid: MEMBER_UID,
+      lifecycleState: "active", status: "active" };
+    const sealed = { householdId, updatedAt: new Date(), lastObservationId: "observation",
+      privateFieldsV1: { balanceInWon: Buffer.alloc(77, 7).toString("base64") } };
+    const seed = (path: string, data: Record<string, unknown>) =>
+      environment.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), path), data));
+    await environment.withSecurityRulesDisabled(context => deleteDoc(doc(context.firestore(), target)));
+    await seed(home, household);
+    await seed(viewerPath, membership);
+    await seed(home + "/memberships/" + OTHER_UID, { ...membership, memberId: "member-b", principalUid: OTHER_UID });
+    const viewer = environment.authenticatedContext(MEMBER_UID).firestore();
+    const other = environment.authenticatedContext(OTHER_UID).firestore();
+    const admin = environment.authenticatedContext("outside", { systemAdmin: true }).firestore();
+    const own = doc(viewer, target);
+    expect((await assertSucceeds(getDoc(own))).exists()).toBe(false);
+    await assertFails(getDoc(doc(other, target)));
+    await assertFails(getDoc(doc(admin, target)));
+    await assertFails(setDoc(own, sealed));
+
+    await seed(target, sealed);
+    await assertSucceeds(getDoc(own));
+    await assertSucceeds(getDoc(doc(environment.authenticatedContext(MEMBER_UID, { systemAdmin: true }).firestore(), target)));
+    await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), target)));
+    await assertFails(getDoc(doc(admin, target)));
+    await assertFails(getDoc(doc(other, target)));
+    await assertFails(getDoc(doc(other, balances + "/android-member-b")));
+    await assertFails(getDoc(doc(viewer, balances + "/android-member-b")));
+    await assertFails(getDoc(doc(viewer, balances + "/gyeonggi")));
+    await assertFails(getDocs(collection(viewer, balances)));
+    await assertFails(updateDoc(own, { updatedAt: new Date() }));
+    await assertFails(deleteDoc(own));
+
+    for (const invalid of [
+      { householdId: OTHER_HOUSEHOLD_ID }, { balanceInWon: 5000 }, { balance: 5000 },
+      { privateFieldsV1: { balanceInWon: 5000 } }, { privateFieldsV1: { balanceInWon: "5000" } },
+      { privateFieldsV1: { ...sealed.privateFieldsV1, extra: 5000 } },
+    ]) {
+      await seed(target, { ...sealed, ...invalid });
+      await assertFails(getDoc(own));
+    }
+    await seed(target, sealed);
+    for (const invalid of [
+      { lifecycleState: "removed" }, { status: "removed" }, { removedAt: new Date() }, { memberId: "member-b" },
+      { householdId: OTHER_HOUSEHOLD_ID }, { principalUid: OTHER_UID },
+    ]) {
+      await seed(viewerPath, { ...membership, ...invalid });
+      await assertFails(getDoc(own));
+    }
+    await seed(viewerPath, membership);
+    for (const invalid of [
+      { devicePilot: false }, { encryptionVersion: 0 }, { lifecycleState: "deleted" },
+      { androidBalance: { viewerMemberId: "member-b" } }, { androidBalance: null },
+    ]) {
+      await seed(home, { ...household, ...invalid });
+      await assertFails(getDoc(own));
+    }
+  });
 
   it("보호 가구의 일반·구형·컬렉션 그룹 조회는 관리자에게도 현재 가구원 자격을 요구한다", async () => {
     const id = "household-private";
