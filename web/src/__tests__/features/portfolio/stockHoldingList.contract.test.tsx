@@ -85,6 +85,24 @@ describe('StockHoldingList 수동 보유 항목 수정 계약', () => {
     mockedGetDividendProjection.mockReturnValue(new Promise(() => {}));
   });
 
+  test.each([
+    ['bond', '테스트생명보험(후)', '보험'],
+    ['manual', '연금보험', '보험'],
+    ['bond', '보험사 채권', '채권'],
+    ['manual', '기타 보유 자산', '수동'],
+    ['cash', '계좌 예수금', '예수금'],
+  ] as const)('%s로 저장된 %s의 목록과 편집에서 %s 분류를 표시한다', (holdingType, stockName, label) => {
+    const holding = { ...legacyCashHolding(), holdingType, stockName };
+    render(<StockHoldingList holdings={[holding]} isLoading={false} isRefreshing={false} onRefresh={jest.fn()} assetId="asset-1" />);
+    const row = screen.getByRole('button', { expanded: false });
+    expect(within(row).getByText(label)).toBeVisible();
+    fireEvent.click(row);
+    const editor = screen.getByRole('button', { expanded: true });
+    expect(within(editor).getByText(label)).toBeVisible();
+    expect(editor).toHaveTextContent(/평가금액\s*1,000,000원/);
+    expect(screen.getByLabelText('금액')).toHaveValue('1,000,000');
+  });
+
   test('미국 주식 수량만 바꾸면 화면에서 원 단위로 보인 소수 평단은 원본 그대로 저장한다', async () => {
     const stock = { ...stockHolding(), market: 'US' as const, stockCode: 'MSFT', stockName: '미국 종목',
       avgPrice: 12345.6789, currentPrice: 10000 };

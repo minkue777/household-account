@@ -85,18 +85,13 @@ interface HoldingEditorCardProps {
   onSave: () => void;
 }
 
-function getHoldingTypeLabel(holding: StockHolding) {
-  const holdingType = holding.holdingType;
-
-  if (holdingType === 'bond') {
-    return '채권';
+function getHoldingTypeLabel({ holdingType, stockName }: StockHolding) {
+  if (holdingType === 'cash') return '예수금';
+  // 구버전은 예수금 이외의 수동 항목을 모두 bond로 저장했습니다.
+  if ((holdingType === 'bond' || holdingType === 'manual') && /보험(?:\s*\(후\))?\s*$/.test(stockName)) {
+    return '보험';
   }
-
-  if (holdingType === 'cash') {
-    return '예수금';
-  }
-
-  return '수동';
+  return holdingType === 'bond' ? '채권' : '수동';
 }
 
 export function HoldingSummaryCard({ holding, onOpen, children }: HoldingSummaryCardProps) {
