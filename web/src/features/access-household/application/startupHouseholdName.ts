@@ -43,6 +43,7 @@ function prepareStartupScreen(readMode: () => string, readName: () => string): v
   const name = readName();
   if (name) screen.setAttribute('data-startup-name', name);
   if ((navigator as Navigator & { standalone?: boolean }).standalone) {
+    if (name) screen.querySelector('.startup-iphone-poster')?.setAttribute('data-startup-name', name);
     screen.setAttribute('data-startup-ios', '');
   }
 }

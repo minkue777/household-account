@@ -57,8 +57,8 @@ const iphoneScreens = [
 // 0 또는 980이어도 창 크기가 확정될 때 CSS가 다시 평가됩니다.
 const iphoneStartupStyles = iphoneScreens.map(({ width, height, media, href }) =>
   `@media ${media} and (width: ${width}px) and (min-height: ${Math.ceil(height * .88)}px) {` +
-    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}")}` +
-    `[data-startup-ios][data-startup-name]::after{content:attr(data-startup-name)}` +
+    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-poster:url("${href}");--startup-effect-layer:2}` +
+    `[data-startup-ios] .startup-iphone-poster{display:block}` +
   `}`
 ).join('')
 
@@ -77,6 +77,9 @@ export default function RootLayout({
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-pajamas-apple-touch.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
         <style dangerouslySetInnerHTML={{ __html: iphoneStartupStyles }} />
+        {iphoneScreens.map(({ media, href }) => (
+          <link key={href} rel="preload" as="image" href={href} media={`${media} and (display-mode: standalone)`} />
+        ))}
         {iphoneScreens.map(({ media, href }) => (
           <link key={href} rel="apple-touch-startup-image" media={media} href={href} />
         ))}

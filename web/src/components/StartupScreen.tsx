@@ -19,9 +19,9 @@ export default function StartupScreen() {
   return (
     <div role="status" aria-busy="true" data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center overflow-hidden p-6">
       <div className="startup-sky-edge" aria-hidden="true" />
+      <div className="startup-iphone-poster" aria-hidden="true" data-startup-name={householdName || undefined} suppressHydrationWarning />
       <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: STARTUP_DISPLAY_SCRIPT }} />
       <div className="startup-village" aria-hidden="true" />
-      <div aria-hidden="true" className="startup-iphone-subtitle" />
       <div className="startup-brand flex max-w-full flex-col items-center text-center">
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         <p className="startup-subtitle order-3">가계부 · 자산관리</p>

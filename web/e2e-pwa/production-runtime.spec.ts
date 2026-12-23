@@ -32,7 +32,7 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     await page.reload({ waitUntil: 'commit' });
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
     await expect(startup.locator('.startup-sky-edge')).toBeHidden();
-    await expect(startup.locator('.startup-iphone-subtitle')).toBeHidden();
+    await expect(startup.locator('.startup-iphone-poster')).toBeHidden();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
@@ -123,7 +123,15 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       await page.route('**/*.js*', route => route.abort());
       const missingPoster = initialWidth === 0;
       if (missingPoster) await page.route('**/launch/brand-*.jpg', route => route.abort());
-      await page.goto('/');
+      // 웹 그림이 뒤늦게 완성될 때 시작 그림이나 가구명이 한 프레임이라도 교체되면 안 됩니다.
+      const delayArtwork = initialWidth === 980;
+      let releaseArtwork!: () => void;
+      const held = new Promise<void>(resolve => { releaseArtwork = resolve; });
+      if (delayArtwork) await page.route('**/*.webp', async route => {
+        await held;
+        await route.continue();
+      });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
       const root = page.locator('[data-startup-ios]');
       await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
       await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
@@ -138,6 +146,23 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
         await expect(sky).toHaveCSS('background-position-y', `${-offset}px, ${-offset}px`);
       };
       await checkSky(inset);
+      const poster = root.locator('.startup-iphone-poster');
+      await expect(poster).toHaveCSS('background-image', /launch\/brand-v2-1179x2556\.jpg/);
+      if (delayArtwork) {
+        await expect(poster).toHaveAttribute('data-startup-name', '한 줄로 보여야 하는 아주 긴 가구 이름');
+        await page.evaluate(async () => {
+          const image = new Image();
+          image.src = '/launch/brand-v2-1179x2556.jpg';
+          await image.decode();
+        });
+        await expect(root.locator('img')).toHaveJSProperty('naturalWidth', 0);
+        const before = await page.screenshot({ scale: 'device' });
+        releaseArtwork();
+        await page.waitForLoadState('load');
+        await expect(root.locator('img')).toHaveJSProperty('naturalWidth', 1345);
+        expect((await page.screenshot({ scale: 'device' })).equals(before)).toBe(true);
+      }
+      await page.waitForLoadState('load');
       // DOM 위치가 같아도 기기 글꼴로 다시 그리면 글자 폭과 획이 달라집니다.
       // 상태 표시줄 유무에 따라 실제 화면의 밝은 글자 픽셀을 시작 그림과 대조합니다.
       const frame = await page.screenshot({ scale: 'device' });

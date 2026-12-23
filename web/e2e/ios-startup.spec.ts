@@ -639,11 +639,15 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect.poll(() => heldParserResponses).toBe(1);
         await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
         const startup = restarted.locator('[data-startup-ios]');
-        await expect(startup).toHaveCSS('background-image', /launch\/brand-v2-1170x2532\.jpg/);
+        const poster = startup.locator('.startup-iphone-poster');
+        const posterUrl = /launch\/brand-v2-1170x2532\.jpg/;
+        await expect(poster).toBeVisible();
+        await expect(poster).toHaveCSS('background-image', posterUrl);
+        const initialPoster = await poster.elementHandle();
         await expect(startup).toHaveAttribute('data-startup-name', householdName);
-        const posterTitle = await startup.evaluate(screen => {
-          const title = getComputedStyle(screen, '::after');
-          return { content: title.content, background: title.backgroundImage, top: parseFloat(title.top) / screen.clientHeight };
+        const posterTitle = await poster.evaluate(element => {
+          const title = getComputedStyle(element, '::after');
+          return { content: title.content, background: title.backgroundImage, top: parseFloat(title.top) / element.parentElement!.clientHeight };
         });
         expect(posterTitle.content).toContain(householdName);
         expect(posterTitle.background).toContain('data:image/webp');
@@ -658,6 +662,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
         await expect(startup).not.toHaveAttribute('data-startup-name');
+        await expect(poster).toHaveAttribute('data-startup-name', householdName);
+        await expect(poster).toHaveCSS('background-image', posterUrl);
         await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
         await expect(restarted.locator('.startup-subtitle')).toBeVisible();
         await expect(restarted.locator('.startup-illustration-frame')).toBeVisible();
@@ -709,6 +715,9 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(restarted.getByRole('status').getByText('가계부 · 자산관리')).toBeVisible();
         await restarted.evaluate(() => document.fonts.ready);
         expect(await firstScreen!.evaluate(node => node.isConnected)).toBe(true);
+        expect(await initialPoster!.evaluate(node => node.isConnected)).toBe(true);
+        await expect(poster).toHaveCSS('background-image', posterUrl);
+        expect(await poster.evaluate(element => getComputedStyle(element, '::after').content)).toBe(posterTitle.content);
         expect(await firstTitle!.evaluate(node => node.isConnected)).toBe(true);
         expect(await titleGeometry()).toEqual(beforeFonts);
         const artwork = restarted.getByRole('status').locator('img');
