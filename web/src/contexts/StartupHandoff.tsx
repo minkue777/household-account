@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import StartupScreen from '@/components/StartupScreen';
 import { isAndroidHostAvailable, requestAndroidHost } from '@/platform/android-host/androidHostBridge';
@@ -18,6 +18,13 @@ export function StartupHandoff({ children }: { children: React.ReactNode }) {
   // 홈에서는 인증과 원장 조회가 서로 다른 컴포넌트에서 이어집니다.
   // 두 단계가 교대해도 같은 그림과 애니메이션을 유지합니다.
   const shared = pathname === '/' || pathname === '/income';
+
+  // 설치 앱의 첫 HTML부터 지정한 상태 표시줄 색은 시작 그림에만 사용합니다.
+  useLayoutEffect(() => {
+    if (!complete && document.querySelector('[data-startup-ios]')) return;
+    const theme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media="(display-mode: standalone)"]');
+    if (theme) theme.content = '#ffffff';
+  }, [complete]);
 
   const scheduleCheck = useCallback(() => {
     if (!mounted.current || complete) return;

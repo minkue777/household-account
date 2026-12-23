@@ -35,7 +35,10 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#ffffff',
+  themeColor: [
+    { media: '(display-mode: standalone)', color: '#061944' },
+    { media: 'not all and (display-mode: standalone)', color: '#ffffff' },
+  ],
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -53,6 +56,10 @@ const iphoneScreens = [
   href: `/launch/brand-v2-${width * scale}x${height * scale}.jpg`,
 }))
 
+// WebKit은 외부 CSS를 받기 전까지 뒤따르는 <style>도 보류합니다.
+// 설치 앱에서만 첫 문서에 밤하늘색을 칠하고, 이후에는 globals.css가 결정합니다.
+const initialCanvas = 'var(--page-canvas, if(media(display-mode: standalone): #061944; else: transparent))'
+
 // 상태 표시줄이 자리 잡는 동안 웹 창 크기가 바뀌어도 iOS가 선택한 그림과
 // 같은 기기 규격을 유지합니다. 창 높이로 다시 맞추면 달과 썰매가 아래로 밀립니다.
 const iphoneStartupStyles = iphoneScreens.map(({ height, media, href }) =>
@@ -68,7 +75,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="ko" className={startupFont.variable}>
+    <html lang="ko" className={startupFont.variable} style={{ backgroundColor: initialCanvas }}>
       <head>
         {/* CSS가 도착하기 전에 현재 화면에 필요한 겨울 배경 한 장만 요청합니다. */}
         <link rel="preload" as="image" href={startupNight.src} media="(aspect-ratio < 2/3)" />
@@ -78,7 +85,7 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
         <style dangerouslySetInnerHTML={{ __html: iphoneStartupStyles }} />
         {iphoneScreens.map(({ media, href }) => (
-          <link key={href} rel="preload" as="image" href={href} media={`${media} and (display-mode: standalone)`} />
+          <link key={href} rel="preload" as="image" fetchPriority="high" href={href} media={`${media} and (display-mode: standalone)`} />
         ))}
         {iphoneScreens.map(({ media, href }) => (
           <link key={href} rel="apple-touch-startup-image" media={media} href={href} />

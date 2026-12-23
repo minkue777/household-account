@@ -640,6 +640,10 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
         const startup = restarted.locator('[data-startup-ios]');
         const poster = startup.locator('.startup-iphone-poster');
+        const theme = restarted.locator('meta[name="theme-color"][media="(display-mode: standalone)"]');
+        await expect(theme).toHaveAttribute('content', '#061944');
+        await expect(restarted.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+        await expect(restarted.locator('body')).toHaveCSS('background-image', 'none');
         const posterUrl = /launch\/brand-v2-1170x2532\.jpg/;
         await expect(poster).toBeVisible();
         await expect(poster).toHaveCSS('background-image', posterUrl);
@@ -820,6 +824,9 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const frames = await restarted.evaluate(() => (window as typeof window & { homeStartupFrames: string[] }).homeStartupFrames);
         expect(frames, '인증 대기부터 첫 홈까지 빈 화면이나 다른 로딩 단계를 거치면 안 됩니다.').toEqual(['loading', 'home']);
         await expect(restarted.locator('.startup-sky-edge')).toHaveCount(0);
+        await expect(theme).toHaveAttribute('content', '#ffffff');
+        await expect(restarted.locator('html')).not.toHaveCSS('background-color', 'rgb(6, 25, 68)');
+        await expect(restarted.locator('body')).toHaveCSS('background-image', /gradient/);
         const allTitles = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         expect(Array.from(new Set(allTitles))).toEqual([householdName]);
         await expect(restarted.getByText('로딩중...', { exact: true })).toHaveCount(0);

@@ -17,6 +17,9 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     await page.goto('/', { waitUntil: 'commit' });
     const startup = page.locator('[data-startup-screen]');
     await expect(startup.getByRole('heading', { name: '모두의 가계부' })).toBeVisible();
+    await expect(page.locator('meta[name="theme-color"][media^="not all"]')).toHaveAttribute('content', '#ffffff');
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(page.locator('body')).toHaveCSS('background-image', /gradient/);
     await expect(startup).toHaveCSS('background-color', 'rgb(6, 25, 68)');
     for (const asset of ['startup-night.', 'startup-illustration.', '.js']) {
       await expect.poll(() => held.some(url => url.includes(asset))).toBe(true);
@@ -133,6 +136,13 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       });
       await page.goto('/', { waitUntil: 'domcontentloaded' });
       const root = page.locator('[data-startup-ios]');
+      await expect(page.locator('meta[name="theme-color"][media="(display-mode: standalone)"]')).toHaveAttribute('content', '#061944');
+      for (const selector of ['html', 'body']) {
+        const canvas = page.locator(selector);
+        await expect(canvas).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+        await expect(canvas).toHaveCSS('background-image', 'none');
+        await expect(canvas).toHaveCSS('transition-duration', '0s');
+      }
       await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
       await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
       await expect(root).toHaveCSS('height', '852px');

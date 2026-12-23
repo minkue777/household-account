@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 첫 HTML에서 이어받은 배경은 iPhone의 시작 그림과 함께 해제합니다. */
+html { --page-canvas: transparent; }
+html:has([data-startup-ios]) {
+  --page-canvas: #061944;
+  color-scheme: dark;
+}
+body:has([data-startup-ios]) {
+  background: #061944;
+  transition: none;
+}
+
 [data-startup-screen] {
   z-index: 60;
   --startup-height: 100dvh;
