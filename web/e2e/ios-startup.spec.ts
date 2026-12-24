@@ -371,6 +371,10 @@ test.describe('첫 홈 별도 서버 조회', () => {
     try {
       await page.goto('/', { waitUntil: 'commit' });
       await expect.poll(() => held).toBeGreaterThan(0);
+      // 좌표 조회나 캡처를 먼저 하면 검사 자체가 WebKit의 첫 배치를 실행합니다.
+      await expect.poll(() => page.evaluate(() =>
+        document.querySelector('.startup-iphone-poster')?.checkVisibility()
+      )).toBe(true);
       const poster = page.locator('.startup-iphone-poster');
       await expect(poster).toBeVisible();
       await expect(poster).toHaveAttribute('data-startup-name', '다솜바다네');

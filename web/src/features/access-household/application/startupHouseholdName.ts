@@ -59,6 +59,9 @@ function prepareStartupScreen(readMode: () => string, readName: () => string, in
     } catch {
       // 저장된 여백이 없어도 이름과 그림은 그대로 표시합니다.
     }
+    // WebKit은 다음 스크립트가 스타일을 기다릴 때 첫 배치도 미룰 수 있습니다.
+    // 가구명과 여백까지 정한 뒤 한 번만 배치를 확정해 포스터를 바로 그리게 합니다.
+    screen.getBoundingClientRect();
   }
 }
 
