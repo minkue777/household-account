@@ -96,6 +96,40 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
   }
 });
 
+test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱은 시작 그림을 정지 상태로 유지하고 일반 탭은 애니메이션을 재생한다', async ({ browser, baseURL }) => {
+  for (const standalone of [true, false]) {
+    const page = await browser.newPage({
+      ...devices['iPhone 13'], baseURL, serviceWorkers: 'block', reducedMotion: 'no-preference',
+    });
+    try {
+      await page.addInitScript(value => {
+        Object.defineProperty(navigator, 'standalone', { value });
+      }, standalone);
+      await page.route('**/*.js*', route => route.abort());
+      await page.goto('/');
+      const startup = page.locator('[data-startup-mode="brand"]');
+      const effects = () => startup.evaluate(root => {
+        const village = root.querySelector('.startup-village')!;
+        const layers = [root, village].flatMap(node => ['::before', '::after']
+          .map(side => getComputedStyle(node, side).content));
+        const animations = root.getAnimations({ subtree: true }).map(item => (item as CSSAnimation).animationName);
+        return { layers, animations: animations.sort() };
+      });
+      if (standalone) {
+        await expect(startup.locator('.startup-iphone-poster')).toBeVisible();
+        await expect(startup.locator('.startup-dots')).toBeVisible();
+        expect(await effects()).toEqual({ layers: ['none', 'none', 'none', 'none'], animations: [] });
+      } else {
+        expect((await effects()).animations).toEqual([
+          'startup-comet', 'startup-pulse', 'startup-pulse', 'startup-pulse', 'startup-snow', 'village-glints', 'village-lights',
+        ]);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가구명이 달라도 시작 그림이 움직이지 않는다', async ({ browser, baseURL }) => {
   const screen = { width: 393, height: 852 };
   const positions = [];
