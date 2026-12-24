@@ -82,6 +82,8 @@ export default function RootLayout({
   return (
     <html lang="ko" className={startupFont.variable}>
       <head>
+        {/* 홈 빌드에서 이 짧은 규칙을 첫 리소스보다 앞에 둡니다. 본문이 열리면 기존 스타일이 이어받습니다. */}
+        <style data-startup-base="" media="(display-mode: standalone)">{':where(html){background-color:#061944;color-scheme:dark}'}</style>
         {iphoneScreens.map(({ media, href }) => (
           <link key={href} rel="preload" as="image" fetchPriority="high" href={href} media={`${media} and (display-mode: standalone)`} />
         ))}

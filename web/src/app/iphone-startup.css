@@ -10,7 +10,7 @@ body:has([data-startup-ios]) {
 /* 설치 앱의 내부 이동에는 밤하늘을 노출하지 않습니다. 새 실행은 iOS의 배경을 이어 씁니다. */
 @media (display-mode: standalone) {
   /* 첫 스크립트가 표시 모드를 결정하기 전 그림이 숨겨져 있어도 밝은 본문이 비치지 않습니다. */
-  :where(html), html:has([data-startup-mode="pending"]) {
+  html:has([data-startup-mode="pending"]) {
     background-color: #061944;
     color-scheme: dark;
   }

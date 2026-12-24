@@ -24,7 +24,13 @@ const firstPaint = head.replace(/<link rel="stylesheet"(?= href="\/_next\/static
 if (start < 0 || firstPaint === head || !html.slice(start).includes('link[data-startup-css]')) {
   throw new Error('STARTUP_STYLESHEET_CONTRACT_INVALID');
 }
-fs.writeFileSync(home, firstPaint + html.slice(start));
+// Next는 head에 선언한 배경보다 리소스 링크를 먼저 출력합니다.
+// HTML이 나뉘어 와도 WebKit이 첫 응답부터 설치 앱의 배경색을 알 수 있게 합니다.
+const baseStyle = firstPaint.match(/<style data-startup-base=""[^>]*>[^<]*<\/style>/)?.[0];
+const firstLink = firstPaint.indexOf('<link ');
+if (!baseStyle || firstLink < 0) throw new Error('STARTUP_BACKGROUND_MISSING');
+const earlyHead = firstPaint.replace(baseStyle, '').replace('<link ', baseStyle + '<link ');
+fs.writeFileSync(home, earlyHead + html.slice(start));
 const hashes = htmlFiles.flatMap(file => inlineScriptHashes(fs.readFileSync(file, 'utf8')));
 const headers = securityHeaders(hashes);
 if (headers[0].value.length > 14000) throw new Error('CSP_HEADER_TOO_LARGE');

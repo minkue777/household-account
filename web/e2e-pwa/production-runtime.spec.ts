@@ -96,6 +96,19 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
   }
 });
 
+test('[T-PWA-INSTALL-001] 홈 HTML의 첫 리소스 링크 전부터 설치 앱에 밤하늘 배경색을 적용한다', async ({ page, request }) => {
+  const html = await (await request.get('/')).text();
+  const firstLink = html.indexOf('<link ');
+  expect(firstLink).toBeGreaterThan(0);
+  const prefix = html.slice(0, firstLink);
+  // 데스크톱 브라우저에서 홈 화면 실행 조건만 바꾸고 실제 빌드의 첫 부분을 그대로 읽습니다.
+  await page.setContent(prefix.replaceAll('display-mode: standalone', 'display-mode: browser'));
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await page.setContent(prefix);
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
 test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱은 시작 그림을 정지 상태로 유지하고 일반 탭은 애니메이션을 재생한다', async ({ browser, baseURL }) => {
   for (const standalone of [true, false]) {
     const page = await browser.newPage({
