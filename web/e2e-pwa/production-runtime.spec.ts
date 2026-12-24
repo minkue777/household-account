@@ -158,12 +158,12 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
       };
       await checkSky(inset);
       const poster = root.locator('.startup-iphone-poster');
-      await expect(poster).toHaveCSS('background-image', /launch\/brand-v2-1179x2556\.jpg/);
+      await expect(poster).toHaveCSS('background-image', /launch\/brand-v3-1179x2556\.jpg/);
       if (delayArtwork) {
         await expect(poster).toHaveAttribute('data-startup-name', '한 줄로 보여야 하는 아주 긴 가구 이름');
         await page.evaluate(async () => {
           const image = new Image();
-          image.src = '/launch/brand-v2-1179x2556.jpg';
+          image.src = '/launch/brand-v3-1179x2556.jpg';
           await image.decode();
         });
         await expect(root.locator('img')).toHaveJSProperty('naturalWidth', 0);
@@ -192,7 +192,7 @@ test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가�
           return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         };
         const visible = await strip('data:image/png;base64,' + png, inset);
-        const original = fallback ? null : await strip(`/launch/brand-v2-${width}x${height}.jpg`, 0);
+        const original = fallback ? null : await strip(`/launch/brand-v3-${width}x${height}.jpg`, 0);
         let bright = 0, changed = 0;
         for (let i = 0; i < visible.length; i += 4) {
           if (visible[i] > 185) bright++;
@@ -458,20 +458,20 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
   expect(launches).toContainEqual({
     media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/brand-v2-1170x2532.jpg',
+    href: '/launch/brand-v3-1170x2532.jpg',
   });
   expect(launches).toHaveLength(14);
   await Promise.all(launches.map(async ({ href, media }) => {
     const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
     const size = `${width * scale}x${height * scale}.jpg`;
-    expect(href).toBe(`/launch/brand-v2-${size}`);
+    expect(href).toBe(`/launch/brand-v3-${size}`);
     const image = await request.get(href!);
     expect(image.ok()).toBe(true);
     expect(image.headers()['cache-control']).toContain('max-age=604800');
     expect(image.headers()['content-type']).toContain('image/jpeg');
     // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
     const background = await image.body();
-    for (const path of [`brand-${size}`, `santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
+    for (const path of [`brand-v2-${size}`, `brand-${size}`, `santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
       const legacy = await request.get(`/launch/${path}`, { maxRedirects: 0 });
       expect(legacy.status(), path).toBe(200);
       expect((await legacy.body()).equals(background), path).toBe(true);
@@ -490,6 +490,15 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
       canvas.height = height;
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(image, 0, 0);
+      // 시스템 글꼴로 내보낸 이전 그림은 부제가 화면 폭의 36%까지 늘어났습니다.
+      // Pretendard 580으로 실제 그린 글자의 양끝을 잽니다. 주변의 작은 별은 제외합니다.
+      const row = ctx.getImageData(0, height * .612, width, height * .038);
+      const columns: number[] = [];
+      for (let x = 0; x < width; x++) {
+        let ink = 0;
+        for (let y = 0; y < row.height; y++) if (row.data[4 * (y * width + x)] > 185) ink++;
+        if (ink >= 4) columns.push(x);
+      }
       const fraction = (x: number, y: number, w: number, h: number, red = false) => {
         const data = ctx.getImageData(width * x, height * y, width * w, height * h).data;
         let count = 0;
@@ -502,7 +511,8 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
       return {
         width, height, moon: ctx.getImageData(.72 * width, .16 * height, 1, 1).data[0],
         hat: fraction(.15, .23, .7, .18, true), title: fraction(.125, .54, .75, .07),
-        subtitle: fraction(.125, .615, .75, .04), dots: fraction(.4, .90, .2, .045),
+        subtitle: fraction(.125, .615, .75, .04), subtitleWidth: (columns[columns.length - 1] - columns[0]) / width,
+        dots: fraction(.4, .90, .2, .045),
       };
     }, href!);
     expect([scene.width, scene.height], href!).toEqual([width * scale, height * scale]);
@@ -510,6 +520,8 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
     expect(scene.hat, href!).toBeGreaterThan(.05);
     expect(scene.title, href!).toBeGreaterThan(.10);
     expect(scene.subtitle, href!).toBeGreaterThan(.015);
+    expect(scene.subtitleWidth, href!).toBeGreaterThan(.30);
+    expect(scene.subtitleWidth, href!).toBeLessThan(.33);
     expect(scene.dots, href!).toBeGreaterThan(.02);
   }
   expect((await request.get('/firebase-messaging-sw.js')).status()).toBe(404);

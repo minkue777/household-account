@@ -77,7 +77,7 @@ const nextConfig = {
   },
   async rewrites() {
     // 기존 홈 화면 아이콘이 시작 이미지를 다시 요청할 때도 같은 완성본을 제공합니다.
-    return ['santa', 'sled', 'night', 'brand-v2'].map(name => ({
+    return ['santa', 'sled', 'night', 'brand-v2', 'brand-v3'].map(name => ({
       source: `/launch/${name}-:size(\\d+x\\d+).jpg`,
       destination: '/launch/brand-:size.jpg',
     }));
@@ -87,7 +87,7 @@ const nextConfig = {
     return [
       // 버전이 붙은 공용 시작 그림은 다음 실행 시 부제 표시를 위해 다시 받아오지 않습니다.
       {
-        source: '/launch/brand-v2-:size(\\d+x\\d+).jpg',
+        source: '/launch/brand-v3-:size(\\d+x\\d+).jpg',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }],
       },
       {

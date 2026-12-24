@@ -3,22 +3,13 @@
 @tailwind utilities;
 
 /* 첫 HTML에서 이어받은 배경은 iPhone의 시작 그림과 함께 해제합니다. */
-html { --page-canvas: transparent; --page-scheme: normal; }
-html:has([data-startup-ios]) {
-  --page-canvas: #061944;
-  --page-scheme: dark;
-}
-body:has([data-startup-ios]) {
-  background: var(--page-canvas);
-  transition: none;
-}
-
+html { background-color: transparent; color-scheme: normal; }
 [data-startup-screen] {
+  --startup-content: visible;
   z-index: 60;
   --startup-height: 100dvh;
   /* 원본이 내려오기 전에도 첫 프레임에 밤하늘을 그립니다. 불투명한 원본이 맨 위를 덮습니다. */
   --startup-scene: url('../assets/startup-night.webp');
-  --startup-preview: theme('backgroundImage.startup-night');
   background:
     var(--startup-scene) center / 100% 100% no-repeat,
     var(--startup-preview) center / 100% 100% no-repeat #061944;
@@ -61,20 +52,6 @@ body:has([data-startup-ios]) {
   display: none;
 }
 
-/* 설치 앱의 내부 이동에는 밤하늘을 노출하지 않습니다. 새 실행은 iOS의 배경을 이어 씁니다. */
-@media (display-mode: standalone) {
-  /* 첫 스크립트가 표시 모드를 결정하기 전 그림이 숨겨져 있어도 밝은 본문이 비치지 않습니다. */
-  html:has([data-startup-mode="pending"]) {
-    --page-canvas: #061944;
-    --page-scheme: dark;
-  }
-  body:has([data-startup-mode="pending"]) {
-    background: var(--page-canvas);
-    transition: none;
-  }
-  [data-startup-mode="pending"]:not([data-startup-ios]) { visibility: hidden; }
-}
-
 [data-startup-mode="admin"], [data-startup-mode="continuation"] {
   background: #fff;
 }
@@ -103,7 +80,7 @@ body:has([data-startup-ios]) {
   filter: contrast(1.055) saturate(1.012);
 }
 
-.startup-title, .startup-iphone-poster::after {
+.startup-title {
   color: #fffaf0;
   font-family: var(--font-startup-title), 'Pretendard Variable', sans-serif;
   font-size: clamp(24px, min(10.6vw, var(--startup-height) * .0575), 44px);
@@ -125,18 +102,7 @@ body:has([data-startup-ios]) {
   padding-left: .155em;
 }
 
-/* WebKit이 첫 레이아웃에 스크롤바 폭을 예약해도 중심을 고정합니다. */
-[data-startup-ios] { width: 100vw; }
-.startup-sky-edge, .startup-iphone-poster { display: none; }
-
-/* iOS 시작 이미지와 웹의 밤하늘·썰매·점에 같은 세로 좌표를 사용합니다. */
 @media (orientation: portrait) {
-  [data-startup-ios][data-startup-screen] {
-    --startup-height: var(--startup-iphone-height, 100dvh);
-    top: var(--startup-top, 0px);
-    bottom: auto;
-    height: var(--startup-height);
-  }
   /* 화면보다 큰 고정 배경은 WebKit의 상태 표시줄 색상 판정에서 제외될 수 있습니다.
      같은 하늘의 위쪽을 실제 창에 고정해 그림의 좌표를 바꾸지 않습니다. */
   [data-startup-ios] .startup-sky-edge {
@@ -150,51 +116,15 @@ body:has([data-startup-ios]) {
     background-position: center var(--startup-top, 0px);
     pointer-events: none;
   }
-  /* 첫 HTML부터 홈이 열릴 때까지 같은 시작 그림을 유지합니다.
-     그림을 받지 못하면 아래의 웹 배경·썰매·두 줄이 그대로 보입니다. */
-  .startup-iphone-poster {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: var(--startup-poster) center / 100% 100% no-repeat;
-    pointer-events: none;
-  }
-  /* 공용 JPEG를 다시 그릴 때 기기에서 확인한 제목으로 덮습니다.
-     iphoneStartupImage.ts와 같은 54~61% 구간만 하늘로 복원합니다. */
-  .startup-iphone-poster[data-startup-name]::after {
-    content: attr(data-startup-name);
-    position: absolute;
-    inset: 54% 0 39%;
-    min-height: 0;
-    padding-inline: 24px;
-    /* 원본 WebP가 나중에 도착해도 글자 뒤의 하늘을 다시 칠하지 않습니다. */
-    background-image: var(--startup-preview);
-    background-position: center calc(var(--startup-height) * -.54);
-    background-size: 100% var(--startup-height);
-    text-align: center;
-    line-height: calc(var(--startup-height) * .07);
-  }
 }
 
 /* 첫 합성에서 곰만 별도 필터 레이어로 올라가지 않도록 글자와 같은 면에 그립니다. */
 [data-startup-ios] .startup-illustration-frame { filter: none; }
 
-/* 가구명과 이미지가 없을 때의 부제는 웹 글꼴을 기다리지 않습니다. */
+/* 가구명은 기기 글꼴을 쓰고 부제는 Safari와 같은 Pretendard를 사용합니다. */
 [data-startup-ios] :is(.startup-brand, .startup-title, .startup-subtitle) {
   width: 100%;
 }
-[data-startup-ios] .startup-title, .startup-iphone-poster::after {
-  font-family: ui-rounded, system-ui, sans-serif;
-  font-weight: 800;
-  letter-spacing: -.045em;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-[data-startup-ios] .startup-subtitle {
-  font-family: system-ui, sans-serif;
-}
-
 .startup-dots {
   bottom: max(var(--startup-height) * .07, env(safe-area-inset-bottom, 0px) + 12px);
 }

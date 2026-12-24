@@ -33,6 +33,11 @@ export function readStartupHouseholdName(
 }
 
 function prepareStartupScreen(readMode: () => string, readName: () => string, insetKey: string): void {
+  // 홈 HTML에서만 잠시 미룬 스타일을 모든 표시 모드에서 복원합니다.
+  document.querySelectorAll('link[data-startup-css]').forEach(link => {
+    link.removeAttribute('media');
+    link.removeAttribute('data-startup-css');
+  });
   const screen = document.querySelector<HTMLElement>('[data-startup-screen]');
   if (!screen) return;
   const mode = readMode();

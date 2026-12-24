@@ -340,6 +340,57 @@ test.beforeEach(async () => { await resetTestAccount(); });
 test.describe('첫 홈 별도 서버 조회', () => {
   test.use({ serviceWorkers: 'block' });
 
+  test('[T-HOME-003] 설치 앱은 외부 스타일 응답 전에 시작 그림과 가구명을 표시하고 같은 자리에서 이어간다', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+        version: 5, principalUid: 'test', resolution: {
+          kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
+          household: { id: 'test', name: '다솜바다네' },
+        },
+      }));
+    });
+    await page.route('**/*.js*', route => route.abort());
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let held = 0;
+    await page.route('**/*.css', async route => {
+      held++;
+      await pending;
+      await route.continue();
+    });
+    // 데스크톱 WebKit은 홈 화면 실행을 지원하지 않으므로 링크의 표시 모드만 맞춥니다.
+    await page.route(url => url.pathname === '/', async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      const body = html.replaceAll('media="not all and (display-mode: standalone) and', 'media="not all and (display-mode: browser) and');
+      expect(body).not.toBe(html);
+      await route.fulfill({ response, body });
+    });
+    try {
+      await page.goto('/', { waitUntil: 'commit' });
+      await expect.poll(() => held).toBeGreaterThan(0);
+      const poster = page.locator('.startup-iphone-poster');
+      await expect(poster).toBeVisible();
+      await expect(poster).toHaveAttribute('data-startup-name', '다솜바다네');
+      await expect(poster).toHaveCSS('background-image', /brand-v3-1170x2532\.jpg/);
+      await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+      const placement = () => poster.evaluate(node => {
+        const title = getComputedStyle(node, '::after');
+        return [node.getBoundingClientRect().toJSON(), title.content, title.top, title.font, title.letterSpacing];
+      });
+      const early = await placement();
+      expect(early[1]).toContain('다솜바다네');
+      release();
+      await expect(page.locator('.startup-subtitle')).toBeVisible();
+      await expect(page.locator('link[data-startup-css]')).toHaveCount(0);
+      expect(await placement()).toEqual(early);
+    } finally {
+      release();
+    }
+  });
+
   test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 해당 화면 크기에 가구명 이미지 하나만 지정하고 로그아웃하면 공용본을 복원한다', async ({ page }) => {
     await observeIndexedDbOpens(page, true);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -350,7 +401,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
     const name = '다솜바다네';
     await createHouseholdThroughUi(page, name);
     const local = page.locator('link[rel="apple-touch-startup-image"][href^="data:image/jpeg"]');
-    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-v2-1170x2532.jpg"]');
+    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-v3-1170x2532.jpg"]');
     const links = page.locator('link[rel="apple-touch-startup-image"]');
     const matching = () => links.evaluateAll(elements => elements
       .filter(link => matchMedia((link as HTMLLinkElement).media).matches)
@@ -384,7 +435,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
     await expect(local).toHaveCount(0);
     await expect(common).toHaveCount(1);
     await expect(links).toHaveCount(14);
-    expect(await matching()).toEqual(['/launch/brand-v2-1170x2532.jpg']);
+    expect(await matching()).toEqual(['/launch/brand-v3-1170x2532.jpg']);
   });
 
   test('[T-LED-001] 가구명이 없는 첫 시작은 앱 이름을 JS 청크보다 먼저 표시한다', async ({ page }) => {
@@ -644,7 +695,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(theme).toHaveAttribute('content', '#061944');
         await expect(restarted.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
         await expect(restarted.locator('body')).toHaveCSS('background-image', 'none');
-        const posterUrl = /launch\/brand-v2-1170x2532\.jpg/;
+        const posterUrl = /launch\/brand-v3-1170x2532\.jpg/;
         await expect(poster).toBeVisible();
         await expect(poster).toHaveCSS('background-image', posterUrl);
         const initialPoster = await poster.elementHandle();
@@ -683,9 +734,11 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const beforeFonts = await titleGeometry();
         await expect(restarted.locator('img.startup-illustration')).toHaveJSProperty('naturalWidth', 0);
         expect(beforeFonts).toHaveLength(2);
+        expect(beforeFonts[0].family).toContain('system-ui');
+        expect(beforeFonts[0].family).not.toMatch(/Pretendard|startupFont/);
+        expect(beforeFonts[1].family).toContain('Pretendard Variable');
+        await expect(restarted.locator('.startup-subtitle')).toHaveCSS('font-weight', '580');
         for (const line of beforeFonts) {
-          expect(line.family).toContain('system-ui');
-          expect(line.family).not.toMatch(/Pretendard|startupFont/);
           expect(line.width).toBeGreaterThan(0);
           expect(line.x + line.width / 2).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
         }
@@ -798,7 +851,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.titleFontSize).toBeCloseTo(short ? 25 : Math.max(24, Math.min(size.width * .106, screenHeight * .0575, 44)), 1);
           expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, screenHeight * .023, 17)), 1);
           expect(layout.subtitleWeight).toBe('580');
-          expect(layout.subtitleFamily).toContain('system-ui');
+          expect(layout.subtitleFamily).toContain('Pretendard Variable');
           expect(layout.dotsTop).toBeGreaterThan(layout.groupBottom + 16);
           expect(layout.dotsBottomInset).toBeCloseTo(screenHeight * (short ? .04 : .07), 1);
           expect(layout.fontLoaded).toBe(true);

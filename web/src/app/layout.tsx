@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Metadata, Viewport } from 'next'
 import localFont from 'next/font/local'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
@@ -53,25 +55,24 @@ const iphoneScreens = [
 ].map(([width, height, scale]) => ({
   height,
   media: `(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
-  href: `/launch/brand-v2-${width * scale}x${height * scale}.jpg`,
+  href: `/launch/brand-v3-${width * scale}x${height * scale}.jpg`,
 }))
 
-// WebKit은 외부 CSS를 받기 전까지 뒤따르는 <style>도 보류합니다.
-// 설치 앱에서만 첫 문서에 밤하늘색을 칠하고, 이후에는 globals.css가 결정합니다.
-const initialCanvas = {
-  backgroundColor: 'var(--page-canvas, if(media(display-mode: standalone): #061944; else: transparent))',
-  colorScheme: 'var(--page-scheme, if(media(display-mode: standalone): dark; else: normal))',
-}
+// 외부 CSS가 없어도 하늘과 이름을 같은 위치에 그리도록 작은 미리보기만 포함합니다.
+const startupPreview = readFileSync(join(process.cwd(), 'src/assets/startup-night-preview.webp')).toString('base64')
+const startupCanvas = readFileSync(join(process.cwd(), 'src/app/iphone-startup.css'), 'utf8')
 
 // 같은 화면에서 확인한 상단 여백이 있으면 창 하단이 움직여도 그림을 옮기지 않습니다.
 // 첫 실행에만 전체 높이와 창 높이 차이를 사용합니다. 지원 규격 밖에서는 웹 배치를 유지합니다.
-const iphoneStartupStyles = iphoneScreens.map(({ height, media, href }) =>
-  `@media ${media} {` +
-    `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-top:var(--startup-last-top,calc(100dvh - ${height}px));` +
-      `--startup-poster:url("${href}");--startup-effect-layer:2}` +
-    `[data-startup-ios] .startup-iphone-poster{display:block}` +
-  `}`
-).join('')
+const iphoneStartupStyles = startupCanvas +
+  `:where([data-startup-screen]){--startup-preview:url("data:image/webp;base64,${startupPreview}")}` +
+  iphoneScreens.map(({ height, media, href }) =>
+    `@media ${media} {` +
+      `[data-startup-ios]{--startup-iphone-height:${height}px;--startup-top:var(--startup-last-top,calc(100dvh - ${height}px));` +
+        `--startup-poster:url("${href}");--startup-effect-layer:2}` +
+      `[data-startup-ios] .startup-iphone-poster{display:block}` +
+    `}`
+  ).join('')
 
 export default function RootLayout({
   children,
@@ -79,8 +80,11 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="ko" className={startupFont.variable} style={initialCanvas}>
+    <html lang="ko" className={startupFont.variable}>
       <head>
+        {iphoneScreens.map(({ media, href }) => (
+          <link key={href} rel="preload" as="image" fetchPriority="high" href={href} media={`${media} and (display-mode: standalone)`} />
+        ))}
         {/* CSS가 도착하기 전에 현재 화면에 필요한 겨울 배경 한 장만 요청합니다. */}
         <link rel="preload" as="image" href={startupNight.src} media="(aspect-ratio < 2/3)" />
         <link rel="preload" as="image" href={startupTablet.src} media="(orientation: portrait) and (min-aspect-ratio: 2/3)" />
@@ -88,9 +92,6 @@ export default function RootLayout({
         <link rel="apple-touch-icon" sizes="180x180" href="/icons/household-pajamas-apple-touch.png" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/household-pajamas-192.png" />
         <style dangerouslySetInnerHTML={{ __html: iphoneStartupStyles }} />
-        {iphoneScreens.map(({ media, href }) => (
-          <link key={href} rel="preload" as="image" fetchPriority="high" href={href} media={`${media} and (display-mode: standalone)`} />
-        ))}
         {iphoneScreens.map(({ media, href }) => (
           <link key={href} rel="apple-touch-startup-image" media={media} href={href} />
         ))}

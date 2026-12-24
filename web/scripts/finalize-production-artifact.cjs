@@ -13,6 +13,18 @@ const manifestPath = path.join(root, '.next/routes-manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const htmlFiles = filesBelow(path.join(root, '.next/server')).filter(file => file.endsWith('.html'));
 if (!htmlFiles.length) throw new Error('STATIC_HTML_MISSING');
+// Next가 첫 인라인 스크립트보다 앞에 놓는 스타일시트는 WebKit에서 시작 그림까지 막습니다.
+// 설치 앱의 세로 홈에서만 그림을 먼저 준비하고, 첫 스크립트에서 바로 원래 media로 복원합니다.
+const home = htmlFiles.find(file => path.basename(file) === 'index.html');
+const html = fs.readFileSync(home, 'utf8');
+const start = html.indexOf('<body');
+const head = html.slice(0, start);
+const firstPaint = head.replace(/<link rel="stylesheet"(?= href="\/_next\/static\/css\/)/g,
+  '<link rel="stylesheet" data-startup-css media="not all and (display-mode: standalone) and (orientation: portrait) and (max-device-width: 440px)"');
+if (start < 0 || firstPaint === head || !html.slice(start).includes('link[data-startup-css]')) {
+  throw new Error('STARTUP_STYLESHEET_CONTRACT_INVALID');
+}
+fs.writeFileSync(home, firstPaint + html.slice(start));
 const hashes = htmlFiles.flatMap(file => inlineScriptHashes(fs.readFileSync(file, 'utf8')));
 const headers = securityHeaders(hashes);
 if (headers[0].value.length > 14000) throw new Error('CSP_HEADER_TOO_LARGE');

@@ -13,7 +13,6 @@ const config: Config = {
   theme: {
     extend: {
       backgroundImage: {
-        'startup-night': startupPreview('night'),
         'startup-tablet': startupPreview('tablet'),
         'startup-wide': startupPreview('wide'),
         'startup-illustration': startupPreview('illustration'),
