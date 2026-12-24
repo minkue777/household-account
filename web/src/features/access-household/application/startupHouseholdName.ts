@@ -50,7 +50,6 @@ function prepareStartupScreen(readMode: () => string, readName: () => string, in
   if ((navigator as Navigator & { standalone?: boolean }).standalone) {
     if (name) screen.querySelector('.startup-iphone-poster')?.setAttribute('data-startup-name', name);
     screen.setAttribute('data-startup-ios', '');
-    if (/iPhone/.test(navigator.userAgent)) screen.setAttribute('data-startup-still', '');
     try {
       const saved = JSON.parse(window.localStorage.getItem(insetKey) ?? 'null');
       if (saved?.width === window.screen.width && saved.height === window.screen.height &&

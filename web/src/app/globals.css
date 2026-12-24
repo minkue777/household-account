@@ -144,7 +144,7 @@ html { background-color: transparent; color-scheme: normal; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 밤하늘과 마을의 효과만 완성된 그림 위에서 움직입니다. */
+  /* iPhone에서도 밤하늘과 마을의 효과만 완성된 그림 위에서 움직입니다. */
   [data-startup-mode="brand"]::before,
   [data-startup-mode="brand"]::after,
   .startup-village::before,
@@ -176,16 +176,6 @@ html { background-color: transparent; color-scheme: normal; }
   .startup-dots span { animation: startup-pulse 1s ease-in-out infinite; }
   .startup-dots span:nth-child(2) { animation-delay: -.67s; }
   .startup-dots span:nth-child(3) { animation-delay: -.33s; }
-
-  /* iPhone 홈 화면 앱은 시작 그림에 움직이는 레이어를 추가하지 않습니다. */
-  [data-startup-still]::before,
-  [data-startup-still]::after,
-  [data-startup-still] .startup-village::before,
-  [data-startup-still] .startup-village::after {
-    content: none;
-    animation: none;
-  }
-  [data-startup-still] .startup-dots span { animation: none; }
 }
 @keyframes village-lights {
   0%, 100% { opacity: .45; }

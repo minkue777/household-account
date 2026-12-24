@@ -109,7 +109,7 @@ test('[T-PWA-INSTALL-001] 홈 HTML의 첫 리소스 링크 전부터 설치 앱�
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
-test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱은 시작 그림을 정지 상태로 유지하고 일반 탭은 애니메이션을 재생한다', async ({ browser, baseURL }) => {
+test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 효과를 재생하고 동작 줄이기 설정을 따른다', async ({ browser, baseURL }) => {
   for (const standalone of [true, false]) {
     const page = await browser.newPage({
       ...devices['iPhone 13'], baseURL, serviceWorkers: 'block', reducedMotion: 'no-preference',
@@ -121,22 +121,15 @@ test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱은 시작 그림을 정지 상�
       await page.route('**/*.js*', route => route.abort());
       await page.goto('/');
       const startup = page.locator('[data-startup-mode="brand"]');
-      const effects = () => startup.evaluate(root => {
-        const village = root.querySelector('.startup-village')!;
-        const layers = [root, village].flatMap(node => ['::before', '::after']
-          .map(side => getComputedStyle(node, side).content));
-        const animations = root.getAnimations({ subtree: true }).map(item => (item as CSSAnimation).animationName);
-        return { layers, animations: animations.sort() };
-      });
-      if (standalone) {
-        await expect(startup.locator('.startup-iphone-poster')).toBeVisible();
-        await expect(startup.locator('.startup-dots')).toBeVisible();
-        expect(await effects()).toEqual({ layers: ['none', 'none', 'none', 'none'], animations: [] });
-      } else {
-        expect((await effects()).animations).toEqual([
-          'startup-comet', 'startup-pulse', 'startup-pulse', 'startup-pulse', 'startup-snow', 'village-glints', 'village-lights',
-        ]);
-      }
+      await expect(startup.locator('.startup-iphone-poster')).toBeVisible({ visible: standalone });
+      await expect(startup.locator('.startup-dots')).toBeVisible();
+      const animations = () => startup.evaluate(root =>
+        root.getAnimations({ subtree: true }).map(item => (item as CSSAnimation).animationName).sort());
+      expect(await animations()).toEqual([
+        'startup-comet', 'startup-pulse', 'startup-pulse', 'startup-pulse', 'startup-snow', 'village-glints', 'village-lights',
+      ]);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(animations).toEqual([]);
     } finally {
       await page.close();
     }
