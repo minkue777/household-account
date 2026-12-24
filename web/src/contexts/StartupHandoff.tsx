@@ -3,8 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import StartupScreen from '@/components/StartupScreen';
-import { rememberIphoneStartupInset } from '@/features/access-household/application/startupDisplayMode';
-import { Platform } from '@/lib/utils/platform';
 import { isAndroidHostAvailable, requestAndroidHost } from '@/platform/android-host/androidHostBridge';
 import { nativeStartupElapsed } from './StartupDisplayContext';
 
@@ -23,7 +21,7 @@ export function StartupHandoff({ children }: { children: React.ReactNode }) {
 
   // 설치 앱의 첫 HTML부터 지정한 상태 표시줄 색은 시작 그림에만 사용합니다.
   useLayoutEffect(() => {
-    if (!complete && document.querySelector('[data-startup-ios]')) return;
+    if (!complete && document.querySelector('[data-startup-mode="brand"]')) return;
     const theme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media="(display-mode: standalone)"]');
     if (theme) theme.content = '#ffffff';
   }, [complete]);
@@ -37,10 +35,6 @@ export function StartupHandoff({ children }: { children: React.ReactNode }) {
       setComplete(true);
     });
   }, [complete, shared]);
-
-  useEffect(() => {
-    if (complete && Platform.isIOSPWA()) rememberIphoneStartupInset();
-  }, [complete]);
 
   // 공통 시작 화면이 실제 DOM에서 내려간 뒤에만 네이티브에 인계합니다.
   useEffect(() => {

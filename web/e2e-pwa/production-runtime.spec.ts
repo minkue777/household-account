@@ -1,4 +1,4 @@
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { observeWorkerActivation } from './worker-activation-observer';
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
 
@@ -34,8 +34,6 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     })));
     await page.reload({ waitUntil: 'commit' });
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
-    await expect(startup.locator('.startup-sky-edge')).toBeHidden();
-    await expect(startup.locator('.startup-iphone-poster')).toBeHidden();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
@@ -98,6 +96,8 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
 
 test('[T-PWA-INSTALL-001] 홈 HTML의 첫 리소스 링크 전부터 설치 앱에 밤하늘 배경색을 적용한다', async ({ page, request }) => {
   const html = await (await request.get('/')).text();
+  expect(html).not.toContain('apple-touch-startup-image');
+  expect(html).not.toContain('/launch/');
   const firstLink = html.indexOf('<link ');
   expect(firstLink).toBeGreaterThan(0);
   const prefix = html.slice(0, firstLink);
@@ -106,10 +106,12 @@ test('[T-PWA-INSTALL-001] 홈 HTML의 첫 리소스 링크 전부터 설치 앱�
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   await page.setContent(prefix);
+  await expect(page.locator('style[data-startup-base]')).toHaveAttribute('media', '(display-mode: standalone)');
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 효과를 재생하고 동작 줄이기 설정을 따른다', async ({ browser, baseURL }) => {
+  const frames: Buffer[] = [];
   for (const standalone of [true, false]) {
     const page = await browser.newPage({
       ...devices['iPhone 13'], baseURL, serviceWorkers: 'block', reducedMotion: 'no-preference',
@@ -121,234 +123,195 @@ test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 �
       await page.route('**/*.js*', route => route.abort());
       await page.goto('/');
       const startup = page.locator('[data-startup-mode="brand"]');
-      await expect(startup.locator('.startup-iphone-poster')).toBeVisible({ visible: standalone });
       await expect(startup.locator('.startup-dots')).toBeVisible();
       const animations = () => startup.evaluate(root =>
         root.getAnimations({ subtree: true }).map(item => (item as CSSAnimation).animationName).sort());
       expect(await animations()).toEqual([
         'startup-comet', 'startup-pulse', 'startup-pulse', 'startup-pulse', 'startup-snow', 'village-glints', 'village-lights',
       ]);
+      // 두 페이지의 다운로드 시간과 무관하게 효과를 같은 시점에서 비교합니다.
+      await startup.evaluate(async root => {
+        const effects = root.getAnimations({ subtree: true });
+        for (const effect of effects) {
+          effect.pause();
+          effect.currentTime = 500;
+        }
+        await Promise.all(effects.map(effect => effect.ready));
+      });
+      frames.push(await stableStartupFrame(page));
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect.poll(animations).toEqual([]);
     } finally {
       await page.close();
     }
   }
+  expect(frames[0].equals(frames[1]), '시작 효과 재생 0.5초 시점의 화면').toBe(true);
 });
 
-test('[T-PWA-INSTALL-001] 설치된 iPhone에서 상태 표시줄 높이나 가구명이 달라도 시작 그림이 움직이지 않는다', async ({ browser, baseURL }) => {
+async function stableStartupFrame(page: Page) {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // 글꼴 준비와 실제 화면 합성이 끝나는 시점이 달라 두 프레임이 같아진 뒤 비교합니다.
+  let frame = await page.screenshot({ scale: 'device' });
+  await expect.poll(async () => {
+    const previous = frame;
+    frame = await page.screenshot({ scale: 'device' });
+    return frame.equals(previous);
+  }).toBe(true);
+  return frame;
+}
+
+async function captureIphoneStartup(page: Page) {
+  const frame = await stableStartupFrame(page);
+  // 빈 화면끼리도 동일하게 찍힐 수 있습니다. 실제 그림과 두 문구, 점을 각 요소의 화면 영역에서 확인합니다.
+  const scene = await page.evaluate(async png => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const fraction = (selector: string, red = false) => {
+      const rect = document.querySelector(selector)!.getBoundingClientRect();
+      const scale = window.devicePixelRatio;
+      const pixels = ctx.getImageData(rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale).data;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (red ? pixels[i] > 150 && pixels[i] - pixels[i + 1] > 70
+          : pixels[i] > 190 && pixels[i + 1] > 205 && pixels[i + 2] > 185) count++;
+      }
+      return count / (pixels.length / 4);
+    };
+    const titleStyle = getComputedStyle(document.querySelector('.startup-title')!);
+    const titleFont = titleStyle.getPropertyValue('--font-startup-title').split(',')[0].replace(/["']/g, '').trim();
+    return {
+      titleFont,
+      titleFamily: titleStyle.fontFamily,
+      moon: ctx.getImageData(.72 * image.width, .16 * image.height, 1, 1).data[0],
+      hat: fraction('.startup-illustration', true),
+      title: fraction('.startup-title'),
+      subtitle: fraction('.startup-subtitle'),
+      dots: fraction('.startup-dots'),
+    };
+  }, frame.toString('base64'));
+  expect(scene.titleFont).not.toBe('');
+  expect(scene.titleFamily).toContain(scene.titleFont);
+  expect(scene.moon).toBeGreaterThan(210);
+  expect(scene.hat).toBeGreaterThan(.05);
+  expect(scene.title).toBeGreaterThan(.05);
+  expect(scene.subtitle).toBeGreaterThan(.015);
+  expect(scene.dots).toBeGreaterThan(.2);
+  return frame;
+}
+
+for (const { width, height, scale, name } of [
+  { width: 390, height: 844, scale: 3, name: '' },
+  { width: 393, height: 852, scale: 3, name: '아침햇살네' },
+  { width: 320, height: 568, scale: 2, name: '작은 화면에서 줄이 바뀌는 긴 가구 이름' },
+]) {
+  test(`[T-PWA-INSTALL-001] iPhone ${width}×${height}에서 홈 화면 앱과 일반 탭의 미리보기와 원본 화면이 각각 일치한다`, async ({ browser, baseURL }) => {
+    const capture = async (standalone: boolean) => {
+      const page = await browser.newPage({
+        ...devices['iPhone 13'], baseURL, screen: { width, height }, viewport: { width, height },
+        deviceScaleFactor: scale, serviceWorkers: 'block', reducedMotion: 'reduce',
+      });
+      let release!: () => void;
+      const artwork = new Promise<void>(resolve => { release = resolve; });
+      try {
+        await page.addInitScript(({ standalone, name }) => {
+          Object.defineProperty(navigator, 'standalone', { value: standalone });
+          if (name) localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+            version: 5, principalUid: 'test', resolution: {
+              kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
+              household: { id: 'test', name },
+            },
+          }));
+        }, { standalone, name });
+        const requests: string[] = [];
+        page.on('request', request => requests.push(new URL(request.url()).pathname));
+        await page.route('**/*.js*', route => route.abort());
+        await page.route(/\.webp(\?|$)/, async route => {
+          await artwork;
+          await route.continue();
+        });
+        await page.goto('/', { waitUntil: 'domcontentloaded' });
+        const startup = page.locator('[data-startup-mode="brand"]');
+        await expect(page.locator('meta[name="theme-color"][media="(display-mode: standalone)"]')).toHaveAttribute('content', '#061944');
+        await expect(page.locator('[data-startup-ios], [data-startup-name], .startup-iphone-poster, .startup-sky-edge')).toHaveCount(0);
+        await expect(page.locator('link[rel~="apple-touch-startup-image"], link[href*="/launch/"], link[href*=".jpg" i], link[href*=".jpeg" i]')).toHaveCount(0);
+        await expect(startup).toHaveCSS('background-image', /startup-night/);
+        expect(await startup.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+        const title = startup.getByRole('heading', { name: name || '모두의 가계부', exact: true });
+        const subtitle = startup.getByText('가계부 · 자산관리', { exact: true });
+        await expect(title).toHaveCSS('font-weight', '400');
+        await expect(subtitle).toHaveCSS('font-family', /Pretendard Variable/);
+        await expect(subtitle).toHaveCSS('font-weight', '580');
+        if (width === 320) {
+          expect(await title.evaluate(node => node.scrollWidth <= node.clientWidth &&
+            node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) * 1.5)).toBe(true);
+        }
+        for (const part of [startup.locator('img'), title, subtitle, startup.locator('.startup-dots')]) {
+          await expect(part).toBeVisible();
+          // 교차 면적 비율은 소수점 좌표에서 반올림되므로 실제 네 모서리를 검사합니다.
+          expect(await part.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+          })).toBe(true);
+        }
+        await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
+        const preview = await captureIphoneStartup(page);
+        release();
+        await page.waitForLoadState('load');
+        await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 1345);
+        const original = await captureIphoneStartup(page);
+        expect(requests.filter(path => /\/launch\/|\.jpe?g$/i.test(path))).toEqual([]);
+        expect(requests.some(path => path.includes('startup-night.'))).toBe(true);
+        expect(requests.some(path => path.includes('startup-illustration.'))).toBe(true);
+        return { preview, original };
+      } finally {
+        release();
+        await page.close();
+      }
+    };
+    const tab = await capture(false);
+    const app = await capture(true);
+    expect(app.preview.equals(tab.preview), 'WebP가 도착하기 전의 화면').toBe(true);
+    expect(app.original.equals(tab.original), 'WebP가 도착한 뒤의 화면').toBe(true);
+  });
+}
+
+test('[T-PWA-INSTALL-001] iPhone 창 높이가 바뀌면 설치 앱과 일반 탭 모두 현재 창에 맞춰 다시 그린다', async ({ browser, baseURL }) => {
   const screen = { width: 393, height: 852 };
-  const positions = [];
-  for (const [inset, initialWidth] of [[0, 393], [59, 393], [59, 980], [59, 0]]) {
+  const frames = new Map<number, string>();
+  for (const standalone of [false, true]) {
     const page = await browser.newPage({
-      ...devices['iPhone 13'], baseURL, screen, viewport: { width: screen.width, height: screen.height - inset },
-      serviceWorkers: 'block', reducedMotion: 'reduce',
+      ...devices['iPhone 13'], baseURL, screen, viewport: screen, serviceWorkers: 'block', reducedMotion: 'reduce',
     });
     try {
-      await page.addInitScript(({ withName, initialWidth }) => {
-        Object.defineProperty(navigator, 'standalone', { value: true });
-        // WebKit이 첫 인라인 스크립트 실행 후에 창 크기를 확정하는 경우입니다.
-        if (initialWidth !== 393) {
-          Object.defineProperty(window, 'innerWidth', { configurable: true, value: initialWidth });
-          Object.defineProperty(window, 'innerHeight', { configurable: true, value: 0 });
-          document.addEventListener('DOMContentLoaded', () => {
-            Reflect.deleteProperty(window, 'innerWidth');
-            Reflect.deleteProperty(window, 'innerHeight');
-          }, { once: true });
-        }
-        if (withName) localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
-          version: 5, principalUid: 'test', resolution: {
-            kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
-            household: { id: 'test', name: '한 줄로 보여야 하는 아주 긴 가구 이름' },
-          },
-        }));
-      }, { withName: inset > 0, initialWidth });
+      await page.addInitScript(value => {
+        Object.defineProperty(navigator, 'standalone', { value });
+        // 이전 설치본이 남긴 상태 표시줄 높이도 현재 창에 영향을 주지 않습니다.
+        localStorage.setItem('household.pwa.startup-inset.v1', JSON.stringify({ width: 393, height: 852, inset: 59 }));
+      }, standalone);
       await page.route('**/*.js*', route => route.abort());
-      const missingPoster = initialWidth === 0;
-      if (missingPoster) await page.route('**/launch/brand-*.jpg', route => route.abort());
-      // 웹 그림이 뒤늦게 완성될 때 시작 그림이나 가구명이 한 프레임이라도 교체되면 안 됩니다.
-      const delayArtwork = initialWidth === 980;
-      let releaseArtwork!: () => void;
-      const held = new Promise<void>(resolve => { releaseArtwork = resolve; });
-      if (delayArtwork) await page.route('**/*.webp', async route => {
-        await held;
-        await route.continue();
-      });
-      await page.goto('/', { waitUntil: 'domcontentloaded' });
-      const root = page.locator('[data-startup-ios]');
-      await expect(page.locator('meta[name="theme-color"][media="(display-mode: standalone)"]')).toHaveAttribute('content', '#061944');
-      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
-      for (const selector of ['html', 'body']) {
-        const canvas = page.locator(selector);
-        await expect(canvas).toHaveCSS('background-color', 'rgb(6, 25, 68)');
-        await expect(canvas).toHaveCSS('background-image', 'none');
-        await expect(canvas).toHaveCSS('transition-duration', '0s');
-      }
-      await expect(root.getByRole('heading')).toHaveText(inset ? '한 줄로 보여야 하는 아주 긴 가구 이름' : '모두의 가계부');
-      await expect(root.getByText('가계부 · 자산관리')).toBeVisible();
-      await expect(root).toHaveCSS('height', '852px');
-      const sky = root.locator('.startup-sky-edge');
-      await expect(sky).toHaveCSS('position', 'fixed');
-      await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
-      await expect(sky).toHaveCSS('background-image', /startup-night/);
-      const checkSky = async (offset: number) => {
-        expect(await sky.boundingBox()).toEqual({ x: 0, y: 0, width: screen.width, height: 12 });
-        // 원본과 인라인 미리보기 모두 같은 위치에 그려집니다.
-        await expect(sky).toHaveCSS('background-position-y', `${-offset}px, ${-offset}px`);
-      };
-      await checkSky(inset);
-      const poster = root.locator('.startup-iphone-poster');
-      await expect(poster).toHaveCSS('background-image', /launch\/brand-v3-1179x2556\.jpg/);
-      if (delayArtwork) {
-        await expect(poster).toHaveAttribute('data-startup-name', '한 줄로 보여야 하는 아주 긴 가구 이름');
-        await page.evaluate(async () => {
-          const image = new Image();
-          image.src = '/launch/brand-v3-1179x2556.jpg';
-          await image.decode();
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const session = await page.context().newCDPSession(page);
+      const startup = page.locator('[data-startup-mode="brand"]');
+      for (const height of [852, 793, 747, 793]) {
+        await session.send('Emulation.setDeviceMetricsOverride', {
+          width: screen.width, height, screenWidth: screen.width, screenHeight: screen.height,
+          deviceScaleFactor: 3, mobile: true,
         });
-        await expect(root.locator('img')).toHaveJSProperty('naturalWidth', 0);
-        const before = await page.screenshot({ scale: 'device' });
-        releaseArtwork();
-        await page.waitForLoadState('load');
-        await expect(root.locator('img')).toHaveJSProperty('naturalWidth', 1345);
-        expect((await page.screenshot({ scale: 'device' })).equals(before)).toBe(true);
-      }
-      await page.waitForLoadState('load');
-      // DOM 위치가 같아도 기기 글꼴로 다시 그리면 글자 폭과 획이 달라집니다.
-      // 상태 표시줄 유무에 따라 실제 화면의 밝은 글자 픽셀을 시작 그림과 대조합니다.
-      const frame = await page.screenshot({ scale: 'device' });
-      const { bright, changed } = await page.evaluate(async ({ png, inset, fallback }) => {
-        const scale = window.devicePixelRatio;
-        const width = window.screen.width * scale, height = window.screen.height * scale;
-        const strip = async (src: string, offset: number) => {
-          const image = new Image();
-          image.src = src;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = width * .5;
-          canvas.height = height * .04;
-          const ctx = canvas.getContext('2d')!;
-          ctx.drawImage(image, -Math.round(width * .25), -Math.round(height * .612) + offset * scale);
-          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        };
-        const visible = await strip('data:image/png;base64,' + png, inset);
-        const original = fallback ? null : await strip(`/launch/brand-v3-${width}x${height}.jpg`, 0);
-        let bright = 0, changed = 0;
-        for (let i = 0; i < visible.length; i += 4) {
-          if (visible[i] > 185) bright++;
-          if (original && (original[i] > 185) !== (visible[i] > 185)) changed++;
-        }
-        return { bright, changed };
-      }, { png: frame.toString('base64'), inset, fallback: missingPoster });
-      expect(bright).toBeGreaterThan(1000);
-      if (!missingPoster) expect(changed).toBeLessThan(bright * .02);
-      const screenPositions = (insetTop: number) => root.evaluate((element, offset) =>
-        ['.startup-illustration', '.startup-title', '.startup-subtitle', '.startup-dots'].map(selector => {
-          const rect = element.querySelector(selector)!.getBoundingClientRect();
-          return [rect.x + rect.width / 2, rect.y + offset, rect.height];
-        }), insetTop);
-      positions.push(await screenPositions(inset));
-
-      // JS의 innerWidth만 바꾸면 CSS 미디어 쿼리가 그대로입니다. 기기 규격을 고정하고
-      // 실제 웹 창을 줄였다가 복원하면서 화면 위에서 달까지의 거리를 비교합니다.
-      if (inset === 0) {
-        const session = await page.context().newCDPSession(page);
-        const moonTop = async (offset: number) => {
-          // Playwright의 CSS 배율 캡처가 임시 창 크기를 복원하지 않도록 CDP로 직접 읽습니다.
-          const { data } = await session.send('Page.captureScreenshot', { format: 'png' });
-          const top = await page.evaluate(async png => {
-            const image = new Image();
-            image.src = 'data:image/png;base64,' + png;
-            await image.decode();
-            const ctx = document.createElement('canvas').getContext('2d')!;
-            ctx.canvas.width = 90;
-            ctx.canvas.height = 175;
-            ctx.drawImage(image, -250, 0, innerWidth, innerHeight);
-            const { width, height, data: pixels } = ctx.getImageData(0, 0, 90, 175);
-            for (let y = 0; y < height; y++) {
-              let yellow = 0;
-              for (let x = 0; x < width; x++) {
-                const i = (y * width + x) * 4;
-                if (pixels[i] > 215 && pixels[i + 1] > 175 && pixels[i + 2] < 216) yellow++;
-              }
-              if (yellow >= 10) return y;
-            }
-            throw new Error('달을 찾지 못했습니다.');
-          }, data);
-          return offset + top;
-        };
-        const initialMoon = await moonTop(0);
-        for (const [width, offset] of [[392, 59], [393, 105], [393, 59]]) {
-          const height = screen.height - offset;
-          await session.send('Emulation.setDeviceMetricsOverride', {
-            width, height, screenWidth: screen.width, screenHeight: screen.height,
-            deviceScaleFactor: 3, mobile: true,
-          });
-          await expect.poll(() => page.evaluate(() => [screen.width, screen.height, innerWidth, innerHeight]))
-            .toEqual([screen.width, screen.height, width, height]);
-          expect(Math.abs(await moonTop(offset) - initialMoon)).toBeLessThanOrEqual(1);
-          await expect(poster).toBeVisible();
-          await expect(root).toHaveCSS('height', '852px');
-        }
-        await checkSky(59);
-        expect(await screenPositions(59)).toEqual(positions[0]);
-
-        // 웹 창은 이미 줄었지만 fixed 레이어의 기준 영역은 전체 높이인 첫 프레임입니다.
-        await page.evaluate(() => {
-          document.body.style.transform = 'translateZ(0)';
-          document.body.style.height = '852px';
-        });
-        expect(Math.abs(await moonTop(59) - initialMoon)).toBeLessThanOrEqual(1);
-        expect(await screenPositions(59)).toEqual(positions[0]);
-        await page.evaluate(() => {
-          document.body.style.removeProperty('transform');
-          document.body.style.removeProperty('height');
-        });
-        expect(Math.abs(await moonTop(59) - initialMoon)).toBeLessThanOrEqual(1);
+        await expect.poll(() => startup.boundingBox()).toEqual({ x: 0, y: 0, width: screen.width, height });
+        const { data } = await session.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        if (!frames.has(height)) frames.set(height, data);
+        expect(data === frames.get(height), '창 높이 ' + height + 'px에서 시작 그림이 달라졌습니다.').toBe(true);
       }
     } finally {
       await page.close();
     }
-  }
-  for (const position of positions.slice(1)) expect(position).toEqual(positions[0]);
-});
-
-test('[T-PWA-INSTALL-001] iPhone 창 높이까지 늦게 확정돼도 이전 실행과 같은 위치에서 시작한다', async ({ browser, baseURL }) => {
-  const screen = { width: 393, height: 852 };
-  const page = await browser.newPage({
-    ...devices['iPhone 13'], baseURL, screen, viewport: screen, serviceWorkers: 'block', reducedMotion: 'reduce',
-  });
-  try {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'standalone', { value: true });
-      localStorage.setItem('household.pwa.startup-inset.v1', JSON.stringify({ width: 393, height: 852, inset: 59 }));
-    });
-    await page.route('**/*.js*', route => route.abort());
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    const poster = page.locator('.startup-iphone-poster');
-    const expected = { x: 0, y: -59, width: 393, height: 852 };
-    expect(await poster.boundingBox()).toEqual(expected);
-    const session = await page.context().newCDPSession(page);
-    // 상단은 59px로 고정된 채 하단 영역까지 잠깐 줄었다가 돌아오는 경우입니다.
-    // 화면 전체의 높이 차이를 상단 여백으로 사용하면 달·곰·제목이 46px씩 움직입니다.
-    await page.waitForLoadState('load');
-    let first: string | undefined;
-    for (const height of [852, 793, 747, 793]) {
-      await session.send('Emulation.setDeviceMetricsOverride', {
-        width: 393, height, screenWidth: 393, screenHeight: 852, deviceScaleFactor: 3, mobile: true,
-      });
-      await expect.poll(() => page.evaluate(() => innerHeight)).toBe(height);
-      expect(await poster.boundingBox()).toEqual(expected);
-      expect(await page.locator('.startup-sky-edge').evaluate(el => getComputedStyle(el).backgroundPositionY))
-        .toBe('-59px, -59px');
-      const { data } = await session.send('Page.captureScreenshot', {
-        format: 'png', captureBeyondViewport: false, clip: { x: 0, y: 0, width: 393, height: 700, scale: 1 },
-      });
-      first ??= data;
-      expect(data === first, `창 높이 ${height}px에서 시작 그림이 달라졌습니다.`).toBe(true);
-    }
-  } finally {
-    await page.close();
   }
 });
 
@@ -494,76 +457,7 @@ test('[T-PWA-INSTALL-001][T-PWA-001][T-PWA-003][PWA-001][PWA-002][PWA-003][PWA-0
   expect(apple.headers()['content-type']).toContain('image/png');
   const icon = await apple.body();
   expect([icon.readUInt32BE(16), icon.readUInt32BE(20)]).toEqual([180, 180]);
-  const launches = await page.locator('link[rel="apple-touch-startup-image"]').evaluateAll(links =>
-    links.map(link => ({ media: link.getAttribute('media'), href: link.getAttribute('href') })));
-  expect(launches).toContainEqual({
-    media: '(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
-    href: '/launch/brand-v3-1170x2532.jpg',
-  });
-  expect(launches).toHaveLength(14);
-  await Promise.all(launches.map(async ({ href, media }) => {
-    const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
-    const size = `${width * scale}x${height * scale}.jpg`;
-    expect(href).toBe(`/launch/brand-v3-${size}`);
-    const image = await request.get(href!);
-    expect(image.ok()).toBe(true);
-    expect(image.headers()['cache-control']).toContain('max-age=604800');
-    expect(image.headers()['content-type']).toContain('image/jpeg');
-    // 기존 설치본이 저장한 주소에서도 제목 없는 곰 그림을 다시 받지 않아야 합니다.
-    const background = await image.body();
-    for (const path of [`brand-v2-${size}`, `brand-${size}`, `santa-${size}`, `sled-${size}`, `sled-${size}?v=night-1`, `night-${size}`]) {
-      const legacy = await request.get(`/launch/${path}`, { maxRedirects: 0 });
-      expect(legacy.status(), path).toBe(200);
-      expect((await legacy.body()).equals(background), path).toBe(true);
-    }
-  }));
-  // iOS가 개별 파일만 표시해도 곰·제목·부제·점이 모두 보이는지 실제 픽셀로 확인합니다.
-  for (const { href, media } of launches) {
-    const [width, height, scale] = media!.match(/\d+/g)!.map(Number);
-    const scene = await page.evaluate(async url => {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      const { naturalWidth: width, naturalHeight: height } = image;
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(image, 0, 0);
-      // 시스템 글꼴로 내보낸 이전 그림은 부제가 화면 폭의 36%까지 늘어났습니다.
-      // Pretendard 580으로 실제 그린 글자의 양끝을 잽니다. 주변의 작은 별은 제외합니다.
-      const row = ctx.getImageData(0, height * .612, width, height * .038);
-      const columns: number[] = [];
-      for (let x = 0; x < width; x++) {
-        let ink = 0;
-        for (let y = 0; y < row.height; y++) if (row.data[4 * (y * width + x)] > 185) ink++;
-        if (ink >= 4) columns.push(x);
-      }
-      const fraction = (x: number, y: number, w: number, h: number, red = false) => {
-        const data = ctx.getImageData(width * x, height * y, width * w, height * h).data;
-        let count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (red ? data[i] > 150 && data[i] - data[i + 1] > 70
-            : data[i] > 175 && data[i + 1] > 185 && data[i + 2] > 185) count++;
-        }
-        return count / (data.length / 4);
-      };
-      return {
-        width, height, moon: ctx.getImageData(.72 * width, .16 * height, 1, 1).data[0],
-        hat: fraction(.15, .23, .7, .18, true), title: fraction(.125, .54, .75, .07),
-        subtitle: fraction(.125, .615, .75, .04), subtitleWidth: (columns[columns.length - 1] - columns[0]) / width,
-        dots: fraction(.4, .90, .2, .045),
-      };
-    }, href!);
-    expect([scene.width, scene.height], href!).toEqual([width * scale, height * scale]);
-    expect(scene.moon, href!).toBeGreaterThan(210);
-    expect(scene.hat, href!).toBeGreaterThan(.05);
-    expect(scene.title, href!).toBeGreaterThan(.10);
-    expect(scene.subtitle, href!).toBeGreaterThan(.015);
-    expect(scene.subtitleWidth, href!).toBeGreaterThan(.30);
-    expect(scene.subtitleWidth, href!).toBeLessThan(.33);
-    expect(scene.dots, href!).toBeGreaterThan(.02);
-  }
+  await expect(page.locator('link[rel~="apple-touch-startup-image"], link[href*="/launch/"]')).toHaveCount(0);
   expect((await request.get('/firebase-messaging-sw.js')).status()).toBe(404);
   await expect(page.getByRole('button', { name: /\uB85C\uADF8\uC778/ }).first()).toBeVisible();
   const fonts = await page.evaluate(async () => {

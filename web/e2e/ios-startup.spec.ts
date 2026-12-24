@@ -340,106 +340,84 @@ test.beforeEach(async () => { await resetTestAccount(); });
 test.describe('첫 홈 별도 서버 조회', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('[T-HOME-003] 설치 앱은 외부 스타일 응답 전에 시작 그림과 가구명을 표시하고 같은 자리에서 이어간다', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'standalone', { value: true });
-      localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
-        version: 5, principalUid: 'test', resolution: {
-          kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
-          household: { id: 'test', name: '다솜바다네' },
-        },
-      }));
+  function observeStartupImages(page: Page, householdName: string) {
+    const unexpected: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/launch/') || /\.jpe?g$/i.test(url.pathname)
+        || (request.resourceType() === 'image' && url.href.includes(encodeURIComponent(householdName)))) {
+        unexpected.push(url.pathname);
+      }
     });
-    await page.route('**/*.js*', route => route.abort());
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    let held = 0;
-    await page.route('**/*.css', async route => {
-      held++;
-      await pending;
-      await route.continue();
-    });
-    // 데스크톱 WebKit은 홈 화면 실행을 지원하지 않으므로 링크의 표시 모드만 맞춥니다.
-    await page.route(url => url.pathname === '/', async route => {
-      const response = await route.fetch();
-      const html = await response.text();
-      const body = html.replaceAll('media="not all and (display-mode: standalone) and', 'media="not all and (display-mode: browser) and');
-      expect(body).not.toBe(html);
-      await route.fulfill({ response, body });
-    });
-    try {
-      await page.goto('/', { waitUntil: 'commit' });
-      await expect.poll(() => held).toBeGreaterThan(0);
-      // 좌표 조회나 캡처를 먼저 하면 검사 자체가 WebKit의 첫 배치를 실행합니다.
-      await expect.poll(() => page.evaluate(() =>
-        document.querySelector('.startup-iphone-poster')?.checkVisibility()
-      )).toBe(true);
-      const poster = page.locator('.startup-iphone-poster');
-      await expect(poster).toBeVisible();
-      await expect(poster).toHaveAttribute('data-startup-name', '다솜바다네');
-      await expect(poster).toHaveCSS('background-image', /brand-v3-1170x2532\.jpg/);
-      await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
-      const placement = () => poster.evaluate(node => {
-        const title = getComputedStyle(node, '::after');
-        return [node.getBoundingClientRect().toJSON(), title.content, title.top, title.font, title.letterSpacing];
+    return async () => {
+      await expect(page.locator('link[rel="apple-touch-startup-image"], link[href*="/launch/"]')).toHaveCount(0);
+      expect(unexpected, '시작 JPG나 가구명을 포함한 이미지를 요청하면 안 됩니다.').toEqual([]);
+    };
+  }
+
+  test('[T-HOME-003][T-PWA-INSTALL-001] iPhone 홈 화면 앱과 Safari는 앱 JS 없이도 같은 웹 로딩 화면을 표시한다', async ({ page, context }) => {
+    async function readStartup(tab: Page, standalone: boolean) {
+      const checkImages = observeStartupImages(tab, '다솜바다네');
+      await tab.emulateMedia({ reducedMotion: 'no-preference' });
+      await tab.addInitScript(value => {
+        Object.defineProperty(navigator, 'standalone', { value });
+        localStorage.setItem('household-account.signed-in-membership.v1', JSON.stringify({
+          version: 5, principalUid: 'test', resolution: {
+            kind: 'membership-found', membership: { householdId: 'test', status: 'active' },
+            household: { id: 'test', name: '다솜바다네' },
+          },
+        }));
+      }, standalone);
+      await tab.route('**/_next/static/**/*.js', route => route.abort());
+      const response = await tab.goto('/');
+      const html = await response!.text();
+      const firstLink = html.indexOf('<link ');
+      expect(firstLink).toBeGreaterThan(0);
+      expect(html.slice(0, firstLink)).toMatch(/<style data-startup-base[^>]*>[^<]*#061944/);
+      expect(html).not.toMatch(/data-startup-css|apple-touch-startup-image|\/launch\//);
+      const startup = tab.locator('[data-startup-screen]');
+      await expect(startup).toHaveAttribute('data-startup-mode', 'brand');
+      await expect(startup.getByRole('heading', { name: '다솜바다네', exact: true })).toBeVisible();
+      await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
+      await expect(startup.locator('.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
+      await expect(startup.locator('.startup-dots')).toBeVisible();
+      await checkImages();
+      return startup.evaluate(async root => {
+        await document.fonts.ready;
+        const village = root.querySelector('.startup-village')!;
+        const animations = [getComputedStyle(root, '::before'), getComputedStyle(root, '::after'),
+          getComputedStyle(village, '::before'), getComputedStyle(village, '::after'),
+          ...Array.from(root.querySelectorAll('.startup-dots span'), dot => getComputedStyle(dot))];
+        return {
+          animations: animations.map(style => style.animationName),
+          layout: [root, ...Array.from(root.querySelectorAll('.startup-illustration-frame, .startup-title, .startup-subtitle, .startup-dots'))]
+            .map(node => {
+              const style = getComputedStyle(node);
+              return { box: node.getBoundingClientRect().toJSON(), font: style.fontFamily, weight: style.fontWeight, filter: style.filter };
+            }),
+        };
       });
-      const early = await placement();
-      expect(early[1]).toContain('다솜바다네');
-      release();
-      await expect(page.locator('.startup-subtitle')).toBeVisible();
-      await expect(page.locator('link[data-startup-css]')).toHaveCount(0);
-      expect(await placement()).toEqual(early);
-    } finally {
-      release();
     }
+    const safari = await readStartup(page, false);
+    expect(safari.animations).toEqual([
+      'startup-snow', 'startup-comet', 'village-lights', 'village-glints', 'startup-pulse', 'startup-pulse', 'startup-pulse',
+    ]);
+    expect(await readStartup(await context.newPage(), true)).toEqual(safari);
   });
 
-  test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 해당 화면 크기에 가구명 이미지 하나만 지정하고 로그아웃하면 공용본을 복원한다', async ({ page }) => {
+  test('[T-LED-001][T-PWA-INSTALL-001] iPhone은 로그인부터 로그아웃까지 별도 시작 이미지를 지정하거나 요청하지 않는다', async ({ page }) => {
     await observeIndexedDbOpens(page, true);
     await page.setViewportSize({ width: 390, height: 844 });
-    const imageRequests: string[] = [];
-    page.on('request', request => {
-      if (request.resourceType() === 'image' && !request.url().startsWith('data:')) imageRequests.push(request.url());
-    });
     const name = '다솜바다네';
+    const checkImages = observeStartupImages(page, name);
     await createHouseholdThroughUi(page, name);
-    const local = page.locator('link[rel="apple-touch-startup-image"][href^="data:image/jpeg"]');
-    const common = page.locator('link[rel="apple-touch-startup-image"][href="/launch/brand-v3-1170x2532.jpg"]');
-    const links = page.locator('link[rel="apple-touch-startup-image"]');
-    const matching = () => links.evaluateAll(elements => elements
-      .filter(link => matchMedia((link as HTMLLinkElement).media).matches)
-      .map(link => link.getAttribute('href')?.startsWith('data:') ? 'local' : link.getAttribute('href')));
-    await expect(local).toHaveCount(1);
-    await expect(links).toHaveCount(14);
-    await expect(common).toHaveCount(0);
-    expect(await matching()).toEqual(['local']);
-    const prepared = await local.evaluate(async (link: HTMLLinkElement) => {
-      const image = new Image();
-      image.src = link.href;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(image, 0, 0);
-      const band = ctx.getImageData(0, image.height * .54, image.width, image.height * .07).data;
-      let white = 0;
-      for (let i = 0; i < band.length; i += 4) if (band[i] > 210 && band[i + 1] > 210 && band[i + 2] > 210) white++;
-      return { width: image.width, height: image.height, white, matches: matchMedia(link.media).matches };
-    });
-    expect(prepared).toMatchObject({ width: 1170, height: 2532, matches: true });
-    expect(prepared.white).toBeGreaterThan(1000);
-    expect(imageRequests.some(url => url.includes(encodeURIComponent(name)))).toBe(false);
+    await checkImages();
     await page.getByRole('link', { name: '설정', exact: true }).click();
     await expect(page.getByRole('button', { name: '로그아웃', exact: true })).toBeVisible();
-    expect(await matching()).toEqual(['local']);
+    await checkImages();
     await page.getByRole('button', { name: '로그아웃', exact: true }).click();
     await expect(page.getByRole('button', { name: '테스트 계정으로 로그인' })).toBeVisible();
-    await expect(local).toHaveCount(0);
-    await expect(common).toHaveCount(1);
-    await expect(links).toHaveCount(14);
-    expect(await matching()).toEqual(['/launch/brand-v3-1170x2532.jpg']);
+    await checkImages();
   });
 
   test('[T-LED-001] 가구명이 없는 첫 시작은 앱 이름을 JS 청크보다 먼저 표시한다', async ({ page }) => {
@@ -589,6 +567,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
       const restarted = await context.newPage();
       await observeIndexedDbOpens(restarted, true);
       await restarted.setViewportSize({ width: 390, height: 844 });
+      const checkImages = observeStartupImages(restarted, householdName);
       await restarted.addInitScript(() => {
         const phases: string[] = [];
         const titleFrames: string[] = [];
@@ -692,63 +671,56 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const documentResponse = await restarted.goto('/', { waitUntil: 'commit' });
         expect(await documentResponse!.text(), '서버 HTML에 기기별 가구명을 포함하면 안 됩니다.').not.toContain(householdName);
         await expect.poll(() => heldParserResponses).toBe(1);
-        await expect(restarted.locator('[data-startup-screen]')).toBeVisible();
-        const startup = restarted.locator('[data-startup-ios]');
-        const poster = startup.locator('.startup-iphone-poster');
+        const startup = restarted.locator('[data-startup-screen]');
+        await expect(startup).toBeVisible();
+        await expect(startup).toHaveAttribute('data-startup-mode', 'pending');
+        await expect(startup).toHaveAttribute('data-startup-name', householdName);
+        const firstScreen = await startup.elementHandle();
+        const firstTitle = await startup.locator('.startup-title').elementHandle();
         const theme = restarted.locator('meta[name="theme-color"][media="(display-mode: standalone)"]');
         await expect(theme).toHaveAttribute('content', '#061944');
-        await expect(restarted.locator('html')).toHaveCSS('background-color', 'rgb(6, 25, 68)');
-        await expect(restarted.locator('body')).toHaveCSS('background-image', 'none');
-        const posterUrl = /launch\/brand-v3-1170x2532\.jpg/;
-        await expect(poster).toBeVisible();
-        await expect(poster).toHaveCSS('background-image', posterUrl);
-        const initialPoster = await poster.elementHandle();
-        await expect(startup).toHaveAttribute('data-startup-name', householdName);
-        const posterTitle = await poster.evaluate(element => {
-          const title = getComputedStyle(element, '::after');
-          return { content: title.content, background: title.backgroundImage, top: parseFloat(title.top) / element.parentElement!.clientHeight };
-        });
-        expect(posterTitle.content).toContain(householdName);
-        expect(posterTitle.background).toContain('data:image/webp');
-        expect(posterTitle.top).toBeCloseTo(.54);
-        const sky = startup.locator('.startup-sky-edge');
-        await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
+        await expect(startup).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+        await expect(startup).toHaveCSS('background-image', /data:image\/webp/);
+        await checkImages();
         await expect(restarted.locator('.startup-title')).toBeHidden();
         await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
+        await expect(startup).toHaveAttribute('data-startup-mode', 'brand');
         await expect(restarted.getByRole('heading', { name: householdName })).toBeVisible();
         await expect(startup).not.toHaveAttribute('data-startup-name');
-        await expect(poster).toHaveAttribute('data-startup-name', householdName);
-        await expect(poster).toHaveCSS('background-image', posterUrl);
-        await expect(sky).toHaveCSS('background-color', 'rgb(13, 36, 83)');
         await expect(restarted.locator('.startup-subtitle')).toBeVisible();
-        await expect(restarted.locator('.startup-illustration-frame')).toBeVisible();
+        const preview = startup.locator('.startup-illustration-frame');
+        await expect(preview).toBeVisible();
+        await expect(preview).toHaveCSS('background-image', /data:image\/webp/);
         await expect(restarted.locator('.startup-dots')).toBeVisible();
-        const firstScreen = await restarted.locator('[data-startup-screen]').elementHandle();
-        const firstTitle = await restarted.getByRole('heading', { name: householdName }).elementHandle();
-        const titleGeometry = () => restarted.locator('.startup-title,.startup-subtitle').evaluateAll(lines =>
+        const titleGeometry = () => startup.locator('.startup-title,.startup-subtitle').evaluateAll(lines =>
           lines.map(line => {
             const { x, y, width, height } = line.getBoundingClientRect();
             const style = getComputedStyle(line);
-            return { x, y, width, height, family: style.fontFamily };
+            return { center: x + width / 2, y, width, height, family: style.fontFamily };
           }));
         const beforeFonts = await titleGeometry();
         await expect(restarted.locator('img.startup-illustration')).toHaveJSProperty('naturalWidth', 0);
         expect(beforeFonts).toHaveLength(2);
-        expect(beforeFonts[0].family).toContain('system-ui');
-        expect(beforeFonts[0].family).not.toMatch(/Pretendard|startupFont/);
+        // Next가 Jua에 붙이는 글꼴 이름은 빌드마다 달라질 수 있습니다.
+        const titleFont = await startup.evaluate(root => getComputedStyle(root).getPropertyValue('--font-startup-title'));
+        const primaryFont = (family: string) => family.split(',')[0].trim().replace(/['"]/g, '');
+        expect(primaryFont(titleFont)).not.toBe('');
+        expect(primaryFont(beforeFonts[0].family)).toBe(primaryFont(titleFont));
+        await expect(startup.locator('.startup-title')).toHaveCSS('font-weight', '400');
         expect(beforeFonts[1].family).toContain('Pretendard Variable');
         await expect(restarted.locator('.startup-subtitle')).toHaveCSS('font-weight', '580');
         for (const line of beforeFonts) {
           expect(line.width).toBeGreaterThan(0);
-          expect(line.x + line.width / 2).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
+          expect(line.center).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
         }
+        // 원본을 받기 전에도 미리보기와 두 줄이 함께 표시된 첫 프레임이 있어야 합니다.
+        await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         releaseAssets();
         await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
-        await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         await testInfo.attach('startup-first-title-frames', { contentType: 'application/json',
           body: Buffer.from(JSON.stringify({ householdName, firstTitleFrames, heldParserResponses, heldChunks }, null, 2)) });
@@ -776,11 +748,20 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(restarted.getByRole('status').getByText('가계부 · 자산관리')).toBeVisible();
         await restarted.evaluate(() => document.fonts.ready);
         expect(await firstScreen!.evaluate(node => node.isConnected)).toBe(true);
-        expect(await initialPoster!.evaluate(node => node.isConnected)).toBe(true);
-        await expect(poster).toHaveCSS('background-image', posterUrl);
-        expect(await poster.evaluate(element => getComputedStyle(element, '::after').content)).toBe(posterTitle.content);
         expect(await firstTitle!.evaluate(node => node.isConnected)).toBe(true);
-        expect(await titleGeometry()).toEqual(beforeFonts);
+        await expect(preview).toHaveCSS('background-image', 'none');
+        await expect(theme).toHaveAttribute('content', '#061944');
+        await checkImages();
+        // 웹폰트가 도착하면 글자 폭은 달라져도 두 줄의 중심과 세로 배치는 유지됩니다.
+        const afterFonts = await titleGeometry();
+        expect(afterFonts).toHaveLength(2);
+        afterFonts.forEach((line, index) => {
+          expect(line.family).toBe(beforeFonts[index].family);
+          expect(line.width).toBeGreaterThan(0);
+          expect(line.center).toBeCloseTo(beforeFonts[index].center, 1);
+          expect(line.y).toBeCloseTo(beforeFonts[index].y, 1);
+          expect(line.height).toBeCloseTo(beforeFonts[index].height, 1);
+        });
         const artwork = restarted.getByRole('status').locator('img');
         await expect(artwork).toBeVisible();
         await expect.poll(() => artwork.evaluate((image: HTMLImageElement) =>
@@ -819,7 +800,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
               lights: getComputedStyle(village, '::before').backgroundImage,
               glints: getComputedStyle(village, '::after').backgroundImage,
               padding: parseFloat(getComputedStyle(root).paddingLeft),
-              screenWidth: screen.width, screenHeight: screen.height,
+              screenWidth: screen.width, screenHeight: screen.height, screenTop: screen.top,
+              viewportHeight: window.innerHeight,
               groupTop: group.top, groupBottom: group.bottom,
               subtitleGap: subtitle.top - title.bottom, titleHeight: title.height,
               titleFontSize: parseFloat(titleStyle.fontSize), subtitleFontSize: parseFloat(subtitleStyle.fontSize),
@@ -832,6 +814,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.x + layout.width / 2).toBeCloseTo(layout.screenWidth / 2, 1);
           // WebKit에서는 브라우저 도구 막대를 제외한 100dvh와 기기 높이가 다를 수 있다.
           const { screenHeight, screenWidth } = layout;
+          expect(layout.screenTop).toBe(0);
+          expect(Math.round(screenHeight)).toBe(layout.viewportHeight);
           const short = size.height <= 450;
           const width = short ? Math.min(size.width * .64, screenHeight * .39)
             : Math.min(screenWidth - 48, size.width * .68, screenHeight * .28 * 1345 / 1169, 324);
@@ -880,7 +864,8 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect.poll(() => restarted.evaluate(name => performance.getEntriesByName(name).length, COMPLETE_PAINT)).toBe(1);
         const frames = await restarted.evaluate(() => (window as typeof window & { homeStartupFrames: string[] }).homeStartupFrames);
         expect(frames, '인증 대기부터 첫 홈까지 빈 화면이나 다른 로딩 단계를 거치면 안 됩니다.').toEqual(['loading', 'home']);
-        await expect(restarted.locator('.startup-sky-edge')).toHaveCount(0);
+        await expect(startup).toHaveCount(0);
+        await checkImages();
         await expect(theme).toHaveAttribute('content', '#ffffff');
         await expect(restarted.locator('html')).not.toHaveCSS('background-color', 'rgb(6, 25, 68)');
         await expect(restarted.locator('body')).toHaveCSS('background-image', /gradient/);

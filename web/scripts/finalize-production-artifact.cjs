@@ -13,23 +13,16 @@ const manifestPath = path.join(root, '.next/routes-manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const htmlFiles = filesBelow(path.join(root, '.next/server')).filter(file => file.endsWith('.html'));
 if (!htmlFiles.length) throw new Error('STATIC_HTML_MISSING');
-// Next가 첫 인라인 스크립트보다 앞에 놓는 스타일시트는 WebKit에서 시작 그림까지 막습니다.
-// 설치 앱의 세로 홈에서만 그림을 먼저 준비하고, 첫 스크립트에서 바로 원래 media로 복원합니다.
 const home = htmlFiles.find(file => path.basename(file) === 'index.html');
 const html = fs.readFileSync(home, 'utf8');
 const start = html.indexOf('<body');
 const head = html.slice(0, start);
-const firstPaint = head.replace(/<link rel="stylesheet"(?= href="\/_next\/static\/css\/)/g,
-  '<link rel="stylesheet" data-startup-css media="not all and (display-mode: standalone) and (orientation: portrait) and (max-device-width: 440px)"');
-if (start < 0 || firstPaint === head || !html.slice(start).includes('link[data-startup-css]')) {
-  throw new Error('STARTUP_STYLESHEET_CONTRACT_INVALID');
-}
 // Next는 head에 선언한 배경보다 리소스 링크를 먼저 출력합니다.
 // HTML이 나뉘어 와도 WebKit이 첫 응답부터 설치 앱의 배경색을 알 수 있게 합니다.
-const baseStyle = firstPaint.match(/<style data-startup-base=""[^>]*>[^<]*<\/style>/)?.[0];
-const firstLink = firstPaint.indexOf('<link ');
-if (!baseStyle || firstLink < 0) throw new Error('STARTUP_BACKGROUND_MISSING');
-const earlyHead = firstPaint.replace(baseStyle, '').replace('<link ', baseStyle + '<link ');
+const baseStyle = head.match(/<style data-startup-base=""[^>]*>[^<]*<\/style>/)?.[0];
+const firstLink = head.indexOf('<link ');
+if (start < 0 || !baseStyle || firstLink < 0) throw new Error('STARTUP_BACKGROUND_MISSING');
+const earlyHead = head.replace(baseStyle, '').replace('<link ', baseStyle + '<link ');
 fs.writeFileSync(home, earlyHead + html.slice(start));
 const hashes = htmlFiles.flatMap(file => inlineScriptHashes(fs.readFileSync(file, 'utf8')));
 const headers = securityHeaders(hashes);

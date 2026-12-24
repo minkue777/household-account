@@ -1,7 +1,7 @@
 import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from '@/features/access-household/application/adminHouseholdViewSelection';
 import { SIGNED_IN_MEMBERSHIP_STORAGE_KEY, writeSignedInMembershipCache } from '@/features/access-household/application/signedInMembershipCache';
 import { readStartupHouseholdName, STARTUP_DISPLAY_SCRIPT, STARTUP_HOUSEHOLD_NAME_SCRIPT } from '@/features/access-household/application/startupHouseholdName';
-import { IPHONE_INSET_KEY, readStartupDisplayMode, rememberIphoneStartupInset } from '@/features/access-household/application/startupDisplayMode';
+import { readStartupDisplayMode } from '@/features/access-household/application/startupDisplayMode';
 
 function remember(name: string) {
   writeSignedInMembershipCache('uid-1', {
@@ -68,15 +68,16 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
     expect(document.querySelector('[data-startup-screen]')).toHaveAttribute('data-startup-mode', 'brand');
   });
 
-  it('설치된 iPhone은 제목 HTML이 도착하기 전부터 같은 가구명을 사용하고 임시 속성을 지운다', () => {
+  it.each([true, false])('설치 여부(%s)에 관계없이 웹 제목에 가구명을 넣고 임시 속성을 지운다', standalone => {
     const saved = Object.getOwnPropertyDescriptor(navigator, 'standalone');
-    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: standalone });
     try {
       remember('다솜바다네');
       document.body.innerHTML = '<div data-startup-screen data-startup-mode="pending"></div>';
       const screen = document.body.firstElementChild!;
       window.eval(STARTUP_DISPLAY_SCRIPT);
-      expect(screen).toHaveAttribute('data-startup-ios');
+      expect(screen).toHaveAttribute('data-startup-mode', 'pending');
+      expect(screen).not.toHaveAttribute('data-startup-ios');
       expect(screen).toHaveAttribute('data-startup-name', '다솜바다네');
       screen.innerHTML = '<h1 class="startup-title">모두의 가계부</h1>';
       window.eval(STARTUP_HOUSEHOLD_NAME_SCRIPT);
@@ -84,37 +85,6 @@ describe('[T-LED-001] hydration 이전 가구명 표시', () => {
       expect(screen).toHaveAttribute('data-startup-mode', 'brand');
       expect(screen.querySelector('h1')).toHaveTextContent('다솜바다네');
     } finally {
-      if (saved) Object.defineProperty(navigator, 'standalone', saved);
-      else Reflect.deleteProperty(navigator, 'standalone');
-    }
-  });
-
-  it('같은 세로 화면에서 확인한 여백만 재사용하고 키보드 높이나 손상된 값은 무시한다', () => {
-    const saved = Object.getOwnPropertyDescriptor(navigator, 'standalone');
-    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
-    const size = jest.spyOn(window, 'screen', 'get').mockReturnValue({ width: 393, height: 852 } as Screen);
-    const width = jest.replaceProperty(window, 'innerWidth', 393);
-    const height = jest.replaceProperty(window, 'innerHeight', 793);
-    try {
-      rememberIphoneStartupInset();
-      height.replaceValue(450);
-      rememberIphoneStartupInset();
-      height.replaceValue(852);
-      const firstTop = () => {
-        paintFirstFrame();
-        return document.querySelector<HTMLElement>('[data-startup-screen]')!.style.getPropertyValue('--startup-last-top');
-      };
-      expect(firstTop()).toBe('-59px');
-      size.mockReturnValue({ width: 390, height: 844 } as Screen);
-      expect(firstTop()).toBe('');
-      for (const value of ['broken', JSON.stringify({ width: 390, height: 844, inset: 394 })]) {
-        localStorage.setItem(IPHONE_INSET_KEY, value);
-        expect(firstTop()).toBe('');
-      }
-    } finally {
-      width.restore();
-      height.restore();
-      size.mockRestore();
       if (saved) Object.defineProperty(navigator, 'standalone', saved);
       else Reflect.deleteProperty(navigator, 'standalone');
     }

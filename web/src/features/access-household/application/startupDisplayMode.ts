@@ -2,20 +2,6 @@ import { ADMIN_HOUSEHOLD_VIEW_STORAGE_KEY } from './adminHouseholdViewSelection'
 
 // 이전 버전의 iPhone 문서에서 새 문서로 넘어올 때도 읽을 수 있도록 키는 유지합니다.
 export const APP_PAGE_EXIT_KEY = 'household.pwa.page-exit';
-export const IPHONE_INSET_KEY = 'household.pwa.startup-inset.v1';
-
-/** 첫 화면이 열린 뒤에만 측정합니다. 가로 화면·키보드·확대 상태의 창 크기는 제외합니다. */
-export function rememberIphoneStartupInset() {
-  const { width, height } = window.screen;
-  if (width >= height || window.innerWidth !== width || (window.visualViewport?.scale ?? 1) !== 1) return;
-  const inset = height - window.innerHeight;
-  if (inset < 0 || inset > 80) return;
-  try {
-    window.localStorage.setItem(IPHONE_INSET_KEY, JSON.stringify({ width, height, inset }));
-  } catch {
-    // 저장할 수 없는 기기는 현재 창 높이만 사용합니다.
-  }
-}
 
 export function rememberAppPageExit() {
   try {
