@@ -67,7 +67,7 @@ html { background-color: transparent; color-scheme: normal; }
   background: #fff;
 }
 
-.startup-status { @apply sr-only text-gray-500; }
+.startup-status { @apply text-gray-500; }
 :is([data-startup-mode="admin"], [data-startup-mode="continuation"]) .startup-status {
   @apply not-sr-only;
 }

@@ -46,6 +46,7 @@ test('[T-PWA-INSTALL-001][T-WEBVIEW-004] CSS·원본 그림·앱 JS보다 곰과
     });
     await page.reload({ waitUntil: 'commit' });
     await expect.poll(() => held.some(url => url.includes('.css'))).toBe(true);
+    await expect(startup.getByText('로딩중...', { exact: true })).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);

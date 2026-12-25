@@ -7,7 +7,7 @@ function startupStyles(css) {
   const tree = postcss.parse(css);
   tree.walkRules(rule => {
     if (rule.parent.name === 'keyframes') return;
-    if (!/\.startup-|\[data-startup-|\.bg-startup-/.test(rule.selector)
+    if (!/\.startup-|\[data-startup-|\.bg-startup-|\.sr-only\b/.test(rule.selector)
       && !rule.some(node => node.prop === '--font-startup-title')) rule.remove();
   });
   tree.walkAtRules(rule => {
