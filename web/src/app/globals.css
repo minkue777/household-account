@@ -4,7 +4,9 @@
 
 /* 설치 앱이 첫 HTML에 사용한 배경색을 공통 웹 스타일로 전환합니다. */
 html { background-color: transparent; color-scheme: normal; }
+/* 첫 홈 HTML에 이 규칙이 그대로 들어가므로 공통 CSS가 오기 전에도 같은 자리를 차지합니다. */
 [data-startup-screen] {
+  @apply fixed inset-x-0 top-0 box-border flex h-[100dvh] items-center justify-center overflow-hidden p-6;
   --startup-preview: theme('backgroundImage.startup-night');
   z-index: 60;
   --startup-height: 100dvh;
@@ -65,6 +67,7 @@ html { background-color: transparent; color-scheme: normal; }
   background: #fff;
 }
 
+.startup-status { @apply sr-only text-gray-500; }
 :is([data-startup-mode="admin"], [data-startup-mode="continuation"]) .startup-status {
   @apply not-sr-only;
 }
@@ -79,18 +82,23 @@ html { background-color: transparent; color-scheme: normal; }
 }
 
 .startup-brand {
+  @apply flex max-w-full flex-col items-center text-center;
   /* 그림의 43.7% 지점에 곰과 문구 묶음의 중심을 맞춥니다. */
   transform: translateY(calc(var(--startup-height) * .437 - 50dvh));
   text-shadow: 0 2px 2px #1235773d;
 }
 
 .startup-illustration-frame {
+  @apply relative order-1 max-w-full bg-contain bg-center bg-no-repeat;
   width: min(68vw, var(--startup-height) * .28 * 1345 / 1169, 324px);
   aspect-ratio: 1345 / 1169;
   filter: contrast(1.055) saturate(1.012);
 }
 
+.startup-illustration { @apply absolute inset-0 h-full w-full object-contain; }
+
 .startup-title {
+  @apply order-2 m-0 max-w-full break-words;
   color: #fffaf0;
   font-family: var(--font-startup-title), 'Pretendard Variable', sans-serif;
   font-size: clamp(24px, min(10.6vw, var(--startup-height) * .0575), 44px);
@@ -102,6 +110,7 @@ html { background-color: transparent; color-scheme: normal; }
 .startup-title { margin-top: min(var(--startup-height) * .04, 8vw); }
 
 .startup-subtitle {
+  @apply order-3 m-0;
   color: #e3f5ff;
   font-family: 'Pretendard Variable', sans-serif;
   margin-top: min(2.25vw, var(--startup-height) * .014);

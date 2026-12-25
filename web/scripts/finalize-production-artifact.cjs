@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { prepareHomeHtml } = require('./startup-html.cjs');
 const { inlineScriptHashes, securityHeaders, replaceSecurityHeaderRoutes } = require('./productionSecurityPolicy.cjs');
 
 function filesBelow(directory) {
@@ -15,15 +16,7 @@ const htmlFiles = filesBelow(path.join(root, '.next/server')).filter(file => fil
 if (!htmlFiles.length) throw new Error('STATIC_HTML_MISSING');
 const home = htmlFiles.find(file => path.basename(file) === 'index.html');
 const html = fs.readFileSync(home, 'utf8');
-const start = html.indexOf('<body');
-const head = html.slice(0, start);
-// Next는 head에 선언한 배경보다 리소스 링크를 먼저 출력합니다.
-// HTML이 나뉘어 와도 WebKit이 첫 응답부터 설치 앱의 배경색을 알 수 있게 합니다.
-const baseStyle = head.match(/<style data-startup-base=""[^>]*>[^<]*<\/style>/)?.[0];
-const firstLink = head.indexOf('<link ');
-if (start < 0 || !baseStyle || firstLink < 0) throw new Error('STARTUP_BACKGROUND_MISSING');
-const earlyHead = head.replace(baseStyle, '').replace('<link ', baseStyle + '<link ');
-fs.writeFileSync(home, earlyHead + html.slice(start));
+fs.writeFileSync(home, prepareHomeHtml(root, html));
 const hashes = htmlFiles.flatMap(file => inlineScriptHashes(fs.readFileSync(file, 'utf8')));
 const headers = securityHeaders(hashes);
 if (headers[0].value.length > 14000) throw new Error('CSP_HEADER_TOO_LARGE');

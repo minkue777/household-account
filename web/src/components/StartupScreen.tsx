@@ -17,13 +17,13 @@ export default function StartupScreen() {
   const title = householdName || '모두의 가계부';
 
   return (
-    <div role="status" aria-busy="true" data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode={displayMode} suppressHydrationWarning className="fixed inset-x-0 top-0 flex h-[100dvh] items-center justify-center overflow-hidden p-6">
+    <div role="status" aria-busy="true" data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode={displayMode} suppressHydrationWarning>
       <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: STARTUP_DISPLAY_SCRIPT }} />
       <div className="startup-village" aria-hidden="true" />
-      <div className="startup-brand flex max-w-full flex-col items-center text-center">
-        <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
-        <p className="startup-subtitle order-3">가계부 · 자산관리</p>
-        <div className={`startup-illustration-frame relative order-1 max-w-full bg-contain bg-center bg-no-repeat ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
+      <div className="startup-brand">
+        <h1 suppressHydrationWarning className="startup-title">{title}</h1>
+        <p className="startup-subtitle">가계부 · 자산관리</p>
+        <div className={`startup-illustration-frame ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
           <Image
             src={brandIcon}
             alt=""
@@ -32,11 +32,11 @@ export default function StartupScreen() {
             priority
             unoptimized
             onLoad={() => setIllustrationReady(true)}
-            className="startup-illustration absolute inset-0 h-full w-full object-contain"
+            className="startup-illustration"
           />
         </div>
       </div>
-      <span className="startup-status sr-only text-gray-500">로딩중...</span>
+      <span className="startup-status">로딩중...</span>
       {/* HTML이 나뉘어 도착해도 곰과 두 줄의 글자를 한 번에 표시합니다. */}
       <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
     </div>

@@ -7,11 +7,13 @@ const pixelTest = process.platform === 'win32'
   ? test.extend({ launchOptions: { args: ['--disable-gpu-rasterization'] } })
   : test;
 
-test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장된 이름을 함께 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
+test('[T-PWA-INSTALL-001][T-WEBVIEW-004] CSS·원본 그림·앱 JS보다 곰과 저장된 이름을 먼저 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
+  let releaseStyles!: () => void;
+  const styles = new Promise<void>(resolve => { releaseStyles = resolve; });
   const held: string[] = [];
   await page.route(/\/_next\/static\/.*\.(js|webp)(\?|$)/, async route => {
     held.push(route.request().url());
@@ -37,12 +39,24 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
         household: { id: 'test-home', name: '아침햇살네' },
       },
     })));
+    await page.route(/\/_next\/static\/css\/.*\.css(\?|$)/, async route => {
+      held.push(route.request().url());
+      await styles;
+      await route.continue();
+    });
     await page.reload({ waitUntil: 'commit' });
+    await expect.poll(() => held.some(url => url.includes('.css'))).toBe(true);
     await expect(startup.getByRole('heading', { name: '아침햇살네' })).toBeVisible();
     await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
     await expect(startup.locator('.startup-subtitle')).toHaveCSS('font-family', /Pretendard Variable/);
     await expect(startup.locator('img')).toHaveJSProperty('naturalWidth', 0);
 
+    const geometry = () => startup.locator('.startup-illustration-frame, .startup-title, .startup-subtitle')
+      .evaluateAll(items => items.map(item => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        return [x + width / 2, y, height];
+      }));
+    const first = await geometry();
     // CSS 선언만 확인하면 아직 다운로드되지 않은 원본 URL도 정상으로 보입니다.
     const frame = await page.screenshot();
     const colors = await page.evaluate(async png => {
@@ -84,6 +98,10 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     expect(colors.title).toBeGreaterThan(250);
     expect(colors.subtitle).toBeGreaterThan(40);
 
+    releaseStyles();
+    await expect(page.locator('body')).toHaveCSS('background-image', /gradient/);
+    expect(await geometry()).toEqual(first);
+
     await page.evaluate(() => sessionStorage.setItem('household-account.admin-household-view.v1',
       JSON.stringify({ householdId: 'admin-preview', householdName: '관리자 조회' })));
     await page.reload({ waitUntil: 'commit' });
@@ -95,6 +113,7 @@ test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장
     await expect(page.getByText('로그인 상태를 확인하는 중입니다.')).toBeVisible();
     await expect(startup).toHaveCount(0);
   } finally {
+    releaseStyles();
     release();
   }
 });
