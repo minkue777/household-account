@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Startup.Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount">
+    <style name="Theme.HouseholdAccount" parent="Base.Theme.HouseholdAccount">
         <item name="android:windowSplashScreenBackground">@color/startup_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/startup_icon</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
     </style>
 </resources>

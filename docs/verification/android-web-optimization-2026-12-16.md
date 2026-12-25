@@ -112,9 +112,9 @@
 <details>
 <summary>A02 · 시작 화면 (3)</summary>
 
-- [`android/app/src/main/java/com/household/account/startup/StartupArtworkCache.kt`](../../android/app/src/main/java/com/household/account/startup/StartupArtworkCache.kt)
-- [`android/app/src/main/java/com/household/account/startup/StartupLayout.kt`](../../android/app/src/main/java/com/household/account/startup/StartupLayout.kt)
-- [`android/app/src/main/java/com/household/account/startup/StartupPresentation.kt`](../../android/app/src/main/java/com/household/account/startup/StartupPresentation.kt)
+- [`android/app/src/main/java/com/household/account/startup/StartupArtworkCache.kt`](https://github.com/minkue777/household-account/blob/4d5111b0bfde945ac270aab0e388826ced499ea3/android/app/src/main/java/com/household/account/startup/StartupArtworkCache.kt)
+- [`android/app/src/main/java/com/household/account/startup/StartupLayout.kt`](https://github.com/minkue777/household-account/blob/4d5111b0bfde945ac270aab0e388826ced499ea3/android/app/src/main/java/com/household/account/startup/StartupLayout.kt)
+- [`android/app/src/main/java/com/household/account/startup/StartupPresentation.kt`](https://github.com/minkue777/household-account/blob/4d5111b0bfde945ac270aab0e388826ced499ea3/android/app/src/main/java/com/household/account/startup/StartupPresentation.kt)
 
 </details>
 

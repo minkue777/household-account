@@ -15,7 +15,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewStub
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceError
@@ -28,7 +27,6 @@ import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.Lifecycle
@@ -44,9 +42,8 @@ import com.household.account.paymentcapture.AndroidCaptureDelivery
 import com.household.account.startup.FirstResumeRefreshGate
 import com.household.account.startup.AppLaunchDurationClock
 import com.household.account.startup.OneShotExecutionGate
-import com.household.account.startup.StartupArtworkCache
-import com.household.account.startup.StartupPresentation
-import com.household.account.startup.StartupLayout
+import com.household.account.startup.FirstWebDocument
+import com.household.account.startup.removeLegacyStartupArtwork
 import com.household.account.update.AppUpdater
 import com.household.account.webhost.AndroidHostBridge
 import com.household.account.webhost.TrustedWebOrigin
@@ -69,8 +66,8 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var webMessageScope: CoroutineScope? = null
     private lateinit var permissionLayout: LinearLayout
-    private lateinit var startup: StartupPresentation
     private var updater: AppUpdater? = null
+    private val firstDocument = FirstWebDocument { updater?.presentIfReady() }
     private var freshLaunch = false
     private val resumeRefreshGate = FirstResumeRefreshGate()
     private val webStartupGate = OneShotExecutionGate()
@@ -92,11 +89,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         permissionLayout = findViewById(R.id.permissionLayout)
-        val startupLayout = findViewById<StartupLayout>(R.id.startupImage)
-        startup = StartupPresentation(startupLayout)
         if (BuildConfig.UPDATE_REPOSITORY.isNotEmpty()) {
-            updater = AppUpdater(this)
-            startupLayout.onReleased = { updater?.presentIfReady() }
+            updater = AppUpdater(this) { !firstDocument.pending }
         }
         freshLaunch = savedInstanceState == null
         if (savedInstanceState?.getString("webEnvironmentVersion") == TrustedWebOrigin.ENVIRONMENT_VERSION) {
@@ -112,20 +106,10 @@ class MainActivity : AppCompatActivity() {
             com.household.account.service.NotificationDiagnostics.attach(this)
         }
         setupPermissionButtons()
-        // 첫 프레임부터 완성된 그림과 가구명을 보여 준 다음 Chromium을 초기화합니다.
-        if (freshLaunch) {
-            val listener = isNotificationListenerEnabled()
-            val overlay = isOverlayPermissionGranted()
-            if (listener && overlay) startup.show() else {
-                showPermissionScreen()
-                updatePermissionUI(listener, overlay)
-            }
-            findViewById<View>(R.id.container).doOnPreDraw { root ->
-                root.post { if (!isFinishing && !isDestroyed) initializeWebView() }
-            }
-        } else {
-            initializeWebView()
-        }
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        webView = findViewById<WebView>(R.id.webView).also(::setupWebView)
+        appLaunchDurationClock.markWebViewReady()
+        checkPermissionAndShowContent()
         lifecycleScope.launch {
             try {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -142,15 +126,6 @@ class MainActivity : AppCompatActivity() {
                 // 로컬 표시 피드백이 불가능해도 기존 서버 구독/명령 전달은 계속합니다.
             }
         }
-    }
-
-    private fun initializeWebView() {
-        val view = findViewById<ViewStub>(R.id.webViewStub).inflate() as WebView
-        webView = view
-        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
-        setupWebView(view)
-        appLaunchDurationClock.markWebViewReady()
-        checkPermissionAndShowContent()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -215,8 +190,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun releaseWebView(view: WebView, rendererGone: Boolean = false) {
         if (webView !== view) return
-        startup.hide(rendererGone)
         webView = null
+        firstDocument.cancel(rendererGone)
         webMessageScope?.cancel()
         webMessageScope = null
         // 종료된 renderer에는 추가 메시지나 stopLoading을 보내지 않습니다.
@@ -273,20 +248,20 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.TRANSPARENT)
             webViewClient = object : WebViewClient() {
                 override fun onPageCommitVisible(view: WebView, url: String?) {
-                    if (webView === view) startup.onDocumentVisible(view)
+                    if (webView === view) firstDocument.onDocumentVisible(view)
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (webView === view && request.isForMainFrame) startup.hide()
+                    if (webView === view && request.isForMainFrame) firstDocument.finish(view)
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                    if (webView === view && request.isForMainFrame) startup.hide()
+                    if (webView === view && request.isForMainFrame) firstDocument.finish(view)
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (webView !== view || url.isNullOrBlank() || url == "about:blank") return
-                    startup.onDocumentVisible(view)
+                    firstDocument.onDocumentVisible(view)
                     // 로드 완료만으로는 첫 프레임을 그릴 준비가 되었다고 볼 수 없습니다.
                     view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                         override fun onComplete(requestId: Long) {
@@ -342,7 +317,7 @@ class MainActivity : AppCompatActivity() {
                 if (webView !== view || !isMainFrame || sourceOrigin.toString() != TrustedWebOrigin.APP_ORIGIN) return@addWebMessageListener
                 messageScope.launch {
                     if (webView !== view) return@launch
-                    val response = hostBridge.handle(message.data.orEmpty(), startup.readyCallback(view))
+                    val response = hostBridge.handle(message.data.orEmpty(), firstDocument.readyCallback(view))
                     ensureActive()
                     if (webView === view) replyProxy.postMessage(response)
                 }
@@ -426,7 +401,7 @@ class MainActivity : AppCompatActivity() {
             webNavigationStarted = true
             if (freshLaunch) {
                 freshLaunch = false
-                startup.startNavigation(view)
+                firstDocument.startNavigation(view)
             }
             appLaunchDurationClock.markNavigationRequested()
             pendingNavigation?.let { view.restoreState(it) }
@@ -442,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         requestPushPermissionOnceIfNeeded()
 
         val appContext = applicationContext
-        lifecycleScope.launch(Dispatchers.IO) { StartupArtworkCache(appContext).refresh() }
+        lifecycleScope.launch(Dispatchers.IO) { removeLegacyStartupArtwork(appContext.noBackupFilesDir) }
         AndroidCaptureDelivery.scheduleRetry(appContext) {
             HouseholdPreferences.snapshot(appContext)?.memberName?.isNotEmpty() == true
         }
@@ -462,7 +437,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPermissionScreen() {
-        startup.hide()
+        firstDocument.cancel()
         webView?.visibility = View.GONE
         permissionLayout.visibility = View.VISIBLE
     }

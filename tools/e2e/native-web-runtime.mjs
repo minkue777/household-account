@@ -35,8 +35,10 @@ export async function startNativeWebRuntime(root, output, adb) {
     cwd: join(root, 'web'), windowsHide: true, stdio: ['ignore', log, log], env: environment,
   });
   let startupError;
+  let legacyArtworkRequests = 0;
   next.on('error', error => { startupError = error; });
   const proxy = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
+    if (incoming.url?.startsWith('/launch/artwork-v1')) legacyArtworkRequests++;
     const upstream = httpRequest({ hostname: '127.0.0.1', port: 3100, path: incoming.url, method: incoming.method, headers: incoming.headers }, response => {
       outgoing.writeHead(response.statusCode ?? 502, response.headers);
       response.pipe(outgoing);
@@ -63,6 +65,7 @@ export async function startNativeWebRuntime(root, output, adb) {
       else next.kill('SIGTERM');
     }
     closeSync(log);
+    assert.equal(legacyArtworkRequests, 0, 'Android must use the Web startup without a separate artwork download');
   }
   try {
     const deadline = Date.now() + 120_000;

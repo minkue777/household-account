@@ -54,7 +54,7 @@
                 android:importantForAccessibility="no"
                 android:paddingTop="6dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/startup_illustration" />
+                android:src="@drawable/update_illustration" />
         </LinearLayout>
 
         <LinearLayout

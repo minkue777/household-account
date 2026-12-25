@@ -7,7 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
+import android.webkit.WebView
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,7 +17,6 @@ import androidx.webkit.WebViewFeature
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
-import com.household.account.awaitWebView
 import com.household.account.R
 import com.household.account.session.NativeMembershipResolution
 import com.household.account.session.NativeMembershipResolver
@@ -95,14 +94,16 @@ class WebStartupFirebaseE2ETest {
                 eventually("Permission guide must precede the real navigation") { !Settings.canDrawOverlays(context) }
                 scenario = ActivityScenario.launch(MainActivity::class.java)
                 val active = scenario
-                val webView = active.awaitWebView()
+                lateinit var webView: WebView
                 var startedAt = 0L
                 active.onActivity { activity ->
+                    webView = checkNotNull(activity.findViewById<WebView>(R.id.webView))
                     val clock = MainActivity::class.java.getDeclaredField("appLaunchDurationClock").apply { isAccessible = true }.get(activity)
                     startedAt = clock.javaClass.getDeclaredField("startedAtMillis").apply { isAccessible = true }.getLong(clock)
                     check(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                     val observationScript = OBSERVE_REAL_OPERATIONS.replace("native-startup-listen-released",
                         "native-startup-listen-released-${SystemClock.elapsedRealtime()}")
+                        .replace("__COLD_START__", preparing.toString())
                         .replace("__HOLD_LISTEN__", (!preparing).toString())
                         .replace("__MIN_LITE_DELAY_MS__", if (preparing) "0" else LITE_RESPONSE_DELAY_MS.toString())
                         .replace("native-startup-hold-lite", "native-startup-hold-lite-${SystemClock.elapsedRealtime()}")
@@ -121,50 +122,47 @@ class WebStartupFirebaseE2ETest {
                 shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
                 if (Build.VERSION.SDK_INT >= 33) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
                 eventually("Required permissions applied") { Settings.canDrawOverlays(context) }
-                val shownAt = SystemClock.elapsedRealtime()
+                val navigationAt = SystemClock.elapsedRealtime()
                 active.onActivity {
                     assertEquals("Stored name on permission grant (preparing=$preparing)", STARTUP_TITLE,
                         HouseholdPreferences.snapshot(context)?.householdName)
                     it.findViewById<View>(R.id.btnCheckPermission).performClick()
-                    assertTrue(it.findViewById<View>(R.id.startupImage).isShown)
-                    assertEquals("First native title (preparing=$preparing)", STARTUP_TITLE,
-                        it.findViewById<TextView>(R.id.startupHouseholdName).text.toString())
                 }
                 fun assertWebViewIsUncovered() = active.onActivity { activity ->
                     val container = activity.findViewById<ViewGroup>(R.id.container)
                     assertEquals("Only the active WebView is visible", listOf(webView), container.children.filter { it.isShown }.toList())
-                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, webView.importantForAccessibility)
+                    assertTrue("The WebView is available to accessibility services",
+                        webView.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_AUTO ||
+                            webView.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES)
                 }
-                suspend fun awaitHandoff() {
-                    eventually("The first rendered content is visible without a second startup") {
-                        var revealed = false
-                        active.onActivity { revealed = !it.findViewById<View>(R.id.startupImage).isShown }
-                        revealed
-                    }
-                    assertTrue("Startup artwork visible for at least 3s", SystemClock.elapsedRealtime() - shownAt >= 3_000)
-                    assertWebViewIsUncovered()
+                assertWebViewIsUncovered()
+                val expectedTitle = if (preparing) "모두의 가계부" else STARTUP_TITLE
+                eventually("First Web startup frame recorded") {
+                    evaluate("Boolean(window.nativeE2e?.firstStartupTitle)") == true
                 }
+                assertEquals("First Web title (preparing=$preparing)", expectedTitle, evaluate("window.nativeE2e.firstStartupTitle"))
+                assertTrue("Only the first document starts the Web clock at zero", evaluate("""
+                    window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ === 0 &&
+                    typeof window.__HOUSEHOLD_NATIVE_STARTUP__ === 'undefined'
+                """.trimIndent()) == true)
                 if (!preparing) {
-                    eventually("Single startup during real initial reads, native time available to the first document") {
+                    eventually("Single Web startup during real initial reads") {
                         evaluate("""Boolean(window.nativeE2e?.liteResponses > 0 &&
-                            Number.isFinite(window.__HOUSEHOLD_STARTUP_ELAPSED_MS__) &&
-                            typeof window.__HOUSEHOLD_NATIVE_STARTUP__ === 'undefined' &&
                             document.querySelectorAll('[data-startup-screen]').length === 1 &&
                             document.querySelector('[data-startup-mode="brand"] .startup-title')?.innerText === '$STARTUP_TITLE' &&
                             document.querySelector('.startup-brand')?.getBoundingClientRect().width > 0)
                         """.trimIndent()) == true
                     }
-                    active.onActivity { activity ->
-                        val container = activity.findViewById<ViewGroup>(R.id.container)
-                        assertEquals(listOf(R.id.webView, R.id.startupImage), container.children.filter { it.isShown }.map { it.id }.toList())
-                        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, webView.importantForAccessibility)
-                        assertEquals(STARTUP_TITLE, activity.findViewById<TextView>(R.id.startupHouseholdName).text.toString())
-                    }
+                    assertWebViewIsUncovered()
                 }
-                eventually("Actual application login button or authenticated calendar") {
-                    evaluate("Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
+                eventually("Actual application login button or authenticated calendar replaces the Web startup") {
+                    evaluate("""!document.querySelector('[data-startup-screen]') &&
+                        Boolean(document.querySelector('.calendar-glass') ||
+                            [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))
+                    """.trimIndent()) == true
                 }
-                awaitHandoff()
+                assertTrue("Web startup must respect the 3s minimum", SystemClock.elapsedRealtime() - navigationAt >= 3_000)
+                assertWebViewIsUncovered()
                 evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('테스트 계정으로 로그인'))?.click();true")
                 try {
                     eventually("Real server home data and paint command accepted (preparing=$preparing)") {
@@ -197,6 +195,8 @@ class WebStartupFirebaseE2ETest {
                     eventually("Settings must open in the same WebView") {
                         evaluate("""location.pathname === '/settings' && !!document.querySelector('header a[href="/"]')""") == true
                     }
+                    assertTrue("Settings must not restart the Web clock",
+                        evaluate("typeof window.__HOUSEHOLD_STARTUP_ELAPSED_MS__ === 'undefined'") == true)
                     active.onActivity { it.onBackPressed() }
                     eventually("Back must reveal the authenticated home without a loading overlay") {
                         evaluate("""location.pathname === '/' && !!document.querySelector('.calendar-glass[aria-busy="false"]') &&
@@ -376,6 +376,16 @@ class WebStartupFirebaseE2ETest {
         private const val OBSERVE_REAL_OPERATIONS = """
             (() => {
               const observation = window.nativeE2e = { documentId: crypto.randomUUID(), commands: [], databases: [], heldListenRequests: 0, listenRequests: 0, liteResponses: 0, heldLiteResponses: 0, releasedLiteResponses: 0, requests: [] };
+              if (window.top === window && !sessionStorage.getItem('native-startup-first-document')) {
+                sessionStorage.setItem('native-startup-first-document', 'true');
+                // 첫 실행은 다른 에뮬레이터 테스트의 멤버십 캐시를 비우고 이후에는 실제 저장값을 씁니다.
+                if (__COLD_START__) localStorage.removeItem('household-account.signed-in-membership.v1');
+                requestAnimationFrame(function observeFirstFrame() {
+                  const title = document.querySelector('[data-startup-mode="brand"] .startup-title');
+                  if (title?.getBoundingClientRect().width > 0) observation.firstStartupTitle = title.innerText;
+                  else requestAnimationFrame(observeFirstFrame);
+                });
+              }
               let holding = __HOLD_LISTEN__ && sessionStorage.getItem('native-startup-listen-released') !== 'true';
               let holdingLite = sessionStorage.getItem('native-startup-hold-lite') === 'true';
               const lateResponses = [];

@@ -10,14 +10,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.InputDevice
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -32,9 +30,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
 import android.webkit.RenderProcessGoneDetail
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.content.res.use
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
@@ -119,7 +115,6 @@ class MainActivityInstrumentationTest {
     @Test
     fun missingMandatoryPermissionsShowSetupWithoutStartingTheWebPage() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.awaitWebView()
             scenario.onActivity { activity ->
                 val permissionLayout =
                     activity.findViewById<LinearLayout>(R.id.permissionLayout)
@@ -160,13 +155,8 @@ class MainActivityInstrumentationTest {
         }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.awaitWebView()
             scenario.onActivity { activity ->
-                assertEquals(View.VISIBLE, activity.findViewById<WebView>(R.id.webView).visibility)
-                assertEquals(
-                    View.GONE,
-                    activity.findViewById<LinearLayout>(R.id.permissionLayout).visibility
-                )
+                assertOnlyWebViewShown(activity)
             }
 
             waitUntil("신뢰된 가계부 URL 로드") {
@@ -184,53 +174,43 @@ class MainActivityInstrumentationTest {
     }
 
     @Test
-    fun firstWindowDrawDoesNotWaitForWebViewCreation() = runBlocking {
+    fun firstWindowDrawShowsOnlyTheWebView() {
         // 런처는 onCreate 전의 설치된 테마를 읽습니다. ActivityScenario만으로는 이 구간을 관찰할 수 없습니다.
         val launchInfo = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
         val launchTheme = context.resources.newTheme().apply { applyStyle(launchInfo.themeResource, true) }
         launchTheme.obtainStyledAttributes(intArrayOf(
-            android.R.attr.windowDisablePreview, android.R.attr.windowIsTranslucent
+            android.R.attr.windowIsTranslucent, android.R.attr.windowDisablePreview
         )).use { attributes ->
-            assertTrue("시작 미리보기 생략", attributes.getBoolean(0, false))
+            assertTrue("시작 미리보기 생략", attributes.getBoolean(1, false))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                assertTrue("홈 아이콘 실행에서도 별도 시작 창 생략", attributes.getBoolean(1, false))
+                assertTrue("홈 아이콘 실행에서도 별도 시작 창 생략", attributes.getBoolean(0, false))
             }
         }
-        HouseholdPreferences.clearHouseholdKey(context)
-        grantMandatoryPermissions()
-        assertFirstWindowDraw("모두의 가계부")
-        try {
-            HouseholdPreferences.replaceAuthenticatedSession(context, "startup-home", "member", "가구원", "별빛달빛네")
-            assertFirstWindowDraw("별빛달빛네")
-        } finally {
-            HouseholdPreferences.clearHouseholdKey(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            launchTheme.obtainStyledAttributes(intArrayOf(
+                android.R.attr.windowSplashScreenBackground,
+                android.R.attr.windowSplashScreenAnimatedIcon
+            )).use { attributes ->
+                assertEquals("시스템과 앱 창의 배경 일치", context.getColor(R.color.startup_background),
+                    attributes.getColor(0, Color.TRANSPARENT))
+                assertEquals("시스템 시작 아이콘 없음", android.R.color.transparent, attributes.getResourceId(1, 0))
+            }
         }
-    }
-
-    private fun assertFirstWindowDraw(expectedTitle: String) {
-        var firstDraw: Boolean? = null
+        grantMandatoryPermissions()
+        val firstDraw = CountDownLatch(1)
+        var webViewOnly = false
         val monitor = ActivityLifecycleMonitorRegistry.getInstance()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val callback = ActivityLifecycleCallback { activity, stage ->
             if (activity is MainActivity && stage == Stage.CREATED) {
                 val root = activity.findViewById<ViewGroup>(R.id.container)
                 root.viewTreeObserver.addOnDrawListener {
-                    if (firstDraw == null) {
-                        val startup = root.findViewById<ViewGroup>(R.id.startupImage)
-                        val content = startup.findViewById<ViewGroup>(R.id.startupContent)
-                        val image = root.findViewById<ImageView>(R.id.startupArtwork)
-                        val title = root.findViewById<TextView>(R.id.startupHouseholdName)
-                        val subtitle = root.findViewById<TextView>(R.id.startupSubtitle)
-                        firstDraw = root.findViewById<WebView>(R.id.webView) == null &&
-                            root.children.filter { it.isShown }.map { it.id }.toList() == listOf(R.id.startupImage) &&
-                            startup.width == root.width && startup.height == root.height &&
-                            startup.background is BitmapDrawable &&
-                            image.isShown && image.width > 0 && image.height > 0 && image.drawable != null &&
-                            title.isShown && title.text.toString() == expectedTitle &&
-                            subtitle.isShown && subtitle.text.toString() == "가계부 · 자산관리" &&
-                            startup.children.singleOrNull() == content &&
-                            content.children.toList() == listOf(image, title, subtitle) &&
-                            activity.window.decorView.background != null
+                    if (firstDraw.count > 0) {
+                        val web = root.findViewById<WebView>(R.id.webView)
+                        webViewOnly = web != null && web.width > 0 && web.height > 0 &&
+                            web.width == root.width && web.height == root.height &&
+                            root.children.filter { it.isShown }.toList() == listOf(web)
+                        firstDraw.countDown()
                     }
                 }
             }
@@ -239,13 +219,17 @@ class MainActivityInstrumentationTest {
         try {
             val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, "<!doctype html><body>홈</body>")
             withObservedWebViewLifecycle(document) { scenario ->
+                assertTrue("첫 프레임 그리기", firstDraw.await(5, TimeUnit.SECONDS))
+                assertTrue("첫 프레임부터 화면 전체에 WebView만 표시", webViewOnly)
                 scenario.onActivity {
-                    assertEquals("웹 생성 전 첫 프레임에 산타 그림과 $expectedTitle 표시", true, firstDraw)
-                    it.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent, android.R.attr.windowIsFloating))
-                        .use { attributes ->
-                            assertFalse("첫 프레임부터 앱 창은 불투명", attributes.getBoolean(0, true))
-                            assertFalse("일반 전체 화면 창 유지", attributes.getBoolean(1, false))
-                        }
+                    assertOnlyWebViewShown(it)
+                    it.obtainStyledAttributes(intArrayOf(
+                        android.R.attr.windowBackground, android.R.attr.windowIsFloating, android.R.attr.windowIsTranslucent
+                    )).use { attributes ->
+                        assertEquals("일반 창의 단색 배경", R.color.startup_background, attributes.getResourceId(0, 0))
+                        assertFalse("일반 전체 화면 창 유지", attributes.getBoolean(1, false))
+                        assertFalse("첫 프레임부터 앱 창은 불투명", attributes.getBoolean(2, true))
+                    }
                 }
             }
         } finally {
@@ -255,7 +239,6 @@ class MainActivityInstrumentationTest {
 
     @Test
     fun webStartupIsVisibleWhileItsFirstImageLoadsAndAfterRotation() {
-        runBlocking { HouseholdPreferences.clearHouseholdKey(context) }
         grantMandatoryPermissions()
         val requested = CountDownLatch(1)
         val responseReady = CountDownLatch(1)
@@ -280,7 +263,7 @@ class MainActivityInstrumentationTest {
             assertOnlyWebViewShown(activity)
             val view = activity.findViewById<LifecycleObservedWebView>(R.id.webView)
             assertEquals("웹 문서가 준비될 때까지 창 배경 유지", Color.TRANSPARENT, view.appliedBackgroundColor)
-            // 시스템 창과 앱 창이 같은 밤하늘 단색 및 산타 그림을 사용합니다.
+            // 첫 이미지 응답을 기다리는 동안 창 배경에 별도 그림이나 아이콘을 그리지 않습니다.
             val navy = Color.rgb(6, 25, 68)
             val background = requireNotNull(activity.window.decorView.background.constantState)
                 .newDrawable(activity.resources).mutate()
@@ -290,26 +273,10 @@ class MainActivityInstrumentationTest {
                 background.setBounds(0, 0, view.width, view.height)
                 background.draw(Canvas(preview).apply { scale(.25f, .25f) })
                 expected.eraseColor(navy)
-                assertFalse("산타 그림이 비어 있지 않음", preview.sameAs(expected))
-                val size = (288 * activity.resources.displayMetrics.density + .5f).toInt()
-                val bounds = Rect()
-                Gravity.apply(Gravity.CENTER, size, size, background.bounds, bounds)
-                val icon = requireNotNull(activity.getDrawable(R.drawable.startup_icon))
-                icon.bounds = bounds
-                icon.draw(Canvas(expected).apply { scale(.25f, .25f) })
-                assertTrue("흰색 런처 배경 없이 동일한 산타 그림을 표시", preview.sameAs(expected))
+                assertTrue("웹 그림 아래에는 밤하늘 단색만 표시", preview.sameAs(expected))
             } finally {
                 expected.recycle()
                 preview.recycle()
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                activity.obtainStyledAttributes(intArrayOf(
-                    android.R.attr.windowSplashScreenBackground,
-                    android.R.attr.windowSplashScreenAnimatedIcon
-                )).use { attributes ->
-                    assertEquals("시스템과 앱 창의 배경 일치", navy, attributes.getColor(0, Color.TRANSPARENT))
-                    assertEquals("시스템에 산타 그림 사용", R.drawable.startup_icon, attributes.getResourceId(1, 0))
-                }
             }
             val visibleBounds = Rect()
             assertTrue(view.getGlobalVisibleRect(visibleBounds))
@@ -327,7 +294,6 @@ class MainActivityInstrumentationTest {
                             document.querySelector('p')?.innerText === '가계부 · 자산관리'
                         """.trimIndent()) == "true"
                     }
-                    awaitUncoveredWebView(scenario)
                     assertEquals("false", evaluateWebView(scenario, "document.images[0].complete"))
                     scenario.onActivity { assertStartupWindow(it) }
                 }
@@ -442,7 +408,6 @@ class MainActivityInstrumentationTest {
                     scenario.onActivity { assertOnlyWebViewShown(it) }
                     assertEquals("웹 가구명", evaluateWebViewText(scenario, "document.querySelector('h1').innerText"))
                 }
-                awaitUncoveredWebView(scenario)
                 assertWebTitle("initial")
                 runBlocking { resolve("startup-house", "새로운집") }
                 assertWebTitle("rename")
@@ -465,10 +430,11 @@ class MainActivityInstrumentationTest {
     }
 
     @Test
-    fun permissionGrantShowsStoredNameUntilTheFirstWebContentIsReady() = runBlocking {
+    fun permissionGrantLetsTheWebStartupReceiveInputBeforeContentReady() = runBlocking {
         HouseholdPreferences.replaceAuthenticatedSession(context, "startup-home", "member", "가구원", "별빛달빛네")
         val document = LocalWebViewDocument(TrustedWebOrigin.APP_URL, """<!doctype html><html><head>
             <meta name="household-native-startup" content="content-ready-v1">
+            <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
             <script>
               window.initialElapsed = window.__HOUSEHOLD_STARTUP_ELAPSED_MS__;
               window.replies = {};
@@ -478,40 +444,32 @@ class MainActivityInstrumentationTest {
               window.ready = (id, payload = {}) => HouseholdNativeBridge.postMessage(JSON.stringify({
                 contractVersion:'android-bridge.v1', requestId:id, operation:'startup.content-ready', payload
               }));
-            </script></head><body><div data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode="brand">시작 중</div></body></html>
+            </script></head><body>
+              <button id="navigation" data-startup-screen data-startup-handoff="elapsed-v1" data-startup-mode="brand"
+                style="position:fixed;inset:0;width:100%;height:100%;touch-action:manipulation"
+                onclick="window.trustedTap = event.isTrusted">웹 가구명</button>
+            </body></html>
             """.trimIndent())
         try {
             withObservedWebViewLifecycle(document) { scenario ->
                 scenario.onActivity { activity ->
-                    assertFalse(activity.findViewById<View>(R.id.startupImage).isShown)
+                    assertFalse(activity.findViewById<WebView>(R.id.webView).isShown)
                     assertTrue(activity.findViewById<View>(R.id.permissionLayout).isShown)
                 }
                 showWebAfterPermissionGrant(scenario)
-                fun assertStartupVisible() = scenario.onActivity { activity ->
-                    val root = activity.findViewById<ViewGroup>(R.id.container)
-                    val startup = activity.findViewById<View>(R.id.startupImage)
-                    assertEquals("첫 문서 위에 네이티브 시작 그림 한 장만 표시",
-                        listOf(R.id.webView, R.id.startupImage), root.children.filter { it.isShown }.map { it.id }.toList())
-                    assertEquals("본문 준비 전에는 그림이 완전히 불투명", 1f, startup.alpha, 0f)
-                    assertTrue("준비 전 터치는 시작 그림이 받음", startup.isClickable)
-                    assertEquals("가려진 웹 화면의 중복 읽기 방지", View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
-                        activity.findViewById<WebView>(R.id.webView).importantForAccessibility)
-                    assertTrue(startup.findViewById<ImageView>(R.id.startupArtwork).drawable != null)
-                    assertEquals("별빛달빛네", startup.findViewById<TextView>(R.id.startupHouseholdName).text.toString())
-                }
-                waitUntil("최초 신뢰 문서에서만 네이티브 표시 경과 시간 제공") {
+                waitUntil("최초 신뢰 문서의 시작 시간을 0으로 설정하고 웹의 가구명 표시") {
                     evaluateWebView(scenario, """
-                        Number.isFinite(window.initialElapsed) && window.initialElapsed >= 0 &&
+                        window.initialElapsed === 0 &&
                         typeof window.__HOUSEHOLD_NATIVE_STARTUP__ === 'undefined' &&
-                        !!document.querySelector('[data-startup-screen]')
+                        !document.hidden && document.querySelector('[data-startup-screen]')?.innerText === '웹 가구명'
                     """.trimIndent(), afterPage = document.url) == "true"
                 }
-                assertStartupVisible()
+                tapWebNavigation(scenario, document.url)
                 evaluateWebView(scenario, "ready('bad', {unexpected:true})")
                 waitUntil("잘못된 준비 메시지 거절") {
                     evaluateWebViewText(scenario, "window.replies.bad?.error?.code") == "INVALID_PAYLOAD"
                 }
-                assertStartupVisible()
+                scenario.onActivity { assertOnlyWebViewShown(it) }
                 evaluateWebView(scenario, """
                     document.querySelector('[data-startup-screen]').remove();
                     document.body.innerHTML = '<main>준비된 홈</main>';
@@ -520,22 +478,14 @@ class MainActivityInstrumentationTest {
                 waitUntil("실제 본문 준비 메시지 수락") {
                     evaluateWebViewText(scenario, "window.replies.content?.kind") == "succeeded"
                 }
-                awaitUncoveredWebView(scenario)
+                scenario.onActivity { assertOnlyWebViewShown(it) }
                 assertEquals("준비된 홈", evaluateWebViewText(scenario, "document.querySelector('main').innerText"))
-                scenario.onActivity { activity ->
-                    assertEquals("본문이 보이면 웹 접근성 복원", View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,
-                        activity.findViewById<WebView>(R.id.webView).importantForAccessibility)
-                    val startup = activity.findViewById<View>(R.id.startupImage)
-                    assertFalse("시작 그림이 터치를 계속 가로채지 않음", startup.isClickable)
-                    assertNull(startup.background)
-                    assertNull(startup.findViewById<ImageView>(R.id.startupArtwork).drawable)
-                }
                 evaluateWebView(scenario, "ready('repeat')")
-                waitUntil("화면을 인계한 뒤 중복 메시지 무시") {
+                waitUntil("첫 준비 메시지 수락 후 중복 메시지 무시") {
                     evaluateWebViewText(scenario, "window.replies.repeat?.error?.code") == "UNKNOWN_OPERATION"
                 }
                 scenario.onActivity { it.findViewById<WebView>(R.id.webView).reload() }
-                waitUntil("같은 WebView의 두 번째 문서는 네이티브 시작 표시를 반복하지 않음") {
+                waitUntil("같은 WebView의 두 번째 문서에는 첫 시작 시간을 전달하지 않음") {
                     evaluateWebView(scenario, """
                         document.readyState === 'complete' && !!document.querySelector('[data-startup-screen]') &&
                         typeof window.initialElapsed === 'undefined' && !!window.replies
@@ -571,7 +521,7 @@ class MainActivityInstrumentationTest {
                         !document.hidden && document.getElementById('content').innerText === '홈 조회 대기'
                     """.trimIndent(), afterPage = document.url) == "true"
                 }
-                awaitUncoveredWebView(scenario)
+                scenario.onActivity { assertOnlyWebViewShown(it) }
             }
             fun assertObsoleteSignalIgnored(id: String, expected: String, payload: String = "{}") {
                 evaluateWebView(scenario, "sendReady('$id', $payload)")
@@ -616,24 +566,16 @@ class MainActivityInstrumentationTest {
                 evaluateWebView(scenario, "!document.hidden && document.body.innerText === '서버 연결 오류'",
                     afterPage = document.url) == "true"
             }
-            awaitUncoveredWebView(scenario)
+            scenario.onActivity { assertOnlyWebViewShown(it) }
         }
-    }
-
-    private fun awaitUncoveredWebView(scenario: ActivityScenario<MainActivity>) {
-        waitUntil("첫 웹 화면이 네이티브 시작 그림을 대체함") {
-            var uncovered = false
-            scenario.onActivity { activity ->
-                uncovered = !activity.findViewById<View>(R.id.startupImage).isShown
-            }
-            uncovered
-        }
-        scenario.onActivity { assertOnlyWebViewShown(it) }
     }
 
     private fun assertOnlyWebViewShown(activity: MainActivity) {
         val view = activity.findViewById<WebView>(R.id.webView)
         assertTrue(view.isShown)
+        assertTrue("웹 화면의 접근성을 처음부터 유지",
+            view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_AUTO ||
+                view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES)
         assertEquals(View.GONE, activity.findViewById<View>(R.id.permissionLayout).visibility)
         assertEquals("네이티브 레이어 없이 웹 화면 하나만 표시", listOf(view),
             activity.findViewById<ViewGroup>(R.id.container).children.filter { it.isShown }.toList())
@@ -1117,7 +1059,6 @@ class MainActivityInstrumentationTest {
         instrumentation.runOnMainSync { monitor.addLifecycleCallback(callback) }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.awaitWebView()
                 block(scenario)
             }
         } finally {
@@ -1225,7 +1166,6 @@ class MainActivityInstrumentationTest {
     </head>"""
 
     private fun tapWebNavigation(scenario: ActivityScenario<MainActivity>, destination: String) {
-        awaitUncoveredWebView(scenario)
         lateinit var tappedView: WebView
         waitUntil("WebView 중앙에 이동 버튼 표시") {
             var visible = false
@@ -1265,7 +1205,7 @@ class MainActivityInstrumentationTest {
         }
         inject(MotionEvent.ACTION_DOWN, down)
         inject(MotionEvent.ACTION_UP, up)
-        waitUntil("실제 터치로 WebView history 생성") {
+        waitUntil("실제 터치가 웹에 전달되고 예상 URL 표시") {
             scenario.onActivity { activity ->
                 assertSame("탭 후 경로 확인 전에 WebView가 교체됨", tappedView, activity.findViewById<WebView>(R.id.webView))
             }

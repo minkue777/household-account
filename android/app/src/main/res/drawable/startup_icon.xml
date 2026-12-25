@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 시스템 시작 아이콘의 원형 마스크 안에 썰매 그림 전체를 넣습니다. -->
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/startup_illustration"
-    android:insetLeft="19%"
-    android:insetRight="19%"
-    android:insetTop="23%"
-    android:insetBottom="23%" />

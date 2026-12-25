@@ -7,9 +7,26 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApplicationStartupTasksTest {
+    @get:Rule val files = TemporaryFolder()
+
+    @Test
+    fun `기존 버전의 시작 그림 두 파일만 반복 정리한다`() {
+        files.newFile("startup-artwork-v1.bin")
+        files.newFile("startup-artwork-v1.bin.pending")
+        val keep = files.newFile("app-data")
+        keep.writeText("keep")
+
+        repeat(2) { removeLegacyStartupArtwork(files.root) }
+
+        assertEquals(listOf(keep), files.root.listFiles()!!.toList())
+        assertEquals("keep", keep.readText())
+    }
+
     @Test
     fun `FCM 차단은 먼저 실행하고 QuickEdit 복구는 지연한다`() =
         runTest {

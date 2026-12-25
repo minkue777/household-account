@@ -11,7 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
-import com.household.account.awaitWebView
+import com.household.account.requireWebView
 import com.household.account.QuickEditActivity
 import com.household.account.R
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
@@ -85,7 +85,7 @@ class QuickEditWebFeedbackFirebaseE2ETest {
             shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW deny")
             eventually("Permission guide before real Web navigation") { !Settings.canDrawOverlays(context) }
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            val webView = scenario.awaitWebView()
+            val webView = scenario.requireWebView()
             suspend fun evaluate(script: String): Any? = suspendCancellableCoroutine { continuation ->
                 instrumentation.runOnMainSync {
                     webView.evaluateJavascript(script) { value -> if (continuation.isActive) continuation.resume(JSONTokener(value).nextValue()) }

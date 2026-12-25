@@ -23,7 +23,7 @@ import com.google.android.flexbox.FlexboxLayout
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.household.account.MainActivity
-import com.household.account.awaitWebView
+import com.household.account.requireWebView
 import com.household.account.QuickEditActivity
 import com.household.account.R
 import com.household.account.ledger.CallableLedgerTransactionQueryClient
@@ -100,7 +100,7 @@ class NativePerformanceFirebaseE2ETest {
 
             // Bootstrap real Web Firebase Auth outside measurement; no response, clock or bridge mocks.
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                val web = scenario.awaitWebView()
+                val web = scenario.requireWebView()
                 eventually("Real login or home") {
                     evaluate(web, "Boolean(document.querySelector('.calendar-glass') || [...document.querySelectorAll('button')].some(b=>b.textContent.includes('테스트 계정으로 로그인')))") == true
                 }
@@ -111,7 +111,7 @@ class NativePerformanceFirebaseE2ETest {
 
             repeat(repetitions) { index ->
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                    val web = scenario.awaitWebView()
+                    val web = scenario.requireWebView()
                     var startedAt = 0L
                     scenario.onActivity { activity ->
                         val clock = MainActivity::class.java.getDeclaredField("appLaunchDurationClock").apply { isAccessible = true }.get(activity)

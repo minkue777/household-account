@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 서명까지 검증한 정식 APK가 있을 때만 가계부 메인 화면을 잠급니다. */
-internal class AppUpdater(private val activity: AppCompatActivity) {
+internal class AppUpdater(private val activity: AppCompatActivity, private val isWebReady: () -> Boolean) {
     private val app = activity.applicationContext
     private val prefs = app.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private var nextCheck = 0L
@@ -74,7 +74,7 @@ internal class AppUpdater(private val activity: AppCompatActivity) {
         !activity.isFinishing && !activity.isDestroyed &&
         (activity.hasWindowFocus() || dialog?.window?.decorView?.hasWindowFocus() == true) &&
         activity.findViewById<View>(R.id.webView)?.isShown == true &&
-        !activity.findViewById<View>(R.id.startupImage).isShown
+        isWebReady()
 
     fun presentIfReady() {
         val release = ready ?: return

@@ -2,8 +2,6 @@ import com.google.gms.googleservices.GoogleServicesTask
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.io.FileInputStream
-import java.security.MessageDigest
-import java.util.HexFormat
 import java.util.Properties
 import java.net.URI
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -32,33 +30,18 @@ val expenseUi = rootProject.layout.projectDirectory.dir("../web/src/shared/expen
 val categoryPalette = providers.fileContents(expenseUi.file("categoryPalette.json")).asText.get()
 val tagLimits = JsonSlurper().parseText(providers.fileContents(expenseUi.file("limits.json")).asText.get()) as Map<*, *>
 
-// 첫 설치용 그림과 비교용 해시를 같은 웹 원본에서 만듭니다.
-val startupBundle = layout.buildDirectory.dir("generated/startup")
-val prepareStartupArtwork by tasks.registering(Sync::class) {
+// 업데이트 안내창에서 쓰는 그림과 글꼴 라이선스만 패키징합니다.
+val updateDialogResources = layout.buildDirectory.dir("generated/updateDialog")
+val prepareUpdateDialog by tasks.registering(Sync::class) {
     val assets = rootProject.file("../web/src/assets")
-    val artwork = mapOf(
-        "night" to "drawable-nodpi/startup_night.webp",
-        "tablet" to "drawable-sw600dp-port-nodpi/startup_night.webp",
-        "wide" to "drawable-land-nodpi/startup_night.webp",
-        "illustration" to "drawable-nodpi/startup_illustration.webp"
-    )
-    into(startupBundle)
-    for ((name, path) in artwork) {
-        from(assets.resolve("startup-$name.webp")) {
-            into("res/" + path.substringBefore('/'))
-            rename { path.substringAfter('/') }
-        }
+    into(updateDialogResources)
+    from(assets.resolve("startup-illustration.webp")) {
+        into("res/drawable-nodpi")
+        rename { "update_illustration.webp" }
     }
     from(assets.resolve("fonts/OFL-Jua.txt")) { into("assets/fonts") }
-    doLast {
-        val sha = MessageDigest.getInstance("SHA-256")
-        val hashes = artwork.mapValues { (_, path) ->
-            HexFormat.of().formatHex(sha.digest(destinationDir.resolve("res/$path").readBytes()))
-        }
-        destinationDir.resolve("assets/startup-artwork-v1.json").writeText(JsonOutput.toJson(hashes))
-    }
 }
-tasks.named("preBuild") { dependsOn(prepareStartupArtwork) }
+tasks.named("preBuild") { dependsOn(prepareUpdateDialog) }
 
 val projectSettings = readSettings(configDirectory.resolve("project.local.json"))
 val firebaseWeb = projectSettings["web"] as? Map<*, *> ?: error("Firebase 웹 설정이 필요합니다.")
@@ -142,8 +125,8 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 90
-        versionName = "2.1.10"
+        versionCode = 91
+        versionName = "2.1.11"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))
         buildConfigField("int", "MAX_EXPENSE_TAGS", (tagLimits["maxTags"] as Int).toString())
@@ -162,8 +145,8 @@ android {
         ] = "com.household.account.e2e.FirebaseEmulatorE2E"
     }
     sourceSets.getByName("main") {
-        res.srcDir(startupBundle.map { it.dir("res") })
-        assets.srcDir(startupBundle.map { it.dir("assets") })
+        res.srcDir(updateDialogResources.map { it.dir("res") })
+        assets.srcDir(updateDialogResources.map { it.dir("assets") })
     }
     sourceSets.getByName("test").resources.srcDir(rootProject.file("../web/src/__tests__/fixtures/expense-ui"))
     if (updateRepository.isNotEmpty()) {
