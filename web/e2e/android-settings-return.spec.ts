@@ -36,7 +36,7 @@ test('[LED-001] Android 설정에서 문서를 다시 여는 뒤로가기도 시
     Object.assign(window, { returnStartup: observed });
     const observe = () => {
       observed.continuation ||= !!document.querySelector('[data-startup-mode="continuation"]');
-      observed.visible ||= Array.from(document.querySelectorAll('.startup-brand, .startup-dots'))
+      observed.visible ||= Array.from(document.querySelectorAll('.startup-brand'))
         .some(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
       if (!document.querySelector('header h1')) requestAnimationFrame(observe);
     };

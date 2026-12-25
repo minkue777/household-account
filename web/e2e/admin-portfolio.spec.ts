@@ -251,7 +251,7 @@ test('[AST-006][ADM-001][ADM-002][ADM-004][ADM-005][EXT-001][EXT-002][EXT-004] �
         const startup = document.querySelector('[data-startup-screen]');
         if (startup) {
           observation.loadingFrames += 1;
-          if (Array.from(startup.querySelectorAll('.startup-brand, .startup-dots')).some(element => {
+          if (Array.from(startup.querySelectorAll('.startup-brand')).some(element => {
             const style = getComputedStyle(element);
             return style.display !== 'none' && style.visibility !== 'hidden' && element.getBoundingClientRect().height > 0;
           })) observation.brandFrames += 1;
@@ -277,7 +277,7 @@ test('[AST-006][ADM-001][ADM-002][ADM-004][ADM-005][EXT-001][EXT-002][EXT-004] �
         await expect(startup.locator('.startup-status')).toHaveText('로딩중...');
         await expect(startup.locator('.startup-status')).toBeVisible();
         await expect(startup.locator('.startup-brand')).toBeHidden();
-        await expect(startup.locator('.startup-dots')).toBeHidden();
+        await expect(startup.locator('.startup-dots')).toHaveCount(0);
         await expect.poll(async () => (await startupObservation()).loadingFrames).toBeGreaterThan(0);
         expect((await startupObservation()).brandFrames, 'hydration 전 첫 HTML에도 관리자 조회에서 브랜드를 표시하지 않습니다.').toBe(0);
       } finally {

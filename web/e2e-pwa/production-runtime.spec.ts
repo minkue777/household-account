@@ -128,21 +128,30 @@ pixelTest('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시
       await page.route('**/*.js*', route => route.abort());
       await page.goto('/');
       const startup = page.locator('[data-startup-mode="brand"]');
-      await expect(startup.locator('.startup-dots')).toBeVisible();
+      await expect(startup.locator('.startup-dots')).toHaveCount(0);
       const animations = () => startup.evaluate(root =>
         root.getAnimations({ subtree: true }).map(item => (item as CSSAnimation).animationName).sort());
       expect(await animations()).toEqual([
-        'startup-comet', 'startup-pulse', 'startup-pulse', 'startup-pulse', 'startup-snow', 'village-glints', 'village-lights',
+        'startup-comet', 'startup-snow', 'village-glints', 'village-lights',
       ]);
       // 두 페이지의 다운로드 시간과 무관하게 효과를 같은 시점에서 비교합니다.
-      await startup.evaluate(async root => {
+      const comet = await startup.evaluate(async root => {
         const effects = root.getAnimations({ subtree: true });
-        for (const effect of effects) {
-          effect.pause();
-          effect.currentTime = 500;
-        }
+        for (const effect of effects) effect.pause();
         await Promise.all(effects.map(effect => effect.ready));
+        const sample = (ms: number) => {
+          for (const effect of effects) effect.currentTime = ms;
+          const style = getComputedStyle(root, '::after');
+          const { e: x, f: y } = new DOMMatrix(style.transform);
+          return { x, y, opacity: Number(style.opacity) };
+        };
+        return { start: sample(800), end: sample(1800), middle: sample(1300) };
       });
+      expect(comet.start).toEqual({ x: 0, y: 0, opacity: 0 });
+      expect(comet.end).toEqual({ x: -115, y: 61, opacity: 0 });
+      expect(comet.middle.opacity).toBeCloseTo(1);
+      expect(comet.middle.x).toBeCloseTo(-57.5);
+      expect(comet.middle.y).toBeCloseTo(30.5);
       frames.push(await stableStartupFrame(page));
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect.poll(animations).toEqual([]);
@@ -150,7 +159,7 @@ pixelTest('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시
       await page.close();
     }
   }
-  expect(frames[0].equals(frames[1]), '시작 효과 재생 0.5초 시점의 화면').toBe(true);
+  expect(frames[0].equals(frames[1]), '시작 후 1.3초에 별똥별이 가장 밝을 때의 화면').toBe(true);
 });
 
 async function stableStartupFrame(page: Page, capture = () => page.screenshot({ scale: 'device' })) {
@@ -167,7 +176,7 @@ async function stableStartupFrame(page: Page, capture = () => page.screenshot({ 
 
 async function captureIphoneStartup(page: Page) {
   const frame = await stableStartupFrame(page);
-  // 빈 화면끼리도 동일하게 찍힐 수 있습니다. 실제 그림과 두 문구, 점을 각 요소의 화면 영역에서 확인합니다.
+  // 빈 화면끼리도 동일하게 찍힐 수 있습니다. 실제 그림과 두 문구를 각 요소의 화면 영역에서 확인합니다.
   const scene = await page.evaluate(async png => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + png;
@@ -197,7 +206,6 @@ async function captureIphoneStartup(page: Page) {
       hat: fraction('.startup-illustration', true),
       title: fraction('.startup-title'),
       subtitle: fraction('.startup-subtitle'),
-      dots: fraction('.startup-dots'),
     };
   }, frame.toString('base64'));
   expect(scene.titleFont).not.toBe('');
@@ -206,7 +214,6 @@ async function captureIphoneStartup(page: Page) {
   expect(scene.hat).toBeGreaterThan(.05);
   expect(scene.title).toBeGreaterThan(.05);
   expect(scene.subtitle).toBeGreaterThan(.015);
-  expect(scene.dots).toBeGreaterThan(.2);
   return frame;
 }
 
@@ -256,7 +263,7 @@ for (const { width, height, scale, name } of [
           expect(await title.evaluate(node => node.scrollWidth <= node.clientWidth &&
             node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) * 1.5)).toBe(true);
         }
-        for (const part of [startup.locator('img'), title, subtitle, startup.locator('.startup-dots')]) {
+        for (const part of [startup.locator('img'), title, subtitle]) {
           await expect(part).toBeVisible();
           // 교차 면적 비율은 소수점 좌표에서 반올림되므로 실제 네 모서리를 검사합니다.
           expect(await part.evaluate(el => {
@@ -286,7 +293,7 @@ for (const { width, height, scale, name } of [
   });
 }
 
-pixelTest('[T-PWA-INSTALL-001] iPhone 상하단 여백이 달라져도 설치 앱과 일반 탭에서 그림과 점의 위치가 고정된다', async ({ browser, baseURL }, testInfo) => {
+pixelTest('[T-PWA-INSTALL-001] iPhone 상하단 여백이 달라져도 설치 앱과 일반 탭에서 그림과 문구의 위치가 고정된다', async ({ browser, baseURL }, testInfo) => {
   const screen = { width: 393, height: 852 };
   const frames = new Map<number, Buffer>();
   let initialScene: unknown;
@@ -315,7 +322,7 @@ pixelTest('[T-PWA-INSTALL-001] iPhone 상하단 여백이 달라져도 설치 �
         });
         await expect.poll(() => startup.boundingBox()).toEqual({ x: 0, y: 0, width: screen.width, height });
         const scene = await startup.evaluate(root => {
-          const parts = ['.startup-illustration-frame', '.startup-title', '.startup-subtitle', '.startup-dots'];
+          const parts = ['.startup-illustration-frame', '.startup-title', '.startup-subtitle'];
           return {
             sky: getComputedStyle(root).backgroundSize,
             village: getComputedStyle(root.querySelector('.startup-village')!, '::before').top,
@@ -325,7 +332,7 @@ pixelTest('[T-PWA-INSTALL-001] iPhone 상하단 여백이 달라져도 설치 �
         expect(scene.sky).toContain('786px');
         expect(scene.boxes.at(-1)!.bottom).toBeLessThanOrEqual(height - 12);
         initialScene ??= scene;
-        expect(scene, height + 'px에서 그림이나 점이 움직였습니다.').toEqual(initialScene);
+        expect(scene, height + 'px에서 그림이나 문구가 움직였습니다.').toEqual(initialScene);
         const data = await stableStartupFrame(page, capture);
         const expected = frames.get(height);
         if (!expected) frames.set(height, data);

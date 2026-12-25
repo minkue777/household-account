@@ -270,7 +270,7 @@ class WebStartupFirebaseE2ETest {
                     evaluate("Boolean(window.nativeE2e && window.nativeE2e.documentId !== ${JSONObject.quote(firstDocumentId)} && window.nativeE2e.heldLiteResponses >= 3 && document.querySelector('[role=\"status\"][aria-busy=\"true\"]'))") == true
                 }
                 // 실제 출시용 웹 그림과 제목은 지연된 문서에서 확인해 빠른 홈 전환과 경합하지 않습니다.
-                eventually("Real startup artwork, title, subtitle and dots fit the WebView") {
+                eventually("Real startup artwork, title and subtitle fit the WebView without loading dots") {
                     evaluate(WEB_STARTUP_LAYOUT) == true
                 }
                 assertWebViewIsUncovered()
@@ -351,12 +351,10 @@ class WebStartupFirebaseE2ETest {
               const image = root.querySelector('img.startup-illustration');
               const title = root.querySelector('.startup-title');
               const subtitle = root.querySelector('.startup-subtitle');
-              const dots = root.querySelector('.startup-dots');
-              if (!image?.complete || !title || !subtitle || !dots) return false;
+              if (!image?.complete || !title || !subtitle || root.querySelector('.startup-dots')) return false;
               const picture = image.getBoundingClientRect();
               const heading = title.getBoundingClientRect();
               const caption = subtitle.getBoundingClientRect();
-              const indicator = dots.getBoundingClientRect();
               const screen = root.getBoundingClientRect();
               const sky = getComputedStyle(root);
               const scene = [...document.querySelectorAll('link[rel="preload"][as="image"][media]')]
@@ -371,8 +369,7 @@ class WebStartupFirebaseE2ETest {
                 title.innerText === '$STARTUP_TITLE' && getComputedStyle(title).color === 'rgb(255, 250, 240)' &&
                 title.scrollWidth <= title.clientWidth && subtitle.innerText === '가계부 · 자산관리' &&
                 getComputedStyle(subtitle).color === 'rgb(227, 245, 255)' &&
-                dots.children.length === 3 && indicator.height === 7 && caption.bottom < indicator.top &&
-                Math.abs(indicator.left + indicator.width / 2 - screen.width / 2) < 1 && indicator.bottom < screen.bottom;
+                caption.bottom < screen.bottom;
             })()
         """
         // Hold only Listen transport until the first real home; do not fabricate SDK results or clocks.

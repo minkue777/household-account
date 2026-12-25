@@ -216,11 +216,11 @@ class MainActivityInstrumentationTest {
                 val root = activity.findViewById<ViewGroup>(R.id.container)
                 root.viewTreeObserver.addOnDrawListener {
                     if (firstDraw == null) {
-                        val startup = root.findViewById<View>(R.id.startupImage)
+                        val startup = root.findViewById<ViewGroup>(R.id.startupImage)
+                        val content = startup.findViewById<ViewGroup>(R.id.startupContent)
                         val image = root.findViewById<ImageView>(R.id.startupArtwork)
                         val title = root.findViewById<TextView>(R.id.startupHouseholdName)
                         val subtitle = root.findViewById<TextView>(R.id.startupSubtitle)
-                        val dots = root.findViewById<ViewGroup>(R.id.startupDots)
                         firstDraw = root.findViewById<WebView>(R.id.webView) == null &&
                             root.children.filter { it.isShown }.map { it.id }.toList() == listOf(R.id.startupImage) &&
                             startup.width == root.width && startup.height == root.height &&
@@ -228,7 +228,8 @@ class MainActivityInstrumentationTest {
                             image.isShown && image.width > 0 && image.height > 0 && image.drawable != null &&
                             title.isShown && title.text.toString() == expectedTitle &&
                             subtitle.isShown && subtitle.text.toString() == "가계부 · 자산관리" &&
-                            dots.isShown && dots.childCount == 3 &&
+                            startup.children.singleOrNull() == content &&
+                            content.children.toList() == listOf(image, title, subtitle) &&
                             activity.window.decorView.background != null
                     }
                 }

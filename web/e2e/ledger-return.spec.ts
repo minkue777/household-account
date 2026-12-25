@@ -153,7 +153,7 @@ test.describe('iPhone 홈 화면 앱', () => {
       Object.assign(window, { settingsStartup: observation });
       const observe = () => {
         observation.continuation ||= !!document.querySelector('[data-startup-mode="continuation"]');
-        observation.visible ||= Array.from(document.querySelectorAll('.startup-brand, .startup-dots'))
+        observation.visible ||= Array.from(document.querySelectorAll('.startup-brand'))
           .some(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
         if (!document.querySelector('header h1')) requestAnimationFrame(observe);
       };

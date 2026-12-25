@@ -375,22 +375,22 @@ test.describe('첫 홈 별도 서버 조회', () => {
       expect(firstLink).toBeGreaterThan(0);
       expect(html.slice(0, firstLink)).toMatch(/<style data-startup-base[^>]*>[^<]*#061944/);
       expect(html).not.toMatch(/data-startup-css|apple-touch-startup-image|\/launch\//);
+      expect(html).not.toMatch(/startup-dots|startup-pulse/);
       const startup = tab.locator('[data-startup-screen]');
       await expect(startup).toHaveAttribute('data-startup-mode', 'brand');
       await expect(startup.getByRole('heading', { name: '다솜바다네', exact: true })).toBeVisible();
       await expect(startup.getByText('가계부 · 자산관리')).toBeVisible();
       await expect(startup.locator('.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
-      await expect(startup.locator('.startup-dots')).toBeVisible();
+      await expect(startup.locator('.startup-dots')).toHaveCount(0);
       await checkImages();
       return startup.evaluate(async root => {
         await document.fonts.ready;
         const village = root.querySelector('.startup-village')!;
         const animations = [getComputedStyle(root, '::before'), getComputedStyle(root, '::after'),
-          getComputedStyle(village, '::before'), getComputedStyle(village, '::after'),
-          ...Array.from(root.querySelectorAll('.startup-dots span'), dot => getComputedStyle(dot))];
+          getComputedStyle(village, '::before'), getComputedStyle(village, '::after')];
         return {
           animations: animations.map(style => style.animationName),
-          layout: [root, ...Array.from(root.querySelectorAll('.startup-illustration-frame, .startup-title, .startup-subtitle, .startup-dots'))]
+          layout: [root, ...Array.from(root.querySelectorAll('.startup-illustration-frame, .startup-title, .startup-subtitle'))]
             .map(node => {
               const style = getComputedStyle(node);
               return { box: node.getBoundingClientRect().toJSON(), font: style.fontFamily, weight: style.fontWeight, filter: style.filter };
@@ -400,7 +400,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
     }
     const safari = await readStartup(page, false);
     expect(safari.animations).toEqual([
-      'startup-snow', 'startup-comet', 'village-lights', 'village-glints', 'startup-pulse', 'startup-pulse', 'startup-pulse',
+      'startup-snow', 'startup-comet', 'village-lights', 'village-glints',
     ]);
     expect(await readStartup(await context.newPage(), true)).toEqual(safari);
   });
@@ -586,15 +586,12 @@ test.describe('첫 홈 별도 서버 조회', () => {
           const title = loading?.querySelector('h1');
           const subtitle = loading?.querySelector('.startup-subtitle');
           const dots = loading?.querySelector('.startup-dots');
-          const points = Array.from(dots?.children ?? []);
           const bear = (visible(artwork) && !!artwork?.naturalWidth) ||
             (preview && visible(preview) && getComputedStyle(preview).backgroundImage !== 'none');
-          if (bear || visible(title) || visible(subtitle) || visible(dots)) {
-            const together = bear && visible(title) && visible(subtitle) && subtitle?.textContent === '가계부 · 자산관리'
-              && visible(dots) && points.length === 3 && points.every(visible);
+          if (bear || visible(title) || visible(subtitle) || dots) {
+            const together = bear && visible(title) && visible(subtitle) && subtitle?.textContent === '가계부 · 자산관리' && !dots;
             titleFrames.push(together ? title?.textContent ?? '' : '');
-            // 각 점은 애니메이션으로 움직이므로 세 점을 감싸는 영역의 위치를 기록합니다.
-            if (together) tops.push([preview, title, subtitle, dots].map(node => node!.getBoundingClientRect().top));
+            if (together) tops.push([preview, title, subtitle].map(node => node!.getBoundingClientRect().top));
           }
           const complete = document.querySelector('.calendar-glass') && document.querySelectorAll('.balance-card-glass').length === 2;
           const phase = complete ? 'home' : loading?.querySelector('.sr-only')?.textContent === '로딩중...' ? 'loading' : 'gap';
@@ -697,8 +694,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(restarted.locator('.startup-title')).toBeHidden();
         await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
-        await expect(startup.locator('.startup-dots span'), '그림을 공개할 때 이미 점 세 개가 준비되어 있어야 합니다.').toHaveCount(3);
-        await expect(startup.locator('.startup-dots')).toBeHidden();
+        await expect(startup.locator('.startup-dots')).toHaveCount(0);
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
@@ -709,7 +705,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const preview = startup.locator('.startup-illustration-frame');
         await expect(preview).toBeVisible();
         await expect(preview).toHaveCSS('background-image', /data:image\/webp/);
-        await expect(restarted.locator('.startup-dots')).toBeVisible();
+        await expect(restarted.locator('.startup-dots')).toHaveCount(0);
         const titleGeometry = () => startup.locator('.startup-title,.startup-subtitle').evaluateAll(lines =>
           lines.map(line => {
             const { x, y, width, height } = line.getBoundingClientRect();
@@ -731,14 +727,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(line.width).toBeGreaterThan(0);
           expect(line.center).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
         }
-        // 원본이 지연돼도 미리보기와 두 줄, 점 세 개가 첫 프레임부터 함께 표시되어야 합니다.
+        // 원본이 지연돼도 미리보기와 두 줄이 첫 프레임부터 함께 표시되어야 합니다.
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         releaseAssets();
         await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         await testInfo.attach('startup-first-title-frames', { contentType: 'application/json',
           body: Buffer.from(JSON.stringify({ householdName, firstTitleFrames, heldParserResponses, heldChunks }, null, 2)) });
-        expect(firstTitleFrames.every(name => name === householdName), '첫 프레임부터 곰과 가구명, 부제, 점 세 개가 함께 보여야 합니다.').toBe(true);
+        expect(firstTitleFrames.every(name => name === householdName), '첫 프레임부터 하단 점 없이 곰과 가구명, 부제가 함께 보여야 합니다.').toBe(true);
         expect(heldAuthResponses).toBe(0);
         expect(firestoreReads).toBe(0);
         releaseChunks();
@@ -783,7 +779,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
         // 화면 크기를 바꾸기 전까지 중간 한 프레임만 위로 밀렸다가 돌아오는 경우도 확인합니다.
         const tops = await restarted.evaluate(() => (window as typeof window & { startupTops: number[][] }).startupTops);
         expect(tops.length).toBeGreaterThan(1);
-        ['곰', '가구명', '부제', '점 세 개'].forEach((label, index) => {
+        ['곰', '가구명', '부제'].forEach((label, index) => {
           const values = tops.map(frame => frame[index]);
           expect(Math.max(...values) - Math.min(...values), label + '의 세로 위치가 바뀌었습니다.').toBeLessThan(0.05);
         });
@@ -810,7 +806,6 @@ test.describe('첫 홈 별도 서버 조회', () => {
             const group = root.querySelector('.startup-brand')!.getBoundingClientRect();
             const titleStyle = getComputedStyle(root.querySelector('h1')!);
             const subtitleStyle = getComputedStyle(root.querySelector('p')!);
-            const dots = root.querySelector('.startup-dots')!.getBoundingClientRect();
             const village = root.querySelector('.startup-village')!;
             const backgrounds = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="image"][media]'))
               .filter(link => link.href.includes('/startup-') && matchMedia(link.media).matches)
@@ -827,7 +822,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
               subtitleGap: subtitle.top - title.bottom, titleHeight: title.height,
               titleFontSize: parseFloat(titleStyle.fontSize), subtitleFontSize: parseFloat(subtitleStyle.fontSize),
               subtitleWeight: subtitleStyle.fontWeight, subtitleFamily: subtitleStyle.fontFamily,
-              dotsTop: dots.top, dotsBottomInset: screen.bottom - dots.bottom,
+              hasDots: !!root.querySelector('.startup-dots'),
               physicalWidth: box.width * devicePixelRatio,
               fontLoaded: document.fonts.check(`30px ${getComputedStyle(root.querySelector('h1')!).fontFamily}`) };
           });
@@ -862,8 +857,7 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, sceneHeight * .023, 17)), 1);
           expect(layout.subtitleWeight).toBe('580');
           expect(layout.subtitleFamily).toContain('Pretendard Variable');
-          expect(layout.dotsTop).toBeGreaterThan(layout.groupBottom + 16);
-          expect(layout.dotsBottomInset).toBeCloseTo(screenHeight - sceneHeight * (short ? .96 : .93), 1);
+          expect(layout.hasDots).toBe(false);
           expect(layout.fontLoaded).toBe(true);
           artworkLayouts.push({ ...size, ...layout });
           await restarted.screenshot({ path: testInfo.outputPath(`startup-brand-${size.name}.png`) });

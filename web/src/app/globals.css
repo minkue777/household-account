@@ -56,8 +56,8 @@ html { background-color: transparent; color-scheme: normal; }
   background-image: var(--village-glints);
 }
 
-/* 이름을 확정하기 전에는 그림·두 줄·점 모두 그리지 않습니다. */
-[data-startup-screen]:not([data-startup-mode="brand"]) :is(.startup-brand, .startup-dots) {
+/* 이름을 확정하기 전에는 그림과 두 줄의 문구를 함께 숨깁니다. */
+[data-startup-screen]:not([data-startup-mode="brand"]) .startup-brand {
   display: none;
 }
 
@@ -112,22 +112,10 @@ html { background-color: transparent; color-scheme: normal; }
   padding-left: .155em;
 }
 
-.startup-dots {
-  bottom: max(100dvh - var(--startup-height) * .93, env(safe-area-inset-bottom, 0px) + 12px);
-}
-.startup-dots span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #fff3cd;
-  box-shadow: 0 0 7px #ffcd7270;
-}
-
 @media (max-height: 450px) {
   .startup-illustration-frame { width: min(64vw, 39dvh); }
   .startup-title { font-size: 25px; margin-top: 1.4dvh; }
   .startup-subtitle { font-size: 13px; margin-top: 2px; }
-  .startup-dots { bottom: max(4dvh, env(safe-area-inset-bottom, 0px) + 8px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -153,11 +141,9 @@ html { background-color: transparent; color-scheme: normal; }
     height: 2px;
     transform-origin: left;
     background: linear-gradient(90deg, #fffad9, transparent);
-    animation: startup-comet 1s .16s ease-in-out both;
+    /* 홈 화면 앱의 실행 전환이 지난 뒤 별똥별이 보이도록 합니다. */
+    animation: startup-comet 1s .8s ease-in-out both;
   }
-  .startup-dots span { animation: startup-pulse 1s ease-in-out infinite; }
-  .startup-dots span:nth-child(2) { animation-delay: -.67s; }
-  .startup-dots span:nth-child(3) { animation-delay: -.33s; }
 }
 @keyframes village-lights {
   0%, 100% { opacity: .45; }
@@ -172,10 +158,6 @@ html { background-color: transparent; color-scheme: normal; }
   from { opacity: 0; transform: rotate(-28deg); }
   50% { opacity: 1; }
   to { opacity: 0; transform: translate(-115px, 61px) rotate(-28deg); }
-}
-@keyframes startup-pulse {
-  0%, 100% { opacity: 1; transform: translateY(-3px); }
-  50% { opacity: .53; transform: translateY(0); }
 }
 
 :root {

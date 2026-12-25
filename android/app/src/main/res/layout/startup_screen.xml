@@ -46,17 +46,4 @@
             android:textColor="#E3F5FF"
             android:textStyle="bold" />
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/startupDots"
-        android:layout_width="wrap_content"
-        android:layout_height="7dp"
-        android:layout_gravity="bottom|center_horizontal"
-        android:clipChildren="false"
-        android:importantForAccessibility="no"
-        android:orientation="horizontal">
-        <View android:layout_width="7dp" android:layout_height="7dp" android:background="@drawable/startup_dot" />
-        <View android:layout_width="7dp" android:layout_height="7dp" android:layout_marginStart="8dp" android:background="@drawable/startup_dot" />
-        <View android:layout_width="7dp" android:layout_height="7dp" android:layout_marginStart="8dp" android:background="@drawable/startup_dot" />
-    </LinearLayout>
 </com.household.account.startup.StartupLayout>

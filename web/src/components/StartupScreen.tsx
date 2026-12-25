@@ -36,11 +36,8 @@ export default function StartupScreen() {
           />
         </div>
       </div>
-      <div aria-hidden="true" className="startup-dots absolute flex gap-2">
-        <span /><span /><span />
-      </div>
       <span className="startup-status sr-only text-gray-500">로딩중...</span>
-      {/* HTML이 나뉘어 도착해도 곰, 두 줄의 글자, 점 세 개를 한 번에 표시합니다. */}
+      {/* HTML이 나뉘어 도착해도 곰과 두 줄의 글자를 한 번에 표시합니다. */}
       <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
     </div>
   );
