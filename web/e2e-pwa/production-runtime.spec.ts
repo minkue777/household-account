@@ -2,6 +2,11 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { observeWorkerActivation } from './worker-activation-observer';
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
 
+// Windows GPU에서 같은 장면의 색상 채널이 1~2단계씩 달라져 픽셀 비교만 소프트웨어로 그립니다.
+const pixelTest = process.platform === 'win32'
+  ? test.extend({ launchOptions: { args: ['--disable-gpu-rasterization'] } })
+  : test;
+
 test('[T-PWA-INSTALL-001] 원본 그림과 앱 JS가 오기 전에 곰과 저장된 이름을 함께 표시하고 관리자 조회에는 숨긴다', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -110,7 +115,7 @@ test('[T-PWA-INSTALL-001] 홈 HTML의 첫 리소스 링크 전부터 설치 앱�
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
-test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 효과를 재생하고 동작 줄이기 설정을 따른다', async ({ browser, baseURL }) => {
+pixelTest('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 효과를 재생하고 동작 줄이기 설정을 따른다', async ({ browser, baseURL }) => {
   const frames: Buffer[] = [];
   for (const standalone of [true, false]) {
     const page = await browser.newPage({
@@ -148,13 +153,13 @@ test('[T-PWA-INSTALL-001] iPhone 홈 화면 앱과 일반 탭은 같은 시작 �
   expect(frames[0].equals(frames[1]), '시작 효과 재생 0.5초 시점의 화면').toBe(true);
 });
 
-async function stableStartupFrame(page: Page) {
+async function stableStartupFrame(page: Page, capture = () => page.screenshot({ scale: 'device' })) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // 글꼴 준비와 실제 화면 합성이 끝나는 시점이 달라 두 프레임이 같아진 뒤 비교합니다.
-  let frame = await page.screenshot({ scale: 'device' });
+  let frame = await capture();
   await expect.poll(async () => {
     const previous = frame;
-    frame = await page.screenshot({ scale: 'device' });
+    frame = await capture();
     return frame.equals(previous);
   }).toBe(true);
   return frame;
@@ -210,7 +215,7 @@ for (const { width, height, scale, name } of [
   { width: 393, height: 852, scale: 3, name: '아침햇살네' },
   { width: 320, height: 568, scale: 2, name: '작은 화면에서 줄이 바뀌는 긴 가구 이름' },
 ]) {
-  test(`[T-PWA-INSTALL-001] iPhone ${width}×${height}에서 홈 화면 앱과 일반 탭의 미리보기와 원본 화면이 각각 일치한다`, async ({ browser, baseURL }) => {
+  pixelTest(`[T-PWA-INSTALL-001] iPhone ${width}×${height}에서 홈 화면 앱과 일반 탭의 미리보기와 원본 화면이 각각 일치한다`, async ({ browser, baseURL }) => {
     const capture = async (standalone: boolean) => {
       const page = await browser.newPage({
         ...devices['iPhone 13'], baseURL, screen: { width, height }, viewport: { width, height },
@@ -281,9 +286,10 @@ for (const { width, height, scale, name } of [
   });
 }
 
-test('[T-PWA-INSTALL-001] iPhone 창 높이가 바뀌면 설치 앱과 일반 탭 모두 현재 창에 맞춰 다시 그린다', async ({ browser, baseURL }) => {
+pixelTest('[T-PWA-INSTALL-001] iPhone 상하단 여백이 달라져도 설치 앱과 일반 탭에서 그림과 점의 위치가 고정된다', async ({ browser, baseURL }, testInfo) => {
   const screen = { width: 393, height: 852 };
-  const frames = new Map<number, string>();
+  const frames = new Map<number, Buffer>();
+  let initialScene: unknown;
   for (const standalone of [false, true]) {
     const page = await browser.newPage({
       ...devices['iPhone 13'], baseURL, screen, viewport: screen, serviceWorkers: 'block', reducedMotion: 'reduce',
@@ -296,18 +302,38 @@ test('[T-PWA-INSTALL-001] iPhone 창 높이가 바뀌면 설치 앱과 일반 �
       }, standalone);
       await page.route('**/*.js*', route => route.abort());
       await page.goto('/');
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const session = await page.context().newCDPSession(page);
       const startup = page.locator('[data-startup-mode="brand"]');
-      for (const height of [852, 793, 747, 793]) {
+      const capture = async () => {
+        const { data } = await session.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        return Buffer.from(data, 'base64');
+      };
+      for (const height of [852, 793, 747, 793, 852]) {
         await session.send('Emulation.setDeviceMetricsOverride', {
           width: screen.width, height, screenWidth: screen.width, screenHeight: screen.height,
           deviceScaleFactor: 3, mobile: true,
         });
         await expect.poll(() => startup.boundingBox()).toEqual({ x: 0, y: 0, width: screen.width, height });
-        const { data } = await session.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-        if (!frames.has(height)) frames.set(height, data);
-        expect(data === frames.get(height), '창 높이 ' + height + 'px에서 시작 그림이 달라졌습니다.').toBe(true);
+        const scene = await startup.evaluate(root => {
+          const parts = ['.startup-illustration-frame', '.startup-title', '.startup-subtitle', '.startup-dots'];
+          return {
+            sky: getComputedStyle(root).backgroundSize,
+            village: getComputedStyle(root.querySelector('.startup-village')!, '::before').top,
+            boxes: parts.map(selector => root.querySelector(selector)!.getBoundingClientRect().toJSON()),
+          };
+        });
+        expect(scene.sky).toContain('786px');
+        expect(scene.boxes.at(-1)!.bottom).toBeLessThanOrEqual(height - 12);
+        initialScene ??= scene;
+        expect(scene, height + 'px에서 그림이나 점이 움직였습니다.').toEqual(initialScene);
+        const data = await stableStartupFrame(page, capture);
+        const expected = frames.get(height);
+        if (!expected) frames.set(height, data);
+        else if (!data.equals(expected)) {
+          await testInfo.attach('before-resize', { body: expected, contentType: 'image/png' });
+          await testInfo.attach('after-resize', { body: data, contentType: 'image/png' });
+          throw new Error('창 높이 ' + height + 'px에서 시작 그림이 달라졌습니다.');
+        }
       }
     } finally {
       await page.close();

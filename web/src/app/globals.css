@@ -11,10 +11,18 @@ html { background-color: transparent; color-scheme: normal; }
   /* 원본이 내려오기 전에도 첫 프레임에 밤하늘을 그립니다. 불투명한 원본이 맨 위를 덮습니다. */
   --startup-scene: url('../assets/startup-night.webp');
   background:
-    var(--startup-scene) center / 100% 100% no-repeat,
-    var(--startup-preview) center / 100% 100% no-repeat #061944;
+    var(--startup-scene) top center / 100% var(--startup-height) no-repeat,
+    var(--startup-preview) top center / 100% var(--startup-height) no-repeat #061944;
   --village-lights: url('../assets/startup-lights.webp');
   --village-glints: url('../assets/startup-glints.webp');
+}
+/* 세로로 긴 iPhone에서는 화면 폭의 두 배를 그림 높이로 고정합니다.
+   상태 표시줄이 차지하는 높이가 달라져도 아래쪽 밤하늘만 더 보이거나 잘립니다. */
+@media (min-aspect-ratio: 9/20) and (max-aspect-ratio: 8/15) {
+  [data-startup-screen][data-stable-portrait] {
+    --startup-height: 200vw;
+    background-color: #19345f;
+  }
 }
 @media (min-aspect-ratio: 2/3) {
   [data-startup-screen] {
@@ -38,7 +46,8 @@ html { background-color: transparent; color-scheme: normal; }
 [data-startup-mode="brand"] .startup-village::after {
   content: '';
   position: absolute;
-  inset: 70% 0 12%;
+  inset: calc(var(--startup-height) * .7) 0 auto;
+  height: calc(var(--startup-height) * .18);
   background: var(--village-lights) center / 100% 100% no-repeat;
   opacity: .8;
   pointer-events: none;
@@ -70,7 +79,8 @@ html { background-color: transparent; color-scheme: normal; }
 }
 
 .startup-brand {
-  transform: translateY(calc(var(--startup-height) * -.063));
+  /* 그림의 43.7% 지점에 곰과 문구 묶음의 중심을 맞춥니다. */
+  transform: translateY(calc(var(--startup-height) * .437 - 50dvh));
   text-shadow: 0 2px 2px #1235773d;
 }
 
@@ -103,7 +113,7 @@ html { background-color: transparent; color-scheme: normal; }
 }
 
 .startup-dots {
-  bottom: max(var(--startup-height) * .07, env(safe-area-inset-bottom, 0px) + 12px);
+  bottom: max(100dvh - var(--startup-height) * .93, env(safe-area-inset-bottom, 0px) + 12px);
 }
 .startup-dots span {
   width: 7px;
@@ -137,7 +147,7 @@ html { background-color: transparent; color-scheme: normal; }
     animation: startup-snow 3s linear both;
   }
   [data-startup-mode="brand"]::after {
-    top: 11%;
+    top: calc(var(--startup-height) * .11);
     left: 53%;
     width: 62px;
     height: 2px;

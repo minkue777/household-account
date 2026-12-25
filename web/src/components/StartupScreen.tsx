@@ -24,8 +24,6 @@ export default function StartupScreen() {
         <h1 suppressHydrationWarning className="startup-title order-2 max-w-full break-words">{title}</h1>
         <p className="startup-subtitle order-3">가계부 · 자산관리</p>
         <div className={`startup-illustration-frame relative order-1 max-w-full bg-contain bg-center bg-no-repeat ${illustrationReady ? '' : 'bg-startup-illustration'}`}>
-          {/* 그림 자리와 두 줄이 준비된 다음, 원본을 기다리지 않고 이름과 미리보기를 함께 공개합니다. */}
-          <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
           <Image
             src={brandIcon}
             alt=""
@@ -42,6 +40,8 @@ export default function StartupScreen() {
         <span /><span /><span />
       </div>
       <span className="startup-status sr-only text-gray-500">로딩중...</span>
+      {/* HTML이 나뉘어 도착해도 곰, 두 줄의 글자, 점 세 개를 한 번에 표시합니다. */}
+      <script suppressHydrationWarning data-startup-household-name dangerouslySetInnerHTML={{ __html: STARTUP_HOUSEHOLD_NAME_SCRIPT }} />
     </div>
   );
 }

@@ -571,19 +571,30 @@ test.describe('첫 홈 별도 서버 조회', () => {
       await restarted.addInitScript(() => {
         const phases: string[] = [];
         const titleFrames: string[] = [];
-        Object.assign(window, { homeStartupFrames: phases, startupTitleFrames: titleFrames });
+        const tops: number[][] = [];
+        Object.assign(window, { homeStartupFrames: phases, startupTitleFrames: titleFrames, startupTops: tops });
         const observeFrame = () => {
           const loading = document.querySelector('[role="status"][aria-busy="true"]');
-          const visible = (node?: Element | null) => !!node?.getClientRects().length && getComputedStyle(node).visibility === 'visible';
+          const visible = (node?: Element | null) => {
+            if (!node) return false;
+            const box = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            return box.width > 0 && box.height > 0 && style.visibility === 'visible' && Number(style.opacity) > 0;
+          };
           const artwork = loading?.querySelector('img');
           const preview = loading?.querySelector('.startup-illustration-frame');
           const title = loading?.querySelector('h1');
           const subtitle = loading?.querySelector('.startup-subtitle');
+          const dots = loading?.querySelector('.startup-dots');
+          const points = Array.from(dots?.children ?? []);
           const bear = (visible(artwork) && !!artwork?.naturalWidth) ||
             (preview && visible(preview) && getComputedStyle(preview).backgroundImage !== 'none');
-          if (bear || visible(title) || visible(subtitle) || visible(loading?.querySelector('.startup-dots'))) {
-            titleFrames.push(bear && visible(title) && visible(subtitle) && subtitle?.textContent === '가계부 · 자산관리'
-              ? title?.textContent ?? '' : '');
+          if (bear || visible(title) || visible(subtitle) || visible(dots)) {
+            const together = bear && visible(title) && visible(subtitle) && subtitle?.textContent === '가계부 · 자산관리'
+              && visible(dots) && points.length === 3 && points.every(visible);
+            titleFrames.push(together ? title?.textContent ?? '' : '');
+            // 각 점은 애니메이션으로 움직이므로 세 점을 감싸는 영역의 위치를 기록합니다.
+            if (together) tops.push([preview, title, subtitle, dots].map(node => node!.getBoundingClientRect().top));
           }
           const complete = document.querySelector('.calendar-glass') && document.querySelectorAll('.balance-card-glass').length === 2;
           const phase = complete ? 'home' : loading?.querySelector('.sr-only')?.textContent === '로딩중...' ? 'loading' : 'gap';
@@ -679,12 +690,15 @@ test.describe('첫 홈 별도 서버 조회', () => {
         const firstTitle = await startup.locator('.startup-title').elementHandle();
         const theme = restarted.locator('meta[name="theme-color"][media="(display-mode: standalone)"]');
         await expect(theme).toHaveAttribute('content', '#061944');
-        await expect(startup).toHaveCSS('background-color', 'rgb(6, 25, 68)');
+        await expect(startup).toHaveCSS('background-color', 'rgb(25, 52, 95)');
+        await expect(startup).toHaveCSS('background-size', /780px/);
         await expect(startup).toHaveCSS('background-image', /data:image\/webp/);
         await checkImages();
         await expect(restarted.locator('.startup-title')).toBeHidden();
         await expect(restarted.locator('.startup-subtitle')).toBeHidden();
         await expect(restarted.locator('.startup-illustration-frame')).toBeHidden();
+        await expect(startup.locator('.startup-dots span'), '그림을 공개할 때 이미 점 세 개가 준비되어 있어야 합니다.').toHaveCount(3);
+        await expect(startup.locator('.startup-dots')).toBeHidden();
         await expect(restarted.getByRole('status').locator('img'), '이름 초기화 전 파서가 멈춰도 그림만 먼저 표시하면 안 됩니다.').not.toBeVisible();
         releaseParser();
         await expect.poll(() => heldChunks).toBeGreaterThan(0);
@@ -717,14 +731,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(line.width).toBeGreaterThan(0);
           expect(line.center).toBeCloseTo(restarted.viewportSize()!.width / 2, 1);
         }
-        // 원본을 받기 전에도 미리보기와 두 줄이 함께 표시된 첫 프레임이 있어야 합니다.
+        // 원본이 지연돼도 미리보기와 두 줄, 점 세 개가 첫 프레임부터 함께 표시되어야 합니다.
         await expect.poll(() => restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames.length)).toBeGreaterThan(0);
         releaseAssets();
         await expect(restarted.locator('[data-startup-screen] img.startup-illustration')).toHaveJSProperty('naturalWidth', 1345);
         const firstTitleFrames = await restarted.evaluate(() => (window as typeof window & { startupTitleFrames: string[] }).startupTitleFrames);
         await testInfo.attach('startup-first-title-frames', { contentType: 'application/json',
           body: Buffer.from(JSON.stringify({ householdName, firstTitleFrames, heldParserResponses, heldChunks }, null, 2)) });
-        expect(firstTitleFrames.every(name => name === householdName), 'JS 청크를 받기 전 그림의 첫 frame에도 가구명이 함께 보여야 합니다.').toBe(true);
+        expect(firstTitleFrames.every(name => name === householdName), '첫 프레임부터 곰과 가구명, 부제, 점 세 개가 함께 보여야 합니다.').toBe(true);
         expect(heldAuthResponses).toBe(0);
         expect(firestoreReads).toBe(0);
         releaseChunks();
@@ -766,6 +780,13 @@ test.describe('첫 홈 별도 서버 조회', () => {
         await expect(artwork).toBeVisible();
         await expect.poll(() => artwork.evaluate((image: HTMLImageElement) =>
           image.complete && image.naturalWidth === 1345 && image.naturalHeight === 1169)).toBe(true);
+        // 화면 크기를 바꾸기 전까지 중간 한 프레임만 위로 밀렸다가 돌아오는 경우도 확인합니다.
+        const tops = await restarted.evaluate(() => (window as typeof window & { startupTops: number[][] }).startupTops);
+        expect(tops.length).toBeGreaterThan(1);
+        ['곰', '가구명', '부제', '점 세 개'].forEach((label, index) => {
+          const values = tops.map(frame => frame[index]);
+          expect(Math.max(...values) - Math.min(...values), label + '의 세로 위치가 바뀌었습니다.').toBeLessThan(0.05);
+        });
         const viewport = restarted.viewportSize()!;
         const artworkLayouts = [];
         for (const size of [
@@ -817,8 +838,9 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.screenTop).toBe(0);
           expect(Math.round(screenHeight)).toBe(layout.viewportHeight);
           const short = size.height <= 450;
+          const sceneHeight = size.name === 'mobile' ? 780 : screenHeight;
           const width = short ? Math.min(size.width * .64, screenHeight * .39)
-            : Math.min(screenWidth - 48, size.width * .68, screenHeight * .28 * 1345 / 1169, 324);
+            : Math.min(screenWidth - 48, size.width * .68, sceneHeight * .28 * 1345 / 1169, 324);
           expect(layout.width).toBeCloseTo(width, 1);
           expect(layout.height).toBeCloseTo(layout.width * 1169 / 1345, 1);
           expect(layout.physicalWidth).toBeLessThanOrEqual(1345);
@@ -834,14 +856,14 @@ test.describe('첫 홈 별도 서버 조회', () => {
           expect(layout.groupTop).toBeGreaterThanOrEqual(24 - 0.05);
           expect(layout.groupBottom).toBeLessThanOrEqual(layout.screenHeight - 24 + 0.05);
           expect(layout.titleHeight).toBeCloseTo(layout.titleFontSize * 1.22, 1);
-          expect(layout.titleGap).toBeCloseTo(short ? screenHeight * .014 : Math.min(screenHeight * .04, size.width * .08), 1);
-          expect(layout.subtitleGap).toBeCloseTo(short ? 2 : Math.min(size.width * .0225, screenHeight * .014), 1);
-          expect(layout.titleFontSize).toBeCloseTo(short ? 25 : Math.max(24, Math.min(size.width * .106, screenHeight * .0575, 44)), 1);
-          expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, screenHeight * .023, 17)), 1);
+          expect(layout.titleGap).toBeCloseTo(short ? screenHeight * .014 : Math.min(sceneHeight * .04, size.width * .08), 1);
+          expect(layout.subtitleGap).toBeCloseTo(short ? 2 : Math.min(size.width * .0225, sceneHeight * .014), 1);
+          expect(layout.titleFontSize).toBeCloseTo(short ? 25 : Math.max(24, Math.min(size.width * .106, sceneHeight * .0575, 44)), 1);
+          expect(layout.subtitleFontSize).toBeCloseTo(short ? 13 : Math.max(12, Math.min(size.width * .0397, sceneHeight * .023, 17)), 1);
           expect(layout.subtitleWeight).toBe('580');
           expect(layout.subtitleFamily).toContain('Pretendard Variable');
           expect(layout.dotsTop).toBeGreaterThan(layout.groupBottom + 16);
-          expect(layout.dotsBottomInset).toBeCloseTo(screenHeight * (short ? .04 : .07), 1);
+          expect(layout.dotsBottomInset).toBeCloseTo(screenHeight - sceneHeight * (short ? .96 : .93), 1);
           expect(layout.fontLoaded).toBe(true);
           artworkLayouts.push({ ...size, ...layout });
           await restarted.screenshot({ path: testInfo.outputPath(`startup-brand-${size.name}.png`) });

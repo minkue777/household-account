@@ -40,6 +40,8 @@ function prepareStartupScreen(readMode: () => string, readName: () => string): v
     screen.setAttribute('data-startup-mode', mode);
     return;
   }
+  // Safari와 홈 화면 앱은 상태 표시줄이 자리 잡기 전부터 같은 세로 구도를 사용합니다.
+  if (/iPhone|iPod/.test(navigator.userAgent)) screen.setAttribute('data-stable-portrait', '');
   const name = readName();
   if (name) screen.setAttribute('data-startup-name', name);
 }
