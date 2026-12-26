@@ -15,7 +15,7 @@ test('[LED-002][LED-004][LED-005][CAT-002] 사용자 카테고리로 등록하�
   expect(textField(expense, 'time')).toMatch(/^\d{2}:\d{2}$/);
 
   let dialog = await openExpenseEdit(page, id);
-  await expect(dialog).toContainText('수동');
+  await expect(dialog).toContainText(`${textField(expense, 'date')} · ${textField(expense, 'time')} · 수동`);
   await page.setViewportSize({ width: 360, height: 640 });
   const categories = dialog.getByRole('group', { name: '카테고리' });
   const selected = categories.getByRole('button', { name: '간식/디저트/커피', exact: true });
@@ -204,6 +204,7 @@ for (const outcome of ['성공', '버전 충돌'] as const) {
 test('[LED-002][LED-005] 필수 입력을 검증하고 금액·가맹점·날짜 수정과 논리 삭제가 검색·월 합계에 수렴한다', async ({ page, request }) => {
   await createFinanceHousehold(page, request);
   const add = await openAddTransaction(page);
+  await expect(add).toContainText(/\d{4}-\d{2}-\d{2} · \d{2}:\d{2} · 수동/);
   await expect(add.getByRole('button', { name: '추가', exact: true })).toBeDisabled();
   await add.getByPlaceholder('가맹점명을 입력하세요').fill('   ');
   await add.locator('input[type="number"]').fill('100');
@@ -236,6 +237,7 @@ test('[LED-002][LED-005] 필수 입력을 검증하고 금액·가맹점·날짜
 test('[LED-003][LED-005][LED-006][LED-007] 수입 항목 CRUD는 지출과 분리되고 수입 화면에는 알림 요청이 없다', async ({ page, request }) => {
   await createFinanceHousehold(page, request);
   const add = await openAddTransaction(page, 'income');
+  await expect(add).toContainText(/\d{4}-\d{2}-\d{2} · \d{2}:\d{2} · 수동/);
   await add.locator('input[type="number"]').fill('2500000');
   await expect(add.getByRole('button', { name: '추가', exact: true })).toBeDisabled();
   await add.getByPlaceholder('항목을 입력하세요').fill('9월 급여');

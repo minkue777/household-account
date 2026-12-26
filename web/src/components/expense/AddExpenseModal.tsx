@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { TransactionType } from '@/types/expense';
@@ -14,7 +14,7 @@ import {
   toOptionalMemo,
   trimExpenseMerchant,
 } from '@/lib/utils/expenseForm';
-import { getTodayLocalDate } from '@/lib/utils/date';
+import { getSeoulLocalTime, getTodayLocalDate } from '@/lib/utils/date';
 import ExpenseActionButtons from '@/components/expense/ExpenseActionButtons';
 import ExpenseDialog from './ExpenseDialog';
 import ExpenseFormFields from '@/components/expense/ExpenseFormFields';
@@ -44,6 +44,28 @@ interface AddExpenseModalProps {
 
 export default function AddExpenseModal(props: AddExpenseModalProps) {
   return props.isOpen ? <AddExpenseForm key={props.transactionType + ":" + props.selectedDate} {...props} /> : null;
+}
+
+function ManualEntryDetail({ date }: { date: string }) {
+  const [time, setTime] = useState(() => getSeoulLocalTime());
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function syncTime() {
+      clearTimeout(timer);
+      const now = new Date();
+      setTime(getSeoulLocalTime(now));
+      timer = setTimeout(syncTime, 60_000 - now.getTime() % 60_000);
+    }
+    syncTime();
+    document.addEventListener('visibilitychange', syncTime);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', syncTime);
+    };
+  }, []);
+
+  return [date, time, '수동'].filter(Boolean).join(' · ');
 }
 
 function AddExpenseForm({
@@ -197,7 +219,7 @@ function AddExpenseForm({
   return (
     <ExpenseDialog
       title={isIncome ? '수입 추가' : '지출 추가'}
-      detail={date ? `${date} · 수동` : '수동'}
+      detail={<ManualEntryDetail date={date} />}
       onClose={onClose}
       isSubmitting={isSubmitting}
     >

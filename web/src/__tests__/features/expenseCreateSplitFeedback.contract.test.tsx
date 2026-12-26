@@ -76,7 +76,27 @@ describe('거래 생성·분리 mutation feedback 계약', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  test.each(['expense', 'income'] as const)('%s 수동 등록은 선택한 날짜를 유지하면서 서울 시각을 분 단위로 갱신한다', transactionType => {
+    jest.useFakeTimers({ now: new Date('2026-12-26T14:59:59.950Z') });
+    const { unmount } = render(
+      <AddExpenseModal isOpen transactionType={transactionType} selectedDate="2026-12-12" onClose={jest.fn()} onAdd={jest.fn()} />
+    );
+    expect(screen.getByText('2026-12-12 · 23:59 · 수동')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('날짜'), { target: { value: '2026-12-14' } });
+    fireEvent.change(screen.getByLabelText('금액'), { target: { value: '3500' } });
+    act(() => { jest.advanceTimersByTime(50); });
+    expect(screen.getByText('2026-12-14 · 00:00 · 수동')).toBeVisible();
+    expect(screen.getByLabelText('금액')).toHaveValue(3500);
+
+    jest.setSystemTime(new Date('2026-12-26T15:07:12Z'));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('2026-12-14 · 00:07 · 수동')).toBeVisible();
+    unmount();
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   test.each(['expense', 'income'] as const)('%s 추가 시 지수·소수·범위 초과 금액과 빈 날짜는 저장하지 않는다', async transactionType => {

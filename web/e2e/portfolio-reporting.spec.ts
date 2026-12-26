@@ -270,9 +270,20 @@ test('[T-DIV-005][DIV-002][DIV-005][DIV-006] 발표 배당 예상액을 표시�
   const holding = await executeHouseholdCommand<{ positionId: string }>(request, { ...scope, command: 'portfolio.add-position.v1', payload: { assetId: asset.assetId, positionKind: 'stock', expectedAssetVersion: 1, position: { assetId: asset.assetId, stockCode: '069500', stockName: 'E2E 배당 ETF', market: 'KRX', instrumentType: 'etf', holdingType: 'stock', quantity: 5, avgPrice: 1_000, currentPrice: 1_000 } } });
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const shift = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-  await fixture(request, 'dividend_events/announced-e2e', { schemaVersion: 1, eventId: 'kind:e2e-announced:069500', householdId: scope.householdId, instrumentCode: '069500', instrumentName: 'E2E 배당 ETF', stockCode: '069500', stockName: 'E2E 배당 ETF', sourceDisclosureId: 'e2e-announced', recordDate: shift(2), paymentDate: shift(7), perShareAmount: 30, status: 'announced', aggregateVersion: 1, sourceAssetIds: [asset.assetId] });
+  const paymentDate = shift(7);
+  await fixture(request, 'dividend_events/announced-e2e', { schemaVersion: 1, eventId: 'kind:e2e-announced:069500', householdId: scope.householdId, instrumentCode: '069500', instrumentName: 'E2E 배당 ETF', stockCode: '069500', stockName: 'E2E 배당 ETF', sourceDisclosureId: 'e2e-announced', recordDate: shift(2), paymentDate, perShareAmount: 30, status: 'announced', aggregateVersion: 1, sourceAssetIds: [asset.assetId] });
   await page.goto('/assets/stats');
   const card = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: '배당금 현황', exact: true }) }).last();
+  // 새로고침하면 올해로 돌아오므로 연말에는 예상액과 확정액 모두 지급 연도에서 확인합니다.
+  const selectPaymentYear = async () => {
+    const paymentYear = Number(paymentDate.slice(0, 4));
+    const selectedYear = card.getByText(/^\d{4}년$/);
+    if (await selectedYear.innerText() === `${paymentYear - 1}년`) {
+      await card.getByRole('button', { name: '다음 배당 연도' }).click();
+    }
+    await expect(selectedYear).toHaveText(`${paymentYear}년`);
+  };
+  await selectPaymentYear();
   await expect(card.getByText('150원', { exact: true })).toBeVisible();
   for (const [days, quantity] of [[1, 7], [3, 11]]) {
     await fixture(request, `households/${scope.householdId}/positionHistory/e2e-${days}`, { householdId: scope.householdId, assetId: asset.assetId, positionId: holding.positionId, instrument: { code: '069500', market: 'KRX' }, snapshotDate: shift(days), observedAt: `${shift(days)}T00:00:00Z`, sourceVersion: '1', quantity });
@@ -289,6 +300,7 @@ test('[T-DIV-005][DIV-002][DIV-005][DIV-006] 발표 배당 예상액을 표시�
   await runScheduled('dividendHourly', `${shift(2)}T19:00:00+09:00`);
   expect(await readEvent()).toMatchObject({ status: 'fixed', eligibleQuantity: 7, totalAmount: 210 });
   await page.reload();
+  await selectPaymentYear();
   await expect(card.getByText('210원', { exact: true })).toBeVisible();
 });
 
