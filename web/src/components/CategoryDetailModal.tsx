@@ -1,13 +1,14 @@
 'use client';
 
 import { useLayoutEffect, useRef } from 'react';
-import { ChevronRight, TriangleAlert, X } from 'lucide-react';
+import { TriangleAlert, X } from 'lucide-react';
 import ModalOverlay, { ledgerOverlayClass } from '@/components/common/ModalOverlay';
 import { Expense, Category, TransactionType } from '@/types/expense';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import { categoryBudgetProgress } from '@/features/category-budget/monthlyBudget';
 import CategoryBadge from './common/CategoryBadge';
 import CategoryBudgetBar from './CategoryBudgetBar';
+import DailyTransactionList from './DailyTransactionList';
 
 interface CategoryDetailModalProps {
   category: Category;
@@ -31,17 +32,8 @@ export default function CategoryDetailModal({
   const { getCategoryLabel, getCategoryColor, getCategoryBudget } = useCategoryContext();
   const label = getCategoryLabel(category);
   const color = getCategoryColor(category);
-  let total = 0;
-  let count = 0;
-  const days = new Map<string, Expense[]>();
-  for (const expense of expenses) {
-    if (expense.category !== category) continue;
-    total += expense.amount;
-    count++;
-    const group = days.get(expense.date);
-    if (group) group.push(expense);
-    else days.set(expense.date, [expense]);
-  }
+  const entries = expenses.filter(expense => expense.category === category);
+  const total = entries.reduce((sum, expense) => sum + expense.amount, 0);
   const budget = transactionType === 'expense' ? getCategoryBudget(category) ?? 0 : 0;
   const { hasBudget, percentage, overrun } = categoryBudgetProgress(total, budget);
 
@@ -59,7 +51,7 @@ export default function CategoryDetailModal({
             <CategoryBadge label={label} color={color} round />
             <div className="min-w-0">
               <h3 className="truncate text-lg font-semibold">{label}</h3>
-              <p className="text-sm tabular-nums text-emerald-50">{currentMonth}월 · {count}건</p>
+              <p className="text-sm tabular-nums text-emerald-50">{currentMonth}월 · {entries.length}건</p>
             </div>
           </div>
           <div aria-hidden="true" className="winter-dialog-ornaments" />
@@ -97,46 +89,8 @@ export default function CategoryDetailModal({
           )}
         </div>
 
-        <div className="divide-y divide-[#e6edf1] overflow-y-auto overscroll-contain pl-4 pr-3">
-          {Array.from(days).sort(([a], [b]) => b.localeCompare(a)).map(([date, entries]) => {
-            const day = new Date(date);
-            const weekday = day.getUTCDay();
-            const dayColor = weekday === 0 ? 'bg-rose-50 text-rose-700'
-              : weekday === 6 ? 'bg-blue-50 text-blue-700' : 'bg-[#f0f5f4] text-[#305c52]';
-
-            return (
-              <div key={date} className="flex items-start gap-3 py-1">
-                <time dateTime={date} className={`mt-2 w-10 shrink-0 rounded-[10px] py-1 text-center ${dayColor}`}>
-                  <span className="block text-[17px] font-bold leading-5 tabular-nums">{day.getUTCDate()}</span>
-                  <span className="block text-[11px] font-medium leading-4">{'일월화수목금토'[weekday]}요일</span>
-                </time>
-                <div className="min-w-0 flex-1 divide-y divide-slate-100">
-                  {entries.map(expense => (
-                    <button
-                      key={expense.id}
-                      type="button"
-                      onClick={() => onExpenseClick(expense)}
-                      className="flex min-h-[60px] w-full items-center gap-2 py-2.5 text-left active:bg-slate-100 [@media(hover:hover)]:hover:bg-slate-50"
-                    >
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                        <span className="sr-only">{date} </span>
-                        <span className="block break-keep text-[15px] font-[560] leading-5 tracking-tight text-slate-800">{expense.merchant}</span>
-                        {(expense.time || expense.memo) && (
-                          <span className="mt-0.5 block text-xs leading-[17px] text-slate-500">
-                            {expense.time}{expense.time && expense.memo && ' · '}{expense.memo}
-                          </span>
-                        )}
-                      </span>
-                      <span className="max-w-[55%] shrink-0 text-right text-[15px] font-[660] tabular-nums tracking-tight text-[#192635] [overflow-wrap:anywhere]">
-                        {expense.amount.toLocaleString()}원
-                      </span>
-                      <ChevronRight aria-hidden className="-ml-1 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+        <div className="overflow-y-auto overscroll-contain pl-4 pr-3">
+          <DailyTransactionList expenses={entries} transactionType={transactionType} onExpenseClick={onExpenseClick} />
         </div>
       </div>
     </ModalOverlay>

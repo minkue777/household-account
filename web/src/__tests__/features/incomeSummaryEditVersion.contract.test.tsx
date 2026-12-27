@@ -8,6 +8,30 @@ jest.mock('@/components/expense/ExpenseEditModal', () => ({ __esModule: true, de
 }) => <div><button onClick={() => void onSave({ memo: '작성 중인 초안' })}>초안 저장</button>
   <button onClick={() => void onDelete()}>초안 삭제</button></div> }));
 
+test('월 수입은 같은 날을 한 번만 표시하고 시각이 없는 내역도 항목명을 중복하지 않는다', () => {
+  const income: Expense = {
+    id: 'old', aggregateVersion: 1, transactionType: 'income', category: 'etc',
+    date: '2026-12-19', merchant: '환급금', amount: 2000,
+  };
+  render(<IncomeSummaryModal
+    isOpen mode="monthly" currentYear={2026} currentMonth={12} onClose={jest.fn()}
+    expenses={[
+      income,
+      { ...income, id: 'am', date: '2026-12-20', time: '09:10', merchant: '수입', memo: '급여' },
+      { ...income, id: 'pm', date: '2026-12-20', time: '16:40', merchant: '은행', memo: '예금 이자' },
+    ]}
+  />);
+  const dialog = screen.getByRole('dialog', { name: '12월 수입 내역' });
+  const dates = dialog.querySelectorAll('time');
+  expect(Array.from(dates, day => day.dateTime)).toEqual(['2026-12-20', '2026-12-19']);
+  expect(dates[0]).toHaveTextContent('20일요일');
+  expect(dates[1]).toHaveTextContent('19토요일');
+  expect(within(dialog).queryByText('수입')).not.toBeInTheDocument();
+  expect(within(dialog).getByText('16:40 · 은행')).toBeVisible();
+  expect(within(dialog).getByText('환급금')).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: /2026-12-20.*급여.*09:10/ })).toBeVisible();
+});
+
 test('연 수입은 최신 월의 내역을 시각 역순으로 열고 다른 달을 누르면 해당 월만 펼친다', () => {
   const income: Expense = {
     id: 'oct', aggregateVersion: 1, transactionType: 'income', category: 'etc',
@@ -24,11 +48,14 @@ test('연 수입은 최신 월의 내역을 시각 역순으로 열고 다른 �
   const dialog = within(screen.getByRole('dialog', { name: '2026년 수입 내역' }));
   expect(dialog.getByText('3건 · 6,000원')).toBeVisible();
   expect(dialog.getByRole('button', { name: /2026년 10월.*4,000원/, expanded: true })).toBeVisible();
+  expect(dialog.getByText('월요일').closest('time')).toHaveAttribute('datetime', '2026-10-05');
+  expect(dialog.queryByText('수입')).not.toBeInTheDocument();
   const items = dialog.getAllByRole('button', { name: /급여|상여금/ });
   expect(items[0]).toHaveTextContent('상여금');
   expect(items[1]).toHaveTextContent('급여');
   fireEvent.click(dialog.getByRole('button', { name: /2026년 9월/, expanded: false }));
   expect(dialog.queryByText('상여금')).not.toBeInTheDocument();
+  expect(dialog.getByText('금요일').closest('time')).toHaveAttribute('datetime', '2026-09-25');
   expect(dialog.getByRole('button', { name: /환급금/ })).toBeVisible();
 });
 

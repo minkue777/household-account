@@ -108,7 +108,7 @@ function OpenIncomeSummary({
             {expenses.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">등록된 수입이 없습니다.</div>
             ) : mode === 'monthly' ? (
-              <TransactionRows expenses={expenses} searchType="income" onExpenseClick={setSelectedExpense} />
+              <TransactionRows expenses={expenses} searchType="income" groupByDay onExpenseClick={setSelectedExpense} />
             ) : (
               <MonthlyTransactionList
                 months={months}
@@ -116,6 +116,7 @@ function OpenIncomeSummary({
                 onExpandedMonthChange={setExpandedMonth}
                 onExpenseClick={setSelectedExpense}
                 searchType="income"
+                groupByDay
               />
             )}
           </div>

@@ -5,6 +5,7 @@ import ExpenseCategoryBadge, { IncomeBadge } from './expense/ExpenseCategoryBadg
 import { getLedgerPrimaryText, getLedgerSecondaryText } from '@/lib/utils/ledgerDisplay';
 import { orderLedgerTransactions } from '@/features/ledger/domain/ledgerTransactionOrder';
 import ExpenseTags from './expense/ExpenseTags';
+import DailyTransactionList from './DailyTransactionList';
 
 type Month = { month: string; expenses: Expense[]; total: number };
 
@@ -35,11 +36,12 @@ interface MonthlyTransactionListProps {
   onExpandedMonthChange: (month: string | null) => void;
   onExpenseClick: (expense: Expense) => void;
   searchType?: TransactionType;
+  groupByDay?: boolean;
   detailsPending?: boolean;
 }
 
 export default function MonthlyTransactionList({
-  months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType, detailsPending,
+  months, expandedMonth, onExpandedMonthChange, onExpenseClick, searchType, groupByDay, detailsPending,
 }: MonthlyTransactionListProps) {
   const visibleExpenses = useMemo(() => {
     const group = months.find(group => group.month === expandedMonth);
@@ -77,7 +79,7 @@ export default function MonthlyTransactionList({
             {expanded && (detailsPending ? (
               <p role="status" className="py-3 text-center text-sm text-slate-500">상세 내역을 불러오는 중입니다.</p>
             ) : (
-              <TransactionRows expenses={visibleExpenses} searchType={searchType} onExpenseClick={onExpenseClick} />
+              <TransactionRows expenses={visibleExpenses} searchType={searchType} groupByDay={groupByDay} onExpenseClick={onExpenseClick} />
             ))}
           </div>
         );
@@ -87,10 +89,13 @@ export default function MonthlyTransactionList({
 }
 
 export function TransactionRows({
-  expenses, searchType, onExpenseClick,
-}: Pick<MonthlyTransactionListProps, 'searchType' | 'onExpenseClick'> & { expenses: Expense[] }) {
+  expenses, searchType, groupByDay, onExpenseClick,
+}: Pick<MonthlyTransactionListProps, 'searchType' | 'groupByDay' | 'onExpenseClick'> & { expenses: Expense[] }) {
   const type = searchType ?? 'expense';
   const rows = useMemo(() => type === 'income' ? orderLedgerTransactions(expenses) : expenses, [expenses, type]);
+  if (groupByDay) {
+    return <DailyTransactionList expenses={rows} transactionType={type} onExpenseClick={onExpenseClick} />;
+  }
   return (
     <div className="divide-y divide-slate-100">
       {rows.map(expense => {

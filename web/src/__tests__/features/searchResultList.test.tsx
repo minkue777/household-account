@@ -10,6 +10,14 @@ const expense = (id: string, date: string, amount: number): Expense => ({
   id, date, amount, aggregateVersion: 1, merchant: `가게 ${id}`, category: 'food', transactionType: 'expense',
 });
 
+it('수입 검색 결과는 항목마다 수입 표시와 전체 날짜를 유지한다', () => {
+  const income: Expense = { ...expense('a', '2026-09-12', 5000), transactionType: 'income', merchant: '수입', memo: '이자' };
+  render(<SearchResultList keyword="이자" results={[income]} isSearching={false} expandedMonth="2026-09"
+    onExpandedMonthChange={jest.fn()} onExpenseClick={jest.fn()} transactionType="income" />);
+  expect(screen.getByText('수입')).toBeVisible();
+  expect(screen.getByText('2026-09-12')).toBeVisible();
+});
+
 it('shows every transaction in an expanded month, including months beyond the former 50-row boundary', () => {
   const rows = [expense('a', '2026-09-02', 100), expense('b', '2026-09-01', -20), expense('c', '2026-08-01', 0),
     ...Array.from({ length: 60 }, (_, index) => expense(`old-${index}`, '2026-07-20', 10))];
