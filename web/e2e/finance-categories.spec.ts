@@ -104,6 +104,9 @@ test('[CAT-001][CAT-002] 모바일 16색 선택창은 이름 없이 4열 4행으
   await expect(list.getByRole('button', { name: / 순서 이동$/ })).toHaveText(['생활', '육아', '고정', '식비', '기타']);
   await expect(list.getByRole('img', { name: '육아비', exact: true })).toHaveCSS('background-color', categoryColors.분홍.badge);
   await expect(list.getByRole('img', { name: '식비', exact: true })).toHaveCSS('background-color', categoryColors.노랑.badge);
+  const other = list.getByRole('img', { name: '기타', exact: true });
+  await expect(other).toHaveCSS('background-color', 'rgb(123, 115, 137)');
+  await expect(other).toHaveCSS('color', 'rgb(255, 255, 255)');
   const settings = await readFirestoreCollection(request, `households/${householdId}/categoryCatalog`);
   expect(textField(settings[0], 'defaultCategoryId')).toBe('etc');
   await page.getByRole('button', { name: '새 카테고리 추가', exact: true }).click();

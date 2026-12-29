@@ -89,6 +89,7 @@
     { "value": "#9156C3", "label": "자수정", "badge": "#6100DC", "accent": "#6F04FF" },
     { "value": "#9CA3AF", "label": "회보라", "badge": "#9469B9", "accent": "#BE96C5" }
   ],
+  "otherCategory": { "category": "기타", "value": "#9CA3AF", "label": "회색", "badge": "#7B7389", "accent": "#9CA3AF" },
   "previous": [
     { "value": "#2563EB", "label": "파랑", "badge": "#255BD6" },
     { "value": "#818CF8", "label": "남색", "accent": "#4853A6", "badge": "#5964D4" },

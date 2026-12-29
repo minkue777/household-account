@@ -25,6 +25,20 @@ test('유지한 16색의 이전 이름표·색점·저장 코드는 각각 같�
   expect(new Set(oldBadges.map(color => categoryBadgeStyle(color, '일반', []).backgroundColor)).size).toBe(16);
 });
 
+test('기타는 예전 회색 이름표와 흰 글씨를 사용하며 차트 색점을 거쳐도 색이 유지된다', () => {
+  for (const color of ['#9CA3AF', '#7b7389', '#6D7480', '#9469B9', '#BE96C5']) {
+    const label = '기타';
+    const dot = categoryAccent({ color, label }, []);
+    expect(dot).toBe('#9CA3AF');
+    const badge = categoryBadgeStyle(color, label, []);
+    expect(badge).toEqual({ backgroundColor: '#7B7389', color: '#FFFFFF' });
+    expect(categoryBadgeStyle(dot, label, [])).toEqual(badge);
+    expect(measure(badge.backgroundColor).whiteContrast).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(categoryBadgeStyle('#9CA3AF', '비정기', []).backgroundColor).toBe('#9469B9');
+  expect(categoryBadgeStyle('#384E92', '기타', []).backgroundColor).toBe('#444B82');
+});
+
 test('목록에서 빠진 9색과 이전 6색은 기존 이름표와 가장 가까운 새 색으로 표시한다', () => {
   const candidates = CATEGORY_COLOR_OPTIONS.map(option => measure(option.badge));
   function checkClosest(value: string, oldBadge: string) {

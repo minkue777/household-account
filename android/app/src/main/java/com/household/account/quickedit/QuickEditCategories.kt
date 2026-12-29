@@ -19,6 +19,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private val palette = JSONObject(BuildConfig.CATEGORY_PALETTE)
+private val otherCategory = palette.getJSONObject("otherCategory")
 private val legacy = palette.getJSONObject("legacy")
 private val hexColor = Regex("#[0-9A-F]{6}")
 
@@ -80,7 +81,12 @@ private val byColor = buildMap<String, PaletteEntry> {
 
 internal fun quickEditCategoryAccent(category: CategoryData, categories: List<CategoryData>): String {
     val key = category.color.uppercase()
-    val accent = byColor[key]?.accent ?: return if (hexColor.matches(key)) nearestAccent(key) else category.color
+    val accent = byColor[key]?.accent ?: if (hexColor.matches(key)) nearestAccent(key) else return category.color
+    if (category.label == otherCategory.getString("category") &&
+        accent == byColor.getValue(otherCategory.getString("value")).accent
+    ) {
+        return otherCategory.accent()
+    }
     val rule = legacy.optJSONObject(category.label) ?: return accent
     // 직접 선택한 이름표 색은 유지하고, 이전 저장값과 짝이 모두 맞을 때만 보정합니다.
     if (key != rule.getString("value")) return accent

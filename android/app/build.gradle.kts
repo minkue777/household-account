@@ -125,7 +125,7 @@ android {
         applicationId = packageName
         minSdk = 26
         targetSdk = 34
-        versionCode = 94
+        versionCode = 95
         versionName = "2.2.0"
 
         buildConfigField("String", "CATEGORY_PALETTE", JsonOutput.toJson(categoryPalette))

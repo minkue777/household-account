@@ -6,7 +6,7 @@ import CategoryBadge from './CategoryBadge';
 import ModalOverlay from './ModalOverlay';
 import { useCategoryContext } from '@/contexts/CategoryContext';
 import {
-  CATEGORY_COLOR_OPTIONS, categoryBadgeStyle, selectedCategoryColor,
+  CATEGORY_COLOR_OPTIONS, categorySwatch, displayOption, selectedCategoryColor,
 } from '@/features/category-budget/categoryPalette';
 
 interface ColorPickerProps {
@@ -21,11 +21,11 @@ export default function ColorPicker({ label, value, editingId, onChange }: Color
   const trigger = useRef<HTMLButtonElement>(null);
   const { activeCategories } = useCategoryContext();
   const name = label.trim() || '예시';
-  const selected = categoryBadgeStyle(value, name, activeCategories).backgroundColor;
-  const usedBadges = new Set(activeCategories.map(category =>
+  const selected = displayOption(value, name, activeCategories)?.value;
+  const usedColors = new Set(activeCategories.map(category =>
     category.id === editingId
       ? selected
-      : categoryBadgeStyle(category.color, category.label, activeCategories).backgroundColor
+      : displayOption(category.color, category.label, activeCategories)?.value
   ));
   const close = () => {
     setIsOpen(false);
@@ -33,10 +33,10 @@ export default function ColorPicker({ label, value, editingId, onChange }: Color
   };
 
   const swatch = (option: typeof CATEGORY_COLOR_OPTIONS[number]) => {
-    const { badge, label, value } = option;
-    const dot = option.accent ?? value;
-    const checked = selected === badge;
-    const used = usedBadges.has(badge);
+    const { badge, label, value, accent } = categorySwatch(option, name);
+    const dot = accent ?? value;
+    const checked = selected === value;
+    const used = usedColors.has(value);
     return (
       <button
         key={value}

@@ -52,8 +52,14 @@ export function selectedCategoryColor(option: ColorOption) {
 
 type CategoryColor = { label: string; color: string };
 
+// 기본 '기타'에만 이전 회색을 적용하고, 다른 항목에서 선택한 회보라는 유지합니다.
+export function categorySwatch(option: ColorOption, label: string) {
+  const other = palette.otherCategory;
+  return label === other.category && option.value === other.value ? other : option;
+}
+
 // 예전 조합은 점·차트와 이름표가 같은 팔레트 항목을 사용한다.
-function displayOption(color: string, label: string, activeCategories: readonly CategoryColor[]) {
+export function displayOption(color: string, label: string, activeCategories: readonly CategoryColor[]) {
   const key = color.toUpperCase();
   const option = byColor.get(key);
   const rule = legacy.get(label);
@@ -66,8 +72,8 @@ function displayOption(color: string, label: string, activeCategories: readonly 
     };
     if (stored(label) === rule.value && rule.requires.every(matches)) return byColor.get(rule.badge);
   }
-  if (option) return previous.get(option.value) ?? option;
-  if (/^#[0-9A-F]{6}$/.test(key)) return nearest(key);
+  if (option) return categorySwatch(previous.get(option.value) ?? option, label);
+  if (/^#[0-9A-F]{6}$/.test(key)) return categorySwatch(nearest(key), label);
 }
 
 export function categoryAccent({ color, label }: CategoryColor, activeCategories: readonly CategoryColor[]) {

@@ -220,6 +220,24 @@ describe('CategorySettings mutation feedback contract', () => {
     expect(updateCategory).toHaveBeenCalledWith(travel.id, { label: '여행비', color: '#818CF8', budget: null }, 1);
   });
 
+  test('기타 편집에서 회색 이름표와 선택 표시가 일치하고 다른 색을 고르면 즉시 바뀐다', () => {
+    showCategories(category({ id: 'etc', key: 'etc', label: '기타', color: '#9CA3AF' }));
+    render(<CategorySettings />);
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(screen.getByRole('button', { name: /카테고리/ }));
+    expect(badge('기타')).toBe('rgb(123, 115, 137)');
+    click('기타 수정');
+    click('카테고리 색상 선택');
+    const gray = screen.getByRole('button', { name: '회색', pressed: true });
+    expect(gray).toHaveAttribute('aria-description', '사용 중');
+    expect(gray).toHaveStyle({ backgroundColor: '#7B7389' });
+    expect(gray.querySelector('span[aria-hidden]')).toHaveStyle({ backgroundColor: '#9CA3AF' });
+    click('네이비');
+    click('카테고리 색상 선택');
+    expect(screen.getByRole('button', { name: '회색', pressed: false })).not.toHaveAttribute('aria-description');
+    expect(screen.getByRole('button', { name: '네이비', pressed: true })).toHaveAttribute('aria-description', '사용 중');
+  });
+
   test('사용 중인 색은 편집 즉시 옮기고 다른 카테고리와 공유한 색은 마지막 사용이 끝날 때 지운다', () => {
     const food = category();
     const other = category({ id: 'other', key: 'other', label: '기타', color: '#00883F' });

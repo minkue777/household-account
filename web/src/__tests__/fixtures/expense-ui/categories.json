@@ -39,8 +39,21 @@
       { "label": "의료", "color": "#DC183F", "dot": "#AD0994" },
       { "label": "선물", "color": "#D44035", "dot": "#FF6332" },
       { "label": "취미", "color": "#0042FF", "dot": "#0016C2" },
-      { "label": "기타", "color": "#6D7480", "dot": "#BE96C5" },
+      { "label": "기타", "color": "#6D7480", "dot": "#9CA3AF" },
       { "label": "비정기", "color": "#abcdef", "dot": "#BE96C5" }
+    ]
+  },
+  {
+    "name": "기타의 이전 회색과 같은 저장값을 쓰는 다른 항목의 회보라",
+    "categories": [
+      { "label": "기타", "color": "#9CA3AF", "dot": "#9CA3AF" },
+      { "label": "비정기", "color": "#9CA3AF", "dot": "#BE96C5" }
+    ]
+  },
+  {
+    "name": "기타에서 직접 선택한 네이비",
+    "categories": [
+      { "label": "기타", "color": "#384E92", "dot": "#5958A0" }
     ]
   },
   {
