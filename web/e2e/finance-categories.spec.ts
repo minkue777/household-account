@@ -11,22 +11,22 @@ function categoryColor(stored: string, badge: string, dot: string) {
 
 // 직접 선택한 저장 코드, 이름표 배경, 색점 순으로 검증합니다.
 const categoryColors = {
-  '초록': categoryColor('#4ADE80', '#009000', '#44E277'),
-  '청록': categoryColor('#2DD4BF', '#007A74', '#03B091'),
-  '하늘': categoryColor('#60A5FA', '#027FD4', '#22B6FF'),
-  '로열블루': categoryColor('#0042FF', '#000ED2', '#233BFF'),
-  '올리브': categoryColor('#807400', '#585300', '#5A8102'),
-  '짙은 청록': categoryColor('#34D399', '#033A33', '#00615C'),
-  '네이비': categoryColor('#384E92', '#1A2277', '#132F74'),
-  '보라': categoryColor('#6033BA', '#7951FF', '#AC86FF'),
-  '노랑': categoryColor('#A16A00', '#987700', '#EED300'),
-  '귤색': categoryColor('#BE5900', '#A23500', '#B05D0B'),
-  '산호색': categoryColor('#C74C43', '#ED2B29', '#FF7140'),
-  '분홍': categoryColor('#F472B6', '#E70598', '#FC5EB3'),
-  '코코아 브라운': categoryColor('#704329', '#621F1E', '#74382D'),
-  '베리': categoryColor('#DC2626', '#A3006A', '#DA0256'),
-  '자수정': categoryColor('#9156C3', '#8000B7', '#9F31C4'),
-  '회보라': categoryColor('#9CA3AF', '#90728C', '#AB8F97'),
+  '초록': categoryColor('#4ADE80', '#009000', '#4AE372'),
+  '청록': categoryColor('#2DD4BF', '#008896', '#00B8BA'),
+  '하늘': categoryColor('#60A5FA', '#006EFF', '#378BFF'),
+  '로열블루': categoryColor('#0042FF', '#0000A5', '#0016C2'),
+  '올리브': categoryColor('#807400', '#575700', '#83890A'),
+  '짙은 청록': categoryColor('#34D399', '#00352F', '#00674B'),
+  '네이비': categoryColor('#384E92', '#444B82', '#5958A0'),
+  '보라': categoryColor('#6033BA', '#B600FF', '#BD56FF'),
+  '노랑': categoryColor('#A16A00', '#B16B00', '#FFB52E'),
+  '귤색': categoryColor('#BE5900', '#A40500', '#B53400'),
+  '산호색': categoryColor('#C74C43', '#F70027', '#FF6332'),
+  '분홍': categoryColor('#F472B6', '#E700A7', '#FF39A9'),
+  '코코아 브라운': categoryColor('#704329', '#5C0836', '#701940'),
+  '베리': categoryColor('#DC2626', '#940086', '#AD0994'),
+  '자수정': categoryColor('#9156C3', '#6100DC', '#6F04FF'),
+  '회보라': categoryColor('#9CA3AF', '#9469B9', '#BE96C5'),
 } as const;
 
 function luminance(rgb: string) {

@@ -2,86 +2,86 @@
   {
     "name": "기존 다섯 항목 조합",
     "categories": [
-      { "label": "식비", "color": "#FBBF24", "dot": "#B05D0B" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#74382D" },
-      { "label": "비상금", "color": "#f87171", "dot": "#5A8102" },
-      { "label": "간식/커피", "color": "#A78BFA", "dot": "#9F31C4" },
-      { "label": "여행", "color": "#818CF8", "dot": "#132F74" }
+      { "label": "식비", "color": "#FBBF24", "dot": "#B53400" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#701940" },
+      { "label": "비상금", "color": "#f87171", "dot": "#83890A" },
+      { "label": "간식/커피", "color": "#A78BFA", "dot": "#6F04FF" },
+      { "label": "여행", "color": "#818CF8", "dot": "#5958A0" }
     ]
   },
   {
     "name": "직접 선택한 색과 함께 쓰는 이전 카테고리",
     "categories": [
-      { "label": "식비", "color": "#A16A00", "dot": "#EED300" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#74382D" },
-      { "label": "비상금", "color": "#C74C43", "dot": "#FF7140" },
-      { "label": "간식/커피", "color": "#6033BA", "dot": "#AC86FF" },
-      { "label": "여행", "color": "#818CF8", "dot": "#132F74" }
+      { "label": "식비", "color": "#A16A00", "dot": "#FFB52E" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#701940" },
+      { "label": "비상금", "color": "#C74C43", "dot": "#FF6332" },
+      { "label": "간식/커피", "color": "#6033BA", "dot": "#BD56FF" },
+      { "label": "여행", "color": "#818CF8", "dot": "#5958A0" }
     ]
   },
   {
     "name": "이전 이름표 색과 기존 선택 값이 섞여 있어도 짝을 유지",
     "categories": [
-      { "label": "식비", "color": "#9D6D00", "dot": "#EED300" },
-      { "label": "외식/배달", "color": "#965C3F", "dot": "#74382D" },
-      { "label": "비상금", "color": "#F87171", "dot": "#5A8102" },
-      { "label": "간식/커피", "color": "#A646D8", "dot": "#9F31C4" },
-      { "label": "여행", "color": "#818CF8", "dot": "#132F74" }
+      { "label": "식비", "color": "#9D6D00", "dot": "#FFB52E" },
+      { "label": "외식/배달", "color": "#965C3F", "dot": "#701940" },
+      { "label": "비상금", "color": "#F87171", "dot": "#83890A" },
+      { "label": "간식/커피", "color": "#A646D8", "dot": "#6F04FF" },
+      { "label": "여행", "color": "#818CF8", "dot": "#5958A0" }
     ]
   },
   {
     "name": "이름표 색으로 저장된 값과 사용자 지정 색",
     "categories": [
-      { "label": "생활", "color": "#168647", "dot": "#44E277" },
-      { "label": "육아", "color": "#c8418b", "dot": "#FC5EB3" },
-      { "label": "차량", "color": "#00536A", "dot": "#00615C" },
-      { "label": "생활용품", "color": "#008480", "dot": "#03B091" },
-      { "label": "의료", "color": "#DC183F", "dot": "#DA0256" },
-      { "label": "선물", "color": "#D44035", "dot": "#FF7140" },
-      { "label": "취미", "color": "#0042FF", "dot": "#233BFF" },
-      { "label": "기타", "color": "#6D7480", "dot": "#AB8F97" },
-      { "label": "비정기", "color": "#abcdef", "dot": "#AB8F97" }
+      { "label": "생활", "color": "#168647", "dot": "#4AE372" },
+      { "label": "육아", "color": "#c8418b", "dot": "#FF39A9" },
+      { "label": "차량", "color": "#00536A", "dot": "#00674B" },
+      { "label": "생활용품", "color": "#008480", "dot": "#00B8BA" },
+      { "label": "의료", "color": "#DC183F", "dot": "#AD0994" },
+      { "label": "선물", "color": "#D44035", "dot": "#FF6332" },
+      { "label": "취미", "color": "#0042FF", "dot": "#0016C2" },
+      { "label": "기타", "color": "#6D7480", "dot": "#BE96C5" },
+      { "label": "비정기", "color": "#abcdef", "dot": "#BE96C5" }
     ]
   },
   {
     "name": "같은 이름의 첫 항목이 기존 조합과 다른 경우",
     "categories": [
-      { "label": "식비", "color": "#4ADE80", "dot": "#44E277" },
-      { "label": "식비", "color": "#FBBF24", "dot": "#EED300" },
-      { "label": "외식/배달", "color": "#CBAA91", "dot": "#EED300" }
+      { "label": "식비", "color": "#4ADE80", "dot": "#4AE372" },
+      { "label": "식비", "color": "#FBBF24", "dot": "#FFB52E" },
+      { "label": "외식/배달", "color": "#CBAA91", "dot": "#FFB52E" }
     ]
   },
   {
     "name": "첫 두 글자가 같은 이름과 짝이 없는 비상금",
     "categories": [
-      { "label": "식비/장보기", "color": "#FBBF24", "dot": "#EED300" },
-      { "label": "식비/외식", "color": "#CBAA91", "dot": "#EED300" },
-      { "label": "비상금", "color": "#F87171", "dot": "#FF7140" }
+      { "label": "식비/장보기", "color": "#FBBF24", "dot": "#FFB52E" },
+      { "label": "식비/외식", "color": "#CBAA91", "dot": "#FFB52E" },
+      { "label": "비상금", "color": "#F87171", "dot": "#FF6332" }
     ]
   },
   {
     "name": "기존 조합이 아닌 이전 색은 가장 가까운 이름표에 맞춰 표시",
     "categories": [
-      { "label": "파랑", "color": "#2563EB", "dot": "#22B6FF" },
-      { "label": "남색", "color": "#818CF8", "dot": "#22B6FF" },
-      { "label": "살구", "color": "#FDBA74", "dot": "#EED300" },
-      { "label": "연두", "color": "#BEF264", "dot": "#EED300" },
-      { "label": "밝은 청록", "color": "#67E8F9", "dot": "#03B091" },
-      { "label": "베이지", "color": "#CBAA91", "dot": "#EED300" }
+      { "label": "파랑", "color": "#2563EB", "dot": "#378BFF" },
+      { "label": "남색", "color": "#818CF8", "dot": "#378BFF" },
+      { "label": "살구", "color": "#FDBA74", "dot": "#FFB52E" },
+      { "label": "연두", "color": "#BEF264", "dot": "#4AE372" },
+      { "label": "밝은 청록", "color": "#67E8F9", "dot": "#00B8BA" },
+      { "label": "베이지", "color": "#CBAA91", "dot": "#FFB52E" }
     ]
   },
   {
     "name": "25색에서 제외된 아홉 색은 가장 가까운 새 이름표의 색점으로 표시",
     "categories": [
-      { "label": "숲", "color": "#004D0B", "dot": "#00615C" },
-      { "label": "남보라", "color": "#4B00C9", "dot": "#233BFF" },
-      { "label": "라벤더", "color": "#6C4891", "dot": "#9F31C4" },
-      { "label": "선보라", "color": "#8800DA", "dot": "#9F31C4" },
-      { "label": "포도", "color": "#660078", "dot": "#9F31C4" },
-      { "label": "자홍", "color": "#C500F2", "dot": "#AC86FF" },
-      { "label": "난초색", "color": "#A00093", "dot": "#DA0256" },
-      { "label": "와인", "color": "#910045", "dot": "#DA0256" },
-      { "label": "고동색", "color": "#682300", "dot": "#74382D" }
+      { "label": "숲", "color": "#004D0B", "dot": "#83890A" },
+      { "label": "남보라", "color": "#4B00C9", "dot": "#6F04FF" },
+      { "label": "라벤더", "color": "#6C4891", "dot": "#5958A0" },
+      { "label": "선보라", "color": "#8800DA", "dot": "#6F04FF" },
+      { "label": "포도", "color": "#660078", "dot": "#AD0994" },
+      { "label": "자홍", "color": "#C500F2", "dot": "#BD56FF" },
+      { "label": "난초색", "color": "#A00093", "dot": "#AD0994" },
+      { "label": "와인", "color": "#910045", "dot": "#B53400" },
+      { "label": "고동색", "color": "#682300", "dot": "#701940" }
     ]
   }
 ]

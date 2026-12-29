@@ -39,14 +39,14 @@ test('목록에서 빠진 9색과 이전 6색은 기존 이름표와 가장 가�
   checkClosest('#abcdef', '#abcdef');
 });
 
-test('식비와 고정비에 쓰인 두 파란색은 색차 0.22 이상과 명도 대비 2.4 이상을 유지한다', () => {
+test('식비와 고정비에 쓰인 두 파란색은 색차 0.25 이상과 명도 대비 3 이상을 유지한다', () => {
   const royal = measure(categoryBadgeStyle('#0042FF', '식비', []).backgroundColor);
   const sky = measure(categoryBadgeStyle('#60A5FA', '고정비', []).backgroundColor);
-  expect(colorDistance(royal, sky)).toBeGreaterThanOrEqual(0.22);
-  expect(royal.whiteContrast / sky.whiteContrast).toBeGreaterThanOrEqual(2.4);
+  expect(colorDistance(royal, sky)).toBeGreaterThanOrEqual(0.25);
+  expect(royal.whiteContrast / sky.whiteContrast).toBeGreaterThanOrEqual(3);
 });
 
-test('저장한 16색은 흰 글자 대비 4.2 이상이고 이름표와 색점 각각 120쌍의 OKLab 거리가 0.15 이상이다', () => {
+test('저장한 16색은 흰 글자 대비 4.2 이상이고 이름표와 색점 각각 120쌍의 OKLab 거리가 0.174 이상이다', () => {
   const categories = CATEGORY_COLOR_OPTIONS.map(option => ({
     label: option.label, color: selectedCategoryColor(option),
   }));
@@ -65,7 +65,7 @@ test('저장한 16색은 흰 글자 대비 4.2 이상이고 이름표와 색점 
     colors.forEach((first, index) => {
       for (const second of colors.slice(index + 1)) {
         const distance = colorDistance(first[kind], second[kind]);
-        if (!(distance >= 0.15)) tooClose.push(`${kind} ${first.label}·${second.label} ${distance}`);
+        if (!(distance >= 0.174)) tooClose.push(`${kind} ${first.label}·${second.label} ${distance}`);
         pairs++;
       }
     });
