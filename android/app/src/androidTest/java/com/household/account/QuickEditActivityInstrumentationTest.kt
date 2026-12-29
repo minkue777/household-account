@@ -362,7 +362,7 @@ class QuickEditActivityInstrumentationTest {
                     CategoryData(key = "travel", label = "여행", color = "#818CF8")
                 )
                 categories.showQuickEditCategories(catalog, "snack") {}
-                val colors = listOf("#A93B00", "#A257C0", "#745147", "#576700", "#004DAB")
+                val colors = listOf("#B05D0B", "#9F31C4", "#74382D", "#5A8102", "#132F74")
                 fun assertDots(selected: String) {
                     assertEquals(selected, categories.children.single { it.isSelected }.contentDescription)
                     categories.children.forEachIndexed { index, button ->
@@ -500,12 +500,12 @@ class QuickEditActivityInstrumentationTest {
                 val dining = categories.children.single { "식비/외식" in it.descendantTexts() }
                 assertTrue(shopping.isSelected)
                 // 기존 베이지가 노랑으로 매핑돼도 두 항목은 이름과 ID로 구분됩니다.
-                shopping.assertCategoryDot("#ECD400")
-                dining.assertCategoryDot("#ECD400")
+                shopping.assertCategoryDot("#EED300")
+                dining.assertCategoryDot("#EED300")
                 dining.performClick()
                 assertFalse(shopping.isSelected)
                 assertTrue(dining.isSelected)
-                dining.assertCategoryDot("#ECD400")
+                dining.assertCategoryDot("#EED300")
                 dining.assertSelectedColors("#FFF1F2", "#BE123C")
                 activity.findViewById<Button>(R.id.btnSplit).performClick()
             }
@@ -513,13 +513,13 @@ class QuickEditActivityInstrumentationTest {
                 val categories = rows.getChildAt(0).findViewById<FlexboxLayout>(R.id.categoryContainer)
                 val dining = categories.children.single { "식비/외식" in it.descendantTexts() }
                 assertTrue(dining.isSelected)
-                dining.assertCategoryDot("#ECD400")
+                dining.assertCategoryDot("#EED300")
                 val shopping = categories.children.single { "식비/장보기" in it.descendantTexts() }
-                shopping.assertCategoryDot("#ECD400")
+                shopping.assertCategoryDot("#EED300")
                 shopping.performClick()
                 assertFalse(dining.isSelected)
                 assertTrue(shopping.isSelected)
-                shopping.assertCategoryDot("#ECD400")
+                shopping.assertCategoryDot("#EED300")
                 shopping.assertSelectedColors("#EFF6FF", "#3B82F6")
             }
             onView(withId(R.id.btnConfirmSplit)).inRoot(isDialog()).perform(click())

@@ -19,7 +19,7 @@ class QuickEditCategoryColorTest {
     @Test
     fun `기존 조합의 다섯 색점은 웹 이름표와 같은 색을 쓴다`() {
         assertEquals(
-            listOf("#A93B00", "#745147", "#576700", "#A257C0", "#004DAB"),
+            listOf("#B05D0B", "#74382D", "#5A8102", "#9F31C4", "#132F74"),
             dots(food, dining, reserve, snack, travel)
         )
         assertEquals("#f87171", reserve.color)
@@ -27,32 +27,32 @@ class QuickEditCategoryColorTest {
 
     @Test
     fun `짝이 없거나 다른 색이면 같은 이름과 원래 색만으로 보정하지 않는다`() {
-        assertEquals(listOf("#F8794D", "#ECD400"), dots(reserve, food))
-        assertEquals(listOf("#F8794D", "#ECD400"), dots(reserve, dining))
-        assertEquals("#F8794D", dots(reserve, food, dining.copy(color = "#4ADE80")).first())
-        assertEquals("#F8794D", dots(reserve.copy(label = "다른 항목"), food, dining).first())
-        assertEquals("#B388FE", dots(snack).single())
-        assertEquals("#60A5FA", dots(travel).single())
-        assertEquals("#B388FE", dots(snack, travel.copy(color = "#2563EB")).first())
-        assertEquals("#F8794D", dots(reserve, food, dining.copy(color = "#FDBA74")).first())
+        assertEquals(listOf("#FF7140", "#EED300"), dots(reserve, food))
+        assertEquals(listOf("#FF7140", "#EED300"), dots(reserve, dining))
+        assertEquals("#FF7140", dots(reserve, food, dining.copy(color = "#4ADE80")).first())
+        assertEquals("#FF7140", dots(reserve.copy(label = "다른 항목"), food, dining).first())
+        assertEquals("#AC86FF", dots(snack).single())
+        assertEquals("#22B6FF", dots(travel).single())
+        assertEquals("#AC86FF", dots(snack, travel.copy(color = "#2563EB")).first())
+        assertEquals("#FF7140", dots(reserve, food, dining.copy(color = "#FDBA74")).first())
     }
 
     @Test
     fun `이전 팔레트는 이름표를 기준으로 미등록 색상은 원본을 기준으로 가까운 색점을 고른다`() {
         fun dot(color: String) = dots(food.copy(color = color)).single()
-        assertEquals("#60A5FA", dot("#2563EB"))
-        assertEquals("#60A5FA", dot("#4853A6"))
-        assertEquals("#ECD400", dot("#FDBA74"))
-        assertEquals("#ECD400", dot("#8E6D54"))
-        assertEquals("#576700", dot("#BEF264"))
-        assertEquals("#16BACA", dot("#67E8F9"))
-        assertEquals("#9CA3AF", dot("#abcdef"))
+        assertEquals("#22B6FF", dot("#2563EB"))
+        assertEquals("#22B6FF", dot("#4853A6"))
+        assertEquals("#EED300", dot("#FDBA74"))
+        assertEquals("#EED300", dot("#8E6D54"))
+        assertEquals("#EED300", dot("#BEF264"))
+        assertEquals("#03B091", dot("#67E8F9"))
+        assertEquals("#AB8F97", dot("#abcdef"))
         assertEquals("invalid", dot("invalid"))
     }
 
     @Test
     fun `직접 선택한 산호와 노랑과 보라는 자동 보정하지 않는다`() {
-        val expected = listOf("#F8794D", "#ECD400", "#745147", "#B388FE", "#004DAB")
+        val expected = listOf("#FF7140", "#EED300", "#74382D", "#AC86FF", "#132F74")
         assertEquals(
             expected,
             dots(reserve.copy(color = "#C74C43"), food.copy(color = "#A16A00"), dining,
@@ -67,7 +67,7 @@ class QuickEditCategoryColorTest {
 
     @Test
     fun `교체 전후 이름표로 고른 색은 같은 색점으로 표시한다`() {
-        val expected = listOf("#16BACA", "#EC1727", "#F8794D", "#A93B00", "#745147")
+        val expected = listOf("#03B091", "#DA0256", "#FF7140", "#B05D0B", "#74382D")
         fun selected(vararg colors: String) = colors.map { dots(food.copy(color = it)).single() }
         assertEquals(expected, selected("#008480", "#DC183F", "#D44035", "#BE5900", "#965c3f"))
         assertEquals(expected, selected("#008577", "#CC0059", "#E13200", "#A93B00", "#745147"))
@@ -75,13 +75,13 @@ class QuickEditCategoryColorTest {
 
     @Test
     fun `짝이 보정된 색이나 이전 이름표 색으로 저장되어도 기존 선택을 유지한다`() {
-        assertEquals("#576700", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#704329")).first())
-        assertEquals("#576700", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#965C3F")).first())
-        assertEquals("#576700", dots(reserve, food.copy(color = "#A93B00"), dining.copy(color = "#745147")).first())
-        assertEquals("#576700", dots(reserve, food.copy(color = "#A16A00"), dining.copy(color = "#8E6D54")).first())
-        assertEquals("#A257C0", dots(snack, travel.copy(color = "#5964D4")).first())
-        assertEquals("#A257C0", dots(snack, travel.copy(color = "#3958A5")).first())
-        assertEquals("#004DAB", dots(travel, snack.copy(color = "#9156C3")).first())
-        assertEquals("#004DAB", dots(travel, snack.copy(color = "#A646D8")).first())
+        assertEquals("#5A8102", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#704329")).first())
+        assertEquals("#5A8102", dots(reserve, food.copy(color = "#BE5900"), dining.copy(color = "#965C3F")).first())
+        assertEquals("#5A8102", dots(reserve, food.copy(color = "#A93B00"), dining.copy(color = "#745147")).first())
+        assertEquals("#5A8102", dots(reserve, food.copy(color = "#A16A00"), dining.copy(color = "#8E6D54")).first())
+        assertEquals("#9F31C4", dots(snack, travel.copy(color = "#5964D4")).first())
+        assertEquals("#9F31C4", dots(snack, travel.copy(color = "#3958A5")).first())
+        assertEquals("#132F74", dots(travel, snack.copy(color = "#9156C3")).first())
+        assertEquals("#132F74", dots(travel, snack.copy(color = "#A646D8")).first())
     }
 }

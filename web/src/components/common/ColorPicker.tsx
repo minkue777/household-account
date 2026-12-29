@@ -92,7 +92,7 @@ export default function ColorPicker({ label, value, editingId, onChange }: Color
                 <X size={20} />
               </button>
             </div>
-            <div className="grid grid-cols-5 gap-2 p-4">
+            <div className="grid grid-cols-4 gap-2 p-4">
               {CATEGORY_COLOR_OPTIONS.map(swatch)}
             </div>
           </div>

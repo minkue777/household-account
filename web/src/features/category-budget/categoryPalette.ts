@@ -4,7 +4,13 @@ import { colorDistance, toOklab } from './categoryColorDistance';
 // 웹과 Android 퀵에딧이 저장값(value·storedBadge), 색점(accent), 이름표(badge)를 공유합니다.
 export const CATEGORY_COLOR_OPTIONS = palette.options;
 
-type ColorOption = typeof CATEGORY_COLOR_OPTIONS[number];
+type ColorOption = {
+  value: string;
+  label: string;
+  badge: string;
+  accent?: string;
+  storedBadge?: string;
+};
 const byColor = new Map<string, ColorOption>();
 const allOptions: ColorOption[] = [...CATEGORY_COLOR_OPTIONS, ...palette.previous];
 for (const option of allOptions) {
