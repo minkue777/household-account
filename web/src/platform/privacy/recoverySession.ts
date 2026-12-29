@@ -90,11 +90,32 @@ export async function prepareRecoveryInbox(scope: ClientSessionScope, current: (
   await confirmInboxPreparation(scope, messageId, body[3]);
 }
 
-export async function readLocalFields(scope: ClientSessionScope, items: Parameters<typeof openLocalFields>[2]) {
-  const key = await activeRecoveryKey(scope);
-  if (!key) throw new Error('RECOVERY_KEY_MISSING');
-  await authorizeDeviceRead(scope);
-  const opened = await openLocalFields(key, scope.householdId, items);
+type LocalItems = Parameters<typeof openLocalFields>[2];
+
+// 일반 조회끼리만 진행 중인 확인을 공유합니다. 등록·재검증의 challenge는 각각 서버에 확인합니다.
+const authorizing = new WeakMap<ClientSessionScope, Promise<void>>();
+
+export async function prepareLocalFieldRead(scope: ClientSessionScope) {
   checkDeviceSession(scope);
-  return opened;
+  let approval = authorizing.get(scope);
+  if (!approval) {
+    approval = authorizeDeviceRead(scope).finally(() => authorizing.delete(scope));
+    authorizing.set(scope, approval);
+  }
+  const [key] = await Promise.all([activeRecoveryKey(scope), approval]);
+  if (!key) throw new Error('RECOVERY_KEY_MISSING');
+  checkDeviceSession(scope);
+  // 한 번의 조회에서 나뉜 묶음만 같은 키를 씁니다. 다음 조회·실시간 변경에는 보관하지 않습니다.
+  return async (items: LocalItems) => {
+    if (await recoveryStatus(scope) !== 'enabled') throw new Error('RECOVERY_KEY_MISSING');
+    checkDeviceSession(scope);
+    const opened = await openLocalFields(key, scope.householdId, items);
+    checkDeviceSession(scope);
+    return opened;
+  };
+}
+
+export async function readLocalFields(scope: ClientSessionScope, items: LocalItems) {
+  const read = await prepareLocalFieldRead(scope);
+  return read(items);
 }

@@ -113,6 +113,25 @@ describe.each(['iPhone', 'Android'] as const)('[T-WEBVIEW-004][T-SYS-008][AND-01
     stops.forEach(stop => stop());
   });
 
+  it('기기 가구의 원장·분류는 같은 세션으로 첫 조회를 시작하고 홈 설정은 독립적으로 받는다', async () => {
+    const { scope } = setup();
+    const { deviceBindings } = require('@/platform/privacy/deviceBinding') as typeof import('@/platform/privacy/deviceBinding');
+    deviceBindings.set(scope, { key: {} as CryptoKey, publicKey: 'unused', keyId: 'unused' });
+    const ledger = require('@/lib/expenseService') as typeof import('@/lib/expenseService');
+    const catalog = require('@/features/category-budget/application/categoryCatalog') as typeof import('@/features/category-budget/application/categoryCatalog');
+    const { subscribeToHomePreferencesDocument } = require('@/platform/read-model/homePreferencesReadModel') as typeof import('@/platform/read-model/homePreferencesReadModel');
+    const delayed = deferred<unknown>(), preferences = jest.fn();
+    mockRead.mockImplementation((ref, session) => session ? delayed.promise : Promise.resolve({ data: () => ({ left: 'MONTHLY_EXPENSE' }) }));
+    const stops = [ledger.subscribeToMonthlyTransactions(2026, 10, jest.fn()),
+      catalog.subscribeToCategoryCatalog(scope.householdId, jest.fn()), subscribeToHomePreferencesDocument(scope.householdId, preferences)];
+    await flush();
+    expect(mockRead.mock.calls.filter(([, session]) => session === scope)).toHaveLength(2);
+    expect(preferences).toHaveBeenCalledWith({ left: 'MONTHLY_EXPENSE' });
+    expect(mockHome).not.toHaveBeenCalled();
+    stops.forEach(stop => stop());
+    delayed.resolve(undefined);
+  });
+
   it.each(['plain', 'fallback', 'invalid', 'logout'] as const)('%s일 때 보호 가구 월 응답을 잘못 표시하지 않는다', async mode => {
     const value = setup(), pending = deferred<unknown>();
     require('@/platform/read-model/protectedHome').setHomeProtectionHint(value.scope, mode !== 'plain');

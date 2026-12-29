@@ -63,7 +63,7 @@ export function subscribeToCategoryCatalog(
     read: async home => {
       if (home) return { data: () => home.catalog ?? undefined };
       const server = await import('@/platform/read-model/firestoreServerReadModel');
-      return server.getDocFromServer(server.doc(server.db, 'households', householdId, 'categoryCatalog', 'current'));
+      return server.getDocFromServer(server.doc(server.db, 'households', householdId, 'categoryCatalog', 'current'), scope);
     },
     publish: snapshot => publish(snapshot.data()),
     listen: initial => {

@@ -4,8 +4,9 @@ import {
 } from '@/composition/clientSessionScope';
 import { deviceBindings } from '@/platform/privacy/deviceBinding';
 import { requestPrivateFields } from '@/platform/read-model/privateFieldRequests';
+import { readWithPrivateFields } from '@/platform/read-model/privateFieldSnapshots';
 import {
-  getRecoverySession, installRecoveryKey, prepareRecoveryInbox, verifyRecovery,
+  getRecoverySession, installRecoveryKey, prepareRecoveryInbox, readLocalFields, verifyRecovery,
 } from '@/platform/privacy/recoverySession';
 import { affectsRecovery, markRecovery, recoveryEnabled } from '@/platform/privacy/recoveryMarker';
 import { randomBytes } from 'node:crypto';
@@ -56,6 +57,101 @@ beforeEach(() => {
 });
 afterEach(clearClientSessionScope);
 afterAll(() => { Reflect.deleteProperty(globalThis, 'window'); });
+
+function pending<T>() {
+  let resolve!: (result: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+it('홈의 첫 두 조회와 기기 키·권한 확인을 동시에 시작하고 원장 301건을 나눠도 한 번만 승인받는다', async () => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  const key = pending<string>(), approval = pending<typeof response>(), ledger = pending<void>();
+  mockRead.mockReturnValue(key.promise);
+  mockCall.mockReturnValue(approval.promise);
+  mockOpen.mockImplementation(async (_key, _home, batch) => ({
+    items: batch.map(({ fields }: typeof items[number]) => fields),
+  }));
+  const doc = (path: string, fields: Record<string, string>) => ({
+    ref: { path: 'households/home/' + path }, data: () => ({ privateFieldsV1: fields }), get: jest.fn(),
+  });
+  const range = jest.fn(async () => {
+    await ledger.promise;
+    return { docs: Array.from({ length: 301 }, (_, i) => doc('ledgerTransactions/' + i, { merchant: String(i) })) };
+  });
+  const catalog = jest.fn(async () => doc('categoryCatalog/current', { categories: 'catalog' }));
+  const rows = readWithPrivateFields(range, class {}, 'lite-query')(undefined, scope);
+  const categories = readWithPrivateFields(catalog, class {})(undefined, scope);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(range).toHaveBeenCalledTimes(1);
+  expect(catalog).toHaveBeenCalledTimes(1);
+  expect(mockRead).toHaveBeenCalled();
+  expect(mockCall.mock.calls).toEqual([[expected]]);
+  key.resolve('key');
+  await new Promise(resolve => setImmediate(resolve));
+  expect(mockOpen).not.toHaveBeenCalled();
+  approval.resolve(response);
+  expect((await categories).data()).toEqual({ categories: 'catalog' });
+  ledger.resolve();
+  const documents = (await rows).docs;
+  expect(documents[300].data()).toEqual({ merchant: '300' });
+  expect(mockOpen.mock.calls.map(call => call[2].length)).toEqual([1, 100, 100, 100, 1]);
+  expect(mockCall.mock.calls).toEqual([[expected]]);
+  await readLocalFields(scope, items);
+  expect(mockCall).toHaveBeenCalledTimes(2);
+  expect(mockQuery).not.toHaveBeenCalled();
+});
+
+it('공유한 승인이 거절되면 모든 읽기를 막고 다음 요청은 다시 확인한다', async () => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  const read = () => readLocalFields(scope, items);
+  mockCall.mockResolvedValueOnce({ data: { ...response.data, memberId: 'other' } });
+  await Promise.all([expect(read()).rejects.toThrow('DEVICE_ACCESS_DENIED'),
+    expect(read()).rejects.toThrow('DEVICE_ACCESS_DENIED')]);
+  expect(mockCall).toHaveBeenCalledTimes(1);
+  expect(mockOpen).not.toHaveBeenCalled();
+  await read();
+  expect(mockCall).toHaveBeenCalledTimes(2);
+  expect(mockOpen).toHaveBeenCalledTimes(1);
+});
+
+it.each(['binding', 'storage', 'blocked'])('첫 조회 대기 중 기기 권한이 바뀌면(%s) 준비한 키를 쓰지 않는다', async change => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  const received = pending<void>();
+  const read = readWithPrivateFields(async () => {
+    await received.promise;
+    return { ref: { path: items[0].path }, data: () => ({ privateFieldsV1: items[0].fields }), get: jest.fn() };
+  }, class {});
+  const result = read(undefined, scope);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(mockCall.mock.calls).toEqual([[expected]]);
+  if (change === 'binding') deviceBindings.delete(scope);
+  if (change === 'storage') flags.clear();
+  if (change === 'blocked') setClientSessionWriteBlocked(scope, true);
+  received.resolve();
+  await expect(result).rejects.toThrow();
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(mockQuery).not.toHaveBeenCalled();
+});
+
+it('같은 사용자가 다시 로그인해도 이전 세션의 승인에 합류하거나 이전 결과를 열지 않는다', async () => {
+  const scope = requireClientSessionScope();
+  await markRecovery(scope);
+  const approval = pending<typeof response>();
+  mockCall.mockReturnValueOnce(approval.promise);
+  const old = readLocalFields(scope, items);
+  await new Promise(resolve => setImmediate(resolve));
+  setClientSessionScope(session);
+  const fresh = readLocalFields(requireClientSessionScope(), items);
+  expect(mockCall).toHaveBeenCalledTimes(2);
+  approval.resolve(response);
+  await expect(old).rejects.toThrow('DEVICE_SESSION_CHANGED');
+  await fresh;
+  expect(mockOpen).toHaveBeenCalledTimes(1);
+});
 
 it('등록 여부를 읽을 수 없으면 저장소 오류를 감추고 서버 키 조회도 시작하지 않는다', async () => {
   const scope = requireClientSessionScope();

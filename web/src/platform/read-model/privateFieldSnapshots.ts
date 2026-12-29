@@ -1,10 +1,11 @@
-import { getClientSessionMarker, getClientSessionScope } from '@/composition/clientSessionScope';
-import { MAX_BYTES, MAX_ITEMS, requestPrivateFields } from './privateFieldRequests';
+import { getClientSessionMarker, getClientSessionScope, type ClientSessionScope } from '@/composition/clientSessionScope';
+import { MAX_BYTES, MAX_ITEMS, prepareHomeFieldRead, requestPrivateFields } from './privateFieldRequests';
 import { deviceBindings, preparingDevice } from '@/platform/privacy/deviceBinding';
 import type { HouseholdQueryPayloads } from '@/platform/functions-api/householdQueryContract';
 import type { FirestoreError, SnapshotOptions } from './firestoreReadModel';
 
 type Item = HouseholdQueryPayloads['privacy.open-fields.v1']['items'][number];
+type LocalRead = Awaited<ReturnType<typeof prepareHomeFieldRead>>;
 type TimestampClass = new (seconds: number, nanoseconds: number) => unknown;
 type Fields = Record<string, unknown>;
 type Opened = Map<string, { fields: Item['fields']; value: Fields }>;
@@ -57,7 +58,7 @@ function assertPrivateDocumentScope(doc: ReadDocument) {
   throw readError('permission-denied');
 }
 
-async function openFields(items: Item[], opened: Opened, current: () => boolean) {
+async function openFields(items: Item[], opened: Opened, current: () => boolean, localRead?: LocalRead) {
   const scope = getClientSessionScope();
   if (!scope || scope.accessMode === 'administrator-readonly') throw readError('permission-denied');
   // 긴 검색에서 키 요청을 한 묶음씩 직렬로 대기하지 않습니다. 기존 호출당 제한은 그대로 적용합니다.
@@ -68,7 +69,7 @@ async function openFields(items: Item[], opened: Opened, current: () => boolean)
         if (!current()) throw new Error('SESSION_CHANGED');
         const start = next;
         next += MAX_ITEMS;
-        await openFields(items.slice(start, next), opened, current);
+        await openFields(items.slice(start, next), opened, current, localRead);
       }
     };
     await Promise.all([readBatch(), readBatch(), readBatch()]);
@@ -88,7 +89,8 @@ async function openFields(items: Item[], opened: Opened, current: () => boolean)
       batch.push(items[index++]);
     }
     if (!batch.length) throw readError('data-loss');
-    const result = await requestPrivateFields(scope, batch, size, current).catch(error => {
+    const request = localRead ? localRead(batch) : requestPrivateFields(scope, batch, size, current);
+    const result = await request.catch(error => {
       if (!current()) throw new Error('SESSION_CHANGED');
       if (['FORBIDDEN', 'HOUSEHOLD_FORBIDDEN', 'functions/permission-denied'].includes(error?.code)) {
         throw readError('permission-denied');
@@ -211,7 +213,7 @@ async function openInitialLedger(
 /** 구독별로 직전 암호문과 결과만 보유합니다. 미변경 문서는 다시 요청하지 않습니다. */
 function snapshotReader(Timestamp: TimestampClass, current: () => boolean, source?: 'lite-query') {
   let cache: Opened | undefined;
-  return <S extends Snapshot>(snapshot: S, initial?: Initial): S | Promise<S> => {
+  return <S extends Snapshot>(snapshot: S, initial?: Initial, localRead?: LocalRead): S | Promise<S> => {
     if (!current()) throw new Error('SESSION_CHANGED');
     const previous: Opened = cache ?? new Map();
     const changes = cache && 'docs' in snapshot ? snapshot.docChanges?.() : undefined;
@@ -288,7 +290,7 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
     if (!items.length) return finish();
     const request = !device && initial && 'rows' in initial
       ? openInitialLedger(items, opened, current, initial.rows, initial.expiresAt)
-      : openFields(items, opened, current);
+      : openFields(items, opened, current, localRead);
     return request.then(finish);
   };
 }
@@ -296,10 +298,17 @@ function snapshotReader(Timestamp: TimestampClass, current: () => boolean, sourc
 export function readWithPrivateFields<A, S extends Snapshot>(
   read: (source: A) => Promise<S>, Timestamp: TimestampClass, kind?: 'lite-query',
 ) {
-  return async (source: A): Promise<S> => {
+  return async (source: A, initialHome?: ClientSessionScope): Promise<S> => {
     const marker = getClientSessionMarker();
-    const open = snapshotReader(Timestamp, () => marker === getClientSessionMarker(), kind);
-    return open(await read(source));
+    const sameSession = () => marker === getClientSessionMarker();
+    if (!initialHome) return snapshotReader(Timestamp, sameSession, kind)(await read(source));
+    if (initialHome !== getClientSessionScope()) throw new Error('SESSION_CHANGED');
+    // 원장과 카테고리는 서버 응답을 기다리는 동안 기기 조회를 준비합니다.
+    const [snapshot, localRead] = await Promise.all([read(source), prepareHomeFieldRead(initialHome)]);
+    // 같은 로그인에서도 최신 가구 정보가 기기 연결을 해제하면 준비한 키를 폐기합니다.
+    const current = () => sameSession() &&
+      (!localRead || deviceBindings.has(initialHome) || !!preparingDevice(initialHome));
+    return snapshotReader(Timestamp, current, kind)(snapshot, undefined, localRead);
   };
 }
 

@@ -19,6 +19,13 @@ export const MAX_ITEMS = 100;
 export const MAX_BYTES = 8_000_000;
 const queues = new WeakMap<ClientSessionScope, Pending[]>();
 
+export async function prepareHomeFieldRead(scope: ClientSessionScope) {
+  if (scope.accessMode !== 'member' || (!deviceBindings.has(scope) && !preparingDevice(scope))) return;
+  if (!await recoveryEnabled(scope)) return;
+  const { prepareLocalFieldRead } = await import('@/platform/privacy/recoverySession');
+  return prepareLocalFieldRead(scope);
+}
+
 async function request(scope: ClientSessionScope, items: Items, current?: () => boolean): Promise<Result> {
   const { householdId } = scope;
   const preparing = preparingDevice(scope);
