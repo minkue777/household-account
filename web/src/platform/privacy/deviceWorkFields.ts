@@ -30,6 +30,7 @@ function validateItem(item: Item, householdId: string, dividendSettlement: boole
           'outboxEvents'].includes(parts[0]))) throw new Error();
   if (!names.length || names.length > 128 || names.some(name => !validDeviceFieldName(name) || name in Object.prototype ||
       ['prototype', 'privateFieldsV1', 'privateHouseholdIdV1', 'householdId', 'encryptedHouseholdKey'].includes(name))) throw new Error();
+  return undefined;
 }
 
 // 과거 계좌의 수량 근거만 답합니다. 이관 문서의 평단가·시세 등은 기기에 남깁니다.
