@@ -1,6 +1,7 @@
 import type * as firestore from "firebase-admin/firestore";
 
 import { FirebaseTransformationLineageStore } from "../../adapters/firebase/ledger/firebaseTransformationLineageStore";
+import { DeviceWork } from "../../adapters/firebase/privacy/deviceWork";
 import { createLedgerTransformationCommands } from "../../contexts/household-finance/ledger/application/commands/transformationLineageService";
 import type {
   LedgerTransformationResult,
@@ -69,6 +70,7 @@ export function ledgerMergeHandlers(
           if (targetTransactionId === sourceTransactionId) {
             throw new HouseholdCommandRejection("MERGE_LEAF_OVERLAP");
           }
+          DeviceWork.prepareLedgerMerge(verifiedActor, context.envelope, targetTransactionId, sourceTransactionId);
           const store = new FirebaseTransformationLineageStore(
             database,
             verifiedActor,

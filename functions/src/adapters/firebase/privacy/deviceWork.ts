@@ -2,8 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createDecipheriv, randomBytes } from "node:crypto";
 import { Timestamp, type Firestore, type DocumentData } from "firebase-admin/firestore";
 import { isDeviceOnlyHousehold, seal, usesDeviceKey } from "./deviceOnly";
-import { restorePrivateValue, serializePrivateValue, fieldBytes } from "./fieldCipher";
+import { restorePrivateValue, serializePrivateValue, fieldBytes, sealCaptureFields } from "./fieldCipher";
 import { readDeviceAccess } from "./devicePilotAccess";
+import { sha256 } from "../access/firebaseAccessPersistence";
+import type { HouseholdCommandActor, HouseholdCommandEnvelope } from "../../../bootstrap/commands/householdCommand";
 
 type FieldSession = Pick<DeviceWork, "read" | "write" | "publicClassificationReady"> & {
   subject: Omit<Subject, "session">;
@@ -67,9 +69,27 @@ export class DeviceWork {
   private cancel?: () => void;
   private readonly reference;
   private readonly cache = new Map<string, Promise<DocumentData>>();
+  private merge?: { unread: Set<string>; writes: Set<string> };
   constructor(db: Firestore, readonly subject: Subject, private readonly publicKey: string,
     readonly publicClassificationReady = false) {
     this.reference = workRef(db, subject);
+  }
+
+  // 두 원본을 기기에서 확인한 뒤에만 해당 거래와 처리 기록을 가구 공개키로 암호화합니다.
+  static prepareLedgerMerge(actor: HouseholdCommandActor, command: HouseholdCommandEnvelope, target: string, source: string) {
+    const work = sessions.getStore();
+    if (!(work instanceof DeviceWork)) return;
+    const { householdId, uid, memberId } = work.subject;
+    if (actor.householdId !== householdId || actor.principalUid !== uid || actor.actingMemberId !== memberId ||
+        command.command !== "ledger.merge-transactions.v1" || target === source || work.merge ||
+        !target || !source || target.includes("/") || source.includes("/")) throw error();
+    const ledger = `households/${householdId}/ledgerTransactions/`;
+    const unread = new Set([ledger + target, ledger + source]);
+    work.merge = { unread, writes: new Set([
+      ...unread, ledger + "merged:" + command.commandId,
+      "commandReceipts/household-finance-ledger-transformation/receipts/" + sha256(householdId + "\0" + command.commandId),
+      "commandReceipts/household-command/receipts/" + sha256(uid + "\0" + command.idempotencyKey),
+    ]) };
   }
 
   read(path: string, fields: DocumentData) {
@@ -85,6 +105,9 @@ export class DeviceWork {
   }
 
   write(path: string, values: DocumentData) {
+    if (!this.closed && !this.failed && this.merge?.unread.size === 0 && this.merge.writes.has(path)) {
+      return Promise.resolve(sealCaptureFields(this.publicKey, this.subject.householdId, path, values));
+    }
     return this.queue({ path, mode: "seal", fields: serializePrivateValue(values) as DocumentData });
   }
 
@@ -114,7 +137,10 @@ export class DeviceWork {
         const values = await this.exchange(group.map(job => job.item));
         if (!Array.isArray(values) || values.length !== group.length) throw error();
         const checked = group.map(({ item }, i) => checkReply(item, values[i]));
-        group.forEach((job, i) => job.resolve(checked[i]));
+        group.forEach((job, i) => {
+          if (job.item.mode === "open") this.merge?.unread.delete(job.item.path);
+          job.resolve(checked[i]);
+        });
       } catch {
         this.failed = true;
         for (const job of [...group, ...this.pending.splice(0)]) job.reject(error());
