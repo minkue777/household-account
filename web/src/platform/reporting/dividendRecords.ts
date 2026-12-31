@@ -7,6 +7,7 @@ const DIVIDEND_EVENTS_COLLECTION = 'dividend_events';
 export interface DividendSnapshotEventRecord {
   stockCode: string;
   stockName: string;
+  recordDate?: string;
   paymentDate: string;
   status?: 'fixed' | 'paid';
   perShareAmount: number;

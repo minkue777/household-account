@@ -166,6 +166,51 @@ test('uses the year at entry when a new year begins without reloading the applic
   expect(screen.getByText('2027년')).toBeInTheDocument();
 });
 
+test('[DIV-001] 12월 말 확정된 1월 배당 6건을 연간 집계 전·도중·완료 후 한 번씩 표시한다', async () => {
+  jest.mocked(getSeoulCalendarParts).mockReturnValue({ year: 2026, month: 12, day: 31 });
+  jest.mocked(getTodayLocalDate).mockReturnValue('2026-12-31');
+  jest.mocked(getAllStockHoldings).mockResolvedValue([]);
+  const events = Array.from({ length: 6 }, (_, i) => ({
+    id: `doc-${i}`, eventId: `event-${i}`, householdId: 'house', stockCode: `ETF${i}`, stockName: `종목 ${i}`,
+    recordDate: '2026-12-30', paymentYear: 2027, paymentDate: i === 0 ? '2027-01-04' : '2027-01-05',
+    perShareAmount: 100, eligibleQuantity: i + 2, totalAmount: (i + 2) * 100, status: 'fixed' as const,
+  }));
+  jest.mocked(getDividendEventsByYear).mockImplementation(async year => year === 2027 ? events : []);
+  jest.mocked(getDividendSnapshot).mockResolvedValue(null);
+  const { rerender } = render(<AssetDividendChart activeStockAccountIds={activeAccounts} />);
+  await screen.findByText('데이터 없음');
+  fireEvent.click(screen.getByRole('button', { name: '다음 배당 연도' }));
+  await screen.findByText('2,700원');
+  act(() => mockDividendOptions.mock.calls.at(-1)![0].onClick({}, [{ index: 0 }]));
+
+  function checkJanuary() {
+    const chart = JSON.parse(screen.getByTestId('dividend-chart').textContent!);
+    expect(chart.datasets[0].data).toEqual([2700, ...Array(11).fill(0)]);
+    expect(chart.datasets[1].data).toEqual(Array(12).fill(0));
+    expect(screen.getAllByText('2,700원')).toHaveLength(2);
+    expect(screen.getAllByRole('listitem')).toHaveLength(6);
+    for (const event of events) {
+      expect(screen.getByText(event.stockName)).toBeVisible();
+      expect(screen.getByText(`${event.eligibleQuantity}주`)).toBeVisible();
+    }
+  }
+  checkJanuary();
+  expect(screen.getByText('200원')).toHaveClass('text-[#d0575f]');
+
+  for (const count of [1, 6]) {
+    jest.mocked(getTodayLocalDate).mockReturnValue(count === 1 ? '2027-01-04' : '2027-01-05');
+    const paid = events.slice(0, count);
+    jest.mocked(getDividendSnapshot).mockResolvedValue({
+      monthlyData: [paid.reduce((sum, e) => sum + e.totalAmount, 0), ...Array(11).fill(0)],
+      events: Object.fromEntries(paid.map(e => [e.eventId, { ...e, quantity: e.eligibleQuantity, status: 'paid' as const }])),
+    });
+    rerender(<AssetDividendChart activeStockAccountIds={activeAccounts} revision={count} />);
+    await waitFor(() => expect(screen.getByText(count === 1 ? '200원' : '700원')).toHaveClass('text-[#ce1f2d]'));
+    checkJanuary();
+    if (count === 1) expect(screen.getByText('700원')).toHaveClass('text-[#d0575f]');
+  }
+});
+
 test('[DIV-001][DIV-002] keeps canonical monthly totals and adds only eligible rounded estimates to their payment month', async () => {
   jest.mocked(getAllStockHoldings).mockResolvedValue([
     { assetId: 'stock-account', stockCode: ' etf ', holdingType: 'stock', quantity: 2 },

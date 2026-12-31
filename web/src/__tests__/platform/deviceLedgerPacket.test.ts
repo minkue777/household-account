@@ -133,6 +133,35 @@ it('기기 편집은 요청한 필드만 열고 새 결제의 경로·필드·�
   }
 });
 
+it('배당 정산에서만 같은 가구의 이관 수량 근거를 열고 평단가와 시세를 제외한다', async () => {
+  const local = await localKey(key);
+  const path = 'operationsMigrationPlans/plan/candidates/holding';
+  const position = { householdId: household, assetId: 'stock', positionId: 'etf', market: 'KRX',
+    instrumentCode: '102110', quantity: 3, aggregateVersion: 1, lifecycleState: 'active' };
+  const seal = (value: object, at = path) => sealField(key, household, at, 'targetData', value);
+  const fields = { targetData: seal({ ...position, averagePriceInWon: 11000, lastQuote: { priceInWon: 12000 } }) };
+  const secret = randomBytes(32);
+  const aad = 'dividend-settlement';
+  const request = (changes: object = {}, settlement = true) => processDeviceBatch(local, household, aad,
+    JSON.stringify({ aad, secret: secret.toString('base64url'), items: [{ path, fields, mode: 'open', ...changes }] }),
+    settlement);
+  const reply = Buffer.from(await request(), 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', secret, reply.subarray(0, 12));
+  decipher.setAAD(Buffer.from(aad));
+  decipher.setAuthTag(reply.subarray(-16));
+  expect(JSON.parse(Buffer.concat([decipher.update(reply.subarray(12, -16)), decipher.final()]).toString()))
+    .toEqual([{ targetData: position }]);
+  await expect(request({}, false)).rejects.toThrow();
+  await expect(openLocalFields(local, household, [{ path, fields }])).rejects.toThrow('DEVICE_FIELDS_INVALID');
+  const other = 'operationsMigrationPlans/plan/other/holding';
+  for (const change of [
+    { mode: 'seal' }, { path: other, fields: { targetData: seal(position, other) } },
+    { fields: { ...fields, amountInWon: sealField(key, household, path, 'amountInWon', 100) } },
+    { fields: { targetData: seal({ ...position, householdId: 'other' }) } },
+    { fields: { targetData: seal({ householdId: household, amountInWon: 100 }) } },
+  ]) await expect(request(change)).rejects.toThrow();
+});
+
 it('서버가 키 없이 봉인한 원장의 salt로 복호화하고 형식·키·가구·필드 바꿔치기를 거부한다', async () => {
   const local = await localKey(key);
   const ledger = new CompactLedger(true);

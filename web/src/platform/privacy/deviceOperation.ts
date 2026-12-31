@@ -17,8 +17,10 @@ export async function withDeviceOperation<T>(
   const reference = doc(db, 'households', householdId, 'deviceWork', principalUid, 'sessions', session);
   let current = true;
   let receiver: ReturnType<typeof createInboxReceiver> | undefined;
+  const settling = 'action' in request && request.action === 'settle';
+  const dividendSettlement = settling && !('notificationsOnly' in request);
   // 저장된 가구 키로 실제 X25519 교환이 가능한 기기만 새 결제 형식을 요청합니다.
-  if ('action' in request && request.action === 'settle') {
+  if (settling) {
     try {
       receiver = createInboxReceiver(key, householdId);
       await receiver;
@@ -49,7 +51,7 @@ export async function withDeviceOperation<T>(
       const clear = await (await receiver).open(messageId, packet);
       check();
       const aad = JSON.stringify(['device-work-v1', householdId, memberId, principalUid, session, messageId]);
-      const response = await processDeviceBatch(key, householdId, aad, clear);
+      const response = await processDeviceBatch(key, householdId, aad, clear, dividendSettlement);
       check();
       await answerDeviceWork(scope, session, messageId, response);
     })().catch(stop);

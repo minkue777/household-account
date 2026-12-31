@@ -4,6 +4,7 @@ import { getTodayLocalDate } from '@/lib/utils/date';
 import { applyDeviceCapture, checkDeviceSession, readDeviceInbox, settleDeviceInbox } from '@/platform/functions-api/devicePrivacy';
 import { db, doc, onDocumentSnapshot } from '@/platform/read-model/firestoreReadModel';
 import { notifyExpenseStatisticsMutation } from '@/platform/reporting/expenseStatisticsInvalidation';
+import { invalidateAssetStatisticsCache } from '@/platform/reporting/assetStatisticsQueryCache';
 import { createInboxReceiver } from './deviceInbox';
 import { affectsRecovery, RECOVERY_CHANGE_EVENT } from './recoveryMarker';
 import { activeRecoveryKey } from './recoverySession';
@@ -129,6 +130,7 @@ export function startDeviceInboxSync(
     }
     if (done) {
       settled.set(scope, { day, revision, retry });
+      if (!notificationsOnly) invalidateAssetStatisticsCache();
       settlementRetries = 0;
       if (settlementFailed) {
         settlementFailed = false;

@@ -16,7 +16,6 @@ import { useChartMotion } from '@/components/common/useChartMotion';
 import { subscribeVisibleResume } from '@/platform/interaction/subscribeVisibleResume';
 
 interface DividendSnapshotEvent extends DividendSnapshotEventRecord {
-  recordDate?: string;
   isEstimated?: boolean;
 }
 

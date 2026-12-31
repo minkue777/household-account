@@ -75,3 +75,20 @@ it('does not reuse a completed source for a later refresh', async () => {
   await expect(readAssetDividendStatistics(2026)).resolves.toEqual({ allHoldings: [], snapshot: null, events: [] });
   expect(getDividendSnapshot).toHaveBeenCalledTimes(2);
 });
+
+it('집계가 늦어도 유효한 기준일 수량과 금액이 있는 지급 건만 한 번 반영하고 구형 월 합계는 보존한다', async () => {
+  const payment = { id: 'first', eventId: 'jan', status: 'paid', stockCode: 'ETF', stockName: '테스트',
+    householdId: 'house', paymentDate: '2027-01-05', recordDate: '2026-12-30', paymentYear: 2027,
+    eligibleQuantity: 2, totalAmount: 100, perShareAmount: 50 };
+  jest.mocked(getDividendEventsByYear).mockResolvedValue([
+    payment, { ...payment, id: 'duplicate' }, { ...payment, eventId: 'unknown', eligibleQuantity: null },
+    { ...payment, eventId: 'zero', eligibleQuantity: 0 }, { ...payment, eventId: 'missing', totalAmount: null },
+    { ...payment, eventId: 'wrong-year', paymentDate: '2026-01-05' },
+  ]);
+  jest.mocked(getDividendSnapshot).mockResolvedValueOnce(null);
+  const first = await readAssetDividendStatistics(2027);
+  expect(first.snapshot?.monthlyData).toEqual(snapshot.monthlyData);
+  expect(Object.keys(first.snapshot!.events)).toEqual(['jan']);
+  expect(first.snapshot?.events.jan).toMatchObject({ status: 'paid', quantity: 2, totalAmount: 100 });
+  expect((await readAssetDividendStatistics(2027)).snapshot).toEqual(snapshot);
+});

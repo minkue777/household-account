@@ -4,6 +4,7 @@ import {
 import { startDeviceVisits } from '@/platform/privacy/deviceSession';
 import { RECOVERY_CHANGE_EVENT } from '@/platform/privacy/recoveryMarker';
 import { getExpenseStatisticsRevision } from '@/platform/reporting/expenseStatisticsInvalidation';
+import { subscribeAssetStatisticsInvalidation } from '@/platform/reporting/assetStatisticsQueryCache';
 import { ANDROID_NATIVE_RESUME_EVENT } from '@/platform/android-host/androidLifecycleEvents';
 
 const mockCall = jest.fn();
@@ -163,6 +164,8 @@ it('신호로 누락분을 순서대로 처리하고 다른 기기의 선반영�
 });
 
 it('오늘 정산한 뒤에는 미발송 신호마다 알림만 한 번 재시도하고 지출을 재제출하지 않는다', async () => {
+  const refresh = jest.fn();
+  const unsubscribe = subscribeAssetStatisticsInvalidation(refresh);
   await start();
   signal(1);
   await flush();
@@ -172,6 +175,8 @@ it('오늘 정산한 뒤에는 미발송 신호마다 알림만 한 번 재시�
   await flush();
   signal(3, false, 'second');
   await flush();
+  unsubscribe();
+  expect(refresh).toHaveBeenCalledTimes(1);
   expect(actions('settle')).toEqual([
     { action: 'settle', ...identity },
     { action: 'settle', ...identity, notificationsOnly: true },
