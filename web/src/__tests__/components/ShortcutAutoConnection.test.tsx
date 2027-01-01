@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ShortcutSettings from '@/components/settings/ShortcutSettings';
 import { AppDialogProvider } from '@/contexts/AppDialogContext';
 import { HouseholdCommandError } from '@/platform/functions-api';
@@ -52,11 +52,21 @@ it('새 설치 링크로 이동할 때는 인증을 변경하지 않고 자동 �
   renderSettings();
   const connect = await screen.findByRole('button', { name: '자동 연결' });
   expect(screen.getByRole('link', { name: '단축어 설치' })).toHaveAttribute('href', installUrl);
-  fireEvent.click(screen.getByText('카드사 앱 알림 연결'));
-  expect(await screen.findByText(/가계부로 돌아와 자동 연결/)).toBeVisible();
+  const guide = screen.getByText('카드사 앱 알림 연결');
+  expect(guide.closest('details')?.querySelector('img')).toBeNull();
+  fireEvent.click(guide);
+  const instructions = await screen.findByRole('list');
+  expect(within(instructions).getAllByRole('img').map(image => image.getAttribute('src'))).toEqual([
+    '/guide/ios-hold.jpg', '/guide/ios-edit.jpg', '/guide/ios-trigger.jpg', '/guide/ios-enabled.jpg',
+  ]);
+  expect(instructions).toHaveTextContent(/길게 누르세요.*편집.*파란 화살표.*자동화를 켜세요/);
+  expect(guide.closest('details')).toHaveTextContent(/가계부로 돌아와 자동 연결.*확인.*단축어가 연결됐어요/);
+  expect(guide.closest('details')).not.toHaveTextContent(/Safari|홈 화면에 추가|PWA/);
   expect(screen.getByText(/같은 이름의 단축어가/)).toHaveTextContent('대치');
   expect(screen.queryByText(/메시지 조건/)).toBeNull();
   expect(screen.queryByText(/키 발급|복사/)).toBeNull();
+  fireEvent.click(guide);
+  await waitFor(() => expect(instructions).not.toBeInTheDocument());
   expect(mockCommand).not.toHaveBeenCalled();
   fireEvent.click(connect);
   const open = await screen.findByRole('button', { name: '단축어 열기' });
