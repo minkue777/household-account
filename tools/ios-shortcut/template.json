@@ -101,7 +101,8 @@
           },
           {
             "BundleIdentifier": "com.bizplay.seoul.pay.dis",
-            "Name": "서울Pay+"
+            "Name": "서울Pay+",
+            "TeamIdentifier": "NSWJNWC9FS"
           }
         ],
         "Conditions": {

@@ -16,7 +16,7 @@ jest.mock('@/platform/firebase/firebaseEmulatorConfig', () => ({
   firebaseRuntimeProjectId: 'my-family-project',
 }));
 
-const installUrl = 'https://www.icloud.com/shortcuts/' + 'ab'.repeat(16);
+const installUrl = 'https://www.icloud.com/shortcuts/45c918283bd94f3184c85ad15580a4e2';
 const originalUrl = process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL;
 const current = { kind: 'found', credential: { credentialId: 'existing', credentialVersion: 3, status: 'active' } };
 const code = 'hca-link.v1.' + 'a'.repeat(43);
@@ -54,13 +54,14 @@ it('새 설치 링크로 이동할 때는 인증을 변경하지 않고 자동 �
   expect(screen.getByRole('link', { name: '단축어 설치' })).toHaveAttribute('href', installUrl);
   fireEvent.click(screen.getByText('카드사 앱 알림 연결'));
   expect(await screen.findByText(/가계부로 돌아와 자동 연결/)).toBeVisible();
+  expect(screen.getByText(/같은 이름의 단축어가/)).toHaveTextContent('대치');
   expect(screen.queryByText(/메시지 조건/)).toBeNull();
   expect(screen.queryByText(/키 발급|복사/)).toBeNull();
   expect(mockCommand).not.toHaveBeenCalled();
   fireEvent.click(connect);
   const open = await screen.findByRole('button', { name: '단축어 열기' });
   expect(mockCommand.mock.calls).toEqual([['shortcut.prepare-connection.v1', {}]]);
-  // 공유본 1641a89a…의 iCloud name 원문입니다. 한글이 같아 보여도 URL 바이트가 달라집니다.
+  // 설치 링크의 iCloud name 원문입니다. 한글이 같아 보여도 URL 바이트가 달라집니다.
   const installedName = '\u1100\u1161\u1100\u1168\u1107\u116e \u1100\u1167\u11af\u110c\u1166 \u110c\u1161\u1103\u1169\u11bc\u1103\u1173\u11bc\u1105\u1169\u11a8';
   expect(launched).toEqual([`shortcuts://run-shortcut?name=${encodeURIComponent(installedName)}&input=text&text=${code}`]);
   expect(document.body.innerHTML).not.toContain(code);

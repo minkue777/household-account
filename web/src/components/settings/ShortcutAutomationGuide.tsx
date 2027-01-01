@@ -16,6 +16,9 @@ export default function ShortcutAutomationGuide({ autoConnect }: { autoConnect: 
       </summary>
       {open && (
         <div className="break-keep px-3 pb-3">
+          {autoConnect && (
+            <p className="mb-2">같은 이름의 단축어가 이미 있다면 설치할 때 <strong>대치</strong>를 선택하세요.</p>
+          )}
           <p>단축어 앱에서 <strong>{sharedShortcut.name}</strong>의 <strong>···</strong> 버튼을 눌러 편집 화면을 여세요.</p>
           <ol className="mt-3 space-y-3 text-sm">
             <li>

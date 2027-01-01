@@ -17,8 +17,14 @@ class ShortcutTemplateTest(unittest.TestCase):
     def test_only_app_notifications(self):
         trigger, = self.workflow["WFWorkflowTriggers"]
         self.assertEqual(trigger["WFTriggerIdentifier"], "WFNotificationTrigger")
-        apps = {a["BundleIdentifier"] for a in trigger["WFTriggerSerializedParameters"]["SelectedApps"]}
-        self.assertTrue({"gov.gyeonggi.ggcard", "com.bizplay.seoul.pay.dis", "com.iwilab.KakaoTalk"} <= apps)
+        selected = trigger["WFTriggerSerializedParameters"]["SelectedApps"]
+        apps = {a["BundleIdentifier"]: a.get("TeamIdentifier") for a in selected}
+        self.assertEqual(len(apps), len(selected))
+        self.assertEqual(apps["com.bizplay.seoul.pay.dis"], "NSWJNWC9FS")
+        self.assertTrue({"gov.gyeonggi.ggcard", "com.iwilab.KakaoTalk"} <= apps.keys())
+        for bundle, team in apps.items():
+            with self.subTest(bundle=bundle):
+                self.assertRegex(team or "", r"^[A-Z0-9]{10}$")
         self.assertEqual(self.workflow["WFWorkflowImportQuestions"], [])
         serialized = json.dumps(self.workflow)
         for excluded in ("WFMessageTrigger", "clipboard", "SETUP"):
