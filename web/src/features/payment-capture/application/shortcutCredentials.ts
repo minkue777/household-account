@@ -17,7 +17,9 @@ export function shortcutAutoInstallUrl(projectId: string): string | null {
 
 export function shortcutRunUrl(code: string): string | null {
   if (!/^hca-link\.v1\.[A-Za-z0-9_-]{43}$/.test(code)) return null;
-  return `shortcuts://run-shortcut?name=${encodeURIComponent(sharedShortcut.name)}&input=text&text=${encodeURIComponent(code)}`;
+  // Mac에서 공유한 iCloud 단축어 이름은 한글 자모가 분리된 형태로 저장됩니다.
+  const name = sharedShortcut.name.normalize('NFD');
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(code)}`;
 }
 
 export function shortcutConnectionValue(rawCredential: string, projectId: string): string | null {

@@ -60,7 +60,9 @@ it('새 설치 링크로 이동할 때는 인증을 변경하지 않고 자동 �
   fireEvent.click(connect);
   const open = await screen.findByRole('button', { name: '단축어 열기' });
   expect(mockCommand.mock.calls).toEqual([['shortcut.prepare-connection.v1', {}]]);
-  expect(launched).toEqual([`shortcuts://run-shortcut?name=${encodeURIComponent('가계부 결제 자동등록')}&input=text&text=${code}`]);
+  // 공유본 1641a89a…의 iCloud name 원문입니다. 한글이 같아 보여도 URL 바이트가 달라집니다.
+  const installedName = '\u1100\u1161\u1100\u1168\u1107\u116e \u1100\u1167\u11af\u110c\u1166 \u110c\u1161\u1103\u1169\u11bc\u1103\u1173\u11bc\u1105\u1169\u11a8';
+  expect(launched).toEqual([`shortcuts://run-shortcut?name=${encodeURIComponent(installedName)}&input=text&text=${code}`]);
   expect(document.body.innerHTML).not.toContain(code);
   expect(screen.queryByText('단축어가 연결됐어요.')).toBeNull();
 
@@ -102,6 +104,7 @@ it('기존 사용자에게 다시 연결할지 묻고 기존 인증이 그대로
   }]]);
   await act(async () => { fireEvent(window, new Event('pageshow')); });
   expect(screen.getByRole('alert')).toHaveTextContent('연결을 완료하지 못했어요.');
+  expect(screen.getByRole('alert')).toHaveTextContent('가계부 결제 자동등록');
   expect(screen.queryByText('단축어가 연결됐어요.')).toBeNull();
   expect(screen.getByRole('button', { name: '다시 연결' })).toBeEnabled();
 });

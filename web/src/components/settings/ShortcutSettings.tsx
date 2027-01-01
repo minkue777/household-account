@@ -103,12 +103,15 @@ export default function ShortcutSettings() {
         if (request !== generation) return;
         if (pending) {
           // 새 단축어가 저장값을 다시 읽고 서버 인증까지 마쳐야 사용 시각이 생깁니다.
-          const changed = next.kind === 'found' && next.credential.status === 'active' &&
-            next.credential.credentialId !== active?.credentialId && Boolean(next.credential.lastUsedAt);
+          const issued = next.kind === 'found' && next.credential.status === 'active' &&
+            next.credential.credentialId !== active?.credentialId;
+          const verified = issued && Boolean(next.credential.lastUsedAt);
           setStatus(next);
           setPending(null);
-          setConnected(changed);
-          setError(changed ? null : '연결을 완료하지 못했어요. 단축어 설치 후 다시 시도해 주세요.');
+          setConnected(verified);
+          setError(verified ? null : issued
+            ? '연결을 완료하지 못했어요. 단축어 실행이 끝난 뒤 ‘다시 연결’을 눌러 주세요.'
+            : `연결을 완료하지 못했어요. 단축어를 찾을 수 없다면 이름이 ‘${sharedShortcut.name}’인지 확인해 주세요.`);
         } else if (next.kind !== 'found' || next.credential.status !== 'active' ||
             next.credential.credentialId !== active?.credentialId || next.credential.lastUsedAt) {
           setInstallation(null);
