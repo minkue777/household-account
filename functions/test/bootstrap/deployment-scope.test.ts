@@ -14,6 +14,18 @@ const manifest = { releaseId: 'next', artifacts: [{ sha256: 'new-artifact' }] };
 const previous = { record: { status: 'completed', smoke: { status: 'passed' }, releaseId: 'old', commitSha: base, artifact: { sha256: 'old-artifact' } } };
 
 describe('실제 배포 대상 선택', () => {
+  it('Firebase 웹 설정이 없는 Vercel 미리보기만 건너뛰고 운영의 설정 누락은 빌드에서 검출한다', () => {
+    const preview = { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: head };
+    expect(shouldBuild(preview)).toBe(false);
+    expect(shouldBuild({ ...preview, HOUSEHOLD_WEB_CONFIG: '' })).toBe(false);
+    expect(shouldBuild({ ...preview, HOUSEHOLD_WEB_CONFIG: 'invalid' })).toBe(true);
+    expect(shouldBuild({ ...preview, VERCEL_ENV: 'production' })).toBe(true);
+    expect(shouldBuild({ ...preview, HOUSEHOLD_WEB_CONFIG: '{}', VERCEL_GIT_PREVIOUS_SHA: base },
+      () => 'web/src/page.tsx\0')).toBe(true);
+    expect(shouldBuild({ ...preview, HOUSEHOLD_WEB_CONFIG: '{}', VERCEL_GIT_PREVIOUS_SHA: base },
+      () => 'tools/ios-shortcut/sign.command\0')).toBe(false);
+  });
+
   it('이전 배포와 승인 기록이 모두 현재 프로젝트에 속할 때만 기준점으로 사용한다', async () => {
     const projectId = 'private-ledger-qa';
     const record = { projectId, releaseId: 'r1', commitSha: base, manifestHash: 'hash' };
