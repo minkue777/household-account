@@ -47,6 +47,7 @@
     { "name": "payment-configuration.delete-card.v1", "owner": "payment-capture.configuration", "scope": "household", "clients": ["web"] },
     { "name": "payment-configuration.reorder-cards.v1", "owner": "payment-capture.configuration", "scope": "household", "clients": ["web"] },
 
+    { "name": "shortcut.prepare-connection.v1", "owner": "payment-capture.shortcut-ingestion", "scope": "household", "clients": ["web"] },
     { "name": "shortcut.issue-credential.v1", "owner": "payment-capture.shortcut-ingestion", "scope": "household", "clients": ["web"] },
     { "name": "shortcut.reissue-credential.v1", "owner": "payment-capture.shortcut-ingestion", "scope": "household", "clients": ["web"] },
     { "name": "shortcut.revoke-credential.v1", "owner": "payment-capture.shortcut-ingestion", "scope": "household", "clients": ["web"] },

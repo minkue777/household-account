@@ -17,6 +17,42 @@ async function shortcutCredential(request: APIRequestContext, actor: PaymentActo
   return result.value.credential;
 }
 
+test('[IOS-013][IOS-016] 자동 연결 코드는 한 번만 교환되고 발급된 키로 경기지역화폐 앱 결제를 등록한다', async ({ page, request }) => {
+  const actor = await createHouseholdThroughUi(page);
+  await registerCard(request, actor, '경기지역화폐');
+  const prepared = await paymentCommand(request, actor, 'shortcut.prepare-connection.v1', {});
+  expect(prepared.kind).toBe('prepared');
+  const exchange = (code: string, extras = {}) => request.post(shortcutUrl, {
+    headers: { authorization: `Bearer ${code}` },
+    data: { contractVersion: 'shortcut-connection.v1', ...extras },
+  });
+  expect((await exchange(prepared.code, { message: '결제' })).status()).toBe(400);
+  expect((await exchange(prepared.code, { householdId: '다른 가구' })).status()).toBe(400);
+  const connected = await exchange(prepared.code);
+  expect(connected.status()).toBe(200);
+  expect(connected.headers()['cache-control']).toContain('no-store');
+  expect(connected.headers()['content-type']).toContain('text/plain');
+  const credential = await connected.text();
+  expect(credential).toMatch(/^hca-shortcut\.v1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+  expect((await exchange(prepared.code)).status()).toBe(401);
+  expect((await exchange(credential)).status()).toBe(400);
+  expect(await shortcutCredential(request, actor)).toMatchObject({ credentialId: credential.split('.')[2], masked: true });
+  expect(await shortcutCredential(request, actor)).not.toHaveProperty('lastUsedAt');
+  const verified = await request.post(shortcutUrl, {
+    headers: { authorization: `Bearer ${credential}` },
+    data: { contractVersion: 'shortcut-payment.v1', message: '[가계부 연결 확인]' },
+  });
+  expect(verified.status()).toBe(204);
+  expect(await shortcutCredential(request, actor)).toHaveProperty('lastUsedAt', expect.any(String));
+  expect(await ledgerRecords(request)).toHaveLength(0);
+  const message = '[카드알림]\n결제 완료 3,200원\n연결테스트카페\n희망화성지역화폐_민트 총 보유 잔액 95,058원';
+  expect((await submitShortcut(request, credential, message)).status).toBe(200);
+  expect(await ledgerRecords(request)).toEqual([expect.objectContaining({
+    merchant: '연결테스트카페', amountInWon: 3200, creatorMemberId: actor.memberId,
+    originChannel: 'ios-shortcut', localCurrencyType: 'gyeonggi',
+  })]);
+});
+
 test('[T-IOS-COMPAT-001][IOS-002] Shortcut 객체 우선 키와 중첩 배열은 실제 HTTP에서 정규화되어 같은 parser·저장 경로로 이어진다', async ({ page, request }) => {
   const actor = await createHouseholdThroughUi(page);
   await registerCard(request, actor);

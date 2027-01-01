@@ -56,6 +56,7 @@ describe('iPhone 결제 자동 등록 설정', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    delete process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL;
   });
 
   afterEach(() => jest.restoreAllMocks());

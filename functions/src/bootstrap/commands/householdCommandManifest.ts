@@ -46,6 +46,7 @@ export const HOUSEHOLD_COMMAND_NAMES = Object.freeze([
   "payment-configuration.update-card.v1",
   "payment-configuration.delete-card.v1",
   "payment-configuration.reorder-cards.v1",
+  "shortcut.prepare-connection.v1",
   "shortcut.issue-credential.v1",
   "shortcut.reissue-credential.v1",
   "shortcut.revoke-credential.v1",

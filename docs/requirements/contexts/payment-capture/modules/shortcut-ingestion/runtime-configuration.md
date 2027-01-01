@@ -4,9 +4,10 @@
 
 ## 비밀과 설치 템플릿
 
-- `SHORTCUT_CREDENTIAL_PEPPER`는 Firebase Secret으로 주입하며 32바이트 이상의 임의값이어야 합니다. 원문 자격 증명은 Firestore·명령 receipt·로그에 저장하지 않고 `HMAC-SHA-256` 결과만 `shortcutCredentials`에 저장합니다.
-- 웹의 유일한 설치 링크는 프로젝트와 무관하게 [가계부 결제 자동등록](https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6)입니다. 공개본과 설치 URL에는 개인 키가 없습니다. 설치 질문에 답한 개인 단축어는 공유하지 않습니다.
-- 서버는 키 발급에 `SHORTCUT_INSTALL_URL`을 요구합니다. 운영 서버는 기존 [가계부 문자등록](https://www.icloud.com/shortcuts/6d8f2e82d1424763bb3b7cdada1b95da) 링크를 유지합니다. 독립 설치 도구는 저장된 프로젝트별 링크가 없으면 공용 링크를 사용합니다.
+- `SHORTCUT_CREDENTIAL_PEPPER`는 Firebase Secret으로 주입하는 32바이트 이상의 임의값입니다. 서버는 일회용 코드와 결제 전송용 키의 원문을 Firestore·명령 영수증·로그에 남기지 않고 각각 `HMAC-SHA-256` 결과로 검증합니다.
+- 웹 빌드 시 `NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL`에 **이 프로젝트의 서버 주소를 고정한 새 공유본**의 iCloud URL을 지정합니다. 형식은 `https://www.icloud.com/shortcuts/<32자리 16진수>`입니다. [공유본 제작 절차](../../../../../../tools/ios-shortcut/README.md)에 따라 연결 대상과 앱 선택을 확인한 뒤 설정하세요. 설치 링크에 코드나 키를 넣지 않습니다.
+- 값이 비었거나 형식이 잘못됐거나 [기존 공용본](https://www.icloud.com/shortcuts/522229343a564c02b97a837149c583d6)과 같으면 웹은 기존 복사 방식만 제공합니다. `demo-` 프로젝트에서는 설치를 차단합니다.
+- 서버의 `SHORTCUT_INSTALL_URL`은 기존 키 발급에 필요한 별도 설정입니다. 이 값을 바꿔도 웹의 자동 연결 화면이 켜지지 않습니다.
 - `SHORTCUT_CREDENTIAL_KEY_VERSION`은 현재 hash key 운용 버전을 식별합니다.
 
 배포 전 Secret은 다음과 같이 별도로 등록합니다. 값 자체는 저장소나 명령 기록에 남기지 않습니다.
@@ -15,16 +16,19 @@
 firebase functions:secrets:set SHORTCUT_CREDENTIAL_PEPPER
 ```
 
-## 설치 질문에 붙여 넣는 값
+## 자동 연결용 공유본
 
-웹은 최초 발급이나 명시적 재발급 때만 공용 단축어의 연결 정보를 복사합니다. 키 원문은 다시 조회할 수 없습니다.
+1. 단축어 이름은 `가계부 결제 자동등록`으로 유지합니다. 설치 질문과 문자 수신 조건은 두지 않습니다. 앱 알림 목록에는 경기지역화폐를 포함합니다.
+2. 로그인한 가구원이 자동 연결 또는 다시 연결을 누르면 웹이 `shortcut.prepare-connection.v1`을 호출합니다. 최초 요청은 `{}`, 다시 연결은 `{currentCredentialId, expectedVersion}`입니다. 응답은 `{kind: "prepared", code, expiresAt}`이며 같은 명령을 재전송하면 `{kind: "alreadyPrepared"}`만 받습니다.
+3. 웹은 `shortcuts://run-shortcut`으로 설치된 단축어에 5분간 유효한 `hca-link.v1.<43자 base64url>` 코드만 전달합니다. 결제 전송용 키를 클립보드나 실행 URL에 넣지 않습니다.
+4. 단축어에서 사용자가 확인하면 고정된 `https://asia-northeast3-<projectId>.cloudfunctions.net/addExpenseFromMessage`에 `Authorization: Bearer <일회용 코드>`와 JSON 본문 `{"contractVersion":"shortcut-connection.v1"}`을 POST합니다. 교환 성공 시 HTTP 200의 `text/plain` 본문으로 받은 결제 전송용 키를 단축어 전용 저장소에 저장합니다. 이 값은 같은 Apple 계정의 기기 간에 iCloud로 동기화될 수 있습니다.
+5. 교환에 성공할 때만 기존 키를 폐기합니다. 단축어는 새 키를 저장소에서 다시 읽어 `[가계부 연결 확인]`을 전송합니다. 웹은 새 활성 키의 사용 기록을 확인합니다. 코드가 만료됐거나 교환 응답을 잃은 경우 가계부에서 새로 연결하세요. 서버는 키 원문을 다시 제공하지 않습니다.
 
-- **공용 단축어**는 `<projectId>|<shortcutCredential>` 한 줄을 받습니다. 프로젝트 ID는 현재 가계부의 Firebase ID이며, 공개본은 `demo-`로 시작하는 ID를 제외합니다. 키는 `hca-shortcut.v1.<UUIDv4>.<43자 base64url>` 형식입니다. 단축어는 `https://asia-northeast3-<projectId>.cloudfunctions.net/addExpenseFromMessage`를 구성하고 키를 `Authorization: Bearer <shortcutCredential>` 헤더에만 넣습니다.
-- **이미 설치한 단축어**는 기존 키로 계속 전송할 수 있습니다. 재발급하면 이전 키는 즉시 폐기되며 새 연결 정보는 공용 단축어에 등록해야 합니다.
+## 기존 공용본과 결제 전송
 
-두 방식 모두 `shortcut-payment.v1`과 `message`를 JSON으로 POST합니다. `[가계부 연결 확인]` 입력에 대한 HTTP 204는 서버 인증 성공을 확인합니다. 실제 iPhone의 앱 선택 유지, 자동화 권한과 결제 수신은 별도로 확인합니다.
+기존 공용본은 최초 발급 또는 명시적 재발급 직후 복사된 `<projectId>|<shortcutCredential>` 한 줄을 설치 질문에 붙여 넣습니다. 첫 텍스트가 `SETUP`으로 남으면 전송할 수 없습니다. 기존 방식의 재발급은 즉시 이전 키를 폐기합니다. 이미 설치된 문자 자동화는 키가 유효한 동안 계속 동작합니다.
 
-설정의 `카드사 앱 알림 연결`에서는 단축어의 자동화 설정 방법만 안내합니다. 설치 질문에 연결 정보를 붙여 넣지 않아 첫 텍스트가 `SETUP`으로 남으면 서버로 요청을 보낼 수 없습니다.
+두 방식 모두 결제 요청에는 `Authorization: Bearer <shortcutCredential>`을 사용합니다. 키는 `hca-shortcut.v1.<UUIDv4>.<43자 base64url>` 형식입니다. 같은 함수로 `shortcut-payment.v1`과 `message`를 JSON으로 POST합니다. 기존 `[가계부 연결 확인]` 메시지의 HTTP 204는 전송용 키 인증 성공만 뜻합니다. 실제 알림 수신과 자동화 실행은 iPhone에서 확인합니다.
 
 ## HTTP 경계
 
@@ -35,6 +39,7 @@ firebase functions:secrets:set SHORTCUT_CREDENTIAL_PEPPER
 
 ## 영속성과 호환 이름
 
+- `households/{householdId}/shortcutConnections/{subjectHash}`에 코드의 `codeHash`, 사용자·가구 정보, 기존 키 ID와 버전, 만료 시각을 저장합니다. 배포 시 `shortcutConnections` 컬렉션 그룹의 `codeHash` 조회 인덱스와 `expiresAt` TTL을 설정합니다. TTL로 문서를 지우기 전에도 만료된 코드는 거부합니다. 새 코드로 대기 건을 교체하면 이전 코드는 즉시 무효입니다.
 - HTTP idempotency receipt와 rate counter는 각각 `shortcutHttpReceipts`, `shortcutIngressCounters`에 저장하며 `expiresAt` TTL로 정리합니다.
 - credential 발급 receipt에는 credential ID·version만 저장하고 원문을 저장하지 않습니다.
 - 외부 함수 이름 `addExpenseFromMessage`는 호환성을 위해 유지하지만 구현은 `firebaseShortcutHttp` composition root입니다.

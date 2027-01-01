@@ -30,6 +30,7 @@ export interface GeneratedShortcutCredentialSecret {
 }
 
 export interface ShortcutCredentialSecretPort {
+  generateConnectionCode(): string;
   generate(): GeneratedShortcutCredentialSecret;
   hash(rawCredential: string): string;
   activeKeyVersion(): string;
@@ -50,6 +51,20 @@ export type IssueShortcutCredentialCommitResult =
   | { readonly kind: "unavailable" };
 
 export interface ShortcutCredentialStorePort {
+  prepareConnection(input: {
+    readonly subject: ShortcutCredentialSubject;
+    readonly codeHash: string;
+    readonly expiresAt: string;
+    readonly replace?: { readonly currentCredentialId: string; readonly expectedVersion: number };
+  }): Promise<"prepared" | "conflict">;
+  exchangeConnection(input: {
+    readonly codeHash: string;
+    readonly requestedAt: string;
+    readonly credentialId: string;
+    readonly secretHash: string;
+    readonly keyVersion: string;
+  }): Promise<"connected" | "invalid">;
+
   issueAndRotate(input: {
     readonly subject: ShortcutCredentialSubject;
     readonly idempotencyKey: string;

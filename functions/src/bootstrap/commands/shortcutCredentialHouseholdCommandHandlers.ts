@@ -36,6 +36,19 @@ function stableId(value: unknown): value is string {
   );
 }
 
+function replacement(payload: Readonly<Record<string, unknown>>) {
+  if (
+    !isRecord(payload) ||
+    !exactKeys(payload, ["currentCredentialId", "expectedVersion"]) ||
+    !stableId(payload.currentCredentialId) ||
+    !Number.isSafeInteger(payload.expectedVersion) ||
+    (payload.expectedVersion as number) < 1
+  ) {
+    throw new HouseholdCommandRejection("INVALID_PAYLOAD");
+  }
+  return { currentCredentialId: payload.currentCredentialId, expectedVersion: payload.expectedVersion as number };
+}
+
 function session(context: HouseholdCommandExecutionContext) {
   if (context.actor === undefined) {
     throw new HouseholdCommandRejection("HOUSEHOLD_FORBIDDEN");
@@ -100,6 +113,25 @@ export function createShortcutCredentialHouseholdCommandHandlers(
 ): ReadonlyMap<string, HouseholdCommandHandler> {
   return new Map([
     [
+      "shortcut.prepare-connection.v1",
+      {
+        async execute(context) {
+          const { payload } = context.envelope;
+          const result = await lifecycle.prepareConnection({
+            session: session(context),
+            requestedAt: context.requestedAt,
+            ...(exactKeys(payload, []) ? {} : { replace: replacement(payload) }),
+          });
+          if (result.kind !== "prepared") {
+            throw new HouseholdCommandRejection(
+              result.kind === "forbidden" ? "HOUSEHOLD_FORBIDDEN" : "CREDENTIAL_VERSION_MISMATCH",
+            );
+          }
+          return withHouseholdCommandReceiptValue(result, { kind: "alreadyPrepared" });
+        },
+      },
+    ],
+    [
       "shortcut.issue-credential.v1",
       {
         async execute(context) {
@@ -132,22 +164,13 @@ export function createShortcutCredentialHouseholdCommandHandlers(
       "shortcut.reissue-credential.v1",
       {
         async execute(context) {
-          const payload = context.envelope.payload;
-          if (
-            !isRecord(payload) ||
-            !exactKeys(payload, ["currentCredentialId", "expectedVersion"]) ||
-            !stableId(payload.currentCredentialId) ||
-            !Number.isSafeInteger(payload.expectedVersion) ||
-            (payload.expectedVersion as number) < 1
-          ) {
-            throw new HouseholdCommandRejection("INVALID_PAYLOAD");
-          }
+          const payload = replacement(context.envelope.payload);
           try {
             return mapIssueResult(
               await lifecycle.reissue({
                 session: session(context),
                 currentCredentialId: payload.currentCredentialId,
-                expectedVersion: payload.expectedVersion as number,
+                expectedVersion: payload.expectedVersion,
                 requestedAt: context.requestedAt,
                 idempotencyKey: context.envelope.idempotencyKey,
               }),

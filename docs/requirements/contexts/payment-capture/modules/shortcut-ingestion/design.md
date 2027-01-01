@@ -14,6 +14,7 @@
 ```text
 HTTP request
   → Shortcut transport/schema/credential
+  → shortcut-connection.v1이면 일회용 코드 교환 후 전송용 키를 한 번 반환하고 종료
   → 정규화한 message가 [가계부 연결 확인]이면 인증·한도 검증 후 HTTP 204로 종료
   → [카드알림] 표지와 제목 분리 → Android와 공통인 결제·안내 판정
   → 잔액 안내처럼 거래가 없는 분류 결과는 HTTP 204로 종료
@@ -35,7 +36,7 @@ HTTP request
 - HTTP 요청·응답 DTO와 transport status mapper
 - 동일 논리 HTTP retry에 안정적인 idempotency key 생성·전달
 - 신규·중복 거래 결과와 알림 접수·전달 결과를 별도 필드로 관측
-- Google 로그인 SessionScope 기반 Shortcut credential 발급·상태 조회·폐기와 공유 Shortcut 반자동 설치 계약
+- 로그인한 가구원의 단축어 자동 연결, 기존 공용본의 키 발급·복사, 상태 조회와 폐기
 - IOS-014가 허용한 앱 알림·문자의 파싱 실패 원문과 정규화 결과를 `notification_debug_logs`에 저장하는 임시 Diagnostic Adapter
 
 ### 2.2 위임 책임
@@ -54,6 +55,10 @@ Shortcut Adapter가 `expenses`, `registered_cards`, `fcmTokens` 물리 경로를
 ### 3.1 HTTP wire contract
 
 ```ts
+interface ShortcutConnectionRequestV1 {
+  contractVersion: 'shortcut-connection.v1';
+}
+
 interface ShortcutRequestV1 {
   contractVersion: 'shortcut-payment.v1';
   message: unknown;
@@ -113,32 +118,39 @@ interface ShortcutCredentialRecordV1 extends ShortcutCredentialClaimsV1 {
 }
 ```
 
-실행 가능한 wire 단일 원본은 [요청 JSON Schema](../../../../../../contracts/schemas/payment-capture/shortcut-payment-request.v1.schema.json), [응답 JSON Schema](../../../../../../contracts/schemas/payment-capture/shortcut-payment-response.v1.schema.json), [비식별 golden fixture](../../../../../../contracts/fixtures/payment-capture/shortcut-payment-wire.v1.json)입니다. TypeScript 예시는 의미 설명용이며 필드 추가·삭제·version 변경은 schema와 producer/consumer 계약 테스트를 먼저 변경합니다.
+결제 요청·응답 계약의 기준은 [요청 JSON Schema](../../../../../../contracts/schemas/payment-capture/shortcut-payment-request.v1.schema.json), [응답 JSON Schema](../../../../../../contracts/schemas/payment-capture/shortcut-payment-response.v1.schema.json), [비식별 golden fixture](../../../../../../contracts/fixtures/payment-capture/shortcut-payment-wire.v1.json)입니다. TypeScript 예시는 의미 설명용이며 필드 추가·삭제·version 변경은 schema와 producer/consumer 계약 테스트를 먼저 변경합니다.
 
-wire contract는 POST, `Content-Type: application/json`과 `contractVersion=shortcut-payment.v1`만 업무 요청으로 허용합니다. OPTIONS는 허용 origin의 preflight 응답만 만들고 Application을 호출하지 않습니다. `ShortcutIngressLimitsV1`의 모든 값은 양의 유한 배포 config여야 하며 누락·0·무한이면 route 시작을 거부합니다. streaming body는 maxBodyBytes를 넘기기 전에 중단하고 field와 `Idempotency-Key`도 정규화·파싱 전에 길이를 제한합니다.
+`addExpenseFromMessage`는 JSON POST를 받아 `contractVersion`으로 `shortcut-connection.v1`(일회용 코드 교환)과 `shortcut-payment.v1`(결제·기존 연결 확인)을 구분합니다. OPTIONS는 허용 origin의 preflight 응답만 만들고 Application을 호출하지 않습니다. `ShortcutIngressLimitsV1`의 모든 값은 양의 유한 배포 config여야 하며 누락·0·무한이면 route 시작을 거부합니다. streaming body는 maxBodyBytes를 넘기기 전에 중단하고 field와 `Idempotency-Key`도 정규화·파싱 전에 길이를 제한합니다.
 
-인증은 body의 정적 token이 아니라 `Authorization: Bearer <shortcutCredential>`을 사용합니다. [DEC-033](../../../../governance/decisions.md#dec-033)에 따라 credential claim은 credential ID, principal/member, household, `paymentCapture:submit` capability, 발급 시각과 key version을 가지며 정기 자동 만료는 두지 않습니다. 서버는 활성 상태와 현재 Membership을 매 요청 확인하고 원문 credential을 저장·로그하지 않습니다. CORS allowlist와 preflight 성공은 credential·Membership 검증을 대신하지 않습니다. `Idempotency-Key` header를 권장하고, 없으면 `credentialId + normalizedMessage`의 versioned hash를 Adapter가 생성합니다.
+결제 요청은 `Authorization: Bearer <shortcutCredential>`을 사용합니다. [DEC-033](../../../../governance/decisions.md#dec-033)에 따라 credential claim은 credential ID, principal/member, household, `paymentCapture:submit` capability, 발급 시각과 key version을 가지며 정기 자동 만료는 두지 않습니다. 서버는 활성 상태와 현재 Membership을 매 요청 확인하고 원문 credential을 저장·로그하지 않습니다. CORS allowlist와 preflight 성공은 credential·Membership 검증을 대신하지 않습니다. `Idempotency-Key` header를 권장하고, 없으면 `credentialId + normalizedMessage`의 versioned hash를 Adapter가 생성합니다.
 
 request body에는 householdId·createdBy·memberName·deviceOwner·owner를 넣지 않습니다. 서버는 검증한 claim의 memberId와 householdId로 ActorContext를 만들며, 호환 Adapter가 레거시 alias를 읽더라도 신원·가구 선택이나 권한 상승에 사용하지 않습니다. Membership 상실·가구 논리 삭제·명시적 폐기·재발급으로 교체된 키는 즉시 거부합니다.
 
-### 3.1.1 반자동 발급·설치 계약
+### 3.1.1 설치와 자동 연결
 
-1. Google 로그인과 활성 Membership을 검증한 설정 화면이 `IssueShortcutCredential`을 호출합니다.
-2. Application은 CSPRNG로 충분한 엔트로피의 원문을 만들고 강한 단방향 hash만 저장합니다. 최초 연결에서 활성 자격이 있으면 기존 발급 정보만 반환합니다. 명시적 재발급은 같은 uid/member/household의 현재 자격 ID와 버전이 일치할 때만 기존 자격 폐기와 신규 발급을 함께 처리합니다. 사용 시각은 기존 자격에만 기록하며 삭제된 자격을 다시 만들지 않습니다.
-3. 최초 발급 응답만 원문을 반환합니다. 동일 idempotency key가 재전송되면 발급 receipt의 credentialId·credentialVersion으로 `AlreadyIssued`를 반환하고 원문·설치 URL은 재생하지 않으며 새 credential도 만들지 않습니다. receipt에는 원문이나 복호화 가능한 값을 저장하지 않습니다.
-4. 설정의 가구원 초대 다음에 `iPhone 결제 자동 등록`을 배치합니다. `iOS 27부터 지원합니다.`라고 안내합니다. 버전을 자동 판별하거나 버전에 따라 설정을 차단하지 않습니다. `키 발급 및 설치`는 프로젝트별 연결 정보를 복사한 뒤 공용 설치 링크를 엽니다. 성공 안내는 `연결 정보를 복사했어요.`만 표시합니다. 실패하면 재발급 없이 `연결 정보 복사`로 다시 시도하고 설치 링크를 열 수 있습니다. 연결 정보 원문을 화면에 표시하지 않습니다. `AlreadyIssued`이면 재발급 방법을 안내합니다. 활성 키가 있으면 재발급 버튼과 접힌 자동화 설정 도움말만 표시합니다. 연결 확인 링크와 수신 상태, 진단 설명은 표시하지 않습니다.
-5. `가계부 결제 자동등록`은 설치 질문이 하나입니다. 웹은 현재 Firebase 프로젝트 ID와 키를 `projectId|shortcutCredential` 한 줄로 복사합니다. 단축어는 이 값을 검증한 뒤 `asia-northeast3`의 프로젝트별 `addExpenseFromMessage` 주소와 `Authorization` 헤더를 구성합니다. 개인 키는 설치 URL이나 JSON 본문에 넣지 않습니다. 이미 설치한 `가계부 문자등록`은 `Bearer <shortcutCredential>` 형식으로 계속 동작합니다. 링크와 입력 형식은 [런타임 구성](runtime-configuration.md)에 둡니다.
-6. iOS 27 공용 단축어는 선택한 카드 앱과 토스·네이버페이·카카오페이에서 제목이나 본문이 있는 알림을 전송합니다. 문자·카카오톡은 본문에 정수 금액과 `원`이 붙거나 한 칸 떨어져 있어야 합니다. 제목에만 금액이 있으면 보내지 않습니다. 인증번호·비밀번호·보안 코드·OTP 등은 제외하지만 금액이 있는 광고와 개인 대화도 전송될 수 있습니다. 설정의 `카드사 앱 알림 연결`을 펼치면 알림 조건의 파란 화살표와 자동화 스위치를 예시 그림으로 안내합니다. 사용자는 앱과 문자 조건을 확인해 필요한 자동화를 각각 켭니다. 앱 알림은 `[카드알림]` 다음에 제목과 본문을, 문자는 내용을 전송합니다. 서버는 인증과 민감정보 검사를 통과한 앱 알림·문자 중 파서가 거부한 원문만 본인 Firebase에 진단용으로 저장합니다. 기존 개인용 자동화는 키 재발급 없이 계속 사용할 수 있습니다.
-7. 설치 실패·분실·기기 변경은 로그인 설정의 새 idempotency key를 사용하는 명시적 `재발급`으로 복구합니다. 재발급은 기존 자격을 서버에서 원자 폐기하지만 사용자가 별도로 누르는 폐기 UI는 제공하지 않습니다. PWA 로그아웃만으로는 Shortcut credential을 폐기하지 않습니다.
+설정의 가구원 초대 아래에 `iPhone 결제 자동 등록`과 `iOS 27부터 지원합니다.`를 표시합니다. 버전을 자동 판별해 차단하지 않습니다. [설치 링크 구성](runtime-configuration.md)에 따라 다음 두 경로 중 하나를 보여줍니다.
 
-`IssueShortcutCredential`, `RevokeShortcutCredential`, `GetShortcutCredentialStatus`는 Access의 인증된 SessionScope를 요구합니다. 원문 재조회 API는 두지 않습니다. Shortcut 자체는 편집 가능한 사용자 영역이므로 키를 별도 보안 저장소라고 표현하지 않으며, 한 사용자·가구·capability 범위와 즉시 폐기로 노출 반경을 제한합니다.
+**프로젝트별 자동 연결**
 
-HTTP response는 원문 message, 전체 token, 내부 parser stack을 포함하지 않습니다. 현행 공개 계약은 `shortcut-payment-response.v1`이며 `transaction`과 `notification`을 분리합니다. 활성 legacy HTTP 호환 창은 없으므로 최상위 `success`, `duplicate`, `notificationSent`, `targetOwner` 필드를 만들지 않습니다. `queued`는 실제 전달 성공이 아닙니다.
+1. `단축어 설치`는 서버 주소가 고정된 새 iCloud 공유본을 엽니다. 사용자는 `가계부 결제 자동등록` 이름으로 추가하거나 같은 이름의 단축어를 대치하고 앱 알림 자동화를 켭니다. 설치 질문은 없습니다.
+2. 가계부에서 `자동 연결`을 누르면 로그인한 가구원의 `shortcut.prepare-connection.v1` 명령으로 5분간 한 번 쓸 수 있는 코드를 준비합니다. 처음에는 `{}`를 보냅니다. 활성 키가 있으면 `다시 연결` 확인 후 `{currentCredentialId, expectedVersion}`을 보냅니다. 이때 기존 키는 계속 유효합니다.
+3. 웹은 `shortcuts://run-shortcut`으로 설치된 단축어에 코드만 전달합니다. 전환이 막힌 경우 `단축어 열기`로 유효한 코드를 다시 전달할 수 있습니다. 같은 명령을 재전송한 결과는 `alreadyPrepared`이며 코드가 포함되지 않습니다.
+4. 단축어에서 사용자가 확인하면 서버에 `Authorization: Bearer <일회용 코드>`와 `{"contractVersion":"shortcut-connection.v1"}`을 POST합니다. 서버는 교환에 성공했을 때만 HTTP 200의 `text/plain` 응답으로 결제 전송용 키를 한 번 반환합니다. 결제 영수증·파서·원문 진단·거래·푸시 경로는 실행하지 않습니다.
+5. 단축어는 전용 저장소에 키를 저장한 뒤 다시 읽어 `[가계부 연결 확인]` 요청을 보냅니다. 이 값은 iCloud로 동기화될 수 있습니다. 웹은 클립보드를 사용하지 않으며 결제 전송용 키를 받지 않습니다. 복귀 시 활성 키 ID가 바뀌고 새 키로 인증한 기록이 있을 때만 연결 완료를 표시합니다. 앱 알림 자동화가 켜져 있는지는 iPhone에서 따로 확인합니다.
+6. 교환 전 취소되거나 코드가 만료되면 새로 준비합니다. 교환 성공 후 응답을 잃거나 단축어 저장에 실패하면 가계부에서 다시 연결합니다. 이전 키로 복귀하거나 원문을 다시 조회할 수 없습니다.
+
+**기존 공용본**
+
+자동 연결 링크가 없거나 기존 링크와 같을 때는 `키 발급 및 설치`로 `projectId|shortcutCredential` 한 줄을 복사해 설치 질문에 붙여 넣습니다. 복사에 실패하면 발급 직후에만 다시 복사할 수 있습니다. 재발급은 현재 키 ID와 버전이 일치할 때 기존 키를 즉시 폐기합니다. 같은 요청을 재전송하면 `AlreadyIssued`와 키 ID·버전만 반환합니다. 기존 문자 자동화도 유효한 키로 계속 전송할 수 있습니다.
+
+두 방식 모두 사용자·가구·`paymentCapture:submit` 범위로만 전송할 수 있습니다. PWA 로그아웃으로 키를 폐기하지 않습니다. 아래 결제 응답에는 메시지·키 원문이나 내부 파서 스택을 포함하지 않습니다. `shortcut-payment-response.v1`에서 `transaction`과 `notification`을 구분합니다. `queued`는 실제 전달 성공을 보장하지 않습니다.
 
 ### 3.2 공개 Input Port
 
 | 이름·종류 | 호출자 | 입력 | 결과 | 권한 | 일관성·멱등성 |
 |---|---|---|---|---|---|
+| `shortcut.prepare-connection.v1` 명령 | 웹 설정 | `{}` 또는 현재 키 ID·버전 | `prepared`와 코드·만료 시각 또는 `alreadyPrepared` | 로그인한 활성 가구원 본인 | 새 준비는 이전 대기 건을 교체하고 명령 재전송에는 코드를 주지 않음 |
+| `shortcut-connection.v1` 교환 | iPhone 단축어 | 일회용 코드 | HTTP 200 `text/plain` 전송용 키 | 가구와 가구원 자격 재확인 | 코드 소비와 키 교체를 한 트랜잭션으로 처리 |
 | `IssueShortcutCredential` Command | Web 설정 | 현재 SessionScope | 최초 `Issued(원문, credentialId, credentialVersion, 설치 URL)` 또는 재전송 `AlreadyIssued(credentialId, credentialVersion)` | Google 인증+활성 Membership의 자기 member | 활성 자격이 있으면 `AlreadyIssued`, 없으면 새 hash·원문 없는 receipt를 한 transaction으로 처리; 같은 key 재전송은 receipt 메타데이터만 재생 |
 | `GetShortcutCredentialStatus` Query | Web 설정 | 현재 SessionScope | credentialId, credentialVersion, masked status, issuedAt, lastUsedAt, 선택적 cardNotificationAt·cardNotificationStatus | 같은 자기 member | 원문 반환 없음 |
 | `RevokeShortcutCredential` Command | Web 설정 | credentialId, expectedVersion | `Revoked`·`AlreadyRevoked`·`NotFound` | 같은 자기 member | compare-and-set, 원문 불필요 |
@@ -167,6 +179,7 @@ HTTP Adapter는 결제 결과와 오류를 `shortcut-payment-response.v1`으로 
 
 **앱 알림 (`IOS-016`)**
 
+- 자동 연결용 공유본에는 문자 트리거나 문자 필터가 없습니다. 경기지역화폐 등 선택한 앱의 제목이나 본문이 있으면 전송합니다. 카카오톡만 본문에 `1,200원` 또는 `1200 원` 같은 원화 금액이 있어야 하며 제목만으로는 보내지 않습니다. 모든 앱에서 인증번호·비밀번호·보안 코드·OTP 등을 제외합니다. 금액이 포함된 대화나 광고도 전송될 수 있습니다.
 - [단축어 입력 처리](../../../../../../functions/src/contexts/payment-capture/shortcut-ingestion/domain/policies/shortcutNotification.ts)는 첫 줄의 `[카드알림]` 표지를 제거하고 제목과 전체 원문, 최초 접수 시각을 전달합니다. 표지가 잘못 붙으면 거부합니다.
 - 앱·문자·카카오톡은 [공통 결제 파서](../../../../../../functions/src/contexts/payment-capture/android-payment-ingestion/domain/parsers/paymentNotification.ts)에서 해석합니다. 단축어는 카드번호·시각·제목 형식을 다시 검사하지 않습니다. 공통 판정 결과를 승인·취소, 외화 결제, 금융 안내 또는 거부 응답으로 변환합니다.
 - 경기지역화폐는 서비스명이나 지갑 표기를 확인한 뒤 `결제 완료 N원` 또는 `결제 취소 N원`과 본문의 가맹점을 읽습니다. 대전사랑카드와 여민전도 지원합니다. 보유 잔액을 거래 금액으로 사용하지 않으며 은행 입출금과 이체는 제외합니다.
@@ -211,6 +224,8 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 
 ## 5. Application Use Case 상세
 
+`shortcut-connection.v1` 교환은 결제 처리기 앞에서 분기합니다. Origin이 없는 단축어의 JSON POST만 허용합니다. 본문은 512바이트 이내이고 `contractVersion` 외 필드는 허용하지 않습니다. IP별 제한과 코드 검증을 거친 뒤 교환 결과만 반환합니다. 아래 절차는 `shortcut-payment.v1`에 적용합니다.
+
 ### 5.1 `ProcessShortcutRequestV1`
 
 1. HTTP Adapter가 OPTIONS를 처리하고 POST 외 method는 Application을 호출하지 않고 405로 종료합니다.
@@ -218,7 +233,7 @@ Shortcut parser와 HTTP Adapter는 영속 중복 query를 하지 않습니다. �
 3. `message`와 `Idempotency-Key`의 길이를 검사하고 정규화합니다. 빈 메시지는 거부합니다. IP별 호출 한도를 적용합니다.
 4. credential의 활성 상태·폐기·버전·권한과 현재 가구·Membership을 확인하고 인증된 사용자와 가구로 `ActorContext`를 만듭니다.
 5. credential별 호출 한도와 비용 quota를 적용하고 초과하면 429로 종료합니다.
-6. 정규화한 `message`가 `[가계부 연결 확인]`과 일치하면 결제 receipt, 파싱, Intake, 원문 진단 없이 HTTP 204를 반환합니다. 설정에서는 발급 직후 연결 정보를 다시 복사할 수 있는 동안에만 앱 복귀 시 자격을 조회합니다. 사용되거나 교체·폐기된 키는 다시 복사할 수 없도록 합니다.
+6. 정규화한 `message`가 `[가계부 연결 확인]`과 일치하면 결제 receipt, 파싱, Intake, 원문 진단 없이 HTTP 204를 반환합니다. 기존 공용본에서는 발급 직후 연결 정보를 다시 복사할 수 있는 동안에만 앱 복귀 시 자격을 조회합니다. 사용되거나 교체·폐기된 키는 다시 복사할 수 없도록 합니다.
 7. 파서는 승인·취소 정보와 지역화폐 잔액 안내를 구분합니다. 단순 안내는 파싱 실패로 분류하지 않습니다. 토스 엔화 결제는 Android와 같은 환산 규칙으로 결제일 이전 또는 당일의 환율을 적용합니다. 최초 등록한 원화 금액과 엔화 원금, 적용 환율을 보존합니다. 파서가 거부하면 IOS-014에 따라 진단 저장을 시도합니다. 원문은 Domain DTO·receipt·Event·일반 로그·HTTP 응답에 넣지 않습니다.
 8. Shortcut Adapter는 body 값으로 owner를 결정하지 않고 카드와 비교하거나 최종 owner를 선택하지 않습니다. 호환 진단이 필요하면 Facade가 비식별 parity metric만 남기고 alias 원문을 Application에 전달하지 않습니다.
 9. 공통 `CaptureEnvelope.v1`에 observation ID, `originChannel=ios-shortcut`, `sourceEvidence.kind=ios-shortcut-credential`과 credentialId의 비가역 hash, parser ID/version을 넣습니다. `paymentObservation`에는 승인·취소와 검증된 `localCurrencyType`을 담습니다. 구버전 복합 요청의 거래 ID와 지문을 대조할 때만 원문의 잔액 표기를 일시적으로 사용합니다.
@@ -310,7 +325,9 @@ Application은 Firebase Admin, Express Request/Response, FCM SDK를 import하지
 Shortcut 모듈 자체에는 Canonical 영속 Aggregate가 없습니다. 요청의 멱등성은 Payment Intake의 `CaptureSubmissionReceipt`, 거래와 중복 claim은 Ledger가 저장합니다.
 
 - 같은 idempotency key·payload hash는 저장된 typed 결과와 같은 downstream key를 재생합니다.
-- Credential 발급 receipt는 `Issued`의 credentialId·credentialVersion·결과 code만 저장합니다. 같은 발급 key 재전송은 `AlreadyIssued`로 매핑하고 원문을 재생하거나 새 자격을 만들지 않습니다. 사용자가 새 key로 재발급할 때만 새 hash 저장과 기존 활성 credential 폐기를 한 transaction으로 수행합니다.
+- `shortcutConnections`는 가구별 본인 문서에 코드의 HMAC과 만료 시각, 사용자·가구 및 준비 당시 키 ID·버전을 저장합니다. 동일 사용자가 다시 준비하면 이전 코드는 무효입니다. 서버는 `codeHash` 조회 결과가 정확히 한 건인지, 경로와 소유자가 맞는지, 5분 이내인지, 가구와 멤버십이 활성인지, 키 ID와 버전이 그대로인지 확인합니다.
+- 교환 트랜잭션은 기존 활성 키 폐기, 새 키의 해시와 권한 저장, 활성 키 포인터 갱신, 대기 문서 삭제를 함께 확정합니다. 동시 교환은 한 건만 성공하며 만료 여부는 TTL 삭제 시점과 별개로 검사합니다.
+- 기존 공용본의 credential 발급 receipt는 `Issued`의 credentialId·credentialVersion·결과 code만 저장합니다. 같은 발급 key 재전송은 `AlreadyIssued`로 매핑하고 원문을 재생하거나 새 자격을 만들지 않습니다. 사용자가 새 key로 재발급할 때만 새 hash 저장과 기존 활성 credential 폐기를 한 transaction으로 수행합니다.
 - 앱 알림의 HTTP receipt를 마칠 때 같은 트랜잭션에서 활성 키의 최신 수신 시각(`cardNotificationAt`)과 `cardNotificationStatus`를 갱신합니다. 생성·중복·취소와 기기 키 가구의 `device-saved` 접수는 `recorded`, 본인 카드 불일치는 `unregistered`, 미지원 형식은 `unsupported`, 취소 대상 확인이나 재시도가 필요하면 `review`입니다. 잔액 전용 등 `classified` 결과, 이전 요청의 늦은 완료, 문자와 연결 확인은 최신 알림 상태를 덮어쓰지 않습니다.
 - `notification_debug_logs`의 파싱 실패 진단 문서는 업무 transaction·멱등 receipt와 분리합니다. 보존과 삭제는 DEC-002·047을 따릅니다.
 - 같은 key의 다른 payload는 parse 이후라도 Ledger와 Notifications를 호출하지 않습니다.
@@ -332,7 +349,7 @@ Shortcut 모듈 자체에는 Canonical 영속 Aggregate가 없습니다. 요청�
 
 [보안 경계](../../../../cross-cutting/security-privacy.md)에 따라 다음을 적용합니다.
 
-- 전역 hardcoded token을 사용자·가구·capability 범위와 폐기·재발급 수명주기를 가진 credential로 교체하고 Secret 값을 코드·로그·응답에 노출하지 않습니다. 시간 기반 자동 만료는 두지 않습니다.
+- 결제 전송용 키는 사용자·가구·권한 단위로 발급하며 정기 만료되지 않습니다. 원문은 최초 발급 또는 교환 성공 시 한 번만 제공하고 코드·로그·영수증에 남기지 않습니다. 일회용 연결 코드는 5분 뒤 만료됩니다.
 - credential의 household/member claim과 서버가 조회한 현재 Membership·ActorContext가 일치해야 합니다. 목표 request body에는 비교할 householdId가 없으며 레거시 alias가 있더라도 무시합니다.
 - CORS는 배포 환경 allowlist이며 `*`를 사용하지 않습니다. CORS 허용은 인증 결과가 아니고 OPTIONS는 업무 Application을 호출하지 않습니다.
 - POST JSON/version만 허용하고 body·field·idempotency key를 읽기·파싱 전에 유한하게 제한하며 IP·credential rate limit과 비용 quota를 둡니다.
@@ -374,11 +391,9 @@ contracts/
 
 ### 현행 설치 책임과 검증 경계
 
-설정 화면은 `shortcutCredentialHouseholdCommandHandlers`가 호출하는 `shortcutCredentialLifecycleApplication`의 `Issued` 응답에서 원문과 설치 URL을 받습니다. `ShortcutSettings`는 서버가 돌려준 링크와 무관하게 공용 iCloud 링크 한 개만 사용합니다. 발급 응답을 보유한 동안만 연결 정보를 복사할 수 있습니다. 발급과 재발급은 유효한 프로젝트에서만 가능하며 `demo-` 프로젝트는 발급 전에 차단합니다.
+[설정 화면](../../../../../../web/src/components/settings/ShortcutSettings.tsx)은 [웹의 설치 링크 선택](../../../../../../web/src/features/payment-capture/application/shortcutCredentials.ts)에 따라 자동 연결과 기존 설치 방식을 구분합니다. [서버 명령](../../../../../../functions/src/bootstrap/commands/shortcutCredentialHouseholdCommandHandlers.ts)은 연결 준비 또는 기존 발급을 처리하고 [단축어 HTTP 함수](../../../../../../functions/src/bootstrap/firebaseShortcutHttp.ts)는 코드 교환과 결제 요청을 분리합니다.
 
-`shortcut-credential-storage-and-installer.contract.test.ts`는 실제 lifecycle을 직접 호출하여 hash 저장, 원문 단회 응답, 재발급 경합·실패·재전송을 확인합니다. `ShortcutSettings.test.tsx`는 실제 화면에서 복사·설치 링크, 복사 거절 후 재시도와 원문 비노출, metadata 재조회 시 원문 비노출을 확인합니다. 기존 설치 정의의 문자열 비교는 외부 iCloud Shortcut 내용의 검증이 아니므로, 이 검사 성공을 공유 Shortcut 내부의 POST·JSON·Authorization 설정 인증으로 표현하지 않습니다. 해당 설치 계약은 유지하며 실제 HTTP 계약 검사와 외부 설치물 검증의 경계를 구분합니다.
-
-[단축어 E2E](../../../../../../web/e2e/shortcut-ingestion.spec.ts)는 HTTP로 알림 텍스트를 보내 거래·취소·중복·상태 조회 및 연결 확인을 검사합니다. 실제 iPhone에서의 알림 수신과 자동화 실행은 별도로 확인해야 합니다.
+웹 테스트는 설치 링크 선택, 단축어 실행 URL, 복귀 시 상태 확인과 기존 복사 경로를 검증합니다. [단축어 E2E](../../../../../../web/e2e/shortcut-ingestion.spec.ts)의 HTTP 요청으로 실제 iCloud 공유본이나 iPhone 자동화까지 검증할 수 없습니다. 기기에서 설치 질문 유무, 앱 선택, 자동화 권한, 단축어 저장 후 재실행과 실제 알림 수신을 별도로 확인합니다.
 
 | 요구사항 ID | 테스트 수준 | 테스트 대상 | 핵심 fixture/경계값 | 관찰 결과 | Canonical 테스트 ID |
 |---|---|---|---|---|---|
@@ -394,7 +409,7 @@ contracts/
 | [IOS-010](requirements.md#5-요구사항) | Contract, Security, Emulator | 인증·가구·금액·달력 검증 | 무인증·타 가구·0·NaN·overflow·2/30·24:00·임의 owner | 권한/field 오류와 모든 저장소 변경 없음 | `T-IOS-002`, `T-IOS-SEC-001` |
 | [IOS-011](requirements.md#5-요구사항) | Emulator, Concurrency | Intake receipt·Ledger claim | 동일 요청 동시 2회, callback retry, receipt 완료 전 중단 | 거래 한 건·같은 결과 재생·알림 멱등 | `T-IOS-001` |
 | [IOS-012](requirements.md#5-요구사항) | Contract, Security I | HTTP Adapter·Ingress limit | POST/GET/OPTIONS, JSON/기타, version, byte/field/key 경계, CORS-only, rate/quota 병렬 경합 | 허용 POST만 Application 한 번, 나머지는 안정 status/code와 downstream 0회 | `T-IOS-003`, `T-IOS-SEC-002` |
-| [IOS-013](requirements.md#5-요구사항) | Contract, Security, UI | ShortcutCredential 발급·검증·설치·재발급 | 최초 발급, 같은 idempotency key 재전송, 응답 유실 뒤 명시적 재발급, 재발급 경합, revoked/replaced, Membership 상실, body 위조 owner/household, 원문 재조회·로그, 설치 중단, 승인·취소 개인 자동화, 활성 자격 설정 화면 | 최초 원문 1회, 재전송은 `AlreadyIssued` 메타데이터만, 명시적 재발급은 이전 키 원자 폐기, hash 저장, claim Actor만 사용, 공용 링크 하나와 프로젝트별 연결 정보 붙여넣기 1회, 기존 Bearer 설치 호환, 승인·취소 문자가 모두 같은 Shortcut으로 전달, 가구원 초대 다음 배치·활성 화면은 제목 오른쪽의 재발급 버튼과 연결 안내·상태 표시 | `T-IOS-SEC-002`, `T-IOS-INSTALL-001`, `T-IOS-CANCEL-001` |
+| [IOS-013](requirements.md#5-요구사항) | Contract, Security, UI | 자동 연결과 기존 키 발급 | 준비·중단·만료·코드 교체·명령 재전송·동시 교환·사용자 자격 상실, 기존 설치·재발급 | 준비 시 기존 키 유지, 교환 성공 한 건만 코드 소비·이전 키 폐기·새 키 원문 단회 응답, 결제 처리 없음, 링크 미설정 시 기존 복사와 문자 호환 | `T-IOS-SEC-002`, `T-IOS-INSTALL-001`, `T-IOS-CANCEL-001` |
 | [IOS-014](requirements.md#5-요구사항) | Application, Adapter Integration, Security E2E | `ShortcutMessageDiagnosticPort`와 관리자 전용 저장소 | 앱 알림·문자의 파싱 성공·거부 및 재전송, 민감정보, 인증·입력 오류, CRLF·제로폭·비표준 공백, 저장 시간 초과·오류 | 허용된 파서 거부만 자격·원문별 한 문서에 원문과 정규화 결과·거부 사유 보존, 일반 로그·응답 원문 없음, 저장 실패 전후 HTTP 결과와 후속 호출 동일 | `T-IOS-DIAG-001` |
 | [IOS-015](requirements.md#5-요구사항) | Context Contract, Application, Emulator | Shortcut cancellation 분기와 공통 Capture cancellation Port | NH 140,000원 승인·같은 금액 승인취소·78,000원 후속 승인, 원거래 없음, 완전 일치 복수, 수정·분할 lineage | 취소는 승인 생성 Port를 호출하지 않고 공통 cancellation Port만 한 번 호출; 140,000원 lineage만 원자 취소, 78,000원은 별도 승인, 없음은 무변경 NotFound, 복수는 NeedsConfirmation, 파생 lineage 전체 취소 | `T-IOS-CANCEL-001`, `T-CAN-001`, `T-CAN-002` |
 | [IOS-016](requirements.md#5-요구사항) | Parser Golden, E2E | 카드 앱 알림과 공통 Intake | 다섯 카드사 승인·취소, 하나카드 누적액과 일시불 금액, 인증번호·광고·묶음 알림, 미등록 카드, 같은 삼성 결제 문자 | 카드 증거와 일시 일치, 거부 시 거래 없음, 동일 결제 한 건, IOS-014에 따라 허용된 파싱 실패만 진단, 최신 결과 조회 | `T-PARSE-004`, `T-IOS-CANCEL-001`, `T-IOS-DIAG-001` |

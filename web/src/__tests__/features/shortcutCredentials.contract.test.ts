@@ -1,11 +1,27 @@
-import { shortcutConnectionValue } from '@/features/payment-capture/application/shortcutCredentials';
+import { shortcutAutoInstallUrl, shortcutConnectionValue } from '@/features/payment-capture/application/shortcutCredentials';
+import sharedShortcut from '@/features/payment-capture/application/sharedShortcut.json';
 
 describe('iPhone 단축어 설치 인증값 계약', () => {
   const raw = 'hca-shortcut.v1.1cb48367-ba4b-4c47-986a-3333a0451300.' + 'Ab0-_'.repeat(8) + '0aA';
 
-  it('Authorization 헤더와 가져오기 질문의 연결정보를 구분한다', () => {
-    expect(shortcutConnectionValue(`Bearer ${raw}`, 'my-family-project')).toBeNull();
-    expect(shortcutConnectionValue(raw, 'my-family-project')).not.toContain('Bearer ');
+  it('자동 연결은 운영 프로젝트의 새 iCloud 공유본에서만 활성화한다', () => {
+    const saved = process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL;
+    const url = 'https://www.icloud.com/shortcuts/' + 'a'.repeat(32);
+    try {
+      delete process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL;
+      expect(shortcutAutoInstallUrl('my-family')).toBeNull();
+      for (const invalid of [sharedShortcut.installUrl, url + '?x=1', url + '/', url.slice(0, -1),
+        url.replace('.com/', '.com.example/'), url.replace('https:', 'http:')]) {
+        process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL = invalid;
+        expect(shortcutAutoInstallUrl('my-family')).toBeNull();
+      }
+      process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL = url;
+      expect(shortcutAutoInstallUrl('demo-household')).toBeNull();
+      expect(shortcutAutoInstallUrl('my-family')).toBe(url);
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL;
+      else process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL = saved;
+    }
   });
 
   it.each(['household-first', 'household-second'])('공용 설치본은 %s 프로젝트와 키를 한 줄에 담는다', project => {

@@ -1,9 +1,23 @@
 import { getHouseholdCommandClient } from '@/composition/webCommandRuntime';
 import { getHouseholdQueryClient } from '@/composition/webQueryRuntime';
+import sharedShortcut from './sharedShortcut.json';
 
 // 공용 단축어가 고정된 리전과 함수 이름으로 주소를 조립한다. 임의 URL은 넘기지 않는다.
 export function isShortcutProject(projectId: string): boolean {
   return /^(?!demo-)[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId);
+}
+
+// 자동 연결용 공유본은 해당 프로젝트의 서버 주소를 고정한 뒤 별도로 배포합니다.
+export function shortcutAutoInstallUrl(projectId: string): string | null {
+  const url = process.env.NEXT_PUBLIC_SHORTCUT_AUTO_INSTALL_URL?.trim();
+  if (!isShortcutProject(projectId) || !url || url.toLowerCase() === sharedShortcut.installUrl ||
+      !/^https:\/\/www\.icloud\.com\/shortcuts\/[a-fA-F0-9]{32}$/.test(url)) return null;
+  return url;
+}
+
+export function shortcutRunUrl(code: string): string | null {
+  if (!/^hca-link\.v1\.[A-Za-z0-9_-]{43}$/.test(code)) return null;
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(sharedShortcut.name)}&input=text&text=${encodeURIComponent(code)}`;
 }
 
 export function shortcutConnectionValue(rawCredential: string, projectId: string): string | null {
@@ -15,6 +29,12 @@ export function shortcutConnectionValue(rawCredential: string, projectId: string
 }
 
 export const shortcutCredentials = {
+  prepareConnection(active: { credentialId: string; credentialVersion: number } | null) {
+    return getHouseholdCommandClient().execute('shortcut.prepare-connection.v1', active
+      ? { currentCredentialId: active.credentialId, expectedVersion: active.credentialVersion }
+      : {});
+  },
+
   status() {
     return getHouseholdQueryClient().execute('shortcut.get-credential-status.v1', {});
   },

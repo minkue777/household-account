@@ -1,19 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, ExternalLink, KeyRound } from 'lucide-react';
 import {
   isShortcutProject,
+  shortcutAutoInstallUrl,
   shortcutConnectionValue,
   shortcutCredentials,
+  shortcutRunUrl,
 } from '@/features/payment-capture/application/shortcutCredentials';
 import sharedShortcut from '@/features/payment-capture/application/sharedShortcut.json';
-import type { ShortcutCredentialIssueResult } from '@/platform/functions-api';
+import { HouseholdCommandError, type ShortcutCredentialIssueResult } from '@/platform/functions-api';
 import { firebaseRuntimeProjectId } from '@/platform/firebase/firebaseEmulatorConfig';
 import { useAppDialog } from '@/contexts/AppDialogContext';
 import ShortcutAutomationGuide from './ShortcutAutomationGuide';
 
 type CredentialStatus = Awaited<ReturnType<typeof shortcutCredentials.status>>;
+type Connection = Extract<Awaited<ReturnType<typeof shortcutCredentials.prepareConnection>>, { kind: 'prepared' }>;
 type IssuedCredential = Extract<ShortcutCredentialIssueResult, { kind: 'issued' }>;
 function messageOf(error: unknown): string {
   return error instanceof Error
@@ -51,11 +54,15 @@ async function copyIssuedKey(request: Promise<ShortcutCredentialIssueResult>): P
 
 export default function ShortcutSettings() {
   const { showConfirm } = useAppDialog();
+  const autoInstallUrl = shortcutAutoInstallUrl(firebaseRuntimeProjectId);
+  const connectButton = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState<Connection | null>(null);
+  const [connected, setConnected] = useState(false);
   const invalidProject = !isShortcutProject(firebaseRuntimeProjectId);
   const [status, setStatus] = useState<CredentialStatus | null>(null);
   const [installation, setInstallation] = useState<{ value: string; copied: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [operation, setOperation] = useState<'issue' | 'copy' | null>(null);
+  const [operation, setOperation] = useState<'issue' | 'copy' | 'connect' | null>(null);
   const working = operation !== null;
   const [error, setError] = useState<string | null>(null);
   const active = status?.kind === 'found' && status.credential.status === 'active'
@@ -77,9 +84,9 @@ export default function ShortcutSettings() {
     void refresh();
   }, [refresh]);
 
-  // 설치 직후에만 복귀 시 키 사용 여부를 확인해 사용했거나 교체된 키의 재복사를 막습니다.
+  // 단축어를 열었다는 사실만으로 연결을 확정하지 않고 복귀 시 발급 상태를 확인합니다.
   useEffect(() => {
-    if (!installation || !active || working) return;
+    if (working || (!pending && (!installation || !active))) return;
     let generation = 0;
     let busy = false;
     const onReturn = async () => {
@@ -94,23 +101,84 @@ export default function ShortcutSettings() {
       try {
         const next = await shortcutCredentials.status();
         if (request !== generation) return;
-        if (next.kind !== 'found' || next.credential.status !== 'active' ||
-            next.credential.credentialId !== active.credentialId || next.credential.lastUsedAt) {
+        if (pending) {
+          // 새 단축어가 저장값을 다시 읽고 서버 인증까지 마쳐야 사용 시각이 생깁니다.
+          const changed = next.kind === 'found' && next.credential.status === 'active' &&
+            next.credential.credentialId !== active?.credentialId && Boolean(next.credential.lastUsedAt);
+          setStatus(next);
+          setPending(null);
+          setConnected(changed);
+          setError(changed ? null : '연결을 완료하지 못했어요. 단축어 설치 후 다시 시도해 주세요.');
+        } else if (next.kind !== 'found' || next.credential.status !== 'active' ||
+            next.credential.credentialId !== active?.credentialId || next.credential.lastUsedAt) {
           setInstallation(null);
           setStatus(next);
         }
       } catch {
-        // 일시적인 조회 오류가 나도 발급한 정보를 다시 복사할 수 있게 둡니다.
+        if (pending && request === generation) {
+          setPending(null);
+          setStatus(null);
+          setError('연결 상태를 확인하지 못했어요. 다시 시도해 주세요.');
+        }
       } finally {
         if (request === generation) busy = false;
       }
     };
     document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('pageshow', onReturn);
     return () => {
       generation++;
       document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('pageshow', onReturn);
     };
-  }, [active, installation, working]);
+  }, [active, installation, pending, working]);
+
+  const connect = async () => {
+    if (!status || working) return;
+    setError(null);
+    try {
+      // Safari가 서버 응답 뒤의 전환을 막으면 다음 탭에서는 대기 없이 바로 실행합니다.
+      let next = pending;
+      if (!next || Date.parse(next.expiresAt) <= Date.now()) {
+        setPending(null);
+        if (active) {
+          const confirmed = await showConfirm({
+            title: '단축어 다시 연결',
+            message: '새 단축어가 연결되면 이전 단축어는 결제를 등록할 수 없습니다.',
+            confirmLabel: '다시 연결',
+          });
+          if (!confirmed || !connectButton.current) return;
+        }
+        setConnected(false);
+        setOperation('connect');
+        const result = await shortcutCredentials.prepareConnection(active);
+        if (!connectButton.current) return;
+        if (result.kind !== 'prepared' || !(Date.parse(result.expiresAt) > Date.now())) {
+          await refresh();
+          setError('연결 요청이 만료되었어요. 다시 시도해 주세요.');
+          return;
+        }
+        next = result;
+      }
+      const url = shortcutRunUrl(next.code);
+      if (!url) {
+        setError('단축어 연결 정보를 확인하지 못했어요. 다시 시도해 주세요.');
+        return;
+      }
+      setPending(next);
+      const link = document.createElement('a');
+      link.href = url;
+      link.rel = 'noreferrer';
+      link.click();
+    } catch (caught) {
+      if (caught instanceof HouseholdCommandError && caught.code === 'CREDENTIAL_VERSION_MISMATCH') {
+        await refresh();
+      }
+      setError('단축어를 연결하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setOperation(null);
+    }
+  };
 
   const prepareInstallation = async (result: IssuedCredential, copying: Promise<boolean>) => {
     setInstallation(null);
@@ -207,7 +275,7 @@ export default function ShortcutSettings() {
           <h2 className="break-keep text-[15px] font-semibold text-slate-800">iPhone 결제 자동 등록</h2>
           <p className="break-keep text-balance text-[13px] text-slate-500">iOS 27부터 지원합니다.</p>
         </div>
-        {!loading && (
+        {!autoInstallUrl && !loading && (
           <button
             type="button"
             disabled={working || invalidProject}
@@ -225,6 +293,32 @@ export default function ShortcutSettings() {
           </button>
         )}
       </div>
+
+      {autoInstallUrl && (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <a
+              href={autoInstallUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-emerald-900/20 bg-white text-sm font-medium text-[#126047]"
+            >
+              <ExternalLink aria-hidden className="h-4 w-4" /> 단축어 설치
+            </a>
+            <button
+              ref={connectButton}
+              type="button"
+              disabled={loading || working}
+              onClick={() => void (status ? connect() : refresh())}
+              className="winter-dialog-primary min-h-11 rounded-lg text-sm font-medium text-white disabled:bg-slate-300"
+            >
+              {loading ? '확인 중...' : !status ? '다시 시도' : working ? '연결 중...' :
+                pending ? '단축어 열기' : active ? '다시 연결' : '자동 연결'}
+            </button>
+          </div>
+          {connected && <p role="status" className="mt-2 text-sm text-[#126047]">단축어가 연결됐어요.</p>}
+        </>
+      )}
 
       {installation && (
         <div className="mt-3 rounded-xl border border-emerald-900/15 bg-[#f2f7f5] p-3">
@@ -252,7 +346,7 @@ export default function ShortcutSettings() {
         </div>
       )}
 
-      {active && <ShortcutAutomationGuide />}
+      {(autoInstallUrl || active) && <ShortcutAutomationGuide autoConnect={Boolean(autoInstallUrl)} />}
       {error && <p role="alert" className="mt-3 break-keep text-sm text-red-700">{error}</p>}
     </section>
   );

@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { ChevronDown } from 'lucide-react';
 import sharedShortcut from '@/features/payment-capture/application/sharedShortcut.json';
 
-export default function ShortcutAutomationGuide() {
+export default function ShortcutAutomationGuide({ autoConnect }: { autoConnect: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={event => setOpen(event.currentTarget.open)}
@@ -31,7 +31,9 @@ export default function ShortcutAutomationGuide() {
                 alt="자동화 스위치는 초록색으로 켜고 아래 알리기는 꺼 둔 예시" />
             </li>
           </ol>
-          <p className="mt-2">문자도 등록하려면 아래 메시지 조건에서도 자동화를 켜세요.</p>
+          <p className="mt-2">{autoConnect
+            ? '가계부로 돌아와 자동 연결 또는 다시 연결을 누르세요.'
+            : '문자도 등록하려면 아래 메시지 조건에서도 자동화를 켜세요.'}</p>
         </div>
       )}
     </details>

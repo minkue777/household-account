@@ -31,6 +31,8 @@ function context(command: string, payload: Record<string, unknown> = {}): Househ
 
 function lifecycleFixture(): ShortcutCredentialLifecycleInputPort {
   return {
+    prepareConnection: vi.fn(async () => ({ kind: "prepared" as const, code: "one-use", expiresAt: "2026-07-21T00:05:00Z" })),
+    exchangeConnection: vi.fn(),
     issue: vi.fn(async () => ({
       kind: "issued" as const,
       credentialId: "credential-a",
@@ -55,6 +57,21 @@ function lifecycleFixture(): ShortcutCredentialLifecycleInputPort {
 }
 
 describe("Shortcut credential Household command/query handlers", () => {
+  it("자동 연결 코드는 준비 응답에만 반환하고 원래 계정 또는 버전 위조를 거부한다", async () => {
+    const lifecycle = lifecycleFixture();
+    const command = "shortcut.prepare-connection.v1";
+    const handler = createShortcutCredentialHouseholdCommandHandlers(lifecycle).get(command)!;
+    const replace = { currentCredentialId: "key-id", expectedVersion: 1 };
+    const result = await handler.execute(context(command, replace));
+    expect(result).toMatchObject({ kind: "prepared", code: "one-use" });
+    expect(householdCommandReceiptValue(result)).toEqual({ kind: "alreadyPrepared" });
+    expect(lifecycle.prepareConnection).toHaveBeenCalledWith(expect.objectContaining({ replace }));
+    for (const payload of [{ memberId: "other" }, { currentCredentialId: "key-id" }, { ...replace, expectedVersion: 0 }]) {
+      await expect(handler.execute(context(command, payload))).rejects.toThrow("INVALID_PAYLOAD");
+    }
+    expect(lifecycle.prepareConnection).toHaveBeenCalledTimes(1);
+  });
+
   it("최초 발급 원문은 wire 응답에만 두고 command receipt에는 metadata만 남긴다", async () => {
     const lifecycle = lifecycleFixture();
     const handler = createShortcutCredentialHouseholdCommandHandlers(lifecycle).get(

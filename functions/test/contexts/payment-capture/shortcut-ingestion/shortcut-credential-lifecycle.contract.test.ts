@@ -169,6 +169,22 @@ function requireIssued(
 }
 
 describe("Shortcut 전용 credential 수명주기 공개 계약", async () => {
+  it("[IOS-013] 자동 연결 코드는 전송용 키와 구분되며 교환한 키는 발급자 권한만 가진다", async () => {
+    const subject = createShortcutCredentialLifecycleDriver({ sessions: [memberA, memberB] });
+    const requestedAt = "2026-07-19T09:00:00+09:00";
+    const result = await subject.prepareConnection({ session: memberA, requestedAt });
+    if (result.kind !== "prepared") throw new Error("자동 연결 요청 실패");
+    expect(result.expiresAt).toBe("2026-07-19T00:05:00.000Z");
+    expect(await subject.authorize({ bearerCredential: result.code, requestedAt })).toMatchObject({ kind: "unauthenticated" });
+    const connected = await subject.exchangeConnection({ code: result.code, requestedAt });
+    if (connected.kind !== "connected") throw new Error("자동 연결 실패");
+    expect(await subject.exchangeConnection({ code: connected.rawCredential, requestedAt })).toEqual({ kind: "invalid" });
+    expect(await subject.authorize({ bearerCredential: connected.rawCredential, requestedAt })).toMatchObject({
+      kind: "authorized", actor: { actingMemberId: memberA.memberId, capabilities: ["paymentCapture:submit"] },
+    });
+    expect(await subject.getStatus({ session: memberB })).toEqual({ kind: "notFound" });
+  });
+
   it("[T-IOS-SEC-002] 활성 Google Membership의 자기 범위로만 credential을 발급한다", async () => {
     const subject = createSubject({ sessions: [memberA] });
 

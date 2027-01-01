@@ -86,7 +86,7 @@ function subjectKey(subject: ShortcutCredentialSubject): string {
 }
 
 function sameSubject(
-  record: ShortcutCredentialRecord,
+  record: ShortcutCredentialSubject,
   subject: ShortcutCredentialSubject,
 ): boolean {
   return (
@@ -157,6 +157,10 @@ class FixtureShortcutCredentialSecretPort
 
   constructor(private readonly keyVersion: string) {}
 
+  generateConnectionCode() {
+    return `hca-link.v1.${String(this.nextId++).padStart(43, "0")}`;
+  }
+
   generate(): GeneratedShortcutCredentialSecret {
     const credentialId = `credential-generated-${this.nextId++}`;
     const rawCredential = `shortcut.v1.${credentialId}.test-secret`;
@@ -181,6 +185,28 @@ class FixtureShortcutCredentialSecretPort
 }
 
 class InMemoryShortcutCredentialStore implements ShortcutCredentialStorePort {
+  private readonly connections = new Map<string, Parameters<ShortcutCredentialStorePort["prepareConnection"]>[0]>();
+
+  async prepareConnection(input: Parameters<ShortcutCredentialStorePort["prepareConnection"]>[0]) {
+    const active = this.latestActiveForSubject(input.subject);
+    if (active?.credentialId !== input.replace?.currentCredentialId ||
+        active?.credentialVersion !== input.replace?.expectedVersion) return "conflict" as const;
+    for (const [hash, row] of this.connections) {
+      if (sameSubject(row.subject, input.subject)) this.connections.delete(hash);
+    }
+    this.connections.set(input.codeHash, input);
+    return "prepared" as const;
+  }
+
+  async exchangeConnection(input: Parameters<ShortcutCredentialStorePort["exchangeConnection"]>[0]) {
+    const row = this.connections.get(input.codeHash);
+    if (!row || Date.parse(row.expiresAt) <= Date.parse(input.requestedAt) ||
+        this.latestActiveForSubject(row.subject)?.credentialId !== row.replace?.currentCredentialId) return "invalid" as const;
+    this.replaceActiveCredential({ ...input, subject: row.subject });
+    this.connections.delete(input.codeHash);
+    return "connected" as const;
+  }
+
   private readonly records = new Map<string, ShortcutCredentialRecord>();
   private readonly issueReceipts = new Map<
     string,

@@ -491,6 +491,22 @@
       "indexes": []
     },
     {
+      "collectionGroup": "shortcutConnections",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "shortcutConnections",
+      "fieldPath": "codeHash",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
       "collectionGroup": "shortcutHttpReceipts",
       "fieldPath": "expiresAt",
       "ttl": true,

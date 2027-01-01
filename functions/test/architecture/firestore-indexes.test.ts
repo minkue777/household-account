@@ -83,6 +83,7 @@ describe("Firestore 운영 인덱스 계약", () => {
     ["recurringPlans", "planId"],
     ["positionHistory", "householdId"],
     ["shortcutCredentials", "secretHash"],
+    ["shortcutConnections", "codeHash"],
     ["householdMembershipViews", "householdId"],
     ["receipts", "householdId"],
   ] as const)(

@@ -1,0 +1,114 @@
+{
+  "WFWorkflowHasShortcutInputVariables": true,
+  "WFWorkflowMinimumClientVersionString": "900",
+  "WFWorkflowMinimumClientVersion": 900,
+  "WFWorkflowIcon": {
+    "WFWorkflowIconStartColor": -1263359489,
+    "WFWorkflowIconGlyphNumber": 61440
+  },
+  "WFWorkflowClientVersion": "5114.0.6.204",
+  "WFWorkflowOutputContentItemClasses": [],
+  "WFWorkflowHasOutputFallback": false,
+  "WFWorkflowInputContentItemClasses": [
+    "WFStringContentItem"
+  ],
+  "WFWorkflowImportQuestions": [],
+  "WFWorkflowTypes": [
+    "Watch",
+    "WFWorkflowTypeShowInSearch"
+  ],
+  "WFQuickActionSurfaces": [],
+  "WFWorkflowTriggers": [
+    {
+      "WFTriggerIdentifier": "WFNotificationTrigger",
+      "WFTriggerUUID": "40C2D218-AB4B-5681-A41A-9DA6CCD54939",
+      "WFTriggerSerializedParameters": {
+        "SelectedApps": [
+          {
+            "BundleIdentifier": "com.kbcard.cxh.appcard",
+            "Name": "KB Pay",
+            "TeamIdentifier": "GTW76X9FPW"
+          },
+          {
+            "BundleIdentifier": "com.shinhancard.MobilePay",
+            "Name": "신한 SOL페이",
+            "TeamIdentifier": "C7B287ZSCQ"
+          },
+          {
+            "BundleIdentifier": "com.samsungCard.samsungCard",
+            "Name": "모니모",
+            "TeamIdentifier": "7329E45VGT"
+          },
+          {
+            "BundleIdentifier": "com.hyundaicard.hcappcard",
+            "Name": "현대카드",
+            "TeamIdentifier": "68ZX3DL868"
+          },
+          {
+            "BundleIdentifier": "com.lottecard.appcard",
+            "Name": "디지로카",
+            "TeamIdentifier": "GXZS6A3RC4"
+          },
+          {
+            "BundleIdentifier": "com.hanaskcard.paycli",
+            "Name": "하나Pay",
+            "TeamIdentifier": "6GT6595UTY"
+          },
+          {
+            "BundleIdentifier": "com.wooricard.wcard",
+            "Name": "우리WON카드",
+            "TeamIdentifier": "LTJXVX72X9"
+          },
+          {
+            "BundleIdentifier": "com.kvp.mobileisp",
+            "Name": "페이북/ISP",
+            "TeamIdentifier": "W34ZWLP7R2"
+          },
+          {
+            "BundleIdentifier": "com.nonghyup.card.NHAllonePay",
+            "Name": "NH pay",
+            "TeamIdentifier": "HTG2BR2LYD"
+          },
+          {
+            "BundleIdentifier": "com.ibk.ios.cdp",
+            "Name": "IBK 카드",
+            "TeamIdentifier": "7Y26BKBN2Q"
+          },
+          {
+            "BundleIdentifier": "com.vivarepublica.cash",
+            "Name": "토스",
+            "TeamIdentifier": "M52962S5XJ"
+          },
+          {
+            "BundleIdentifier": "com.naverfin.payapp",
+            "Name": "네이버페이",
+            "TeamIdentifier": "4DJUQPMVVD"
+          },
+          {
+            "BundleIdentifier": "com.kakaopay.payapp.store",
+            "Name": "카카오페이",
+            "TeamIdentifier": "3RGHB45N5N"
+          },
+          {
+            "BundleIdentifier": "com.iwilab.KakaoTalk",
+            "Name": "카카오톡",
+            "TeamIdentifier": "9D7T7FGHT4"
+          },
+          {
+            "BundleIdentifier": "gov.gyeonggi.ggcard",
+            "Name": "경기지역화폐",
+            "TeamIdentifier": "22F59WHQP8"
+          }
+        ],
+        "Conditions": {
+          "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFActionParameterFilterTemplates": [],
+            "WFContentPredicateBoundedDate": false
+          },
+          "WFSerializationType": "WFContentPredicateTableTemplate"
+        }
+      }
+    }
+  ]
+}

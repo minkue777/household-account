@@ -23,6 +23,7 @@ import type {
 const HOUSEHOLDS = "households";
 const CREDENTIALS = "shortcutCredentials";
 const SUBJECTS = "shortcutCredentialSubjects";
+const CONNECTIONS = "shortcutConnections";
 const CAPABILITY = "paymentCapture:submit" as const;
 const RAW_PREFIX = "hca-shortcut.v1";
 
@@ -128,13 +129,17 @@ function credentialView(
 async function canonicalSubjectIsActive(
   database: firestore.Firestore,
   subject: ShortcutCredentialSubject,
+  transaction?: firestore.Transaction,
 ): Promise<boolean> {
   const household = database.collection(HOUSEHOLDS).doc(subject.householdId);
-  const [householdSnapshot, membershipSnapshot, memberSnapshot] = await database.getAll(
+  const refs = [
     household,
     household.collection("memberships").doc(subject.subjectUid),
     household.collection("members").doc(subject.memberId),
-  );
+  ] as const;
+  const [householdSnapshot, membershipSnapshot, memberSnapshot] = transaction
+    ? await transaction.getAll(...refs)
+    : await database.getAll(...refs);
   if (!householdSnapshot.exists || !membershipSnapshot.exists) return false;
   const householdData = householdSnapshot.data();
   const membership = membershipSnapshot.data();
@@ -145,6 +150,7 @@ async function canonicalSubjectIsActive(
     householdState === "active" &&
     householdData?.deletedAt === undefined &&
     membershipState === "active" &&
+    membership?.deletedAt === undefined &&
     text(membership, "householdId") === subject.householdId &&
     text(membership, "memberId") === subject.memberId &&
     memberSnapshot.exists &&
@@ -201,6 +207,10 @@ export class HmacShortcutCredentialSecretAdapter
     return value;
   }
 
+  generateConnectionCode() {
+    return `hca-link.v1.${randomBytes(32).toString("base64url")}`;
+  }
+
   generate() {
     const credentialId = randomUUID();
     const rawCredential = `${RAW_PREFIX}.${credentialId}.${randomBytes(32).toString("base64url")}`;
@@ -253,6 +263,101 @@ export class FirebaseShortcutCredentialStoreAdapter
       .doc(subjectDocumentId(subject));
   }
 
+  async prepareConnection(input: Parameters<ShortcutCredentialStorePort["prepareConnection"]>[0]) {
+    const pointer = this.subject(input.subject);
+    const pending = this.household(input.subject).collection(CONNECTIONS).doc(pointer.id);
+    return this.database.runTransaction(async transaction => {
+      const data = (await transaction.get(pointer)).data();
+      const activeId = data?.status === "active" ? text(data, "credentialId") : undefined;
+      const version = integer(data, "credentialVersion") ?? 0;
+      if (activeId !== input.replace?.currentCredentialId ||
+          (input.replace && version !== input.replace.expectedVersion) ||
+          (data && (!text(data, "credentialId") || !version))) return "conflict" as const;
+
+      // 같은 가구원에게 새 코드를 보내면 이전 대기 건은 즉시 무효가 됩니다.
+      transaction.set(pending, {
+        ...input.subject,
+        codeHash: input.codeHash,
+        expiresAt: new Date(input.expiresAt),
+        baseVersion: version,
+        activeId: activeId ?? null,
+      });
+      return "prepared" as const;
+    });
+  }
+
+  async exchangeConnection(input: Parameters<ShortcutCredentialStorePort["exchangeConnection"]>[0]) {
+    const query = this.database.collectionGroup(CONNECTIONS).where("codeHash", "==", input.codeHash).limit(2);
+    return this.database.runTransaction(async transaction => {
+      const matches = await transaction.get(query);
+      if (matches.size !== 1) return "invalid" as const;
+      const pending = matches.docs[0];
+      const data = pending.data();
+      const expiresAt = data.expiresAt?.toMillis();
+      const subjectUid = text(data, "subjectUid");
+      const householdId = text(data, "householdId");
+      const memberId = text(data, "memberId");
+      if (!subjectUid || !householdId || !memberId || !Number.isFinite(expiresAt) ||
+          !(Date.parse(input.requestedAt) < expiresAt)) return "invalid" as const;
+
+      const subject = { subjectUid, householdId, memberId };
+      const pointer = this.subject(subject);
+      if (pending.ref.parent.parent?.path !== this.household(subject).path || pending.id !== pointer.id ||
+          !await canonicalSubjectIsActive(this.database, subject, transaction)) return "invalid" as const;
+      const current = (await transaction.get(pointer)).data();
+      const activeId = current?.status === "active" ? text(current, "credentialId") : undefined;
+      const version = integer(current, "credentialVersion") ?? 0;
+      if ((activeId ?? null) !== data.activeId || version !== data.baseVersion) return "invalid" as const;
+
+      // 발급과 코드 소진을 한 번에 확정합니다. 교환 전까지는 이전 단축어가 계속 동작합니다.
+      this.writeCredential(transaction, { ...input, subject }, activeId, version + 1);
+      transaction.delete(pending.ref);
+      return "connected" as const;
+    });
+  }
+
+  private writeCredential(
+    transaction: firestore.Transaction,
+    input: Pick<Parameters<ShortcutCredentialStorePort["issueAndRotate"]>[0],
+      "subject" | "credentialId" | "requestedAt" | "secretHash" | "keyVersion">,
+    activeId: string | undefined,
+    credentialVersion: number,
+  ) {
+    const subject = this.subject(input.subject);
+    const credentials = this.household(input.subject).collection(CREDENTIALS);
+    if (activeId !== undefined) {
+      transaction.update(credentials.doc(activeId), {
+        status: "revoked",
+        revokedAt: input.requestedAt,
+        replacedByCredentialId: input.credentialId,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    transaction.create(credentials.doc(input.credentialId), {
+      credentialId: input.credentialId,
+      credentialVersion,
+      subjectUid: input.subject.subjectUid,
+      householdId: input.subject.householdId,
+      memberId: input.subject.memberId,
+      capabilities: [CAPABILITY],
+      issuedAt: input.requestedAt,
+      keyVersion: input.keyVersion,
+      secretHash: input.secretHash,
+      status: "active",
+      schemaVersion: 1,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    transaction.set(subject, {
+      ...input.subject,
+      credentialId: input.credentialId,
+      credentialVersion,
+      status: "active",
+      updatedAt: FieldValue.serverTimestamp(),
+      schemaVersion: 1,
+    });
+  }
+
   async issueAndRotate(
     input: Parameters<ShortcutCredentialStorePort["issueAndRotate"]>[0],
   ) {
@@ -302,38 +407,7 @@ export class FirebaseShortcutCredentialStoreAdapter
         }
 
         const credentialVersion = activeVersion + 1;
-        const credentials = this.household(input.subject).collection(CREDENTIALS);
-        if (activeId !== undefined) {
-          transaction.update(credentials.doc(activeId), {
-            status: "revoked",
-            revokedAt: input.requestedAt,
-            replacedByCredentialId: input.credentialId,
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-        }
-        transaction.create(credentials.doc(input.credentialId), {
-          credentialId: input.credentialId,
-          credentialVersion,
-          subjectUid: input.subject.subjectUid,
-          householdId: input.subject.householdId,
-          memberId: input.subject.memberId,
-          capabilities: [CAPABILITY],
-          issuedAt: input.requestedAt,
-          keyVersion: input.keyVersion,
-          secretHash: input.secretHash,
-          status: "active",
-          schemaVersion: 1,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        transaction.set(subject, {
-          ...input.subject,
-          credentialId: input.credentialId,
-          credentialVersion,
-          status: "active",
-          updatedAt: FieldValue.serverTimestamp(),
-          schemaVersion: 1,
-        });
+        this.writeCredential(transaction, input, activeId, credentialVersion);
         transaction.create(receipt, {
           operation: condition.mode === "reissue" ? "reissue" : "issue",
           credentialId: input.credentialId,

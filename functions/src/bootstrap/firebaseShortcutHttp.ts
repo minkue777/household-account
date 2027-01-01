@@ -194,6 +194,32 @@ export const addExpenseFromMessage = functions
         }
 
         const authorization = request.get("authorization");
+        // 단축어 설정 요청은 결제 파서, 원문 진단, 결제 영수증을 거치지 않습니다.
+        if (request.body?.contractVersion === "shortcut-connection.v1") {
+          const code = authorization?.match(/^Bearer (hca-link\.v1\.[A-Za-z0-9_-]{43})$/u)?.[1];
+          if (request.method !== "POST" || origin !== undefined || !request.is("application/json") ||
+              rawBodyBytes(request) > 512 || Object.keys(request.body).length !== 1 || !code) {
+            latency.complete("rejected");
+            response.status(400).end();
+            return;
+          }
+          const limit = await gate.evaluateIp(request.ip || request.socket.remoteAddress || "unknown-remote-address");
+          if (limit.kind !== "allowed") {
+            latency.complete("rejected");
+            response.status(429).end();
+            return;
+          }
+          const result = await lifecycle.exchangeConnection({ code, requestedAt: receivedAt });
+          if (result.kind !== "connected") {
+            const status = result.kind === "invalid" ? 401 : 503;
+            latency.complete(shortcutLatencyStatus(status));
+            response.status(status).end();
+            return;
+          }
+          latency.complete("succeeded");
+          response.status(200).type("text/plain").send(result.rawCredential);
+          return;
+        }
         const contentType = request.get("content-type");
         const idempotencyKey = request.get("idempotency-key");
         functions.logger.info("shortcut_http_authorization", {

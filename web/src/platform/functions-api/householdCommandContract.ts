@@ -177,6 +177,10 @@ export interface HouseholdCommandPayloads {
   'payment-configuration.delete-card.v1': { cardId: string; expectedVersion: number };
   'payment-configuration.reorder-cards.v1': { cardIds: string[]; expectedCollectionVersion: number };
   'payment-configuration.reorder-merchant-rules.v1': { matchType: 'startsWith' | 'endsWith' | 'contains'; orderedRuleIds: string[]; expectedCollectionVersion: number };
+  'shortcut.prepare-connection.v1': Record<string, never> | {
+    currentCredentialId: string;
+    expectedVersion: number;
+  };
   'shortcut.issue-credential.v1': Record<string, never>;
   'shortcut.reissue-credential.v1': {
     currentCredentialId: string;
@@ -288,6 +292,9 @@ export interface HouseholdCommandResults {
   'payment-configuration.delete-card.v1': Record<string, never>;
   'payment-configuration.reorder-cards.v1': Record<string, never>;
   'payment-configuration.reorder-merchant-rules.v1': Record<string, never>;
+  'shortcut.prepare-connection.v1':
+    | { kind: 'prepared'; code: string; expiresAt: string }
+    | { kind: 'alreadyPrepared' };
   'shortcut.issue-credential.v1': ShortcutCredentialIssueResult;
   'shortcut.reissue-credential.v1': ShortcutCredentialIssueResult;
   'shortcut.revoke-credential.v1':

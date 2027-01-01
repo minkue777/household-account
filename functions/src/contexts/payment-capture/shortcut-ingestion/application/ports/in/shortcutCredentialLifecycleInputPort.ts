@@ -7,6 +7,20 @@ import type {
 } from "../../../domain/model/shortcutCredentialLifecycle";
 
 export interface ShortcutCredentialLifecycleInputPort {
+  prepareConnection(input: {
+    readonly session: ShortcutCredentialSession;
+    readonly requestedAt: string;
+    readonly replace?: { readonly currentCredentialId: string; readonly expectedVersion: number };
+  }): Promise<
+    | { kind: "prepared"; code: string; expiresAt: string }
+    | { kind: "conflict" | "forbidden" }
+  >;
+
+  exchangeConnection(input: { readonly code: string; readonly requestedAt: string }): Promise<
+    | { kind: "connected"; rawCredential: string }
+    | { kind: "invalid" | "retryableFailure" }
+  >;
+
   issue(input: {
     readonly session: ShortcutCredentialSession;
     readonly requestedAt: string;

@@ -63,6 +63,37 @@ export function createShortcutCredentialLifecycleApplication(
   }
 
   return {
+    async prepareConnection({ session, requestedAt, replace }) {
+      const access = await dependencies.access.resolveSession(session);
+      if (access.kind === "forbidden") return { kind: "forbidden" };
+      const code = dependencies.secrets.generateConnectionCode();
+      const expiresAt = new Date(Date.parse(requestedAt) + 5 * 60_000).toISOString();
+      const status = await dependencies.store.prepareConnection({
+        subject: access.subject,
+        codeHash: dependencies.secrets.hash(code),
+        expiresAt,
+        ...(replace ? { replace } : {}),
+      });
+      return status === "prepared" ? { kind: "prepared", code, expiresAt } : { kind: "conflict" };
+    },
+
+    async exchangeConnection({ code, requestedAt }) {
+      if (!/^hca-link\.v1\.[A-Za-z0-9_-]{43}$/u.test(code)) return { kind: "invalid" };
+      try {
+        const { credentialId, rawCredential, secretHash } = dependencies.secrets.generate();
+        const status = await dependencies.store.exchangeConnection({
+          codeHash: dependencies.secrets.hash(code),
+          credentialId,
+          secretHash,
+          requestedAt,
+          keyVersion: dependencies.secrets.activeKeyVersion(),
+        });
+        return status === "connected" ? { kind: "connected", rawCredential } : { kind: "invalid" };
+      } catch {
+        return { kind: "retryableFailure" };
+      }
+    },
+
     issue,
     reissue: issue,
 
