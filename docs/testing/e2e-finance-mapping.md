@@ -33,7 +33,7 @@
 | SEA-003 | `finance-search-statistics`: 검색 변경 시 이전 결과 제거, mutation 재조회, 50+1 페이지 | 지연 응답 뒤 logout/가구 전환은 session 통합 검증 |
 | SEA-004 | `finance-search-statistics`: 전체·월별 합계, 첫50건에서51건 전체5,100원 | 10,000건 안전 상한과 운영 Listen 제한은 SDK 요청/실제 Query 통합 검증 |
 | SEA-005 | `finance-search-statistics`: 별도 검색 제출 없이 입력만으로 결과 | 임의 debounce 시간 부재는 production hook 타이머 검증 |
-| SEA-006 | `finance-tags`: 목록 태그 텍스트 선택이 편집 없이 `#태그` 검색을 열고 2건·148,000원 표시, `#2026`·`#부산` 부분 검색도 같은 합계, 태그 제거 후 새로고침하면 전체 이름·부분 검색 모두 1건·120,000원 | 여러 월·이름에 검색어를 포함하는 유사 태그·메모만 일치한 거래 제외·빈 `#`·대소문자 경계는 실제 matcher 계약, 실패 시 검색 projection 복구는 Web 저장 계약 |
+| SEA-006 | `finance-tags`에서 목록의 태그를 눌러 검색합니다. 두 번째 지출을 저장하는 동안 `#2027 전주`를 열고, 검색보다 저장이 먼저 끝나도 처음 표시된 합계가 2건·20,000원인지 확인합니다. 부산 여행 사례에서는 전체·부분 검색 모두 2건·148,000원이고 태그 제거 후 새로고침하면 1건·120,000원입니다. | 여러 달에 걸친 합계와 첫 조회 실패 후 일부 결과가 표시되지 않는지는 `ledgerSearchFlow.contract`에서 확인합니다. 유사 태그·메모만 일치한 거래 제외·빈 `#`·대소문자 경계는 검색 조건 테스트에서 확인합니다. |
 | CAT-001 | `finance-categories`: 실제 온보딩5개 순서·기본etc, 서버 catalog 확인 | 일부 카탈로그 재초기화·동시성은 Category Store 통합 |
 | CAT-002 | `finance-categories`: 모바일360px 실제 geometry/hit-test, 16색, 이름/색/예산 수정·새로고침·archive·과거 참조, 음수 예산 거절. 실제 CDP touch 연속 순서 변경·취소·canonical/projection 버전·새로고침 보존 독립 테스트 추가 | 실제 Android QuickEdit 표시는 Android instrumentation. 실제 색상 사용 여부 조회는 운영 관리 절차 |
 | CAT-003 | `finance-categories`: 기본 카테고리 변경→새 지출 선택, 기본 archive 거절과 무변경, 다른 archive 신규 선택 제외; 정기 참조 remap | 가맹점 규칙 참조 remap은 payment-configuration E2E와 연결 |

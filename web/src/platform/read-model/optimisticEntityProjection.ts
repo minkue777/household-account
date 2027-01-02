@@ -59,7 +59,7 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
       : this.retainedSnapshots.get(retentionKey);
     const subscription: ProjectionSubscription<Entity> = {
       base: retained ?? [],
-      source: retentionKey !== undefined && retained === undefined ? undefined : 'cache',
+      source: retained === undefined ? undefined : 'cache',
       serverRevision: 0,
       accept,
       callback,
@@ -398,7 +398,7 @@ export class OptimisticEntityProjection<Entity extends VersionedEntity> {
   }
 
   private emit(subscription: ProjectionSubscription<Entity>): void {
-    // 월·연간 목록이 아직 없으면 진행 중인 거래 몇 건을 전체 합계로 노출하지 않습니다.
+    // 검색을 포함해 첫 목록을 받기 전에는 저장 중인 항목만으로 합계를 표시하지 않습니다.
     if (subscription.source === undefined) return;
     subscription.callback(
       this.applyMutations(subscription.base)

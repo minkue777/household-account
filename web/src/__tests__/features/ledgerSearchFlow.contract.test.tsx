@@ -69,6 +69,46 @@ describe('메인 검색 입력부터 실제 결과 표시까지', () => {
     expect(mockedGetDocs).toHaveBeenCalledTimes(1);
   });
 
+  const tag = '2027 전주';
+  const taggedExpense = {
+    id: 'new', merchant: '전주 식당', date: '2027-01-01', amount: 8000, tags: [tag],
+    category: 'food', transactionType: 'expense' as const, aggregateVersion: 1,
+  };
+
+  test('태그를 누른 뒤 저장이 끝나도 전체 조회 전에는 그 한 건만 합산해 보여주지 않는다', async () => {
+    const mutation = ledgerOptimisticProjection.beginCreate(taggedExpense, 'house-1');
+    let resolveSource!: (snapshot: ReturnType<typeof expenseSnapshot>) => void;
+    mockedGetDocs.mockImplementationOnce(() => new Promise(resolve => { resolveSource = resolve; }));
+    render(<SearchModal isOpen initialKeyword={`#${tag}`} onClose={jest.fn()} transactionType="expense" />);
+    await waitFor(() => expect(mockedGetDocs).toHaveBeenCalledTimes(1));
+    act(() => ledgerOptimisticProjection.commitCreate(mutation, taggedExpense));
+
+    expect(screen.queryByText('1건 · 8,000원')).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '검색 중' })).toBeVisible();
+
+    const previous = expenseSnapshot('전주 숙소', '2026-12-31').docs[0];
+    await act(async () => resolveSource({ docs: [
+      { ...previous, data: () => ({ ...previous.data() as Record<string, unknown>, tags: [tag] }) },
+      { id: taggedExpense.id, data: () => ({
+        ...taggedExpense, householdId: 'house-1', accountingDate: taggedExpense.date, amountInWon: taggedExpense.amount,
+      }) },
+    ] } as ReturnType<typeof expenseSnapshot>));
+    expect(await screen.findByText('2건 · 20,000원')).toBeVisible();
+    expect(screen.getByText('전주 식당')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /2026년 12월/ }));
+    expect(screen.getByText('전주 숙소')).toBeVisible();
+  });
+
+  test('첫 태그 조회가 실패하면 이후 저장이 진행돼도 일부 결과로 대체하지 않는다', async () => {
+    mockedGetDocs.mockRejectedValueOnce(new Error('network unavailable'));
+    render(<SearchModal isOpen initialKeyword={`#${tag}`} onClose={jest.fn()} transactionType="expense" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('검색 결과를 불러오지 못했습니다.');
+    act(() => { ledgerOptimisticProjection.beginCreate(taggedExpense, 'house-1'); });
+    expect(screen.queryByText('1건 · 8,000원')).not.toBeInTheDocument();
+    expect(screen.queryByText(/검색 결과가 없습니다/)).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeVisible();
+  });
+
   test('수입 검색창을 열면 과거 수입만 미리 읽고 첫 검색에 다시 요청하지 않는다', async () => {
     mockedGetDocs.mockResolvedValue(expenseSnapshot('급여 입금', '2019-01-01', 'income'));
     render(<SearchModal isOpen onClose={jest.fn()} transactionType="income" />);
